@@ -1,0 +1,8 @@
+          # A forced measurement has a ledger entry inside its tier's ceiling and a reader, and every measuring command a
+          # skill, agent or CI part names is listed. The selftest first, so a pass means it can still fire. @req MEA-23
+          - name: Every forced measurement is cheap and read
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Every forced measurement is cheap and read' --check || exit 0
+              python3 tools/measurecheck.py selftest && python3 tools/measurecheck.py check

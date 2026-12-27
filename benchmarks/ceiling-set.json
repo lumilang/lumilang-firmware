@@ -1,0 +1,25 @@
+{
+ "schema": 1,
+ "tier": "baseline",
+ "note": "the document set the RAM and instruction ceilings (benchmarks/ram-cap.json, instruction-cap.json) are summed over: the thirteen example documents and the one fixture of benchmarks/memory-baseline.json, at its two boards. A document's patch is the one key changed after the first draw (its state is <document>.state.json beside it, or `state`). Switching to another set (the bench-set tier) means replacing this file and re-freezing both cap files once with tools/ceilings.py freeze: a cap file holds the set's id and refuses another set",
+ "boards": [
+  "480x320",
+  "320x240"
+ ],
+ "documents": [
+  {"name": "thermostat", "path": "lumilang/examples/thermostat/thermostat.lumi.json", "patch": {"key": "sp", "value": 22.5}},
+  {"name": "clock_face", "path": "lumilang/examples/clock-face/clock-face.lumi.json", "patch": {"key": "sec_n", "value": 55}},
+  {"name": "clock_classical", "path": "plugin/plugins/clock-faces/classical.lumi.json"},
+  {"name": "energy_house", "path": "lumilang/examples/energy_house/energy_house.lumi.json", "patch": {"key": "pv_power", "value": 1.0}},
+  {"name": "heatpump_house", "path": "lumilang/examples/heatpump_house/heatpump_house.lumi.json", "patch": {"key": "outdoor_temp", "value": 5.0}},
+  {"name": "room_iso", "path": "lumilang/examples/room_iso/room_iso.lumi.json", "patch": {"key": "lamp.on", "value": 0}},
+  {"name": "room_pixel", "path": "lumilang/examples/room_pixel/room_pixel.lumi.json", "patch": {"key": "lamp.on", "value": 0}},
+  {"name": "energy_flow", "path": "lumilang/examples/energy-flow/energy-flow.lumi.json", "patch": {"key": "solar_w", "value": 1200}},
+  {"name": "heatpump", "path": "lumilang/examples/heatpump/heatpump.lumi.json", "patch": {"key": "mode", "value": 0}},
+  {"name": "instrument_radar", "path": "lumilang/examples/instrument_radar/instrument_radar.lumi.json", "patch": {"key": "tgt_rng", "value": [1.6, 3.3, 4.2, -1, -1, -1, -1, -1]}},
+  {"name": "instrument_ais", "path": "lumilang/examples/instrument_ais/instrument_ais.lumi.json", "patch": {"key": "range", "value": 1.5}},
+  {"name": "instrument_attitude", "path": "lumilang/examples/instrument_attitude/instrument_attitude.lumi.json", "patch": {"key": "roll", "value": -0.4}},
+  {"name": "audio_mixer", "path": "lumilang/examples/audio_mixer/audio_mixer.lumi.json", "patch": {"key": "ch1.fader.v", "value": -6}},
+  {"name": "wohnzimmer_iso", "path": "benchmarks/fixtures/wohnzimmer_iso.lumi.json"}
+ ]
+}

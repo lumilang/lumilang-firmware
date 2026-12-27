@@ -1,0 +1,37 @@
+  # @req WEB-41 - the mutants a gate over five seconds catches: they read the tree, never the published page, so nothing waits for them.
+  # @req CI-9 - a push runs them when what their gates read changed since the sha the page last published from; the scheduled run always does.
+  chain-mutants:
+    name: the slow chain mutants
+    needs: [changes]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.publishes != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: {contents: read}
+    env: {CI_PUBLISHED: "${{ needs.changes.outputs.published }}"}
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        with: {fetch-depth: 0, filter: blob:none}
+      # The reads of the page, replay, decay, race and console gates and of the golden and backtest host builds they start from.
+      - name: Did the gates' reads change since the last publish (CI-9)
+        id: reads
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          python3 tools/ci_when.py --base "$CI_PUBLISHED" --job chain-mutants \
+            --reads .github/flashing-page-reads.txt tools/chain_mutants.py tools/test_page_ tools/e2e_identify tools/pageanswer.js \
+            tools/testdata/ --check --github-output
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: steps.reads.outputs.run == 'true'
+      - uses: actions/setup-python@v5
+        timeout-minutes: 10
+        if: steps.reads.outputs.run == 'true'
+        with: {python-version: '3.12'}
+      - run: pip install --quiet -r .github/ci-requirements.txt
+        timeout-minutes: 10
+        if: steps.reads.outputs.run == 'true'
+      - name: The slow chain mutants are caught
+        timeout-minutes: 10
+        if: steps.reads.outputs.run == 'true'
+        run: python3 tools/chain_mutants.py run --set slow --without-service

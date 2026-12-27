@@ -1,0 +1,67 @@
+      # fetch-depth: 0: a merge-base needs the history on both sides of it; blob:none, as validate: names only, no file contents.
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # `if: !cancelled()` and the true defaults first: a crash before classify prints leaves every
+      # check running, never an unset output read as "skip" (CI-9). The class and reason print first.
+      - name: Bucket this change by its class
+        timeout-minutes: 10
+        id: bucket
+        if: ${{ !cancelled() }}
+        shell: bash
+        # The branch is attacker-chosen text: it travels only through the environment.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels image_probe image_panel \
+                   g_logic g_validate g_lint g_host g_npm g_pack g_site g_lang g_doc g_theme g_schema g_bound g_reg g_ids g_cidog g_sub docs_editor; do
+            echo "$k=true" >> "$GITHUB_OUTPUT"
+          done
+          number=$(($(date -u +%s) / 60))
+          echo "build_number=$number" >> "$GITHUB_OUTPUT"
+          set +e
+          case "$GITHUB_EVENT_NAME" in
+            # @req CI-9 - a build.yml edit runs what it changed and the workflow's checks; the push after the merge runs everything.
+            pull_request) out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --narrow-workflow) ;;
+            # @req CI-9 - a dispatch given a base proves a branch as its PR would run; on a head a PR run built it runs everything.
+            workflow_dispatch) out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --narrow-workflow --dispatch) ;;
+            # @req CI-9 - a push reaches back to what the page last published: queued predecessors it cancelled brought changes that never published.
+            push) published=$(python3 tools/site_publish.py published) || { published=""; echo "::warning::the firmware site's published.json could not be read: this push runs everything"; }
+                  # @req CI-60 - a green build stands for every check a push runs, over the whole tree (a release rests on it), so a push builds less only from a published commit whose own build was green.
+                  # @req CI-9 - after a pages job that could not fetch the published run's inputs, a push builds them all and needs none.
+                  if python3 tools/pages_inputs.py unfetched; then
+                    out=$(python3 tools/ci_changes.py classify --full "the last pages job could not fetch the published run's inputs")
+                  elif ! python3 -I tools/release_publish.py built "$published"; then
+                    out=$(python3 tools/ci_changes.py classify --full "no published commit with a green build to count from")
+                  else
+                    out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --published-sha "$published")
+                  fi ;;
+            *) out=$(python3 tools/ci_changes.py classify --full "$GITHUB_EVENT_NAME run: every check, every example") ;;
+          esac
+          code=$?
+          set -e
+          echo "$out"
+          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "$out" | python3 tools/ci_changes.py legs >> "$GITHUB_OUTPUT" || echo "::warning::no leg matrices: every leg starts (CI-15)"
+          echo "### $(echo "$out" | sed -n 's/^class=//p')" >> "$GITHUB_STEP_SUMMARY"
+          echo "$out" | sed -n 's/^reason=//p' >> "$GITHUB_STEP_SUMMARY"
+          # Exit 1 is a skip; 0, an error or any other event runs the docs editor (tools/ci_when.py --check).
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --step 'docs-editor/The docs editor, in a browser' --reads .github/docs-editor-reads.txt --check || rc=$?
+            [ "$rc" != 1 ] || echo "docs_editor=false" >> "$GITHUB_OUTPUT"
+            rc=0; python3 tools/ci_when.py --base "$BASE_SHA" --job owner-flows --reads .github/flashing-page-reads.txt \
+              --reads .github/owner-flows-reads.txt --check || rc=$?
+            [ "$rc" != 1 ] || echo "owner_flows=false" >> "$GITHUB_OUTPUT"
+            idle=$(python3 tools/ci_shard.py idle os-e2e --base "$BASE_SHA") || idle=""
+            echo "os_e2e_idle=$idle" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$code" != 0 ]; then
+            echo "::warning::tools/ci_changes.py could not compute a clean diff (exit $code) - every check runs, the documented fails-closed default (CI-9)."
+          fi
+

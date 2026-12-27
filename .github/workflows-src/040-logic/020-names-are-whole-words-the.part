@@ -1,0 +1,136 @@
+          # A name that added or changed code declares is made of whole words (`board_fingerprint`, not
+          # `bfp`); it reads the diff against the merge base, so it needs the full history this job
+          # fetches. The selftest first, so a pass means it can still fire. @req CI-30
+          - name: Names are whole words, the check proves it can fire
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Names are whole words, the check proves it can fire' --check || exit 0
+              python3 tools/namecheck.py selftest
+          # A warning or error a person or agent reads: what and why in at most 25
+          # words, a fix in at most 15, no code names or ids (lumilang-tools/MESSAGES.md).
+          # The selftest first, so a pass means it can still fire.
+          - name: Warnings and errors are short and plain
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Warnings and errors are short and plain' --check || exit 0
+              python3 tools/msgcheck.py selftest
+              python3 tools/msgcheck.py check
+          # A discarded exit status, read back as data: `git ... | wc -l` in a
+          # command substitution without pipefail, or a `subprocess.run(...)`
+          # whose `.stdout` is used and whose `returncode` is never looked at.
+          # Six failures on 2026-09-19 shared that shape. The selftest runs
+          # first and on the real lines, so a pass from the ratchet means the
+          # check can still fire. @req CI-14
+          - name: A command's exit status is not discarded
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "logic/A command's exit status is not discarded" --check || exit 0
+              python3 tools/failopencheck.py selftest
+              python3 tools/failopencheck.py check
+          # A task stack in PSRAM and a flash access reset the board (the Tab5, 2026-10-19); only glass saw it. @req DEV-35
+          - name: A task stack in PSRAM reaches no flash
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/A task stack in PSRAM reaches no flash' --check || exit 0
+              python3 tools/stackcheck.py selftest
+              python3 tools/stackcheck.py check
+          # @req WEB-7
+          #
+          # Two pages now render a LumiLang document in a browser - the simulator
+          # and docs/ - and both reach render.wasm through the one WASI shim
+          # test_websim.js holds against the native PNGs. A second copy of that
+          # shim would make the fidelity claim quietly true of only one of
+          # them. `git ls-files` and two hashes, in milliseconds.
+          - name: One WASI host in the tree
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/One WASI host in the tree' --check || exit 0
+              python3 tools/wasicheck.py selftest
+              python3 tools/wasicheck.py check
+          # A report line longer than probe_emitf's buffer is dropped at
+          # runtime and the only trace is an error line an operator reads as
+          # noise: two of the decay header's three lines were lost from every
+          # transcript that way. @req HW-12
+          - name: Every report line the probe can print, fits
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Every report line the probe can print, fits' --check || exit 0
+              python3 tools/emitcheck.py selftest
+              python3 tools/emitcheck.py check
+          # up/announce's caps come from @lumilang-cap markers; a stale list is a lie to the server. @req DEV-18
+          - name: The announced LumiLang caps are the compiled ones
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The announced LumiLang caps are the compiled ones' --check || exit 0
+              python3 tools/lumilangcaps.py check
+          # @req CI-32 - the nightly filer, the runner's DNS failure simulated: a finding is retried, kept and named.
+          - name: The fuzz filer keeps a finding GitHub could not take
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The fuzz filer keeps a finding GitHub could not take' --check || exit 0
+              python3 lumilang/fuzz/test_triage_file.py && python3 lumilang/fuzz/test_triage_file.py selftest
+      # Part 1 only, here and at the next checked-post: another part would post the same findings again (CI-23).
+      # Advisory: the findings go into the pull request's one comment (visible line only when there are some, the
+      # list in an HTML comment, tools/findingscomment.py); a fork PR cannot write, and the log still has them.
+      - uses: ./.github/actions/checked-post
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && matrix.shard == 1 && !cancelled()
+        with:
+          name: namecheck
+          command: python3 tools/namecheck.py check
+      # jscpd (tools/package.json pins 5.2.0), not a hand-rolled matcher -
+      # see tools/copycheck.py's own docstring for why a mature clone
+      # detector was the right call here and PMD CPD was not (no JVM
+      # anywhere in this repository's CI). node itself is already on this
+      # pool for `node tools/test_page.js` below, but npm is not - a real
+      # run failed here with "npm: command not found" before this step was
+      # added, which is also the unpinned-runner-contents risk
+      # tools/websim/package.json's own docstring already names for a
+      # different script on this same pool. `actions/setup-node` fixes
+      # both at once: a pinned, known-good node AND npm, rather than
+      # whatever the image happens to carry.
+      - uses: actions/setup-node@v4
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+        with:
+          node-version: '22'
+      # `npm ci` restores jscpd from the committed lockfile, the same
+      # pinning reasoning .github/ci-requirements.txt already gives for
+      # ruff and lizard.
+      - name: Install jscpd
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+        run: tools/npm_ci.sh --prefix tools
+      # Exact-duplicate blocks (5+ lines, 50+ tokens; the bar and what it
+      # drops: requirements/CI-10.md). jscpd's own baseline is the ratchet:
+      # today's tree is accepted and only a pair jscpd has not seen before
+      # fails. @req CI-10
+      - name: copycheck's own controls
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "logic/copycheck's own controls" --check || exit 0
+          python3 tools/copycheck.py selftest
+      - uses: ./.github/actions/checked-post
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && matrix.shard == 1 && !cancelled()
+        with:
+          name: copycheck
+          command: python3 tools/copycheck.py check
+      # Two branches that each add new pairs and `record` merge without a
+      # conflict, and the same two do conflict without the attribute that
+      # says so. Needs jscpd, so it lives here. @req CI-10
+      - name: The copy baseline merges as both branches' lines, shown able to fail
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "logic/The copy baseline merges as both branches' lines, shown able to fail" --check || exit 0
+          python3 tools/test_copybaseline_merge.py

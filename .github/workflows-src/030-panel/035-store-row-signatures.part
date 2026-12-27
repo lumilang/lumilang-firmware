@@ -1,0 +1,9 @@
+      # A store row's signature, the matching key class and the fetched bytes, against the IDF tree's PSA crypto built for the host. @req PLG-108
+      - name: Store row signatures verify, and each mutant of the verifier fails the test
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/Store row signatures verify, and each mutant of the verifier fails the test" \
+            panel/main/plug_verify panel/test/test_plug_verify tools/mkstore.py plugin/plugc.py \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_plug_verify.py'

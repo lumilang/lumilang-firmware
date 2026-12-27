@@ -1,0 +1,66 @@
+          # @req UI-65 @req UI-66 - the HA gallery on the five boards, in its state, flipped and pressed, settled and mid-motion.
+          - name: The HA library lays out on every board
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 30
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The HA library lays out on every board' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The HA library lays out on every board' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 tools/lumilangdump/test_ha_dump.py' \
+                'python3 lumilang/examples/std-instrument/test_identical.py'
+
+      # The pool's worst cases, the run's screens and the panel's own, each beside its tree: on main green or red, as the
+      # record; on a PR from a failing job only (CI-9). Files are named for the step that made them (00-launcher.png),
+      # so a reviewer reads the run in order; a grading failure's picture shows which control its rule means.
+      - name: The screens, and the tree behind each one
+        timeout-minutes: 70
+        if: steps.gate.outputs.run == 'true' && (failure() || github.event_name != 'pull_request' && !cancelled())
+        continue-on-error: true   # a person's: no job reads it
+        uses: actions/upload-artifact@v4
+        with:
+          name: os-screens-${{ matrix.shard }}
+          path: |
+            artifacts/os-pool
+            artifacts/os-e2e
+            artifacts/os-screens
+          if-no-files-found: ignore
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 3 }}
+          overwrite: true
+
+      # @req CI-12 - this shard's own hits and misses (the stats log, so other pods' compiles are not in them); beside the harness's
+      # `lvgl: N objects, M compiled` line: M compiled here, the misses are what the volume did not hold. Silent without ccache.
+      - name: The host builds' ccache hits (CI-12)
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled() && env.CCACHE_DIR != ''
+        run: |
+          {
+            echo "### host builds through ccache, shard ${{ matrix.shard }}"
+            echo '```'
+            ccache --show-log-stats -v 2>&1 || true
+            du -sh "$CCACHE_DIR" 2>&1 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Park the host build trees (CI-12)
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_kept.py park "${{ job.status }}" "$GITHUB_WORKSPACE/../../ci-trees/os"
+      #@ci-verdict keep
+      - name: Memory guard report
+        timeout-minutes: 10
+        if: always() && steps.gate.outputs.run == 'true'
+        run: |
+          if [ -s "$RUNNER_TEMP/ci9-stop" ]; then echo "::error::$(cat "$RUNNER_TEMP/ci9-stop")"; exit 1; fi
+          if [ -s "$RUNNER_TEMP/memguard" ]; then
+            sed 's/^/::error::/' "$RUNNER_TEMP/memguard"
+            exit 1
+          fi
+      # @req CI-49 - each red step of this shard by name, once every step has run; the shard is red already.
+      - name: Every red step of this shard is named at its end
+        timeout-minutes: 10
+        if: failure() && steps.gate.outputs.run == 'true'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: python3 tools/ci_stop.py red
+

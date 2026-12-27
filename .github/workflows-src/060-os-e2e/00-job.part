@@ -1,0 +1,55 @@
+  # @req CI-5
+  # @req PLG-30
+  #
+  # The tier that boots the operating system, on a runner with no ESP-IDF.
+  #
+  # This is the first mandatory job that runs the *product* rather than a
+  # function out of it: panel/main compiled unchanged, app_main() called, a
+  # person's taps delivered as coordinates into the laid-out tree, and eleven
+  # screens photographed on the way through. What it needs is gcc, python3,
+  # jsonschema and LVGL's source - which is exactly the claim PLAB-15 makes
+  # about a tinylab, so this job is that claim checked somewhere else.
+  #
+  # CI-4 says "CI runs the lab", and this job does not: it runs the tinylab's
+  # *contents* on a GitHub runner rather than the tinylab image itself. That
+  # difference is stated rather than glossed, because it is a real one - the
+  # image pins a compiler and a set of mounts that this job reassembles from
+  # tags, and two assemblies of one list can differ. What keeps them honest is
+  # that both are assembled from versions the repository already declares, and
+  # that the thing neither can vary is the checkout.
+  #
+  # One difference worth naming while it is true:
+  #   - the runner is 64-bit and so is the harness. What that hides is in
+  #     plugin/host/README.md, and `harness.py doctor` says it out loud in the
+  #     first step below rather than leaving it to be inferred.
+  os-e2e:
+    # @req CI-23 - N shards side by side (tools/ci_shard.py): each runs the steps that build what the others share, and its
+    # own slice of the rest. Shard 1 keeps the name the ruleset and Layer B know.
+    name: "the OS, booted on a host: the host renderer${{ matrix.shard == 1 && '' || format(' (shard {0})', matrix.shard) }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    # The ubuntu pool, and this is the job that most needs it: cmake and ninja
+    # build WAMR, and node runs tools/websim/test_websim.js. Neither is on the
+    # IDF image. See the block above `jobs:`.
+    # @req CI-12
+    # measured 320-330s across 5 sampled runs (2026-09-16), a minute to a
+    # minute and a half past the 240s line every time. Known gap.
+    # A PR's real work takes one of the two `heavy` runners, so at most two run
+    # at once and a third queues; main and a skip take any runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
+    defaults:
+      run:
+        shell: 'bash --noprofile --norc -c "TIMEFORMAT=ci-cpu\ $(sha256sum $1 | cut -c1-12)\ %3U\ %3S; time bash -e $1" ci-cpu {0}'
+    # @req CI-9 - runs when the diff touches a path it reads (`run_os_e2e`, ci_changes.py TABLE).
+    # Starts beside logic/validate, not after them (2026-10-05); tools/ci_stop.py stops it if either fails.
+    # `!cancelled()`: without it a failed `changes` would skip this job.
+    needs: [changes]
+    if: ${{ !cancelled() }}
+    permissions: {contents: read, actions: read}
+    # Linked only where tools/lumilangdump is: render-debug.wasm here, never what publishes. @req WEB-22
+    env: {CI_SHARD: '${{ matrix.shard }}/5'}
+    steps:

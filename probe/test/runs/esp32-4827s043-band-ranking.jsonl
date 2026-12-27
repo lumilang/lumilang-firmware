@@ -1,0 +1,270 @@
+{"_expect": "identified", "_board": "esp32_4827s043", "_codes": ["abandoned-the-declared-size-before-trying-its-porches", "ranked-an-unnamed-candidate-ahead-of-a-named-match", "drove-the-flash-voltage-strap", "backlight-candidates-dropped-a-tiered-pin", "drove-a-pin-before-asking-what-the-panel-is"], "_note": "Real hardware, 2026-09-14. Board 2 of the live bring-up (same date): an ESP32-S3 4.3\" RGB panel. The touch bus named it exactly - \"ESP32-4827S043C\", ST7262, 16-wire order confirmed - in stage 3, but the shortlist still ranked the generic, unnamed esp32_4827s043 one slot ahead of it on a scoring tie (both score 2), and the wizard drove the unnamed one first. Its own declared 480x272 produced a scrolling band; the ladder went straight to alternate resolutions (800x480, then 480x480 - still band) and a DE/VSYNC swap (which finally produced a real picture, but locked in the wrong 480x480 size) rather than trying 480x272's own porches first. The SHIFTED ladder then spent itself lengthening porches at that wrong size and settled there: verdict landed on 480x480, not the declared 480x272, and never on the named esp32_4827s043c variant at all. Matches the operator's own account: stripes on half the screen, degrading, could not select it, a white square that became a white line. Both defects are permanent in this transcript - a fix changes what a NEW run does, not what this one already did. Two further defects check_run() had never had a fixture to catch: the colour-line push-retry drove GPIO45, the S3 VDD_SPI strap, at 5 mA alongside GPIO15 when a pull alone did not move them; and five free-tier pins (7, 39, 40, 41, 45) never made the backlight candidate announcement. Both are pre-existing and out of this PRs scope - flagged, not fixed. Recorded before board.panel_class existed, so this run drove pins without anybody having been asked what the panel was. That is what the drove-a-pin-before-asking-what-the-panel-is code records here, and like every other code in this list it is permanent in this transcript - a fix changes what a NEW run does."}
+{"t":"stage","n":1,"of":7,"name":"silicon","doing":"what the chip says about itself - costs nothing, drives nothing","stack_free":8064}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":4.0,"psram_kb":8192,"psram_mode":"oct","flash_src":"physical","free_heap_kb":8533}
+{"t":"package","pkg_ver":0}
+{"t":"efuse","psram_cap":"8M","psram_vendor":"AP_3v3","flash_cap":"none","flash_vendor":0,"note":"in-package silicon only - none means not in the package, not absent from the board"}
+{"t":"stage","n":2,"of":7,"name":"wiring","doing":"which pins are already spoken for, and which buses are idling","stack_free":7712}
+{"t":"note","msg":"SDA was held low - clocked the bus to release a device left mid-transaction","sda":38,"scl":39,"freed":false}
+{"t":"note","msg":"not scanned - a line is not idling like a bus","sda":38,"sda_state":"held_low","sda_mv":-1,"scl":39,"scl_state":"free","scl_mv":-1}
+{"t":"i2c","sda":19,"scl":20,"addr":"0x5D","likely":"GT911 (capacitive)","confirmed":true}
+{"t":"stage","n":3,"of":7,"name":"identity","doing":"narrowing against every board on file","stack_free":7600}
+{"t":"match","source":"reference","id":"ESP32-4827S043C","mcu":"ESP32-S3","touch":"GT911","also_known_as":"ESP32-8048S043C, ESP32-8048S050C, ESP32-8048S070C, ESP32-8048S550C, ESP32-8048W550C, JC8048W550C, esp32_4827s043c, esp32_8048s043c, esp32_8048s050c, esp32_8048s070c, esp32_8048s550"}
+{"t":"done","matched":1,"of":35,"note":"a shared wiring names a family, not a unit - these boards are sold under different names and are wired the same"}
+{"t":"match","source":"pin inventory","id":"dlc35010r","panel":"480x320","controller":"ILI9488","bus":"i80","pins_known":true,"loaded":4,"of":20,"backlight":46,"bl_tier":"free"}
+{"t":"note","msg":"1 board file(s) are possible on this chip and none of them agrees with the measured pins closely enough to be tried first. The corpus ranking decides the order.","possible":1}
+{"t":"stage","n":4,"of":7,"name":"panel","doing":"the first step that drives pins - working out which map fits, rather than being told","stack_free":7600}
+{"t":"disclaimer","msg":"This drives GPIO pins on hardware it has not identified. It refuses pins the chip reserves and pins measurement says something else is driving, and asks before the first one - but it is still a guess made with a soldering-iron-free hand on someone else's board design. Do not run it on hardware you cannot afford to lose."}
+{"t":"note","msg":"the backlight search drives one pin at a time, or a small group, at the weakest drive strength. An rgb pin map is different in kind - about 20 pins held continuously at a pixel clock - so it asks for its own consent when it comes to one, and never before saying which pins."}
+{"t":"stage","name":"inventory","doing":"measuring every usable pin once, so the whole corpus can be scored against it"}
+{"t":"note","msg":"a device answered on this bus, so no panel signal can share those pins - excluding them","sda":19,"scl":20}
+{"t":"ask","id":"board.marks","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"board.marks","q":"Which of these are printed on the board?","ui":"select","opts":[{"v":"tf","l":"TF / microSD"},{"v":"bat","l":"BAT / battery"},{"v":"spk","l":"SPK / speaker"},{"v":"uart","l":"UART1 or a second serial header"},{"v":"i2c","l":"I2C header"},{"v":"gpio","l":"A GPIO / expansion header"},{"v":"done","l":"That is all of them"}],"timeout_ms":90000}
+{"t":"answer","id":"board.marks","value":"done"}
+{"t":"ask","id":"board.headers","q":"Are GPIO numbers printed next to any headers or pads (IO40, IO19...)? Type them separated by spaces, or press enter to skip","ui":"text","opts":[],"timeout_ms":120000}
+{"t":"answer","id":"board.headers","value":""}
+{"t":"ask","id":"board.touch","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"board.touch","q":"Does the panel have touch? A finger can rule pins out that no measurement can","ui":"buttons","opts":[{"v":"yes","l":"Yes, it has a touchscreen"},{"v":"no","l":"No touch, or not sure"}],"timeout_ms":60000}
+{"t":"answer","id":"board.touch","value":"yes"}
+{"t":"note","msg":"watching 28 pins. Press and HOLD a finger anywhere on the panel, then confirm."}
+{"t":"ask","id":"touch.hold","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"touch.hold","q":"Hold a finger on the panel and confirm","ui":"buttons","opts":[{"v":"ready","l":"I am touching it now"},{"v":"skip","l":"Skip this"}],"timeout_ms":60000}
+{"t":"answer","id":"touch.hold","value":"ready"}
+{"t":"note","msg":"nothing moved. Either the touch INT line is not routed to the MCU - which is true of some real boards - or the controller does not assert it until its bus is initialised. Not a failure."}
+{"t":"pin","gpio":0,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":1,"state":"free","mv":1,"up":1,"dn":0,"mv_up":32,"mv_dn":1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":2,"state":"held_low","mv":0,"up":0,"dn":0,"mv_up":0,"mv_dn":0,"driven":false,"bl_ok":true,"bl_tier":"driven"}
+{"t":"pin","gpio":3,"state":"free","mv":1,"up":1,"dn":0,"mv_up":3,"mv_dn":1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":4,"state":"free","mv":1,"up":1,"dn":0,"mv_up":1,"mv_dn":1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":5,"state":"free","mv":2,"up":1,"dn":0,"mv_up":5,"mv_dn":2,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":6,"state":"free","mv":0,"up":1,"dn":0,"mv_up":2,"mv_dn":0,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":7,"state":"free","mv":0,"up":1,"dn":0,"mv_up":2,"mv_dn":0,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":8,"state":"free","mv":0,"up":1,"dn":0,"mv_up":0,"mv_dn":0,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":9,"state":"free","mv":5,"up":1,"dn":0,"mv_up":0,"mv_dn":5,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":10,"state":"held_high","mv":3100,"up":1,"dn":1,"mv_up":3100,"mv_dn":3100,"driven":false,"bl_ok":false,"bl_tier":"never"}
+{"t":"pin","gpio":11,"state":"held_high","mv":3100,"up":1,"dn":1,"mv_up":3100,"mv_dn":3100,"driven":false,"bl_ok":false,"bl_tier":"never"}
+{"t":"pin","gpio":12,"state":"analog","mv":18,"up":1,"dn":0,"mv_up":2674,"mv_dn":18,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":13,"state":"held_high","mv":3100,"up":1,"dn":1,"mv_up":3100,"mv_dn":3100,"driven":false,"bl_ok":false,"bl_tier":"never"}
+{"t":"pin","gpio":14,"state":"free","mv":18,"up":1,"dn":0,"mv_up":28,"mv_dn":18,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":15,"state":"free","mv":15,"up":1,"dn":0,"mv_up":17,"mv_dn":15,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":16,"state":"free","mv":21,"up":1,"dn":0,"mv_up":14,"mv_dn":21,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":17,"state":"free","mv":21,"up":1,"dn":0,"mv_up":21,"mv_dn":21,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":18,"state":"free","mv":22,"up":1,"dn":0,"mv_up":26,"mv_dn":22,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":19,"state":"held_high","mv":3100,"up":1,"dn":1,"mv_up":3100,"mv_dn":3100,"driven":false,"bl_ok":false,"bl_tier":"never"}
+{"t":"pin","gpio":20,"state":"held_high","mv":3100,"up":1,"dn":1,"mv_up":3100,"mv_dn":3100,"driven":false,"bl_ok":false,"bl_tier":"never"}
+{"t":"pin","gpio":21,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":38,"state":"active","mv":-1,"up":0,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":true,"bl_ok":false,"bl_tier":"never"}
+{"t":"pin","gpio":39,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":40,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":41,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":42,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":45,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":46,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":47,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"pin","gpio":48,"state":"free","mv":-1,"up":1,"dn":0,"mv_up":-1,"mv_dn":-1,"driven":false,"bl_ok":true,"bl_tier":"free"}
+{"t":"inventory","loaded":8,"free":23,"note":"loaded means something is holding or damping the pin. A panel's inputs are high-impedance, so this ranks candidates - it does not decide them."}
+{"t":"ruled_out","id":"arduino_nesso_n1","by":"a pin the I2C scan found a device on","pin":20,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"arduino_t_or_arduino_twatch_base_or_arduino_twatch_2020_v1_or_arduino_twatch_2020_v2","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"dragon_radar","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp32_4848s040_86box_guition","by":"a pin the I2C scan found a device on","pin":20,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp32_lcdkit_par16","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp32_lcdkit_par8a","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp32_p4_eye","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp32_s3_313lcd","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp32s3_2_1_tp","by":"a pin the I2C scan found a device on","pin":20,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"esp_wrover_kit","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"lilygo_t_display","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"lilygo_t_watch_2021","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"tft_espi_setup44_ttgo_cameraplus","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"tft_espi_setup51_lilypi_ili9481","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"ttgo_camera_plus","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"ttgo_t_watch","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"ttgo_t_wristband","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"waveshare_esp32_c6_lcd_1_9","by":"a pin the I2C scan found a device on","pin":19,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"ruled_out","id":"waveshare_esp32_s3_lcd_1_3","by":"a pin the I2C scan found a device on","pin":20,"note":"if that pin is actually part of this panel's bus, this candidate should not have been removed"}
+{"t":"note","msg":"backlight candidates, most likely first: 21,5,48,1,4,14,46,16,12,3,18,15,8,0,6,47,9,42,17,2. These are the only pins about to be driven."}
+{"t":"backlight_tiers","declared":[],"free":[21,5,48,1,4,14,46,16,12,3,18,15,8,0,6,47,9,42,17],"pulled":[],"unknown":[],"driven":[2]}
+{"t":"note","msg":"those tiers are tried in that order, and the order is how safe each pin is to drive rather than how likely it is to be the answer - likelihood only ranks pins within a tier. free follows the internal pull-up; pulled lifts partway, which is what a backlight behind a pull-down looks like; unknown has no ADC on that pin, and absent data is never grounds to exclude; driven cannot be lifted at all, and goes 2 at a time last."}
+{"t":"stage","name":"backlight","doing":"finding the backlight among 20 candidate pins, safest tier first, halving within a tier"}
+{"t":"note","msg":"trying the 19 pin(s) in the 'free' tier","tier":"free"}
+{"t":"ask","id":"bl.baseline","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.baseline","q":"Nothing is being driven yet. Ignore whether there is a picture and look only at the backlight: is the screen glowing at all?","ui":"buttons","opts":[{"v":"lit","l":"Glowing - the screen is lit up, even if it shows nothing"},{"v":"dark","l":"Not glowing - the screen is completely dark"},{"v":"tell","l":"I cannot tell"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.baseline","value":"dark"}
+{"t":"driving","pins":[21,5,48,1,4,14,46,16],"level":1,"how":"drive","ma":5,"checked":true,"why":"backlight test","msg":"driving 21,5,48,1,4,14,46,16 high with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"driving","pins":[12,3,18,15,8,0,6,47],"level":1,"how":"drive","ma":5,"checked":true,"why":"backlight test","msg":"driving 12,3,18,15,8,0,6,47 high with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"driving","pins":[9,42,17],"level":1,"how":"drive","ma":5,"checked":true,"why":"backlight test","msg":"driving 9,42,17 high with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"driving","pins":[21,5,48,1,4,14,46,16],"level":0,"how":"drive","ma":5,"checked":true,"why":"backlight test","msg":"driving 21,5,48,1,4,14,46,16 low with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"driving","pins":[12,3,18,15,8,0,6,47],"level":0,"how":"drive","ma":5,"checked":true,"why":"backlight test","msg":"driving 12,3,18,15,8,0,6,47 low with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"driving","pins":[9,42,17],"level":0,"how":"drive","ma":5,"checked":true,"why":"backlight test","msg":"driving 9,42,17 low with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"note","msg":"neither polarity changed anything on any candidate pin, so the backlight is not on one of them - it may be always on, or behind an IO expander"}
+{"t":"note","msg":"everything safer has been tried, which leaves the 1 pin(s) an internal pull-up cannot lift at all","tier":"driven"}
+{"t":"note","msg":"these pins cannot be lifted by an internal pull-up, which means either something is driving them low or they carry a pull-down stiffer than about 2k - and no measurement separates those two. A backlight enable at rest looks exactly like this, and on this project's 7-inch board it is exactly this. Driving one that really is driven puts two outputs in contention, so they go 2 at a time at the weakest drive strength."}
+{"t":"ask","id":"bl.pinned","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.pinned","q":"Everything safer has been tried. The pins left could be a backlight at rest, or could be driven low. Try them, two at a time?","ui":"buttons","opts":[{"v":"go","l":"Try them"},{"v":"skip","l":"Skip - finish without a backlight"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.pinned","value":"go"}
+{"t":"driving","pins":[2],"level":1,"how":"drive","ma":5,"checked":true,"why":"backlight test - pinned tier","msg":"driving 2 high with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"ask","id":"bl.polarity","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"bl.polarity","q":"Watch the SCREEN - not any LED on the board. Is it blinking?","ui":"buttons","opts":[{"v":"blink","l":"Blinking"},{"v":"none","l":"Not blinking"},{"v":"on","l":"Permanently white"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"bl.polarity","value":"blink"}
+{"t":"released"}
+{"t":"note","msg":"one candidate, and it answered - so that answer is the whole result and there is nothing left to narrow"}
+{"t":"note","msg":"GPIO 2 cannot be lifted by a pull-up and lights the panel, so it is an enable at rest behind a stiff pull-down rather than a driven line. That reading is not evidence against a backlight pin, and is no longer treated as though it were.","pin":2}
+{"t":"verdict","backlight":2,"active":"high","rest_state":"dark","tier":"driven","note":"polarity was measured, not assumed - found by turning it on"}
+{"t":"note","msg":"56 candidates ruled out by the backlight alone"}
+{"t":"stage","name":"shortlist","doing":"ranking 152 candidate pin maps by how well each agrees with the measurements"}
+{"t":"candidate","rank":1,"id":"tft_espi_setup302_waveshare_esp32s3_gc9a01","controller":"GC9A01","bus":"spi","score":8,"also_known_as":""}
+{"t":"candidate","rank":2,"id":"esp32_4827a043","controller":"NV3041A","bus":"i80","score":2,"also_known_as":""}
+{"t":"candidate","rank":3,"id":"esp32_4827s043","controller":"unknown","bus":"rgb","score":2,"also_known_as":""}
+{"t":"candidate","rank":4,"id":"esp32_4827s043c","controller":"ST7262","bus":"rgb","score":2,"also_known_as":"ESP32-4827S043C"}
+{"t":"candidate","rank":5,"id":"esp32_8048s070","controller":"unknown","bus":"rgb","score":2,"also_known_as":""}
+{"t":"candidate","rank":6,"id":"esp32_8048s070c","controller":"ST7262","bus":"rgb","score":2,"also_known_as":"ESP32-8048S070C"}
+{"t":"ask","id":"discover.go","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"discover.go","q":"Ready to try these pin maps. Each one drives real pins - candidates needing a reserved pin were already discarded","ui":"buttons","opts":[{"v":"go","l":"Try them, in order"},{"v":"stop","l":"Not now"}],"timeout_ms":120000}
+{"t":"answer","id":"discover.go","value":"go"}
+{"t":"trying","rank":1,"of":6,"id":"tft_espi_setup302_waveshare_esp32s3_gc9a01","controller":"GC9A01","bus":"spi"}
+{"t":"driver","controller":"GC9A01","using":"gc9a01","why":"the controller this map declares"}
+{"t":"roles","bus":"spi","sck":10,"mosi":11,"miso":12,"cs":9,"dc":8,"rst":14,"backlight":2}
+{"t":"panel","board":"tft_espi_setup302_waveshare_esp32s3_gc9a01","controller":"GC9A01","bus":"spi","size":"240x240","up":true}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"discover.saw","q":"A pattern of vertical colour stripes has just been sent to the screen. What do you actually see?","ui":"buttons","opts":[{"v":"bars","l":"Clean vertical stripes of colour, side by side"},{"v":"colours","l":"Colour or noise, but not clean stripes"},{"v":"flash","l":"A picture appeared for an instant, then the screen went dark again"},{"v":"nothing","l":"Nothing - the screen stayed as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"},{"v":"dark","l":"The screen went DARK - the backlight turned off"}],"timeout_ms":120000}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":2,"of":6,"id":"esp32_4827a043","controller":"NV3041A","bus":"i80"}
+{"t":"driver","controller":"NV3041A","using":"ili9488","why":"the controller this map declares"}
+{"t":"roles","bus":"i80","wr":47,"rd":21,"dc":48,"cs":45,"rst":17,"backlight":2,"data":[5,6,7,15,16,4,8,3,46,9,1,42,39,41,40,14]}
+{"t":"panel","board":"esp32_4827a043","controller":"NV3041A","bus":"i80-16","rd":21,"halves":"as-listed","size":"240x240","up":true}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"discover.saw","q":"A pattern of vertical colour stripes has just been sent to the screen. What do you actually see?","ui":"buttons","opts":[{"v":"bars","l":"Clean vertical stripes of colour, side by side"},{"v":"colours","l":"Colour or noise, but not clean stripes"},{"v":"flash","l":"A picture appeared for an instant, then the screen went dark again"},{"v":"nothing","l":"Nothing - the screen stayed as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"},{"v":"dark","l":"The screen went DARK - the backlight turned off"}],"timeout_ms":120000}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":3,"of":6,"id":"esp32_4827s043","controller":"unknown","bus":"rgb"}
+{"t":"rgb_plan","id":"esp32_4827s043","pins":20,"pclk":42,"de":40,"vsync":41,"hsync":39,"size":"480x272","timing":"a shipped configuration for this resolution","pclk_hz":9000000,"fb_bytes":261120,"alternatives":1,"straps":[45,46]}
+{"t":"ask","id":"rgb.go","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.go","q":"The next maps are RGB panels. Four pins are driven first - the clock and the syncs, which are what makes a panel scan - and the sixteen colour lines only where those four prove out, which is about 20 pins at a pixel clock. Pins the chip reserves and pins something else is driving are already excluded. Drive them?","ui":"buttons","opts":[{"v":"go","l":"Yes - drive the RGB pins"},{"v":"stop","l":"No - skip the RGB maps"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.go","value":"go"}
+{"t":"driving","pins":[40,41,39,42],"level":1,"how":"drive","ma":5,"checked":true,"why":"checking each control pin follows a drive, before the LCD peripheral takes them and clocks them too fast to sample","msg":"driving 40,41,39,42 high with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"rgb_scan","id":"esp32_4827s043","pclk":42,"de":40,"hsync":39,"vsync":41,"driven":4,"pulled":16,"size":"480x272","pclk_hz":9000000,"msg":"four pins driven, 16 colour lines pulled and none driven. A panel scans on these four or on none, so one answer settles all four"}
+{"t":"roles","bus":"rgb","de":40,"vsync":41,"hsync":39,"pclk":42,"backlight":-1,"data":[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]}
+{"t":"rgb_timing","pclk_hz":9000000,"h_res":480,"v_res":272,"hpw":4,"hbp":43,"hfp":8,"vpw":4,"vbp":12,"vfp":8,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":true,"fb_bytes":261120}
+{"t":"panel","board":"esp32_4827s043","controller":"none - an rgb panel has no controller","bus":"rgb-control","size":"480x272","up":true,"note":"the four control pins only. Sixteen data_gpio_nums are -1, which the rgb driver skips rather than routes, so the peripheral clocks and syncs exactly as it would in a full trial and no colour line reaches a pad"}
+{"t":"driving","up":[45,48,47,21,14,5,6,7],"down":[15,16,4,8,3,46,9,1],"how":"pull","ohms":45000,"ua":73,"driven":[],"ma":0,"period_ms":900,"why":"colour lines, so a scanning panel changes and a dead one cannot","msg":"pulling 45,48,47,21,14,5,6,7 up and 15,16,4,8,3,46,9,1 down through the internal ~45k - about 73 uA a pin, no output driver anywhere - and swapping the two every 900 ms"}
+{"t":"ask","id":"rgb.scan","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.scan","q":"Four pins are being clocked as a panel's pixel clock and syncs. The colour lines are not driven - they are pulled, half up and half down, swapping about twice a second. On a panel that is scanning that is two colours alternating. What is the screen doing?","ui":"buttons","opts":[{"v":"colours","l":"Two different COLOURS, alternating"},{"v":"bright","l":"Alternating lighter and darker"},{"v":"noise","l":"A band scrolling through it, or noise"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.scan","value":"nothing"}
+{"t":"released","what":"colour-line pulls"}
+{"t":"rgb_drive","id":"esp32_4827s043","msg":"nothing changed with the colour lines pulled. That may mean these four pins are wrong - or it may mean a 45k pull is too weak to move this panel's inputs, which happens with a series resistor, a level shifter or a long flex in the way. Those two look identical from here, so before believing the first one: driving two of the colour lines instead, at the same 5 mA, and asking once more. This is asked once in a run, whatever the answer."}
+{"t":"driving","up":[45,48,47,21,14,5,6,7],"down":[15,16,4,8,3,46,9,1],"how":"pull","ohms":45000,"ua":73,"driven":[45,15],"ma":5,"period_ms":900,"why":"colour lines, so a scanning panel changes and a dead one cannot","msg":"pulling 45,48,47,21,14,5,6,7 up and 15,16,4,8,3,46,9,1 down through the internal ~45k - about 73 uA a pin, no output driver anywhere - and swapping the two every 900 ms. GPIO(s) in 'driven' are the exception: those are pushed at 5 mA, because a pull did not move them"}
+{"t":"ask","id":"rgb.scan","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.scan","q":"Four pins are being clocked as a panel's pixel clock and syncs. The colour lines are not driven - they are pulled, half up and half down, swapping about twice a second. On a panel that is scanning that is two colours alternating. What is the screen doing?","ui":"buttons","opts":[{"v":"colours","l":"Two different COLOURS, alternating"},{"v":"bright","l":"Alternating lighter and darker"},{"v":"noise","l":"A band scrolling through it, or noise"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.scan","value":"nothing"}
+{"t":"released","what":"colour-line pulls"}
+{"t":"note","id":"esp32_4827s043","msg":"driving two colour lines changed nothing either, so a weak pull was never what was wrong here. Later control sets go back to pulling, which costs the board less, and a 'nothing' from them is taken at face value."}
+{"t":"driving","pins":[40,41,39,0],"level":1,"how":"drive","ma":5,"checked":true,"why":"checking each control pin follows a drive, before the LCD peripheral takes them and clocks them too fast to sample","msg":"driving 40,41,39,0 high with about 5 mA - the weakest drive this silicon has - and reading each pad back to check it went there"}
+{"t":"rgb_scan","id":"esp32_4827s043","pclk":0,"de":40,"hsync":39,"vsync":41,"driven":4,"pulled":16,"size":"480x272","pclk_hz":9000000,"msg":"four pins driven, 16 colour lines pulled and none driven. A panel scans on these four or on none, so one answer settles all four"}
+{"t":"roles","bus":"rgb","de":40,"vsync":41,"hsync":39,"pclk":0,"backlight":-1,"data":[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]}
+{"t":"rgb_timing","pclk_hz":9000000,"h_res":480,"v_res":272,"hpw":4,"hbp":43,"hfp":8,"vpw":4,"vbp":12,"vfp":8,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":true,"fb_bytes":261120}
+{"t":"panel","board":"esp32_4827s043","controller":"none - an rgb panel has no controller","bus":"rgb-control","size":"480x272","up":true,"note":"the four control pins only. Sixteen data_gpio_nums are -1, which the rgb driver skips rather than routes, so the peripheral clocks and syncs exactly as it would in a full trial and no colour line reaches a pad"}
+{"t":"driving","up":[45,48,47,21,14,5,6,7],"down":[15,16,4,8,3,46,9,1],"how":"pull","ohms":45000,"ua":73,"driven":[],"ma":0,"period_ms":900,"why":"colour lines, so a scanning panel changes and a dead one cannot","msg":"pulling 45,48,47,21,14,5,6,7 up and 15,16,4,8,3,46,9,1 down through the internal ~45k - about 73 uA a pin, no output driver anywhere - and swapping the two every 900 ms"}
+{"t":"ask","id":"rgb.scan","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.scan","q":"Four pins are being clocked as a panel's pixel clock and syncs. The colour lines are not driven - they are pulled, half up and half down, swapping about twice a second. On a panel that is scanning that is two colours alternating. What is the screen doing?","ui":"buttons","opts":[{"v":"colours","l":"Two different COLOURS, alternating"},{"v":"bright","l":"Alternating lighter and darker"},{"v":"noise","l":"A band scrolling through it, or noise"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Show me again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.scan","value":"noise"}
+{"t":"released","what":"colour-line pulls"}
+{"t":"control","id":"esp32_4827s043","pclk":0,"de":40,"hsync":39,"vsync":41,"saw":"noise","questions":2,"msg":"this panel is scanning, so all four of these are right at once - a pixel clock or a DE on the wrong pin shows nothing at all. What is left is which sixteen pins carry the colour and in what order"}
+{"t":"rgb_pclk","id":"esp32_4827s043","msg":"the four-pin scan test found this panel scanning with the clock moved, so the map's own clock pin is the one thing wrong with it. Driving the full map with the clock on GPIO 0 - the corpus's next most common pixel clock that this map does not already use","pclk":0,"was":42,"proved":true}
+{"t":"roles","bus":"rgb","de":40,"vsync":41,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":9000000,"h_res":480,"v_res":272,"hpw":4,"hbp":43,"hfp":8,"vpw":4,"vbp":12,"vfp":8,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":true,"fb_bytes":261120}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"480x272","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"band"}
+{"t":"rgb_fix","id":"esp32_4827s043","saw":"band","attempt":1,"did":"the map's declared 480x272 is what a harvested project built for, not what the glass is - retried as 800x480, the corpus's next most common rgb panel","pclk_hz":14000000,"size":"800x480"}
+{"t":"roles","bus":"rgb","de":40,"vsync":41,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":14000000,"h_res":800,"v_res":480,"hpw":4,"hbp":8,"hfp":8,"vpw":4,"vbp":8,"vfp":8,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":true,"fb_bytes":768000}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"800x480","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"band"}
+{"t":"rgb_fix","id":"esp32_4827s043","saw":"band","attempt":2,"did":"the map's declared 480x272 is what a harvested project built for, not what the glass is - retried as 480x480, the corpus's next most common rgb panel","pclk_hz":12000000,"size":"480x480"}
+{"t":"roles","bus":"rgb","de":40,"vsync":41,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":12000000,"h_res":480,"v_res":480,"hpw":8,"hbp":10,"hfp":20,"vpw":2,"vbp":12,"vfp":10,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":false,"fb_bytes":460800}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"480x480","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"band"}
+{"t":"rgb_fix","id":"esp32_4827s043","saw":"band","attempt":3,"did":"DE and VSYNC exchanged - both carry a real signal either way round, so this is the fault that scans and still shows no picture","de":41,"vsync":40}
+{"t":"roles","bus":"rgb","de":41,"vsync":40,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":12000000,"h_res":480,"v_res":480,"hpw":8,"hbp":10,"hfp":20,"vpw":2,"vbp":12,"vfp":10,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":false,"fb_bytes":460800}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"480x480","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"shifted"}
+{"t":"rgb_fix","id":"esp32_4827s043","saw":"shifted","attempt":1,"did":"back porches lengthened","pclk_hz":12000000,"size":"480x480"}
+{"t":"roles","bus":"rgb","de":41,"vsync":40,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":12000000,"h_res":480,"v_res":480,"hpw":8,"hbp":50,"hfp":20,"vpw":2,"vbp":24,"vfp":10,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":false,"fb_bytes":460800}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"480x480","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"shifted"}
+{"t":"rgb_fix","id":"esp32_4827s043","saw":"shifted","attempt":2,"did":"back porches lengthened again, and the front ones with them","pclk_hz":12000000,"size":"480x480"}
+{"t":"roles","bus":"rgb","de":41,"vsync":40,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":12000000,"h_res":480,"v_res":480,"hpw":8,"hbp":98,"hfp":60,"vpw":2,"vbp":24,"vfp":10,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":false,"fb_bytes":460800}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"480x480","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"shifted"}
+{"t":"rgb_fix","id":"esp32_4827s043","saw":"shifted","attempt":3,"did":"blanking cut to the minimum instead","pclk_hz":12000000,"size":"480x480"}
+{"t":"roles","bus":"rgb","de":41,"vsync":40,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"rgb_timing","pclk_hz":12000000,"h_res":480,"v_res":480,"hpw":8,"hbp":4,"hfp":4,"vpw":2,"vbp":4,"vfp":4,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":false,"fb_bytes":460800}
+{"t":"panel","board":"esp32_4827s043","controller":"unknown","bus":"rgb-16","size":"480x480","up":true,"note":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"rgb.saw","q":"Vertical colour stripes have been clocked out to the panel. Anything on the glass counts, even if it moves, is crooked or is the wrong colour - which of these is it?","ui":"buttons","opts":[{"v":"stripes","l":"Clean colour stripes, steady"},{"v":"colours","l":"Stripes, but the wrong colours"},{"v":"rolling","l":"A picture that rolls or scrolls"},{"v":"shifted","l":"A picture, shifted or wrapped"},{"v":"torn","l":"A picture, torn or slanted"},{"v":"flicker","l":"A picture, flickering or stretched"},{"v":"blank","l":"Lit, but blank - no picture"},{"v":"band","l":"Lit or white, with a band scrolling through it"},{"v":"nothing","l":"Nothing - the screen is as it was"},{"v":"again","l":"Draw it again"},{"v":"stop","l":"Stop trying"}],"timeout_ms":120000}
+{"t":"answer","id":"rgb.saw","value":"shifted"}
+{"t":"note","id":"esp32_4827s043","saw":"shifted","msg":"pixels are reaching the panel and the timing corrections this build knows have run out. The pin map is right - a wrong pixel clock or DE pin shows nothing at all - and what is left is a timing number nobody has written down for this panel"}
+{"t":"verdict","found":"esp32_4827s043","controller":"unknown","exact":false,"note":"pixels are landing where they were addressed, so the pin map is the board - a wrong pixel clock or DE shows nothing at all. What is left is colour order or a timing number, neither of which is a wiring fault"}
+{"t":"boardfile","id":"esp32_4827s043","controller":"unknown","bus":"rgb","also_known_as":"","de":41,"vsync":40,"hsync":39,"pclk":0,"backlight":2,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}
+{"t":"note","id":"esp32_4827s043","msg":"and the pin map above is not the one that was ranked: this run corrected it while driving it. The corpus says pclk 42, DE 40, vsync 41, 480x272; what drew is pclk 0, DE 41, vsync 40, 480x480. The corrected one is the board","corpus_pclk":42,"pclk":0}
+{"t":"note","msg":"the timing above is this build's, not this board's - it was seeded from the resolution and corrected from what you described. Only 2 of the 42 rgb boards in the reference set say anything about timing at all, so it is worth writing down beside this pin map"}
+{"t":"stage","n":5,"of":7,"name":"colour","doing":"pixels are landing, so every remaining fault is on a short list - testing them rather than reporting one","stack_free":5728}
+{"t":"ask","id":"refine.red","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"refine.red","q":"The panel was filled with pure RED. What colour is it actually showing?","ui":"buttons","opts":[{"v":"red","l":"Red"},{"v":"blue","l":"Bright blue"},{"v":"cyan","l":"Cyan or pale blue-green"},{"v":"navy","l":"Dark blue or purple"},{"v":"white","l":"White, or a blank bright glow"},{"v":"black","l":"Black - the screen is lit but shows nothing"},{"v":"again","l":"Fill it again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"refine.red","value":"again"}
+{"t":"ask","id":"refine.red","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"refine.red","q":"The panel was filled with pure RED. What colour is it actually showing?","ui":"buttons","opts":[{"v":"red","l":"Red"},{"v":"blue","l":"Bright blue"},{"v":"cyan","l":"Cyan or pale blue-green"},{"v":"navy","l":"Dark blue or purple"},{"v":"white","l":"White, or a blank bright glow"},{"v":"black","l":"Black - the screen is lit but shows nothing"},{"v":"again","l":"Fill it again"},{"v":"stop","l":"Stop"}],"timeout_ms":120000}
+{"t":"answer","id":"refine.red","value":"black"}
+{"t":"note","msg":"black is not a colour fault - it is the data bus or the backlight, which is a question for the stage before this one"}
+{"t":"stage","n":6,"of":7,"name":"orientation","doing":"which way up - correcting it here rather than reporting it","stack_free":5728}
+{"t":"ask","id":"panel.corner","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"panel.corner","q":"A white square was drawn in the TOP-LEFT corner. Which corner is it actually in?","ui":"buttons","opts":[{"v":"tl","l":"Top-left"},{"v":"tr","l":"Top-right"},{"v":"bl","l":"Bottom-left"},{"v":"br","l":"Bottom-right"},{"v":"none","l":"I cannot see it"}],"timeout_ms":120000}
+{"t":"answer","id":"panel.corner","value":"tl"}
+{"t":"verdict","orientation":"correct","mirror_x":false,"mirror_y":false}
+{"t":"stage","n":7,"of":7,"name":"touch","doing":"deriving the tap transform instead of asking for it","stack_free":5728}
+{"t":"note","msg":"no touch controller on this board's bus - skipping"}
+{"t":"done","ok":true,"note":"bring-up complete - the full configuration follows"}
+{"t":"config","id":"esp32_4827s043","controller":"unknown","bus":"rgb","width":480,"height":480}
+{"t":"config","pins":{"de":41,"vsync":40,"hsync":39,"pclk":0,"backlight":2,"data_width":16,"data":[45,48,47,21,14,5,6,7,15,16,4,8,3,46,9,1]}}
+{"t":"config","rgb":{"pclk_hz":12000000,"hpw":8,"hbp":4,"hfp":4,"vpw":2,"vbp":4,"vfp":4,"hsync_idle_low":false,"vsync_idle_low":false,"de_idle_high":false,"pclk_neg":false}}
+{"t":"config","panel":{"swap_xy":false,"mirror_x":false,"mirror_y":false,"bgr":false,"swap_bytes":false,"bl_low":false,"invert":false}}
+{"t":"config","touch":{"sda":19,"scl":20,"controller":"GT911"}}
+{"t":"note","msg":"the config lines above are the whole result of this run - pin map, panel settings and touch. Every value in them was established on this board, not read from a list."}
+{"t":"handoff","stored":true,"ns":"panelcfg","note":"saved to NVS. Flashing an application does not erase it, so the next firmware on this board comes up already knowing the panel - nothing needs retyping."}

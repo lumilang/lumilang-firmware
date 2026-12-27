@@ -1,0 +1,38 @@
+# Nothing of the private register reaches this one: its register, its markers and every commit a change adds, for the wording and
+# the links a public repository can look for with no secret; tools/private_checks.sh compares them with the private register itself.
+# The trace and the id check run in build.yml's validate job, through the shared tools this repository pins.
+name: register
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+permissions: {contents: read, pull-requests: read}
+concurrency:
+  group: register-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  register:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 5
+        with: {fetch-depth: 0, filter: blob:none}
+      - name: The pinned shared register, which holds the tools
+        timeout-minutes: 3
+        run: git submodule update --init --force lumilang-interfaces
+      - name: PyYAML, which every register tool reads with
+        timeout-minutes: 5
+        run: python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet --disable-pip-version-check --user pyyaml
+      - name: Nothing private is in the register, a marker, or a commit this change adds
+        timeout-minutes: 3
+        env: {BASE: "${{ github.event.pull_request.base.sha || github.event.before }}"}
+        run: |
+          span=
+          if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            span="--history $BASE..HEAD"
+            # One fetch for every file version the range touches: the clone holds none, and git show would ask for them one by one.
+            git log -m --raw --no-abbrev --no-renames --format= "$BASE..HEAD" | awk '$1 != ":160000" && $2 != "160000" { print $3; print $4 }' |
+              grep -v '^0*$' | sort -u | git -c fetch.negotiationAlgorithm=noop fetch -q origin --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin
+          fi
+          python3 lumilang-interfaces/tools/leakcheck.py check --root . $span

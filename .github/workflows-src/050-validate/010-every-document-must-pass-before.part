@@ -1,0 +1,149 @@
+      # fetch-depth: 0, for one step: `reqidcheck` measures what this branch
+      # ADDS against its merge base with main, and the default shallow
+      # checkout carries neither main nor the merge base. Without them the
+      # check exits 2 rather than guessing, which is right and is also a red
+      # job - so fetch the history instead. @req REG-3
+      # blob:none: commits and trees only, a blob when read. A cold full clone took up to 201 s of the 4 minutes (#2949).
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
+      - uses: ./.github/actions/stop-on-red
+        timeout-minutes: 3
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+      # One requirements file for both python jobs, and no `cache: pip` for
+      # the reason the logic job states at length: this runner's disk survives
+      # the job, so pip's own cache is already warm.
+      - uses: actions/setup-python@v5
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet -r .github/ci-requirements.txt
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+      # The @LumiLang/* packages (package.json): lumilangcheck, and lumilang-format,
+      # which generate.py lays its document out through (WEB-14). Node is on this pool's image.
+      # npm is not on the lumilang runners' image: a pinned Node brings it.
+      - uses: actions/setup-node@v4
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+        with:
+          node-version: '22'
+      - name: Node dependencies
+        timeout-minutes: 10
+        run: tools/npm_ci.sh
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+      # @req CI-3 - every committed document, not a hand-picked directory (#267).
+      # Excluded: tools/lumilang-lsp/fixtures/ is wrong on purpose; research/ keeps drafts as they were rendered.
+      - name: Every document must pass before it can ship
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/Every document must pass before it can ship' --check || exit 0
+          node_modules/.bin/lumilangcheck lumilang/home.lumi.json \
+            --manifest lumilang/manifest.example.json \
+            --state lumilang/state.example.json
+          # @req CI-12 - the representative documents and those this change touches; all of them when the schema, lib or manifest moved.
+          # One lumilangcheck process for all of them (check_docs.py), not one each.
+          python3 lumilang/examples/check_docs.py --changed "$CI_BASE_SHA"
+      # generate.py --check only shells out to lumilangcheck (installed
+      # above), never render_harness, so this needs no toolchain either.
+      # @req UI-27 lumilang/CLAUDE.md's own "Verifying" list names this file;
+      # it was undocumented dead coverage until wired in here.
+      # @req FMT-5 - a library: its schema, its scope, every exported component's example through lumilangcheck.
+      - name: lumilang/examples/ stays regenerable and passes lumilangcheck, lumilang/lib/ passes libcheck
+        timeout-minutes: 20
+        id: libraries
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/lumilang/examples/ stays regenerable and passes lumilangcheck, lumilang/lib/ passes libcheck' --check || exit 0
+          python3 lumilang/examples/check_examples.py --changed "$CI_BASE_SHA"
+          python3 lumilang/examples/test_example_scope.py   # which examples a planted diff takes (CI-12)
+          # Outside the checkout: treecheck refuses an unclassified top-level directory (REG-2).
+          out="$RUNNER_TEMP/lib-out"
+          mkdir -p "$out"
+          # A pull request's library goes above every published version, held to its major's last (FMT-5).
+          for name in ha std; do
+            dir=lumilang/lib/$name prev="$RUNNER_TEMP/$name-prev.lib.json"
+            node_modules/.bin/lumilanglib build "$dir" --out "$out"
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              lib=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import mkstore; print(mkstore.SLUG)")/lib/$name
+              # The served firmware site, read in-cluster where FIRMWARE_SITE_READ is set: no cache stands between it and the publish.
+              site=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import site_publish; print(site_publish.read_root())")
+              python3 tools/mklib.py check "$out/$name"-*.lib.json "$site" "$lib" "$prev"
+            fi
+            node_modules/.bin/lumilanglib check "$dir" --lib lumilang/lib $([ -f "$prev" ] && echo --against "$prev")
+          done
+          python3 lumilang/test_ha_lib.py
+          # @req WEB-95 - what a panel's Examples app lists, built where node is; the pages job publishes it.
+          [ "$GITHUB_EVENT_NAME" = pull_request ] || python3 tools/examples_site.py build "$RUNNER_TEMP/examples-out" --commit "$GITHUB_SHA"
+          echo built=true >> "${GITHUB_OUTPUT:-/dev/null}"   # off CI (localgate) there is no output file, and no upload either
+      # @req FMT-20 - the corpus an AI learns LumiLang from: lumilangcheck warnings are errors, copied subtrees refused, a ratchet.
+      - name: The documents an AI learns LumiLang from hold their best-practice ratchet
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/The documents an AI learns LumiLang from hold their best-practice ratchet' --check || exit 0
+          python3 tools/practice_ratchet.py check --changed "$CI_BASE_SHA"
+      # @req CI-25 - hashes, no render: a document change that left its committed PNGs behind; renderer drift is not gated.
+      - name: Every committed example PNG was drawn from this tree's documents
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "validate/Every committed example PNG was drawn from this tree's documents" --check || exit 0
+          python3 lumilang/examples/renderlock.py check
+      # @req CI-12 - a pull request that moves a shared generator helper regenerates the representative set; this takes all.
+      - name: Every lumilang/examples/ example stays regenerable (the scheduled run)
+        timeout-minutes: 12
+        if: needs.changes.outputs.g_doc != 'false' && github.event_name == 'schedule' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/Every lumilang/examples/ example stays regenerable (the scheduled run)' --check || exit 0
+          python3 lumilang/examples/check_examples.py --all
+      # The ported helpers return what _house.py, _meter.py, _room.py and components.py do, call by call; delete with the last of them.
+      - name: lumilang-scenes' shared helpers match the Python modules they replace
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "validate/lumilang-scenes' shared helpers match the Python modules they replace" --check || exit 0
+          node lumilang/examples/test_scenes_parity.mjs
+      # The pages job's, and it runs on main alone. Only the part that built the libraries holds them, and the
+      # name is taken once per run: the output says which part that is (the other parts skip the upload).
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 12
+        if: needs.changes.outputs.g_doc != 'false' && github.event_name != 'pull_request' && steps.libraries.outputs.built == 'true' && !cancelled()
+        with:
+          name: libraries
+          path: ${{ runner.temp }}/lib-out/*.lib.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 12
+        if: needs.changes.outputs.g_doc != 'false' && github.event_name != 'pull_request' && steps.libraries.outputs.built == 'true' && !cancelled()
+        with:
+          name: examples
+          path: ${{ runner.temp }}/examples-out
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      # @req WEB-14
+      - name: lumilang/examples/ is formatted
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/lumilang/examples/ is formatted' --check || exit 0
+          node_modules/.bin/lumilang-format --check lumilang/examples/*/*.lumi.json
+      # lumilang_hit_math.h writes the golden file; uihit.py and hitshape.js must reproduce it, and it must be fresh. @req UI-103
+      - name: The hit-shape copies answer as the panel's C does
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "validate/The hit-shape copies answer as the panel's C does" --check || exit 0
+          python3 lumilang/test_hit_golden.py

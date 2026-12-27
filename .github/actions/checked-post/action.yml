@@ -1,0 +1,43 @@
+name: Run a check and list its findings in the pull request's one comment
+description: >
+  Run a `check` command, capture its own exit code, and - on pull_request events only - put the findings it prints
+  (`path:line:column: message` lines) into the pull request's one findings comment (tools/findingscomment.py): edited in
+  place, one visible line per failing check, the list in an HTML comment, deleted when no check has a finding. The calling
+  job declares its own `permissions:` widening (`pull-requests: write`); a composite action cannot grant it.
+
+  Never decides the calling job's own pass/fail from the post: `continue-on-error` is deliberate, so a token that cannot
+  write PR comments (a fork PR, a workflow-permission ceiling) fails only that step, not the job - the final step here
+  re-raises `command`'s own captured exit code, which is what actually gates the job.
+
+inputs:
+  name:
+    description: the check's name (a tools/<name>.py), and the output file's basename
+    required: true
+  command:
+    description: "shell command to run; it prints its findings as `path:line:column: message`"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # `set +e` / PIPESTATUS: a plain `run:` step aborts the instant a piped command exits non-zero, before the next line
+    # could read it; this job's pass/fail is decided once, at the end, after the findings have been posted.
+    - id: run
+      shell: bash
+      run: |
+        set +e
+        ${{ inputs.command }} | tee "${{ inputs.name }}.out"
+        code=${PIPESTATUS[0]}
+        set -e
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+    # A push to main carries no PR to comment on, and a fork PR never gets a write-scoped token.
+    - name: List the findings in the pull request's one comment
+      if: github.event_name == 'pull_request'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 tools/findingscomment.py post "${{ inputs.name }}" "${{ inputs.name }}.out" --pr "${{ github.event.pull_request.number }}" --head "${{ github.event.pull_request.head.sha }}"
+    - name: The command's own exit code gates this job, not the post
+      shell: bash
+      run: exit ${{ steps.run.outputs.exit_code }}

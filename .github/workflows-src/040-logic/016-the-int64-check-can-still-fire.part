@@ -1,0 +1,8 @@
+          # The libgcc helper rules the panel and LumiLang object jobs hold each image to (FMT-30), the int64 step's among them,
+          # proven able to fire before a push; the images themselves are built in CI only. @req FMT-30
+          - name: The math helper check can still fire
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The math helper check can still fire' --check || exit 0
+              python3 tools/mathhelpers.py selftest

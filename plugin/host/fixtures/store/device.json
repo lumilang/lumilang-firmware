@@ -1,0 +1,7 @@
+{
+  "sets": [
+    { "id": "home", "title": "Home screen", "state": "published" },
+    { "id": "onlycalc", "title": "Calculator only", "state": "published" },
+    { "id": "wip", "title": "Work in progress", "state": "draft" }
+  ]
+}

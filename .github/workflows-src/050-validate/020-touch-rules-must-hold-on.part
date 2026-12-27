@@ -1,0 +1,108 @@
+      # @req CI-12 - side by side (#2949): each member reads the tree and writes only its own temp files;
+      # 28 of them ran 116 s one by one and 64 s together in a tinylab, the tree clean after.
+      - parallel:
+          # Every rule in TOUCH.md that is worth checking is about pixels that
+          # only exist after layout, which is why these read a tree dump rather
+          # than a document and why they can run here, in this job, with no
+          # toolchain and no board. @req UI-2
+          - name: Touch rules must hold on a laid-out screen
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/Touch rules must hold on a laid-out screen' --check || exit 0
+              cd lumilang
+              python3 test_uicheck.py
+          # The schema, the renderer's reads and the manifest describe one property
+          # set, and the only thing that keeps them from drifting apart is a test
+          # that reads all three. @req UI-7
+          - name: The schema and the renderer agree
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_schema != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The schema and the renderer agree' --check || exit 0
+              cd lumilang
+              python3 test_lumilang.py
+          # A step of its own so the pre-push gate can tell its reads apart from test_lumilang.py's (PLAB-27).
+          - name: lumilangcheck's rules hold, and every shipped document passes them
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_schema != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "validate/lumilangcheck's rules hold, and every shipped document passes them" --check || exit 0
+              node lumilang/test_lumilangcheck.mjs
+          # The tables lumilang/engine/generated holds from lumilang-tools' schema; os-e2e skips a pin-only bump (#1619). @req FMT-2
+          - name: The generated word and id tables match the schema
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_schema != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The generated word and id tables match the schema' --check || exit 0
+              python3 tools/lumilanggen.py --check
+          # Two implementations of one derivation - lumilang/theme.py on a host and
+          # lumilang/engine/theme/ on the panel - held to byte-for-byte agreement across
+          # every direction, mode, display class and seed. Two implementations are
+          # the point rather than the cost: shared numbers, shared test, no shared
+          # code, so a mistake has to be made twice identically to pass. It needs a
+          # C compiler, which is why it sits here and not only in a lab; a suite
+          # that runs in one place is a suite that stops running. @req UI-11
+          - name: The panel and the host derive the same colours
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_theme != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The panel and the host derive the same colours' --check || exit 0
+              cd lumilang
+              python3 theme.py check
+              python3 test_theme.py
+              python3 test_displaysim.py
+          # The panel provides exactly the theme tokens its contract publishes. @req FMT-9
+          - name: The panel keeps its theme contract
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_theme != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The panel keeps its theme contract' --check || exit 0
+              python3 lumilang/theme_contract.py check
+          # lumilang-tools' lumilang-theme carries theme.json, and its fixture is theme.py's answers. @req UI-46
+          - name: The JavaScript derivation's numbers and answers are this tree's
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_theme != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "validate/The JavaScript derivation's numbers and answers are this tree's" --check || exit 0
+              python3 lumilang/theme_js.py check
+          # glyphcheck runs in os-e2e, not here: it reads LVGL's cmap and fails closed without it. @req UI-14
+          - name: The plugin boundary is where the design says it is
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The plugin boundary is where the design says it is' --check || exit 0
+              python3 plugin/test/test_boundaries.py
+          # A set larger than its target's app slot is refused before it is built, on every
+          # target, measured or not (PLG-4, issue #3418).
+          - name: A set too big for its slot is refused before it is built, even unmeasured
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/A set too big for its slot is refused before it is built, even unmeasured' --check || exit 0
+              python3 plugin/test/test_plugc_budget.py
+          - name: A lab build carries the tree dump and no other does
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/A lab build carries the tree dump and no other does' --check || exit 0
+              python3 plugin/test/test_plugc_tree_dump.py
+          # LVGL is the renderer's dependency, not the panel's; both printed counts may only fall. @req UI-20
+          - name: LVGL is the renderer's dependency, not the panel's
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "validate/LVGL is the renderer's dependency, not the panel's" --check || exit 0
+              python3 panel/test/test_render_boundary.py
+          # A third boundary, same shape as the two above: no LVGL, no
+          # toolchain, reads sources. This one is about *who* calls into LVGL,
+          # not whether the renderer should - every task/callback in panel/main/
+          # and every plugin verb handler must defer to the LVGL task rather
+          # than call lv_* itself, since LVGL is not thread-safe. Caught two real
+          # violations before it landed: #383 and #429. @req CI-11
+          - name: Only the LVGL task calls into LVGL
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/Only the LVGL task calls into LVGL' --check || exit 0
+              python3 panel/test/test_lvgl_boundary.py

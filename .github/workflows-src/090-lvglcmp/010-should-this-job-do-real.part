@@ -1,0 +1,110 @@
+      # @req CI-9 - see the probe job's identical gate step.
+      - name: Should this job do real work (CI-9)
+        timeout-minutes: 10
+        id: gate
+        shell: bash
+        run: |
+          run=${{ needs.changes.outputs.run_lvglcmp != 'false' }}
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" != true ]; then
+            echo "::notice::CI-9: this PR touches nothing this job reads, so the ratchet is skipped - this job still reports success (issue #384)."
+          fi
+
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        with: {fetch-depth: 0, filter: blob:none}
+
+      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
+      - uses: ./.github/actions/stop-on-red
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true'
+      - name: Which versions this tier is built from
+        timeout-minutes: 10
+        id: pins
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          lvgl=$(sed -n 's/.*lvgl\/lvgl: *"[~^]*\([0-9.]*\)".*/\1/p' panel/main/idf_component.yml)
+          cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/plugins/samsung-proto/deps/cjson.json)   # cJSON is host-only (PLG-133)
+          for v in "$lvgl" "$cjson"; do
+            [ -n "$v" ] || { echo "a pinned version could not be read - see this step"; exit 1; }
+          done
+          echo "lvgl=v$lvgl"   >> "$GITHUB_OUTPUT"
+          echo "cjson=v$cjson" >> "$GITHUB_OUTPUT"
+          {
+            echo "LVGL_DIR=$HOME/.cache/df-host/lvgl"
+            echo "CJSON_DIR=$HOME/.cache/df-host/cjson"
+            echo "IDF_PATH=/nonexistent"
+          } >> "$GITHUB_ENV"
+          echo "lvgl v$lvgl, cJSON v$cjson"
+
+      # @req CI-12 - the os-e2e job's checkout (its .pin names both versions) or this job's own, at one path,
+      # so both jobs compile the same host LVGL into the one parked tree.
+      - name: LVGL and cJSON, on this runner's disk
+        timeout-minutes: 10
+        id: hostcache
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          C=$HOME/.cache/df-host
+          lv='${{ steps.pins.outputs.lvgl }}' cj='${{ steps.pins.outputs.cjson }}'
+          if [ -d "$C/lvgl/src" ] && { grep -qe "-$lv-.*-$cj-" "$C/.pin" 2>/dev/null || grep -qxF "$lv $cj" "$C/.lvglcmp" 2>/dev/null; }; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "already on this runner: LVGL $lv, cJSON $cj"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            echo "not on this runner: LVGL $lv, cJSON $cj - fetching it"
+            rm -rf "$C"
+          fi
+
+      - name: Fetch, if this runner did not already have it
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && steps.hostcache.outputs.hit != 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          # No -e above: a clone failure here is infrastructure (no egress to
+          # GitHub, a DNS hiccup, a rate limit), not a fact about the commit
+          # under test, and it must not be reported the same way a regressed
+          # figure is. `=== OVERALL errored ===` is ci/lib/check.sh's own
+          # marker for exactly that distinction (see its header and
+          # ci/lib/entry.sh's) - it greps the whole pod log for this literal
+          # line and posts `error`, not `failure`, wherever it finds it,
+          # which is what #255 asked every check to do and what this job
+          # cannot get from a plain nonzero exit.
+          C=$HOME/.cache/df-host
+          mkdir -p "$C"
+          ok=1
+          git clone -q --depth 1 --branch ${{ steps.pins.outputs.lvgl }} \
+            https://github.com/lvgl/lvgl.git "$C/lvgl" || ok=0
+          if [ "$ok" = 1 ]; then
+            rm -rf "$C"/lvgl/.git "$C"/lvgl/tests "$C"/lvgl/demos \
+                   "$C"/lvgl/docs "$C"/lvgl/examples "$C"/lvgl/scripts \
+                   "$C"/lvgl/env_support "$C"/lvgl/zephyr "$C"/lvgl/xmls
+            git clone -q --depth 1 --branch ${{ steps.pins.outputs.cjson }} \
+              https://github.com/DaveGamble/cJSON.git "$C/cjson" || ok=0
+          fi
+          if [ "$ok" != 1 ]; then
+            echo "could not fetch the pinned LVGL/cJSON checkout - no egress?"
+            echo "=== OVERALL errored ==="
+            rm -rf "$C"
+            exit 1
+          fi
+          rm -rf "$C/cjson/.git"
+          du -sm "$C"/*
+          printf '%s %s\n' '${{ steps.pins.outputs.lvgl }}' '${{ steps.pins.outputs.cjson }}' > "$C/.lvglcmp"
+
+      # The ratchet itself. build.py links real LVGL (refusing panel/test/
+      # lvmock at compile and link time either way) and suite.py check holds
+      # every scenario's digest and byte figures against the committed
+      # baseline (panel/test/lvglcmp/baseline.json) - the same command CAP-3's
+      # own `accepts` names, with --no-ir for the reason above. A regressed
+      # figure, a changed digest where none was expected, or a figure that
+      # stopped being measured all exit 1 here, which ci/lib/check.sh posts
+      # as `failure` - a real claim about this commit, not about the runner.
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'

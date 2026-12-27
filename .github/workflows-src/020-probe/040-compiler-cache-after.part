@@ -1,0 +1,36 @@
+      # @req DEV-14 - the probe links no broker client; this proves it before the upload.
+      - name: No broker, credential, dev host or push receiver in the probe
+        id: nobroker
+        timeout-minutes: 25
+        if: steps.gate.outputs.run == 'true'
+        uses: ./.github/actions/no-broker
+        with: {args: "check probe/build"}
+      # Hits, misses and the hit rate for this run and no other - which on a
+      # cache three concurrent jobs write to can no longer be had by zeroing
+      # a counter and reading it back. --show-log-stats reads the log ccache
+      # appended to once per compilation this process started, so nobody
+      # else's build is in these numbers. A run that shows misses where it
+      # should show hits is the signal that something moved underneath the
+      # cache - a toolchain, a flag, a base directory - and it is worth more
+      # than the wall clock, because the build still passed.
+      - name: Compiler cache, after
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        shell: bash
+        run: |
+          ccache --show-log-stats -v || ccache -s || true
+          du -sh "$CCACHE_DIR" 2>/dev/null || true
+
+      # @req CI-9 - a PR ships an image only when its own sources changed.
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
+        if: >
+          steps.gate.outputs.run == 'true' && steps.nobroker.outcome == 'success' &&
+          (github.event_name != 'pull_request' || needs.changes.outputs.upload_probe == 'true')
+        with:
+          name: probe-${{ matrix.target }}
+          path: probe/build/probe-${{ matrix.target }}*.bin   # the P4's rev 3 probe too (HW-208)
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+

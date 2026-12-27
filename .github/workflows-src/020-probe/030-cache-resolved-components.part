@@ -1,0 +1,84 @@
+      # The seven panel and touch drivers are fetched from the registry on
+      # every run otherwise. This was keyed on dependencies.lock, which the
+      # build writes and .gitignore excludes: it is not in a fresh checkout,
+      # so hashFiles() returned "" and the key degraded to the constant
+      # "components-" - an entry written once and never invalidated again, no
+      # matter what the dependency set did afterwards. That is not only a
+      # cache that cannot be refreshed, it is one that can be wrong: ESP-IDF
+      # builds every directory under managed_components/, so a driver dropped
+      # from the manifest would keep being compiled and linked out of a cache
+      # nothing could turn over.
+      #
+      # idf_component.yml is the file that is tracked, is what the solver
+      # reads, and changes exactly when the wanted set changes. The glob is
+      # deliberate: a local component of the probe carries its own
+      # manifest and its dependencies join the same solve. No restore-keys
+      # here, on purpose - a prefix hit would restore the previous tree under
+      # a changed manifest, which is the stale-driver case again, and the
+      # miss it avoids costs one registry resolve and about 96 MB.
+      #
+      # idf6.1 in the key is the IDF release the image above carries. Bump it
+      # there and here together: the solver resolves against the IDF version
+      # it runs on.
+      - name: Cache resolved components
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: probe/managed_components
+          key: components-probe-idf6.1-${{ hashFiles('probe/**/idf_component.yml') }}
+
+      # No compiler-cache step: the cache is a directory on this node. The image check at the top of this job and
+      # CCACHE_COMPILERCHECK (gcc's own -v) hold the toolchain; ccache's namespace the vendor code.
+
+      # PLAB-3's third row is invisible without this. The lab spent every
+      # compose sitting on it while its cache reported a 56% lifetime hit
+      # rate, because a lifetime counter measures the rebuilds of one thing
+      # and says nothing about the build in front of you. What is printed
+      # here is the shared cache's lifetime state - its size, its ceiling and
+      # how often it has had to evict - which is the thing worth watching now
+      # that four runner pods write to it. This run's own hits and misses come
+      # out of the stats log after the build; `ccache -z` is deliberately not
+      # called any more, because on a shared directory it would zero the
+      # counters of whatever else is compiling at that moment.
+      - name: Compiler cache, before
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          command -v ccache >/dev/null \
+            || echo "WARNING: no ccache on PATH - IDF_CCACHE_ENABLE is decoration"
+          ccache --version | head -1 || true
+          ccache -p 2>/dev/null \
+            | grep -E 'cache_dir|base_dir|hash_dir|max_size|sloppi|compiler|stats_log' || true
+          du -sh "$CCACHE_DIR" 2>/dev/null \
+            || echo "no $CCACHE_DIR yet: this build starts cold"
+          ccache -s || true
+
+      - name: Build and merge
+        timeout-minutes: 16
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -e
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh"
+          python3 tools/probe_version.py selftest > /dev/null   # ESP-IDF's Python has PyYAML; @req CI-59: the image's version, from its inputs
+          cd probe
+          idf.py -DIDF_TARGET=${{ matrix.target }} build
+          cd build
+          # One image starting at offset 0, so the flasher needs no offsets.
+          # flash_args says --flash-size detect (a bench flash asks the
+          # chip); the published image keeps the 2 MB floor, given last.
+          esptool.py --chip ${{ matrix.target }} merge_bin \
+            -o "probe-${{ matrix.target }}.bin" @flash_args --flash-size 2MB
+          ls -l "probe-${{ matrix.target }}.bin"
+          if [ "${{ matrix.target }}" = esp32p4 ]; then   # @req HW-208 - and the rev 3 silicon's probe, which the rev 1 one is not
+            cd ..
+            idf.py -B build-rev3 -DSDKCONFIG=build-rev3/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.esp32p4-rev3" -DIDF_TARGET=esp32p4 build
+            grep -qxF CONFIG_ESP32P4_REV_MIN_FULL=300 build-rev3/sdkconfig || { echo "::error::the rev 3 probe is not built for rev 3"; exit 1; }
+            cd build-rev3
+            esptool.py --chip esp32p4 merge_bin -o ../build/probe-esp32p4-rev3.bin @flash_args --flash-size 2MB
+            ls -l ../build/probe-esp32p4-rev3.bin
+          fi
+

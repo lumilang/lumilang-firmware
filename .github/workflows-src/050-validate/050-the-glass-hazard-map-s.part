@@ -1,0 +1,64 @@
+      # A hazard marker is a distinct tag from `@req`, read by its own
+      # scanner (reusing reqtrace.py's SCAN_DIRS/scannable/load_register
+      # rather than re-deriving them) - checked here rather than folded
+      # into `reqtrace check` for the reason REG-6's own note gives: this
+      # tool's correctness stays independent of reqtrace.py's. Only the
+      # marker's own well-formedness (id resolves, `prior:` is `#`-numbers,
+      # every begin has an end) runs in CI; `touched` against a PR's base is
+      # a signal for a reviewer to run by hand this round, not a gate.
+      # @req REG-6
+      - name: The glass-hazard map's markers are well-formed
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "validate/The glass-hazard map's markers are well-formed" --check || exit 0
+          python3 tools/hazardcheck.py check
+      - name: That check is shown able to fail
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/That check is shown able to fail' --check || exit 0
+          python3 tools/hazardcheck.py selftest
+
+      # @req CI-9
+      #
+      # The bucketing the `changes` job's own diff step depends on, proved
+      # here rather than only where it is used: it needs no ESP-IDF, no
+      # node and no PR to run against - it builds its own throwaway git
+      # repository - so it belongs in the job with no toolchain, the same
+      # argument every other selftest in this job already makes for itself.
+      # Every named bucket, the "unrecognised path forces everything"
+      # default and the "bad ref" fails-closed path are all exercised; a
+      # tool that gates four jobs and is wrong about it is worse than one
+      # that runs them all, so this is shown able to fail before a pass
+      # from it is trusted (MEASURING.md's rule).
+      - name: Which areas a diff touches is bucketed the way CI-9 claims
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/Which areas a diff touches is bucketed the way CI-9 claims' --check || exit 0
+          python3 tools/ci_changes.py selftest
+
+      # A job that reads a path its table row does not list would be skipped on a change that breaks it.
+      - name: Every gated job's reads are in ci_changes.py's table
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "validate/Every gated job's reads are in ci_changes.py's table" --check || exit 0
+          python3 tools/ci_changes.py check
+
+      # A bump is checked out at its pin and on the default branch of the repository that owns it; that repository's own CI runs its suites.
+      - name: A submodule pointer names a commit on its repository's default branch
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_sub != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "validate/A submodule pointer names a commit on its repository's default branch" --check || exit 0
+          python3 tools/subpin.py check
+          python3 tools/pinstale.py selftest > /dev/null && python3 tools/pinstale.py check lumilang-tools
+      - name: That check is shown able to fail
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_sub != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/That check is shown able to fail' --check || exit 0
+          python3 tools/subpin.py selftest
+

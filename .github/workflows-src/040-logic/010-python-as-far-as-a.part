@@ -1,0 +1,221 @@
+      # Full history without file contents (blob:none, as validate): a full clone took 205-211 s on a fresh pod.
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+        with: {fetch-depth: 0, filter: blob:none}
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+      #@ci-verdict look-up
+      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
+      - uses: ./.github/actions/stop-on-red
+        timeout-minutes: 3
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+      # pyyaml and jsonschema, from a file rather than from a command line,
+      # for two reasons and only one of them is the cache. A version range in
+      # a file is a version range anyone can read and change; `pip install
+      # jsonschema` was whatever the index served that morning, which for a
+      # checker every document in the tree must pass is a dependency that can
+      # change the answer without a commit. The cache is the smaller half:
+      # these are wheels, the install is seconds, and what setup-python keys
+      # on was the hash of that file.
+      #
+      # `cache: pip` is GONE, and its absence is the point rather than an
+      # oversight. It fetched a copy of pip's wheel cache back from GitHub's
+      # cache service at the start of every run - which is worth doing on a
+      # GitHub-hosted runner, whose disk does not survive the job, and is a
+      # round trip to fetch what is already on the disk here. #89 made exactly
+      # this argument for the ESP-IDF jobs' ccache and moved them off
+      # `actions/cache` for it; a self-hosted pod's `$HOME/.cache/pip` is the
+      # same warm directory. Two wheels and a few seconds either way - the
+      # reason to write it down is that the cache semantics INVERT when a job
+      # moves here, and the next person moving a job should read that once.
+      - uses: actions/setup-python@v5
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet -r .github/ci-requirements.txt
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+      # @req CI-42 - not committed; every compile below reads them (tools/firmware_headers.py).
+      - name: The derived firmware headers are written
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+        run: python3 tools/firmware_headers.py write
+      # @req CI-3 - the orchestrator pod runs Debian's Python 3.11.2 and the tools run there; ruff
+      # parses 3.12 grammar (PEP 701 f-strings) whatever its target-version (#519). Parse only, never import.
+      - uses: actions/setup-python@v5
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+        id: py311
+        with:
+          python-version: '3.11'
+          update-environment: false
+      # Serial: it reads the step output above, which no `parallel:` member reads yet.
+      - name: Every tracked .py parses on Python 3.11
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+        env:
+          PY311: ${{ steps.py311.outputs.python-path }}
+        run: |
+          python3 tools/ci_shard.py --step 'logic/Every tracked .py parses on Python 3.11' --check || exit 0
+          files=$(git ls-files -- '*.py')
+          [ -n "$files" ] || { echo "::error::git ls-files found no .py"; exit 1; }
+          # LD_LIBRARY_PATH names 3.12's lib (the step above set it); this interpreter needs its own.
+          LD_LIBRARY_PATH="${PY311%/bin/*}/lib" "$PY311" -c 'import ast, sys
+          bad = 0
+          for f in sys.argv[1:]:
+              try:
+                  ast.parse(open(f, "rb").read(), f)
+              except SyntaxError as e:
+                  bad = print(f"::error file={f},line={e.lineno}::{e.msg} on Python 3.11") or 1
+          print(sys.version.split()[0], len(sys.argv) - 1, "files parsed")
+          sys.exit(bad)' $files
+      # @req CI-12 - the host tests' own cache beside the OS job's, so neither evicts the other; a mutant's object is keyed by its bytes.
+      - name: The host tests compile through ccache when the runner has the volume (CI-12)
+        timeout-minutes: 3
+        if: needs.changes.outputs.g_host != 'false' && !cancelled()
+        shell: bash
+        run: bash tools/ci_host_ccache.sh logic-host 1G
+      # @req CI-12 - the lint and register checks read the tree and write only scratch files and their own caches, so they run
+      # side by side; any one failing still stops its part before the host tests.
+      - parallel:
+          # Before the host tests, because it reads every python file in well under a second
+          # and a syntax error or an undefined name found here saves the rest of this
+          # job discovering it one interpreter at a time. Selection and the
+          # reasoning behind it are in ruff.toml, which is where an argument
+          # about a rule belongs; this step only runs it. Held at zero, not
+          # baselined - see ruff.toml on why there is no suppression file.
+          - name: Python, as far as a reader can check it
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Python, as far as a reader can check it' --check || exit 0
+              # A pod can keep a ruff that pip counts as installed and the kernel will not run (exit 126, 2026-11-19): reinstall the pin.
+              ruff --version >/dev/null 2>&1 || { ls -l "$(dirname "$(command -v python3)")/ruff" || true; pip install --quiet --force-reinstall --no-deps "$(grep '^ruff==' .github/ci-requirements.txt)"; }
+              ruff check
+          # @req CI-23 - seconds: job timeouts, unbounded steps, undeclared checks, dated-hold expiry.
+          - name: Job time, scope, declared value and dated-hold expiry (cibudget)
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Job time, scope, declared value and dated-hold expiry (cibudget)' --check || exit 0
+              python3 tools/cibudget.py selftest && python3 tools/cibudget.py check --root .
+          # Four seconds over every C, Python, JavaScript and Java function in
+          # the tree - `.c`, `.h`, `.inc`, `.py`, `.js`, `.java`. This
+          # does not ask for anything to be simple; it refuses to let what is
+          # already complicated get worse, and refuses a NEW function over CCN
+          # 15 or 100 lines without somebody saying why in the diff. The
+          # baseline is today's tree and the numbers may only go down - the
+          # shape EXPECTED_MIGRATE and the lvglcmp baseline already use.
+          - name: Complexity, held where it is
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Complexity, held where it is' --check || exit 0
+              python3 tools/complexcheck.py check
+          # A renderer function that loops says what it costs (`@cost`), and the loop nesting the scan
+          # sees, through calls, is no deeper than it says. Tests first, so a pass means it can fire. @req CI-26
+          - name: A renderer function that loops states its cost
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/A renderer function that loops states its cost' --check || exit 0
+              python3 tools/test_loopscan.py && python3 tools/loopscan.py check
+          # A renderer part calls its own layer and lower ones; the upward calls are held to a baseline that only
+          # shrinks (lumilang/engine/CLAUDE.md, Layers). Tests first, so a pass means it can fail. @req CI-31
+          - name: Renderer parts call down the layers
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Renderer parts call down the layers' --check || exit 0
+              python3 tools/test_partgraph.py && python3 tools/partgraph.py check
+          # One paragraph of why, per root CLAUDE.md - length only, never
+          # whether the block carries an @req (tools/reqtrace.py already owns
+          # that, separately). Same ratchet shape as the complexity check just
+          # above: today's long comments are the baseline, a new one over 100
+          # words is not. @req CI-13
+          - name: Comments, held to one paragraph
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Comments, held to one paragraph' --check || exit 0
+              python3 tools/commentcheck.py check
+          # A panel's broker name is its ident id: no topic with a literal name, none built from the login. @req DEV-40
+          - name: A panel's broker name is its ident id
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "logic/A panel's broker name is its ident id" --check || exit 0
+              python3 tools/test_mqtt_id_check.py
+          # No firmware call site writes flash outside an app or data partition, so OTA never reaches the bootloader or table. @req OTA-4
+          - name: Nothing the firmware writes reaches the bootloader or partition table
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Nothing the firmware writes reaches the bootloader or partition table' --check || exit 0
+              python3 tools/test_ota_writes.py
+          # No esp_event handler reaches an image verify: the system event task's stack is a few KB. @req OTA-22
+          - name: No event handler verifies an image
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/No event handler verifies an image' --check || exit 0
+              python3 tools/test_event_handlers.py
+          # A face or the icon set that holds a picture twice, or whose pool no longer reads back, fails here. @req UI-177
+          - name: Generated fonts store each glyph picture once
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Generated fonts store each glyph picture once' --check || exit 0
+              python3 tools/test_pixelpool.py
+              python3 tools/test_fontshare.py
+              python3 tools/fontshare.py --check
+          # The add-on is written as the add-on, never by its README-title codename; the selftest first.
+          - name: No add-on codename is written
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/No add-on codename is written' --check || exit 0
+              python3 tools/codenamecheck.py selftest && python3 tools/codenamecheck.py check
+          # The chip a firmware names comes from its own target, and spells what the page and the catalogue spell; the selftest first. @req HW-275
+          - name: A firmware names its chip from its target
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/A firmware names its chip from its target' --check || exit 0
+              python3 tools/chipname.py selftest && python3 tools/chipname.py check
+          # A capture of a real device is committed redacted or not at all; the selftest first. @req PLAB-9
+          - name: No unredacted device capture is committed
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/No unredacted device capture is committed' --check || exit 0
+              python3 tools/capturecheck.py selftest && python3 tools/capturecheck.py check
+          # Every path is public or private by tools/publish-manifest.yml, and the public tree assembled from it holds nothing private;
+          # the scan reports until publishcheck.ENFORCING is set. The selftest first. @req REG-15
+          - name: The public tree holds nothing private
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The public tree holds nothing private' --check || exit 0
+              python3 tools/publishcheck.py selftest
+              python3 tools/publishcheck.py classify
+              tree=$(mktemp -d)
+              python3 tools/publishcheck.py assemble "$tree/public"
+              set -o pipefail; PATH="$(bash tools/gitleaks.sh):$PATH" python3 tools/publishcheck.py scan "$tree/public" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          # The panel and its plugins read JSON with json_stream; a cJSON include or dependency fails. The selftest first. @req PLG-133
+          - name: The panel reads JSON with json_stream, never cJSON
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The panel reads JSON with json_stream, never cJSON' --check || exit 0
+              python3 tools/json_parser_check.py selftest && python3 tools/json_parser_check.py check
+          # A read of LVGL's resolution outside the files that mean the glass fails: on a 2x panel it is twice the document. The selftest first. @req APP-3
+          - name: The panel lays out in document pixels, never the glass resolution
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The panel lays out in document pixels, never the glass resolution' --check || exit 0
+              python3 tools/densitycheck.py selftest && python3 tools/densitycheck.py check

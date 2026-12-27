@@ -1,0 +1,9 @@
+          # A field the page reads off a board line that no firmware prints waits for a value no board sends: the page
+          # gated its whole panel-identity path on `msg.mac`, which SEC-24 forbids any firmware to print, and the
+          # stand-in made one up. The selftests first, so a pass means both checks can still fire. @req WEB-34
+          - name: Every field the page reads off a board line has an emitter
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Every field the page reads off a board line has an emitter' --check || exit 0
+              python3 tools/journeys.py selftest && python3 tools/journeys.py fields

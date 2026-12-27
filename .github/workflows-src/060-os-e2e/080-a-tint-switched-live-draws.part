@@ -1,0 +1,122 @@
+          # @req UI-60 - an icon's tint switched live draws what a literal tint draws.
+          - name: A tint switched live draws what it draws from the start
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A tint switched live draws what it draws from the start' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A tint switched live draws what it draws from the start' --traced --check || exit 0
+              python3 plugin/host/render/test_tint_live.py
+
+          # And the product. Eleven steps over two composed images: a store
+          # followed, an update installed on the channel that tap named, a restart
+          # into it, an app opened, used and closed, and back from the home screen
+          # leaving the panel where it was. About ten seconds, because the panel's
+          # minute of waiting is virtual. @req SEC-32 - and the Wi-Fi screens a person opens stay over the app,
+          # and the icon store the boot sets draws a compiled icon (@req UI-71),
+          # and leaving the network picker opens the home screen. @req UI-213
+          - name: The whole product, once, as a person would use it
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The whole product, once, as a person would use it' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The whole product, once, as a person would use it' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 \
+                "first-run :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/first-run.yml --out artifacts/os-e2e" \
+                "system-screens-hold :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/system-screens-hold.yml --out artifacts/os-system-screens-hold" \
+                "icon-store-boot :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/icon-store-boot.yml --out artifacts/os-icon-store-boot" \
+                "setup-pair :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/setup-pair.yml --out artifacts/os-setup-pair" \
+                "setup-no-wifi :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/setup-no-wifi.yml --out artifacts/os-setup-no-wifi"
+
+          # And the hold: the same loop on a hand-built image, which follows the
+          # channel, fetches the manifest and installs nothing. @req OTA-5
+          - name: A hand-built image is not replaced by the store
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A hand-built image is not replaced by the store' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A hand-built image is not replaced by the store' --traced --check || exit 0
+              python3 plugin/host/harness.py os \
+                --scenario plugin/host/scenarios/hand-build-holds.yml \
+                --out artifacts/os-hold
+
+          # And probation: an installed image whose origin answers is kept, and one whose origin never
+          # answers is rolled back at ten minutes on mains, though it has an address. @req OTA-4
+          - name: An update is kept only once its origin answers
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/An update is kept only once its origin answers' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An update is kept only once its origin answers' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 \
+                "update-reached-confirms :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/update-reached-confirms.yml --out artifacts/os-update-reached-confirms" \
+                "update-unreachable-rolls-back :: python3 plugin/host/harness.py os --scenario plugin/host/scenarios/update-unreachable-rolls-back.yml --out artifacts/os-update-unreachable-rolls-back"
+
+          # And the pool's floor. The same OS, driven into the busiest state it
+          # can hold at once - the densest app replacing itself, the settings sheet
+          # pulled down over it. The 55,832-byte peak and the 66/64 KB bounds behind
+          # the 96 KB pool were measured when a closed sheet stayed resident; it is
+          # deleted on close now, and they were not re-measured. It fails if the
+          # pool is cut, or if a document grows past what the pool can redraw.
+          # Five seconds after the two above it. @req CAP-1
+          - name: The pool holds the busiest state this panel has
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The pool holds the busiest state this panel has' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The pool holds the busiest state this panel has' --traced --check || exit 0
+              python3 plugin/host/harness.py os \
+                --scenario plugin/host/scenarios/pool-worst-case.yml \
+                --out artifacts/os-pool
+
+          # And the claims LumiLang answers on the records build: a slider in the left strip keeps a stroke from the
+          # glass's edge, a sideways scroller on a paged screen scrolls, the right strip still swipes. @req UI-98
+          - name: A claimed edge slider and a paged scroller keep their strokes
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule'
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A claimed edge slider and a paged scroller keep their strokes' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A claimed edge slider and a paged scroller keep their strokes' --traced --check || exit 0
+              python3 plugin/host/harness.py os --records \
+                --scenario plugin/host/scenarios/strip-claims.yml \
+                --out artifacts/os-strip-claims
+
+          # @req UI-10
+          # @req CI-3
+          # Shape comes from --shape, not the size: 240x240 is round or square by board (HW-11).
+          - name: The panel's own screens, graded at every geometry we design for
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/The panel's own screens, graded at every geometry we design for" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/The panel's own screens, graded at every geometry we design for" --traced --check || exit 0
+              set -euo pipefail
+              mkdir -p artifacts/os-screens
+              renders=()
+              for panel in 320x240:rect 480x320:rect 800x480:rect 480x480:rect \
+                           240x240:round 466x466:round; do
+                size=${panel%%:*}; shape=${panel##*:}
+                for screen in wifi; do
+                  out=artifacts/os-screens/$screen-$shape
+                  renders+=("$screen $shape $size :: python3 plugin/host/harness.py os --screen $screen --size $size --shape $shape --png $out --dump $out > $out-$size.log")
+                done
+              done
+              rc=0
+              python3 tools/ci_par.py -j 1 "${renders[@]}" || rc=1
+              python3 lumilang/uicheck.py artifacts/os-screens/*.json || rc=1
+              exit $rc
+
+          # @req UI-64 @req UI-65 - host-harness renders: they read nothing of the wasm path, so they run beside the host tests.
+          - name: Each room on five boards in its four states
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Each room on five boards in its four states' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Each room on five boards in its four states' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/examples/room_scene/test_room.py' \
+                'python3 lumilang/examples/room_glass/test_room.py' \
+                'python3 lumilang/examples/room_iso/test_room.py' \
+                'python3 lumilang/examples/room_pixel/test_room_pixel.py' \
+                'python3 lumilang/examples/garden/test_garden.py' \
+                'python3 lumilang/examples/living_room/test_boards.py'
+

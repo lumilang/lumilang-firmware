@@ -1,0 +1,9 @@
+          # Our own C probes no header with __has_include: the shared ccache runs in direct mode, which returns an object
+          # compiled before a probed header appeared (tools/has_include_check.py's header). The selftest first, so a pass
+          # means it can still fire. @req CI-56
+          - name: Our code probes no header with __has_include
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Our code probes no header with __has_include' --check || exit 0
+              python3 tools/has_include_check.py selftest && python3 tools/has_include_check.py check

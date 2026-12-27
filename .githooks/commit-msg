@@ -1,0 +1,17 @@
+#!/bin/sh
+# Commit message: one short expression, no Claude attribution line.
+git_dir=$(git rev-parse --git-dir)
+# A cherry-pick keeps the message of a commit that already landed.
+[ -f "$git_dir/CHERRY_PICK_HEAD" ] && exit 0
+msg=$(sed -e '/^# ------------------------ >8/,$d' -e '/^#/d' "$1" | sed -e 's/[[:space:]]*$//' -e '/^$/d')
+if printf '%s\n' "$msg" | grep -qiE '^(Co-Authored-By|Claude-Session):'; then
+    echo "commit-msg: remove the Co-Authored-By or Claude-Session line" >&2
+    exit 1
+fi
+[ -f "$git_dir/MERGE_HEAD" ] || [ -f "$git_dir/REVERT_HEAD" ] && exit 0
+lines=$(printf '%s\n' "$msg" | wc -l)
+first=$(printf '%s\n' "$msg" | head -n 1)
+if [ "$lines" -gt 1 ] || [ "${#first}" -gt 72 ]; then
+    echo "commit-msg: write one short expression: one line, at most 72 characters" >&2
+    exit 1
+fi

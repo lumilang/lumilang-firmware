@@ -1,0 +1,13 @@
+          # @req CAP-11 - the host render at 24 and 32 bits draws what the 16-bit one does, so RGB888 and LumiLang's kernels are not lost while no image is 24-bit; a golden document's edit runs it; the scheduled run draws every tracked document.
+          - name: A 24-bit and a 32-bit frame draw what the 16-bit frame draws
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A 24-bit and a 32-bit frame draw what the 16-bit frame draws' --check || exit 0
+              golden_paths=$(python3 lumilang/test_full_colour.py paths)
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A 24-bit and a 32-bit frame draw what the 16-bit frame draws' $golden_paths \
+                lumilang/render_harness/ lumilang/test_full_colour.py lumilang/full_colour_golden.json lumilang/engine/lumilang_paint lumilang/engine/lumilang_poly_raster.inc \
+                lumilang/engine/lumilang_cache.inc lumilang/engine/lumilang_shadow lumilang/engine/lumilang_scene3d.inc lumilang/engine/lumilang_shapes.inc lumilang/engine/lumilang_image_bin.inc \
+                plugin/host/harness.py plugin/host/lvconf.py plugin/host/lv_target_config.h plugin/host/patches/ panel/main/patches/ panel/main/Kconfig.projbuild \
+                'panel/sdkconfig' panel/test/lvglcmp/chip/sdkconfig.raw0 \
+                -- bash -ec 'set=band,probe; [ "$GITHUB_EVENT_NAME" != schedule ] || set=all; python3 lumilang/render_harness/build.py; python3 lumilang/render_harness/build.py --depth 24; python3 lumilang/render_harness/build.py --depth 32; python3 tools/ci_par.py -j 1 "python3 lumilang/test_full_colour.py selftest" "python3 lumilang/test_full_colour.py --set $set"'

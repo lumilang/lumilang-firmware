@@ -1,0 +1,60 @@
+{
+ "lumilang": 1,
+ "id": "s3",
+ "classes": {
+  "wall0": {
+   "fill-color": "#404040"
+  }
+ },
+ "root": {
+  "type": "box",
+  "id": "r",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "shapes",
+    "width": "fill",
+    "height": "fill",
+    "camera": {
+     "angle": 20,
+     "pitch": 90,
+     "scale": [
+      2000000000,
+      2000000000
+     ],
+     "at": [
+      2000000,
+      2000000
+     ],
+     "light": [
+      -0.3,
+      0.55,
+      0.78
+     ],
+     "levels": [
+      0.3,
+      0.6
+     ],
+     "shadow": 0.5
+    },
+    "children": [
+     {
+      "type": "cuboid",
+      "class": "wall",
+      "position": [
+       0,
+       0,
+       0
+      ],
+      "size": [
+       4,
+       4,
+       4
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

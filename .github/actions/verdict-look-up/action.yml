@@ -1,0 +1,31 @@
+# @req CI-61 - on a pull request, the passes this job's steps kept on earlier heads (tools/ci_verdict.py); elsewhere nothing.
+name: Earlier passes of this pull request
+description: writes the context tools/ci_when.py reads to reuse a pass, and restores this pull request's last kept passes
+inputs:
+  job: {description: the build.yml job id, required: true}
+  matrix: {description: the calling leg's toJSON(matrix), required: true}
+  check-run: {description: the calling job's check run id, for the job's link, required: false, default: ""}
+  steps: {description: the reusable steps and producers, one JSON line each (ci_generate.py writes it), required: true}
+outputs:
+  prefix:
+    description: the cache key prefix of this pull request, job and leg; empty off a pull request
+    value: ${{ steps.context.outputs.prefix }}
+runs:
+  using: composite
+  steps:
+    - id: context
+      shell: bash
+      env:
+        CI_VERDICT_JOB: ${{ inputs.job }}
+        CI_VERDICT_MATRIX: ${{ inputs.matrix }}
+        CI_VERDICT_CHECK_RUN: ${{ inputs.check-run }}
+        CI_VERDICT_STEPS: ${{ inputs.steps }}
+      run: python3 tools/ci_verdict.py prepare --job "$CI_VERDICT_JOB"
+    # A failed look-up restores nothing, so every step runs.
+    - if: steps.context.outputs.prefix != ''
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/ci-verdict/kept
+        key: ${{ steps.context.outputs.prefix }}none
+        restore-keys: ${{ steps.context.outputs.prefix }}

@@ -1,0 +1,81 @@
+# @req CI-32
+name: lumilang-fuzz-measure
+
+# One measured campaign per entry, each from the seeds alone with a fixed budget (lumilang/fuzz/measure.py): speed,
+# how far inputs get into the renderer, and lumilang/engine's coverage. By hand, to compare two ways of fuzzing a
+# target (TARGET against TARGET-bytes, libFuzzer's mutator alone); research/lumilang-fuzz-ast-2026-10/BASELINE.md
+# is the first comparison. Never on a schedule: the nightly's corpus and budget are lumilang-fuzz.yml's.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Space-separated measure.py names"
+        required: false
+        default: "doc doc-bytes state state-bytes image scene3d expr"
+      seconds:
+        description: "Per-campaign wall-clock budget, in seconds"
+        required: false
+        default: "1200"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.plan.outputs.runs }}
+    steps:
+      - id: plan
+        env:
+          RUNS: ${{ inputs.runs || 'doc doc-bytes state state-bytes image scene3d expr' }}
+        run: echo "runs=$(python3 -c 'import json, os; print(json.dumps(os.environ["RUNS"].split()))')" >> "$GITHUB_OUTPUT"
+
+  measure:
+    name: measure ${{ matrix.run }}
+    needs: plan
+    # One campaign at a time, alone on its runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        run: ${{ fromJSON(needs.plan.outputs.runs) }}
+    env:
+      FUZZ_LUMILANG_BUILD: /home/runner/.cache/lumilang-fuzz-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lumilang-fuzz-setup
+      - name: Measure ${{ matrix.run }}
+        env:
+          RUN: ${{ matrix.run }}
+          SECS: ${{ inputs.seconds || 1200 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/measured"
+          HOST_JOBS=2 python3 lumilang/fuzz/measure.py "$RUN" --seconds "$SECS" --out "$RUNNER_TEMP/measured/$RUN.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumilang-fuzz-measure-${{ matrix.run }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/measured
+          retention-days: 1
+          overwrite: true
+
+  table:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lumilang-fuzz-measure-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/measured
+          merge-multiple: true
+      - run: python3 lumilang/fuzz/measure.py --table "$RUNNER_TEMP"/measured/*.json | tee -a "$GITHUB_STEP_SUMMARY"

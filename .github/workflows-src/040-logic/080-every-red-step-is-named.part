@@ -1,0 +1,7 @@
+      #@ci-verdict keep
+      # @req CI-49 - runs only after a red step: one line per red step of this part, read from GitHub's list of its steps.
+      - name: Every red step of this part is named at its end
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && failure()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: python3 tools/ci_stop.py red

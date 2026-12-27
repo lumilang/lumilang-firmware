@@ -1,0 +1,10 @@
+# @req CI-49 - the last step of the panel and lvglcmp jobs, under `failure()`: one ::error:: line per red step of this job
+# (tools/ci_stop.py red), exit 1. The PR gets no comment; `python3 tools/ciwatch.py <pr>` reads the failures.
+name: red steps
+description: Name each red step of this job
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: {GH_TOKEN: "${{ github.token }}"}
+      run: python3 tools/ci_stop.py red

@@ -1,0 +1,43 @@
+# @req REG-14
+name: dependency freshness
+
+# Each pinned dependency against its latest release, into one issue (label dependencies-behind) that every run
+# rewrites. Never on a pull request: an upstream release must not turn a PR red. A lab and firmware disagreement turns
+# this run red; build.yml's validate job checks the same offline.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 8
+      # lumilang-engine holds the host build's LVGL pin, one of the spellings compared.
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        with: {only: lumilang-engine}
+      - name: List what is behind and keep its issue
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/dependency_freshness.py issue
+  # @req CI-57 - a list that was not made is an issue, not a red run nobody opens.
+  report:
+    name: red run report
+    needs: list
+    if: always() && github.event_name == 'schedule' && needs.list.result != 'success'
+    permissions: {contents: read, issues: write}
+    uses: ./.github/workflows/red-run-report.yml
+    with: {needs: '${{ toJSON(needs) }}'}

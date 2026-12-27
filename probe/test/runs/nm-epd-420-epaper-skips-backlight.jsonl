@@ -1,0 +1,31 @@
+{"_expect": "clean", "_constructed": true, "_note": "CONSTRUCTED, NOT RECORDED - said plainly because every other fixture here is a real session and this one is not: no e-paper board has been brought up under this build yet. Its stage-3 match line is verbatim from a maintainer's third NM-EPD-420 session on build 780159b, 2026-09-18; every other line is a string this build really emits, at the point it emits it - an earlier draft of this fixture invented two lines no code produces, which is what /code-review caught. Replace it with the real transcript the moment one is recorded. It runs PAST the trial loop on purpose: the whole point is that reaching the end with every trial dark does NOT send the run back to the backlight, which is where the first version of this change still dead-ended. It deliberately does not identify the board - that is HW-23 and it is not done."}
+{"t":"stage","n":1,"of":7,"name":"silicon","doing":"what the chip says about itself"}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":16.0,"psram_kb":8192,"psram_mode":"oct","flash_src":"physical","free_heap_kb":340}
+{"t":"stage","n":3,"of":7,"name":"identity","doing":"what the board files and the touch bus say"}
+{"t":"match","source":"pin inventory","id":"nm-epd-420","panel":"400x300","controller":"SSD1683","bus":"spi","pins_known":true,"loaded":2,"of":6,"backlight":-2,"bl_tier":"never"}
+{"t":"stage","n":4,"of":7,"name":"discover","doing":"eliminate, then rank, then let the panel judge"}
+{"t":"ask","id":"board.marks","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"board.marks","value":"done"}
+{"t":"ask","id":"board.headers","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"board.headers","value":""}
+{"t":"ask","id":"board.touch","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"board.touch","value":"no"}
+{"t":"ask","id":"board.panel_class","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"board.panel_class","q":"What kind of display is attached? Nothing here can measure this, and it decides whether there is a backlight to look for at all","ui":"buttons","opts":[{"v":"lcd","l":"Backlit LCD - there is a lamp behind the glass"},{"v":"epaper","l":"E-paper / e-ink - no lamp, the image stays without power"},{"v":"unsure","l":"Not sure"}],"timeout_ms":60000}
+{"t":"answer","id":"board.panel_class","value":"epaper"}
+{"t":"panel_class","declared":"epaper","source":"operator","asked":"board.panel_class"}
+{"t":"note","msg":"40 candidate(s) are on a parallel bus no e-paper panel uses, so they cannot be what you described and are not worth an operator's time. Only that positive fact excludes here - every spi map is kept, including the ones that never recorded whether they have a BUSY line","class":"epaper"}
+{"t":"note","msg":"you said this is an e-paper panel, so there is no backlight to find and the search is skipped - no pin is driven looking for a lamp this glass does not have, and nothing below asks whether the screen is glowing"}
+{"t":"note","msg":"this run will still probably not identify an e-paper board. An EPD panel is write-only, holds its last image and takes seconds to redraw, and none of the bring-up below accounts for that yet - that is HW-23, and it is not done."}
+{"t":"stage","name":"shortlist","doing":"ranking 155 candidate pin maps by how well each agrees with the measurements"}
+{"t":"candidate","rank":1,"id":"nm-epd-420","controller":"SSD1683","bus":"spi","score":6}
+{"t":"ask","id":"discover.go","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.go","value":"go"}
+{"t":"panel","board":"nm-epd-420","up":true,"size":"400x300"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"panel","board":"gooddisplay_esp32_l","up":true}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"note","msg":"not going back to the backlight: you said this is an e-paper panel, so there is no lamp to find and a trial that showed nothing says nothing about one. Bringing an EPD panel up is a separate piece of work (HW-23) and this run does not do it."}
+{"t":"note","msg":"this wiring is not in the corpus"}

@@ -1,0 +1,57 @@
+  # @req CI-23 - the panel's QEMU kernel checks, beside its build; `panel app (esp32s3)` (required) fails unless this job passed.
+  panel-kernels:
+    # Two runners: the job is bound by its builds' CPU, so one runner took their sum. `panel app (esp32s3)` awaits both parts.
+    name: "panel kernels on QEMU: ${{ matrix.part }}"
+    strategy:
+      fail-fast: false
+      matrix: {part: [frames, costs]}
+    runs-on: ubuntu-24.04
+    container:
+      image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
+      volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
+    timeout-minutes: 50
+    needs: [changes]
+    # @req CI-9 - when the panel builds; on a pull
+    # request only when it touches a path a step's ci_when list names or edits this job (`run_panel_kernels`, tools/ci_changes.py
+    # kernel_reach); its first red required step on a pull request stops the other jobs, and theirs stops it (tools/ci_stop.py).
+    if: ${{ !cancelled() && needs.changes.outputs.run_panel_kernels != 'false' }}
+    permissions:
+      contents: read
+      actions: read
+    # Each `parallel:` member logs its own CPU (tools/cibudget.py CPU_SHELL), since its wall is mostly its siblings' load.
+    defaults:
+      run:
+        shell: 'bash --noprofile --norc -c "TIMEFORMAT=ci-cpu\ $(sha256sum $1 | cut -c1-12)\ %3U\ %3S; time bash -e $1" ci-cpu {0}'
+    env:
+      IDF_CCACHE_ENABLE: "1"
+      # @req CI-9 - a push's steps diff from the sha the page last published from, as a pull request's from its base.
+      CI_PUBLISHED: ${{ needs.changes.outputs.published }}
+    steps:
+      - name: Should this job do real work (CI-9)
+        timeout-minutes: 3
+        id: gate
+        shell: bash
+        run: echo "run=${{ needs.changes.outputs.run_panel_kernels != 'false' }}" >> "$GITHUB_OUTPUT"
+      # fetch-depth: 0: the steps' ci_when diffs need the base commit; blob:none fetches no old file contents.
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        with: {fetch-depth: 0, filter: blob:none}
+      # The images keep no parked tree, so the node's compiler cache (PLAB-3) is what makes them quick.
+      - name: ESP-IDF is the recorded one, and ccache is the node's
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          python3 tools/idfcheck.py check
+          bash tools/ci_ccache_env.sh
+      # setup_fields.json, which the derived firmware headers of the lumilangcompare and psramtrace images are written from (CI-42).
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
+      #@ci-verdict look-up
+      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
+      - uses: ./.github/actions/stop-on-red
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true' && !cancelled()

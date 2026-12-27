@@ -1,0 +1,18 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "box",
+    "id": "b",
+    "width": "20mm",
+    "height": "20mm",
+    "while": [{"state": "{on > 0}", "background-color": "accent", "duration": 0}]
+   }
+  ]
+ }
+}

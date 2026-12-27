@@ -1,0 +1,12 @@
+      # @req CI-59 - the scheduled run rebuilds the probe and holds it to the published image: one version, one set of bytes.
+      # The served firmware site, read with no token: no cache stands between it and the publish.
+      - name: The same inputs build the published probe's bytes
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -e
+          site=$(python3 -c "import sys; sys.path.insert(0, 'tools'); import site_publish; print(site_publish.site_root())")
+          curl -fsS --retry 3 -o "$RUNNER_TEMP/published.bin" "${site}install/firmware/probe-${{ matrix.target }}.bin"
+          python3 tools/probe_version.py compare "probe/build/probe-${{ matrix.target }}.bin" "$RUNNER_TEMP/published.bin"
+

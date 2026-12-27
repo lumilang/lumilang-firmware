@@ -1,0 +1,5 @@
+      # @req CI-49 - a panel leg's build, test or moved baseline: each red step of this job by name, once every step has run; the job is red already.
+      - name: Every red step of this job is named at its end
+        timeout-minutes: 10
+        if: failure()
+        uses: ./.github/actions/red-steps

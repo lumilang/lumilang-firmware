@@ -1,0 +1,122 @@
+# @req HW-1 @req HW-23
+# Seeed x TRMNL 7.5" (OG) DIY Kit: XIAO ePaper Display Board + XIAO ESP32-S3 Plus, 7.5" B/W e-paper.
+# Sources: "sch" Seeed's Monitor Kit v1.0 schematic (sha256 288a9b93), "xiao" Seeed wiki @1eadc658, "gd" GDEY075T7 spec and UC8179c C0.6,
+# "trmnl" usetrmnl/trmnl-firmware @07c41308 (facts only).
+# Glass 2026-10-16 (HW-23 glass:): owner's board, silkscreen V1.4 (last glyph ambiguous in the photo), line with pwr=43:1; whether pwr= was needed is unknown.
+# Owner's photo, same date: boxes EE01 and EN01 (which is marked is unread), pads 24 PIN / GND / 50 PIN; Seeed's wiki names neither.
+id: trmnl-og-75
+sku: TRMNL-7.5-OG-DIY
+name: TRMNL 7.5" (OG) DIY Kit
+vendor: Seeed Studio
+diagonal_inch: 7.5
+diagonal_inch_source: declared
+schematic: https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf
+
+panel:
+  width: 800
+  height: 480
+  interface: spi
+  # gd: GDEY075T7, UC8179, 24-pin FPC (sch J2 "FPC 24P"). trmnl drives EPD_75 as bb_epaper's EP75_800x480
+  # ("GDEY075T7 (older version)") by default and offers EP75_800x480_GEN2 ("GDEY075T7-D2") as a profile:
+  # two OTP revisions of one model. The FPC label on the panel says which; the partial waveform depends on it.
+  model: GDEY075T7
+  controller: UC8179
+  color_mode: bw                  # 1 bpp, LVGL I1 (gd: "1-bit B/W"; 4-grey is a register-LUT mode, not used)
+  refresh:                        # components/board_io/include/epd_uc8179.h
+    full: "OTP LUT, sensed temperature"            # first frame, every 11th; gd: 3.5 s at 25 C
+    partial: "OTP LUT, RE0h=02 RE5h=6E, PTL window" # changed rectangle only; gd: 0.34 s
+  unverified: false               # glass 2026-10-16: driver, pins and power enable showed a picture; the OTP revision is not read
+  readback: false                 # sch: no data-out line on the FPC (MISO D9 not connected)
+  shape: rect
+  shape_source: declared
+  tech: epaper
+  tech_source: declared
+  width_mm: 163.2                 # gd: active area 163.20 x 97.92 mm, pitch 0.204 mm (124.5 dpi)
+  height_mm: 97.92
+  pins:                           # sch net labels at the XIAO, xiao for GPIO; trmnl row agrees
+    sck: 7                        # D8, SPI0_CLK
+    mosi: 9                       # D10, SPI0_MOSI
+    miso: none
+    cs: 44                        # D7 (U0RXD), SPI0_CS
+    dc: 10                        # D16 on the Plus's back pads, EDP_DC; also the Plus's own ADC_BAT pin
+    rst: 38                       # D11 on the Plus's back pads, EDP_RES
+    busy: 4                       # D3, EDP_BUSY; gd: BUSY_N, low while the controller works
+    backlight: none
+
+mcu:
+  chip: ESP32-S3
+  module: XIAO ESP32-S3 Plus
+  flash_mb: 16                    # xiao: 16 MB on the Plus
+  image_class: esp32s3
+  psram_mb: 8                     # xiao: 8 MB (octal, in package)
+  unverified: false               # the probe read 16 MB flash, 8 MB octal PSRAM on the owner's board, 2026-10-16; the module name is the wiki's
+
+buses:
+  button_1: 2                     # D1, sch K2 BUTON1: 10k pull-up, low when pressed
+  button_2: 3                     # D2, sch K3 BUTON2
+  button_3: 5                     # D4, sch K4 BUTON3; trmnl's wake button (ext0, pull-up)
+  battery_adc: 1                  # D0, sch BAT_ADC: VBAT / 2 (R28/R29 10k/10k, 1 %)
+  battery_adc_en: 6               # D5, sch ADC_EN: TPS22916 (U17) feeds the divider while high; 100k pull-down
+  panel_power: 43                 # D6 (U0TXD), sch PWR_EN: TPS22916 (U16) switches VCC_3V3 to the panel and
+                                  # the SPI flash pads; 100k pull-down, so the panel is unpowered until driven
+
+# HW-42: the kit's three keys (sch K2, K3, K4) are previous, next and act, in net order. The order is the
+# schematic's, not the case's: nobody has held the board, so swapping two entries here is the whole fix.
+# The XIAO's BOOT key is not declared: whether it is reachable is not documented. display-fleet#1866 picked K4 (GPIO5) as
+# the step key without evidence; here it is `act`, which is also trmnl's wake key (ext0).
+keys:
+  - {pin: button_1, role: prev}
+  - {pin: button_2, role: next}
+  - {pin: button_3, role: act}
+
+battery:
+  adc: 1
+  divider: 2.0                    # sch R28/R29; trmnl multiplies by 2
+  enable: 6                       # high while reading; trmnl drives it high 10 ms before, low after
+  capacity_mah: 2000
+  connector: JST, PH 2-pin        # kit wiki; charger ETA6003 (sch U1), switch SW1
+
+# Driven at panel boot before the display starts (tools/boardgen.py -> panel/main/board_hold.h). trmnl never
+# drives GPIO43: it rides on UART0 TX idling high. The panel image has no UART0 console, so it is held here.
+hold:
+  panel_power: {gpio: 43, level: high}
+
+# The setup line the page sends carries it (`pwr=43:1`), as the owner's glass run did, so the line alone powers the display; the hold above
+# stays for boards stored without it until a run without either shows which is needed.
+power_enable:
+  - {gpio: 43, level: high}
+
+lumilang_classes: []
+status: pins-from-schematic       # sch, cross-checked against trmnl's device row
+
+console:
+  primary: usb_serial_jtag        # S3 native USB on the XIAO's USB-C port
+
+# A maintainer flashes over the XIAO's USB-C; no agent has flashed this board. If the port does not show, hold BOOT
+# while pressing RESET. The backup first: read_flash of all 16 MB keeps TRMNL's firmware, NVS (Wi-Fi, API key)
+# and partition table together, so restore is one write.
+flashing:
+  backup:
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 flash_id
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 read_flash 0 0x1000000 trmnl-og-75-original.bin
+  install:                        # the flashing page's TRMNL 7.5" (OG) DIY Kit entry, or by hand:
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 erase_flash
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 trmnl-og-75-LumiLang.bin
+  restore:
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 erase_flash
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 trmnl-og-75-original.bin
+
+# PWR-9, HW-173: what may wake the panel, per sleep mode. The three keys are RTC pads, so each wakes deep sleep (ext1, any low) as
+# power_sleep.c arms it today, with the internal pull-up (rtc_gpio_pullup_en) although sch K2-K4 add 10k external ones.
+wake:
+  sleep_modes:
+    display_off: {}
+    deep: {budget_ua: 100, note: "vendor board floor [V], unmeasured"}
+  sources:
+    - {id: prev, class: gpio, pin: button_1, level: low, pull: up, modes: [display_off, deep], action: consume_press}
+    - {id: next, class: gpio, pin: button_2, level: low, pull: up, modes: [display_off, deep], action: consume_press}
+    - {id: act, class: gpio, pin: button_3, level: low, pull: up, modes: [display_off, deep], action: consume_press}
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/bitbank2/bb_epaper/blob/74e05d89f481079bf210fcf5f248284061364c26/src/bb_ep.inl#L4216
+  panel.rotation: https://github.com/bitbank2/bb_epaper/blob/74e05d89f481079bf210fcf5f248284061364c26/src/bb_ep.inl#L4213

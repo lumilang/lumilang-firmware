@@ -1,0 +1,19 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "image",
+    "id": "im",
+    "src": "mdi:home",
+    "width": 4096,
+    "height": 4096,
+    "alt": "x"
+   }
+  ]
+ }
+}

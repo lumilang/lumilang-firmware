@@ -1,0 +1,13 @@
+  os-e2e-web:
+    # @req CI-12 - the OS job's browser-simulator shard: the wasm32 render, the simulator and what loads it, the docs editor.
+    name: "the OS, booted on a host: the browser simulator"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    needs: [changes]
+    if: ${{ !cancelled() }}
+    permissions: {contents: read, actions: read, issues: read}   # issues: CI-44 fails on a closed issue's known failure
+    # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
+    defaults:
+      run:
+        shell: 'bash --noprofile --norc -c "TIMEFORMAT=ci-cpu\ $(sha256sum $1 | cut -c1-12)\ %3U\ %3S; time bash -e $1" ci-cpu {0}'
+    steps:

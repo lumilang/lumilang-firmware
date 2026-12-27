@@ -1,0 +1,127 @@
+# Sourced by .githooks/pre-push; held by tools/test_graded_commit.py. @req PLAB-27
+
+# bounded SECONDS WHAT COMMAND...: COMMAND, stopped with everything it started after SECONDS. A stop is named (WHAT)
+# and returns 124, so a stage that hangs refuses the push saying where instead of waiting. A stage a signal kills
+# sooner (the out-of-memory killer's SIGKILL) is named as that, with its 128+signal status. No stage may wait for an
+# answer: timeout puts it in a background process group, where a read of the terminal freezes it until the limit,
+# so ssh runs in BatchMode (after the user's own ssh command) and git and credential helpers never prompt.
+bounded() {
+  local secs=$1 what=$2 rc=0 t0 took base batch=""
+  shift 2
+  base=${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}
+  [ -n "$base" ] || [ -n "${GIT_SSH:-}" ] || base=ssh
+  [ -z "$base" ] || batch="$base -o BatchMode=yes"
+  t0=$(date +%s)
+  timeout -k 5 "$secs" env GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never ${batch:+"GIT_SSH_COMMAND=$batch"} "$@" || rc=$?
+  took=$(($(date +%s) - t0))
+  [ "$rc" = 137 ] && [ "$took" -ge "$secs" ] && rc=124   # it ignored the stop and was killed at the limit
+  case $rc in
+    124) echo "pre-push: $what did not finish in ${secs}s - stopped; the push is refused, not graded on part of it" >&2
+         return 124 ;;
+    129|13[0-9]|1[4-9][0-9])
+         echo "pre-push: $what ended with status $rc, signal $((rc - 128))$([ "$rc" != 137 ] || echo ' (SIGKILL, which the out-of-memory killer sends)'), after ${took}s: not the ${secs}s limit; the push is refused" >&2 ;;
+  esac
+  return "$rc"
+}
+
+# lfs_upload ARGS...: git-lfs's own pre-push (core.hooksPath displaces its hook), given the ref list on stdin. The one
+# network stage after the gate, so it stops at LFS_UPLOAD_SECONDS and says so. What it uploaded stays uploaded.
+LFS_UPLOAD_SECONDS=${LFS_UPLOAD_SECONDS:-600}
+lfs_upload() {
+  local rc=0
+  bounded "$LFS_UPLOAD_SECONDS" "uploading LFS objects (git lfs pre-push)" git lfs pre-push "$@" || rc=$?
+  [ "$rc" != 124 ] || echo "  LFS uploads resume where they stopped: push again, or set LFS_UPLOAD_SECONDS higher for a slow link." >&2
+  return "$rc"
+}
+
+# graded_commit SHA prints "<commit> <base>": the commit CI would build for
+# SHA, and the origin main it was made against. The commit is SHA itself
+# when SHA already holds that main, else a merge of the two made in the
+# object store. Returns 2 when SHA is already part of main (nothing new to
+# grade) and 1 when it cannot say: origin's main is not fetchable, or the two
+# do not merge. $PRE is a private ref the fetch lands on.
+graded_commit() {
+  local sha=$1 base tree rc=0
+  if ! bounded 120 "fetching origin's main" env GIT_TERMINAL_PROMPT=0 git fetch --quiet origin "+refs/heads/main:$PRE"; then
+    echo "pre-push: cannot fetch origin's main, so the merge CI builds cannot be made: not graded on a guess." >&2
+    return 1
+  fi
+  base=$(git rev-parse --verify --quiet "$PRE^{commit}") || return 1
+  # A depth-1 lab has no common ancestor with main until it is fetched.
+  if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] && ! git merge-base "$sha" "$base" >/dev/null 2>&1; then
+    bounded 180 "deepening this shallow clone to main's merge base" \
+      "$(git rev-parse --show-toplevel)/tools/lab-deepen" merge-base "$sha" "$base" || true
+  fi
+  git merge-base --is-ancestor "$sha" "$base" && return 2
+  if git merge-base --is-ancestor "$base" "$sha"; then echo "$sha $base"; return 0; fi
+  tree=$(git merge-tree --write-tree --name-only --no-messages "$sha" "$base") || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "pre-push: $sha does not merge into origin's main ($base), so CI will not run on it." >&2
+    printf '%s\n' "$tree" | tail -n +2 | sed 's/^/    conflict: /' >&2
+    echo "  Merge origin/main into the branch, fix those, and push again." >&2
+    return 1
+  fi
+  echo "$(GIT_AUTHOR_NAME=pre-push GIT_AUTHOR_EMAIL=pre-push@localhost GIT_COMMITTER_NAME=pre-push \
+      GIT_COMMITTER_EMAIL=pre-push@localhost git commit-tree "$tree" -p "$sha" -p "$base" \
+      -m "pre-push: $sha merged into origin's main $base") $base"
+}
+
+# scratch_dir sets SCRATCH, where the scratch worktree goes. With LOCALGATE_TMPDIR (a lab's panel claim) it is the fixed
+# $LOCALGATE_TMPDIR/prepush-scratch, cleared of what a killed hook left, so that a lab can name it to git's safe.directory
+# (exact paths only: on a root-squashed NFS workspace the worktree's record is somebody else's and git refuses it).
+# mktemp where there is none, or another hook of this machine holds it.
+scratch_dir() {
+  SCRATCH=""
+  if [ -d "${LOCALGATE_TMPDIR:-}" ] && command -v flock >/dev/null 2>&1 \
+     && exec 9>"$LOCALGATE_TMPDIR/prepush-scratch.lock" && flock -n 9; then
+    SCRATCH=$LOCALGATE_TMPDIR/prepush-scratch
+    git worktree remove --force "$SCRATCH" >/dev/null 2>&1 || rm -rf "$SCRATCH"
+    git worktree prune
+  fi
+  [ -n "$SCRATCH" ] || SCRATCH=$(mktemp -d)
+}
+
+# scratch_tree DIR COMMIT: a worktree of COMMIT at DIR holding only what tools/localgate.py reads from it
+# ($GATE_PATHS); each of its lanes checks the whole tree out itself. No post-checkout, so no submodule clones: a full
+# checkout here with its five clones ran 65 minutes on a loaded lab. LFS files stay pointers, as CI has them.
+GATE_PATHS=".github .githooks .gitmodules tools"
+scratch_tree() {
+  local paths
+  bounded 120 "adding the scratch worktree" git -c core.hooksPath=/dev/null worktree add --detach -q --no-checkout "$1" "$2" \
+    || return 1
+  paths=$(git ls-tree --name-only "$2" -- $GATE_PATHS) || return 1
+  [ -z "$paths" ] || bounded 120 "checking the gate's own files out into the scratch worktree" env GIT_LFS_SKIP_SMUDGE=1 \
+    git -C "$1" -c core.hooksPath=/dev/null checkout -q "$2" -- $paths
+}
+
+# submodule_pins reads git's ref lines from $REFS and prints a line for each pushed pin its submodule's origin lacks:
+# a pointer nobody can fetch. Asked of origin (a fetch), never of a cached ref, so an origin that fails or passes
+# PIN_ASK_SECONDS refuses too, by name, as does a submodule this tree has not initialised. A pin main or the remote
+# branch already has is not asked again.
+PIN_ASK_SECONDS=60
+submodule_pins() {
+  local ok=1 lref lsha rref rsha key path name s known
+  while read -r lref lsha rref rsha; do
+    [ -n "$lsha" ] && [ "$lsha" != "0000000000000000000000000000000000000000" ] || continue
+    git config --blob "$lsha:.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null \
+    | while read -r key path; do
+        s=$(git rev-parse --verify --quiet "$lsha:$path") || continue
+        name="${key#submodule.}"; name="${name%.path}"
+        # An opt-in module (`update = none`) has no clone here to ask. @req PLAB-40
+        [ "$(git config --blob "$lsha:.gitmodules" "submodule.$name.update" 2>/dev/null)" = none ] && continue
+        for known in refs/remotes/origin/main "$rsha"; do
+          [ "$(git rev-parse --verify --quiet "$known:$path" 2>/dev/null)" = "$s" ] && continue 2
+        done
+        if [ ! -e "$path/.git" ]; then
+          echo "$lref pins $path at $s, and this tree has no clone of $path to ask ('git submodule update --init $path')"; continue
+        fi
+        if ! bounded "$PIN_ASK_SECONDS" "asking $path's origin for its pins" env GIT_TERMINAL_PROMPT=0 \
+             git -C "$path" -c gc.auto=0 -c maintenance.auto=false fetch --quiet origin; then
+          echo "$lref pins $path at $s, and $path's origin could not be asked (above) - not answered from a cached ref; once it answers (git -C $path fetch origin), push again"; continue
+        fi
+        [ -n "$(git -C "$path" for-each-ref --contains "$s" --format='%(refname)' refs/remotes/origin 2>/dev/null)" ] \
+          || echo "$lref pins $path at $s, which $path's origin does not have - push it from inside $path first (never its default branch)"
+      done
+  done < "$REFS" | grep . && ok=0
+  [ "$ok" = 1 ]
+}

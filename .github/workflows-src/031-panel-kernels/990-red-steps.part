@@ -1,0 +1,5 @@
+      # @req CI-49 - each red step of this job by name, once every step has run.
+      - name: Every red step of this job is named at its end
+        timeout-minutes: 10
+        if: failure()
+        uses: ./.github/actions/red-steps

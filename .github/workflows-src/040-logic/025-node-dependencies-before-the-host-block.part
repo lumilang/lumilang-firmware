@@ -1,0 +1,6 @@
+      # @req WEB-15 - before the host block: the docs site and the editor tests in it import what this links, and the packages step after the block
+      # does not replace what they read.
+      - name: Node dependencies
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_npm != 'false' && !cancelled()
+        run: tools/npm_ci.sh

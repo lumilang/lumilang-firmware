@@ -25,9 +25,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
 import zipfile
 from pathlib import Path
+
+import transient
 
 PIN_CALL = re.compile(
     r"^\s*fetchdep\(\s*\$\{(?:HERE|CMAKE_CURRENT_LIST_DIR)\}/([^)\s]+)\s*\)", re.M)
@@ -69,8 +70,7 @@ def _read_pin(pin):
 def _unpack(url, sha256, into):
     """The archive at `url` unpacked into `into`, refused unless it hashes to `sha256`."""
     try:
-        with urllib.request.urlopen(url, timeout=60) as r:
-            data = r.read()
+        data = transient.read(url)
     except OSError as e:
         raise FetchError(f"{url}: {e} (no egress?)") from None
     got = hashlib.sha256(data).hexdigest()

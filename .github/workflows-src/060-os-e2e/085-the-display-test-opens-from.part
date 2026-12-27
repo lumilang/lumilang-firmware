@@ -1,0 +1,15 @@
+          # @req UI-118 - the settings sheet's Display test row opens the test full screen and the back swipe leaves it.
+          - name: The display test opens from the settings sheet and the back swipe leaves it
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The display test opens from the settings sheet and the back swipe leaves it' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The display test opens from the settings sheet and the back swipe leaves it' --traced --check || exit 0
+              python3 plugin/host/harness.py os \
+                --scenario plugin/host/scenarios/display-test-entry.yml \
+                --out artifacts/os-display-test
+              # @req UI-119 - keys alone, no touch, reach every Display control and leave.
+              python3 plugin/host/harness.py os \
+                --scenario plugin/host/scenarios/display-screen-keys.yml \
+                --out artifacts/os-display-keys
+

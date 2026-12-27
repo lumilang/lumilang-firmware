@@ -1,0 +1,8 @@
+      # @req CI-12 - this part's own hits and misses, from its stats log. Silent without ccache.
+      - name: The host tests' ccache hits (CI-12)
+        timeout-minutes: 3
+        if: needs.changes.outputs.g_host != 'false' && !cancelled()
+        shell: bash
+        run: |
+          [ -n "${CCACHE_DIR:-}" ] || exit 0
+          ccache --show-log-stats -v 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true

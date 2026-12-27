@@ -1,0 +1,90 @@
+      # @req CI-33 - the perf fuzzing's minimised worst cases, each under a bound per counter, and that a bound can fail.
+      # A perf gate (ci_when --performance): on a pull request only when its diff touches what it reads or `run-perf-gates` was set; main always.
+      - name: The perf fuzzing's worst cases stay under their bounds
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step "os-e2e/The perf fuzzing's worst cases stay under their bounds" --check || exit 0
+          python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step "os-e2e/The perf fuzzing's worst cases stay under their bounds" --traced --check || exit 0
+          python3 tools/ci_par.py -j 1 --timeout 900 \
+            'python3 lumilang/fuzz/test_worst.py' \
+            'python3 lumilang/fuzz/test_worst.py selftest'
+      # @req CI-32 - every minimised fuzz finding and crafted hostile document, drawn under ASan+UBSan.
+      # @req CI-35 - and every kept seq script, through the seq target cc builds; LVGL's objects kept on this runner.
+      - name: A fuzz finding stays found, and an open one stays marked
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/A fuzz finding stays found, and an open one stays marked' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A fuzz finding stays found, and an open one stays marked' --traced --check || exit 0
+          python3 lumilang/fuzz/malformed.py --check
+          python3 lumilang/render_harness/build.py --sanitize
+          FUZZ_LUMILANG_BUILD=$HOME/.cache/lumilang-fuzz-replay python3 lumilang/fuzz/test_regress.py
+      # Gate A: the engine compiles on lumilang/include, lumilang/engine, LVGL and LwJSON alone. @req FMT-12
+      - name: The LumiLang engine builds with no platform or panel header
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/The LumiLang engine builds with no platform or panel header' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The LumiLang engine builds with no platform or panel header' --traced --check || exit 0
+          python3 tools/ci_par.py -j 1 --timeout 900 \
+            'python3 tools/enginecheck.py selftest' \
+            'python3 tools/enginecheck.py check'
+      # @req CI-12 - what parallel steps build alike, compiled here once, not by each at once: the tier-2 renders
+      # (clock-face for test_layout, test_arc and test_line, clock-faces for render_test_util's callers) and first-run's
+      # images, which the update, hand-build and first-run scenarios share. @req CI-24
+      - name: The tier-2 renders and OS images the parallel steps share are built
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The tier-2 renders and OS images the parallel steps share are built' --traced --check || exit 0
+          python3 plugin/host/harness.py render clock-face --no-tree
+          python3 plugin/host/harness.py render clock-faces --no-tree
+          python3 plugin/host/harness.py os --scenario plugin/host/scenarios/first-run.yml --build-only
+      # @req CI-19 - before the parallel block, so its two records steps compile only their drivers; ci_shard.py pins all three to one shard.
+      - name: The records build the records drivers share is compiled once
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/The records build the records drivers share is compiled once' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The records build the records drivers share is compiled once' --traced --check || exit 0
+          python3 panel/test/lumilang_cc.py records
+      # @req CI-34 - every kept lumilangcheck-against-renderer class judged again, after npm for lumilangcheck.
+      - name: A lumilangcheck and renderer disagreement found stays found
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/A lumilangcheck and renderer disagreement found stays found' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A lumilangcheck and renderer disagreement found stays found' --traced --check || exit 0
+          python3 lumilang/render_harness/build.py --sanitize
+          python3 lumilang/fuzz/test_differential.py
+      # @req SEC-22 - every example on every board in boards/*.yml refused or drawn, never crashed; the scheduled run draws them all.
+      - name: Every example is refused or drawn on every board, never crashed
+        timeout-minutes: 70
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/Every example is refused or drawn on every board, never crashed' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Every example is refused or drawn on every board, never crashed' \
+            lumilang/ lumilang-tools boards/ tools/fleetboards.py tools/test_pool_floor.py benchmarks/pool-floor.json 'panel/sdkconfig*' plugin/host/ panel/main/ \
+            -- bash -ec 'python3 lumilang/render_harness/build.py --sanitize; if [ "$GITHUB_EVENT_NAME" = schedule ]; then python3 lumilang/examples/check_boards.py --all; else python3 lumilang/examples/check_boards.py --changed "$CI_BASE_SHA"; fi; python3 tools/test_pool_floor.py --live'
+      # @req UI-92 - a patch, tap, drag or theme on a guarded document never redraws the whole screen past KNOWN, nor misses
+      # a pixel. After npm (its documents resolve their `use` through lumilanglib), not in the parallel group: a step there may link that same render again while this one runs it.
+      - name: A change redraws what it changes, not the whole screen
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/A change redraws what it changes, not the whole screen' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A change redraws what it changes, not the whole screen' --traced --check || exit 0
+          # plugin/host/render/test_narrow_repaint.py bars: a scroller's bar follows a card below the fold
+          python3 tools/ci_par.py -j 1 --timeout 900 \
+            'python3 tools/invalscan.py check' \
+            'python3 plugin/host/render/test_narrow_repaint.py bars'
+      - name: cppcheck and clang-tidy
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/cppcheck and clang-tidy' --traced --check || exit 0
+          # libcurl's headers ride along: a SHARED step (tools/localgate_scope.py) runs whenever a step linking real_cap_https.c does.
+          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev
+          cppcheck --version
+          clang-tidy --version

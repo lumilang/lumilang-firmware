@@ -1,0 +1,24 @@
+# CI-28: a hosted runner has about 14 GB free and the ESP-IDF image unpacks to 13 of them, so a container job deletes the
+# toolchains GitHub preinstalls and nothing here uses: 18 GB in under half a minute (2026-12-26); the Android SDK, 11 GB more,
+# took 80 s and stays. The job mounts each under /preinstalled (its `container: volumes:`);
+# the submodules action runs this one, and in a job without the mounts it does nothing.
+name: free-disk
+description: Delete the preinstalled toolchains a container job mounts under /preinstalled, and refuse a build that would run out of disk.
+inputs:
+  need-gb: {description: "the free space the job needs, in GB", default: "12"}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: {NEED_GB: "${{ inputs.need-gb }}"}
+      run: |
+        [ -d /preinstalled ] || exit 0
+        free_gb() { df --output=avail -BG "$GITHUB_WORKSPACE" | tail -1 | tr -dc 0-9; }
+        before=$(free_gb)
+        for toolchain in /preinstalled/*/; do
+          [ -d "$toolchain" ] || continue
+          find "$toolchain" -mindepth 1 -maxdepth 1 -print0 | xargs -0 -r -P 8 -n 1 rm -rf --
+        done
+        after=$(free_gb)
+        echo "free disk: $before GB, now $after GB"
+        [ "$after" -ge "$NEED_GB" ] || { echo "::error::$after GB free of the $NEED_GB GB this job needs: a preinstalled toolchain moved? See the job's container volumes"; exit 1; }

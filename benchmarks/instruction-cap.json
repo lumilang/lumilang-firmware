@@ -1,0 +1,43 @@
+{
+ "schema": 1,
+ "resource": "instructions",
+ "quantity": "wasm32 instructions (tools/wasmsim/wasmmeter.py: one executed wasm instruction, structure and the meter's own charges not counted) per phase summed over every document and board of the set: parse, build, first draw, patch, and the 30 eased frames after the patch",
+ "set": {
+  "file": "benchmarks/ceiling-set.json",
+  "tier": "baseline",
+  "id": "ed76349f6546"
+ },
+ "frozen_at": "8a2c2c4bd72e764468efae33adfeb1a741f35a7c",
+ "frozen_on": "2026-11-20",
+ "reason": "the ruling of 2026-11-20: every ceiling is main's level plus 0.5 % room, and all metrics are expected to improve",
+ "not_capped": {},
+ "note": "a cap is floor(level x 1.005); only the owner changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. A changed set is frozen once again, never read as a regression",
+ "rows": {
+  "parse": {
+   "unit": "wasm32 instructions",
+   "main": 98041370,
+   "cap": 98531576
+  },
+  "build": {
+   "unit": "wasm32 instructions",
+   "main": 142335826,
+   "cap": 143047505
+  },
+  "draw": {
+   "unit": "wasm32 instructions",
+   "main": 158191475,
+   "cap": 158982432
+  },
+  "patch": {
+   "unit": "wasm32 instructions",
+   "main": 10216843,
+   "cap": 10267927
+  },
+  "settle": {
+   "unit": "wasm32 instructions",
+   "main": 222214480,
+   "cap": 223325552
+  }
+ },
+ "exceptions": []
+}

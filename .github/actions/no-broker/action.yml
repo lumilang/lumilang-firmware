@@ -1,0 +1,45 @@
+# @req DEV-14 @req DEV-13 - the one way a workflow runs tools/releasecheck.py on what it built or publishes. A build gets no real
+# broker value, on main as from a fork: it holds this run's throwaway login (tools/throwaway_broker.sh), looked for here. The job
+# that publishes a site hands on the deployed broker's values and account names (environment `release`), and a missing one is refused.
+name: No broker, credential, dev host or push receiver
+description: runs tools/releasecheck.py on built or published images, looking for a throwaway broker login and, where a site publishes, the deployed broker's
+inputs:
+  args: {description: "releasecheck.py's command and paths, e.g. `check panel/sets/*/ship/build`", required: true}
+  deployed: {description: "'true' where a site publishes: the deployed broker's address, login and accounts are looked for as well", default: "false"}
+  uri: {description: the deployed broker's URI, default: ""}
+  user: {description: a login of the deployed broker, default: ""}
+  password: {description: its password, default: ""}
+  accounts: {description: "the deployed broker's account names, separated by spaces or lines", default: ""}
+  extra: {description: "more variables of the calling step's env whose values must not appear", default: ""}
+  allow-empty: {description: "'true' when building nothing is right (a leg its gate skipped); otherwise no path is a failure", default: "false"}
+runs:
+  using: composite
+  steps:
+    - name: releasecheck
+      shell: bash
+      env:
+        DEPLOYED: ${{ inputs.deployed }}
+        MQTT_DEBUG_URI: ${{ inputs.uri }}
+        MQTT_DEBUG_USER: ${{ inputs.user }}
+        MQTT_DEBUG_PASS: ${{ inputs.password }}
+        MQTT_ACCOUNTS: ${{ inputs.accounts }}
+        ARGS: ${{ inputs.args }}
+        EXTRA: ${{ inputs.extra }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        . tools/throwaway_broker.sh
+        options=()
+        for name in PANEL_MQTT_URI PANEL_MQTT_USER PANEL_MQTT_PASS $EXTRA; do options+=(--secret-env "$name"); done   # releasecheck refuses an empty one
+        if [ "$DEPLOYED" = true ]; then
+          for name in MQTT_DEBUG_URI MQTT_DEBUG_USER MQTT_DEBUG_PASS; do options+=(--secret-env "$name"); done
+          options+=(--accounts env:MQTT_ACCOUNTS)
+        fi
+        # ARGS unquoted on purpose: its words and globs are the command and its paths; a glob that matches nothing drops out.
+        words=($ARGS)
+        if [ ${#words[@]} -lt 2 ]; then
+          [ "$ALLOW_EMPTY" = true ] && { echo "nothing built here: nothing to check"; exit 0; }
+          echo "::error::'$ARGS' names no built image: nothing could be checked"; exit 1
+        fi
+        python3 tools/releasecheck.py "${words[@]}" "${options[@]}"

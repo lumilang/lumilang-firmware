@@ -1,0 +1,43 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "box",
+    "id": "b",
+    "width": "20mm",
+    "height": "20mm",
+    "on": {
+     "tap": {
+      "emit": "x"
+     }
+    },
+    "hit": {
+     "shape": "poly",
+     "points": [
+      [
+       -100,
+       -100
+      ],
+      [
+       200,
+       -100
+      ],
+      [
+       200,
+       200
+      ],
+      [
+       -100,
+       200
+      ]
+     ]
+    }
+   }
+  ]
+ }
+}

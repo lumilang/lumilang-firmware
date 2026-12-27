@@ -1,0 +1,45 @@
+      # @req CI-37 - on a pull request only the wasm path starts this shard (tools/os-e2e-reads.json's wasm_path).
+      - name: Should this job do real work (CI-9)
+        timeout-minutes: 10
+        id: gate
+        shell: bash
+        run: |
+          run=${{ needs.changes.outputs.run_os_e2e_web != 'false' }}
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" != true ]; then
+            echo "::notice::CI-9: this PR touches nothing on the wasm path (tools/os-e2e-reads.json) or nothing os-e2e reads, so this shard's real work is skipped; main runs it - it still reports success (issue #384)."
+          fi
+
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        with: {fetch-depth: 0, filter: blob:none}
+      #@ci-verdict look-up
+      # @req CI-12 - host compiles (the host tier's too) through /ccache/os-host as on the OS job, wasmsim's wasi-sdk clang through
+      # /ccache/os-wasm keyed by the wasi-sdk pin; a runner pod's workspace dies with its job, so no tree is kept between jobs.
+      - name: The host and wasm builds go through ccache when the runner has the volume (CI-12)
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          bash tools/ci_host_ccache.sh os-host 1G
+          bash tools/ci_host_ccache.sh --wasm os-wasm 1G
+      # @req CI-12 - the host tier the OS job's shards both build on (.github/actions/os-host-tier).
+      - uses: ./.github/actions/os-host-tier
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+      # A pixel-level regression for the UI-48 corner-clip apex defect (research/ui48-corner-apex-defect.md), rendered fresh
+      # on the real LVGL this job builds: a committed PNG needs LFS, which this runner pool does not have.
+      - name: lumilang render_harness builds
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/lumilang render_harness builds' --traced --kept lumilang/render_harness/build --kept plugin/host/build --check || exit 0
+          python3 lumilang/render_harness/build.py
+      # @req CI-12 - the tier-2 render test_layout, test_arc and test_line draw with, compiled here once, not by each at once.
+      - name: The tier-2 render the parallel steps share is built
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/The tier-2 render the parallel steps share is built' --traced --check || exit 0
+          python3 plugin/host/harness.py render clock-face --no-tree
+

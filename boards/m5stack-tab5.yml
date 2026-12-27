@@ -1,0 +1,173 @@
+# @req HW-1 @req HW-90 @req HW-88
+# M5Stack Tab5 (SKU C145): ESP32-P4NRW32, 16 MB flash, 32 MB PSRAM, a 5" 720x1280 MIPI-DSI panel, an ESP32-C6 for
+# Wi-Fi. Every value is transcribed from these sources; none is measured yet.
+#   [D] docs.m5stack.com/en/core/Tab5, retrieved 2026-10-14: specification, pin map tables and their notes
+#   [B] Espressif esp-bsp bsp/m5stack_tab5 at f259a6a (Apache-2.0)
+#   [M] M5Stack M5Tab5-UserDemo at b4e356b
+#   [P] Diodes PI4IOE5V6408 datasheet DS40583 rev 3-5, table 2: every pin powers on an input on its pull-down
+
+# Three panels ship under this name ([B] bsp_display.c 132-193, [D]): ILI9881C with a GT911 at 0x14, ST7123 with its
+# own touch at 0x55 (firmware byte 3, since 2025-10-14), ST7121 behind that touch (byte 1). The panel probes at display
+# start (HW-90, board_io_revision.c); panel: below is the ST7123's, driven when nothing answers.
+
+# Traps:
+#   - LCD_RST (first expander, P4) is in a lower-voltage domain: driven low, released to its pull-up, never driven
+#     high ([D] note; [M] m5stack_tab5.c 264-286). pull_up_release says so.
+#   - The C6 is unpowered until the second expander's P0 is high, and its SDIO pins are not the 7B's (HW-88).
+
+#   - The C6 ships esp-hosted 1.4.1 ([M] wifi_c6_fw); the host is 3.0.x, so HW-30's 1.4-under-3.x caveat applies.
+#   - Chip revision unknown: the P4 image needs v1.x (panel/sdkconfig.defaults.esp32p4); a v3 chip refuses it.
+
+id: m5stack-tab5
+sku: C145                        # [D]; Berrybase sells it as M5-C145
+aliases: [m5stack_tab5, m5stack_tab5_v2]   # the reference corpus rows of this board, merged into one record (HW-145)
+name: M5Stack Tab5
+vendor: M5Stack
+diagonal_inch: 5.0
+diagonal_inch_source: declared
+diagonal_note: 5 inch 720x1280 is 294 dpi; M5Stack states a 5 inch 1280x720 panel at https://docs.m5stack.com/en/core/Tab5 (page not fetched here)
+schematic: https://docs.m5stack.com/en/core/Tab5
+
+panel:
+  width: 720                     # [B] display.h 39-40: 720 wide, 1280 high as the controller scans
+  height: 1280
+  interface: mipi_dsi
+  controller: ST7123             # the default; the revision probe chooses per unit (header)
+  type: IPS                      # [D]
+  unverified: true
+  readback: false                # not tried
+  # @req HW-11. [D] gives the diagonal only (5 in); 720x1280 over 127 mm is 294 dpi.
+  shape: rect
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  diagonal_mm: 127.0
+  pins:
+    rst: none                    # the first expander's P4 (io_expander.lcd_reset)
+    backlight: 22                # [B] m5stack_tab5.h 96, [D] LCD table LEDA
+    backlight_active: high       # [B] bsp_display.c 92-116: LEDC duty 1023 is 100 %
+  backlight_pwm_hz: 5000         # [B] bsp_display.c 66-71 (LEDC_TIMER_0, LEDC_TIMER_10_BIT, freq_hz 5000 on line 70)
+  dsi:
+    lanes: 2                     # [B] display.h 41
+    lane_mbps: 1000              # [B] display.h 42; the ST7121 runs at 965 (HW-90 table)
+    dphy_ldo: {channel: 3, mv: 2500}   # [B] display.h 44-45: LDO_VO3 feeds VDD_MIPI_DPHY
+  timing:                        # the ST7123's, [B] bsp_display.c 263-283
+    pclk_hz: 70000000
+    hsync_pulse_width: 2
+    hsync_back_porch: 40
+    hsync_front_porch: 40
+    vsync_pulse_width: 2
+    vsync_back_porch: 8
+    vsync_front_porch: 220
+  bits_per_pixel: 16             # [B] display.h 30-34: RGB565
+  rgb_order: rgb
+  # HW-70, HW-192: the glass is built unturned and the ST7123 touch of two units reported its 720x1280 frame in the fleet's
+  # trial records; the picture is shown landscape, as M5Stack's own firmware shows it ([M] hal_esp32.cpp 104,
+  # LV_DISPLAY_ROTATION_90), turned on the CPU (dsi). Whether 90 or 270 is the right way up is for the glass.
+  rotation: 0
+  rotation_shown: 90
+
+revisions:                       # documentation; the panel reads board_io_revision.c's table
+  - id: st7123
+    detect: "0x55 answers and its register 0x0000 reads 3"   # [B] bsp_display.c 156-179
+    controller: ST7123
+    reference: m5stack_tab5_v2
+  - id: st7121
+    detect: "0x55 answers and its register 0x0000 reads 1"
+    controller: ST7121
+    label: '5" IPS-LCD ST7121 1280x720P'   # back label of one unit, read by eye from a photo on 2026-10-17; not probed
+  - id: ili9881c
+    detect: "a GT911 answers at 0x14"                        # [B] bsp_display.c 184-186
+    controller: ILI9881C
+    reference: m5stack_tab5
+    note: GPIO 23 (TP_INT) is held low after, since a pull-up on it blocks the GT911 ([B] bsp_display.c 497-516).
+
+touch:
+  controller: ST7123             # the default revision's; GT911 at 0x14 on the first panel
+  addr: "0x55"                   # [D] Touch table; esp_lcd_touch_st7123's address
+  type: capacitive
+  bus: i2c
+  unverified: true
+  poll_only: true
+  pins:
+    sda: 31                      # [B] m5stack_tab5.h 74-75, [D]
+    scl: 32
+    int: 23                      # [B] m5stack_tab5.h 98, [D] TP_INT; polled, not wired to an interrupt here
+    rst: none                    # the first expander's P5 (io_expander.touch_reset)
+
+io_expander:                     # @req HW-67
+  chip: PI4IOE5V6408
+  bus: touch
+  addr: "0x43"                   # [D] PI4IOE5V6408-1 (0x43); [B] m5stack_tab5.h 651
+  lcd_reset: 4                   # [D] E1.P4 LCD_RST
+  touch_reset: 5                 # [D] E1.P5 TP_RST
+  pull_up_release: [lcd_reset]   # see the header's first trap
+
+# The second expander as [M]'s start leaves it ([M] m5stack_tab5.c 323-327, hal_esp32.cpp 61-63), but P4 (PWROFF_PULSE)
+# is never driven; a pin not held stays an input on its pull-down [P], so an unheld CHG_EN leaves the charger off.
+# `charge: true` makes a pin a charger switch: it is the setup line's chg= (FREE), the only pins that field may hold here.
+expander_hold:                   # @req HW-67
+  - {addr: "0x44", pin: 0, level: high}   # [D] E2.P0 WLAN_PWR_EN, the C6's supply; [B] m5stack_tab5.h 136
+  - {addr: "0x44", pin: 3, level: high}   # [D] E2.P3 USB5V_EN; [M] m5stack_tab5.c 326 writes it high at start
+  - {addr: "0x44", pin: 5, level: low, charge: true}    # [D] E2.P5 nCHG_QC_EN; [M] hal_esp32.cpp 61 setChargeQcEnable(true), m5stack_tab5.c 341 clears P5
+  - {addr: "0x44", pin: 7, level: high, charge: true}   # [D] E2.P7 CHG_EN; [M] hal_esp32.cpp 63 setChargeEnable(true), m5stack_tab5.c 360 sets P7
+
+coprocessor:                     # @req HW-88
+  chip: ESP32-C6
+  module: ESP32-C6-MINI-1U       # [D]
+  transport: sdio
+  sdio_bus_width: 4              # [M] sdkconfig 2886-2888
+  sdio_clk_khz: 40000            # [M] sdkconfig 2889
+  pins:                          # [D] ESP32-C6 table; [M] sdkconfig 2885, 2890-2896
+    cmd: 13
+    clk: 12
+    d0: 11
+    d1: 10
+    d2: 9
+    d3: 8
+    reset: 15                    # active low ([M] sdkconfig 2881)
+  esp_hosted: "1.4.1"            # as shipped, see the header
+
+peripherals:                     # documentation; components/board_audio (optional, in no default image) reads codec and echo_canceller
+  - {name: expander_2, part: PI4IOE5V6408, bus: touch, addr: "0x44"}   # [D]: P0 WLAN_PWR_EN, P3 USB5V_EN, P4 PWROFF_PULSE, P5 nCHG_QC_EN, P7 CHG_EN
+  - {name: codec, part: ES8388, bus: touch, addr: "0x10", i2s: {mclk: 30, bclk: 27, lrclk: 29, dout: 26, din: 28},   # [D] pin map; [B] bsp_audio.c 116, m5stack_tab5.h 82-86
+     enable: {expander: "0x43", pin: 1, level: high}}                     # @req AUD-1 [D] E1.P1 SPK_EN, 10 k pull-down at power-up; the NS4150B hears the left channel only
+  - {name: echo_canceller, part: ES7210, bus: touch, addr: "0x40",     # @req AUD-1 [D] schematic p3: MIC1 and MIC2 the MEMS pair, MIC3 the speaker's analogue loopback, MIC4 the headset
+     slots: {count: 4, left: 0, right: 2, reference: 1, headset: 3}}      # [M] frame order [MIC-L, AEC, MIC-R, MIC-HP]
+  # @req DEV-44; [D]. Schematic page 2: INT1 reaches the PMS150G power controller through E_TRG and no P4 pin, so the panel polls it.
+  - {name: imu, part: BMI270, bus: touch, addr: "0x68", driver: bmi270}
+  - {name: rtc, part: RX8130CE, bus: touch, addr: "0x32", driver: rx8130}   # @req DEV-43; [D], [M] hal_esp32.cpp 84 rx8130.begin(i2c_bus_handle, 0x32)
+  - {name: power_monitor, part: INA226, bus: touch, addr: "0x41", driver: ina226, shunt_micro_ohms: 5000, charging: negative, cells: 2}   # @req PWR-8
+    # [M] hal_esp32.cpp 77 (address), 80 calibrate(0.005, ...) (5 milliohms); [D] the NP-F550 pack is 7.4 V, two Li-ion cells in series
+    # (inferred from the nominal voltage). Charging reads negative: schematic page 5, the pack (J12) feeds SYS_BAT_PRE on IN+, the
+    # charger (U20) and the loads sit on SYS_BAT_2S on IN-; M5Unified Power_Class.inl at fb20bf98 negates the current for it. [M]
+    # panel_power_monitor.cpp 65 shows its charge arrows at a raw current of 0 or more, which contradicts both. Not seen on glass.
+
+battery:                         # @req HW-183; the pack's percent is PWR-8's, from the power monitor
+  charging: {part: power_monitor, rule: current_sign}   # the INA226 measures the pack's current; its direction as on that entry
+  external: {part: power_monitor, rule: current_sign}   # the same; a current into the pack needs a supply, inferred, not seen on glass
+
+disagreements:                   # another source names a fact differently from this file; neither is settled
+  - field: peripherals.expander_2.P5
+    this: nCHG_QC_EN
+    other: CHG_CURRENT (high 0.5 A, low 1 A)
+    source: back label silkscreen of one unit, read by eye from a photo on 2026-10-17; not measured
+    note: a second source (schematic or a measurement) settles which name the pin has
+
+mcu:
+  chip: ESP32-P4                 # [D] ESP32-P4NRW32
+  flash_mb: 16                   # [D]
+  image_class: esp32p4
+  psram_mb: 32                   # [D]
+  console: usb_serial_jtag       # [M] sdkconfig 1376
+  unverified: true
+
+status: pins-from-source
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5stack_tab5/src/bsp_display.c#L368
+  panel.rgb_order: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5stack_tab5/include/bsp/display.h#L36
+  panel.rotation: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5stack_tab5/src/bsp_display.c#L369
+  panel.timing: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5stack_tab5/src/bsp_display.c#L266
+  panel.bits_per_pixel: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5stack_tab5/include/bsp/display.h#L34
+  touch.flipped: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5stack_tab5/src/bsp_display.c#L488

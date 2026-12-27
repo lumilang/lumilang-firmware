@@ -151,7 +151,7 @@ def newer(directory, served, last, commit, environment=os.environ, repository=No
     ours, theirs = newest_build(directory), newest_build(served)
     if ours <= theirs:
         raise Refused(f"refused: the served site is of {last}, no commit of this repository, and its build {theirs} is not below this one's {ours}: "
-                      "every panel that ran it would refuse this build (raise BUILD_NUMBER_OFFSET)")
+                      "every panel that ran it would refuse this build (it counts minutes since 1970: which build published a number of the future?)")
     if environment.get("FIRMWARE_SITE_TAKE_OVER", "").strip() != last:
         raise Refused(f"refused: the served site is of {last}, no commit of this repository. To replace it once with this build ({ours}, above its {theirs}), "
                       f"set the Actions variable FIRMWARE_SITE_TAKE_OVER to {last}")

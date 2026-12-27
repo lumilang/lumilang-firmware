@@ -1,0 +1,14 @@
+  # @req CI-23 - the one required context `probe logic and board data`, however many parts the job runs as.
+  logic-result:
+    name: probe logic and board data
+    needs: [logic]
+    # not always(): a run a newer push cancelled starts no job, so a stale head spends nothing more.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: {contents: read}
+    steps:
+      - name: Every part of probe logic and board data passed
+        timeout-minutes: 10
+        run: |
+          [ "${{ needs.logic.result }}" = success ] || { echo "::error::a part of probe logic and board data reported ${{ needs.logic.result }}"; exit 1; }

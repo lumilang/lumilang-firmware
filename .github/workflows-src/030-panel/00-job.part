@@ -1,0 +1,34 @@
+  panel:
+    # @req CI-23 - five legs: the required check builds the shipped image alone; each other class (P4, C3, S3 4 MB with its quad, ESP32 4 MB) builds beside it.
+    name: panel app (${{ matrix.images }})
+    # see the probe job above for why this runs here and why it
+    # carries no `container:`.
+    # a leg that does no real work takes an ubuntu runner, not a firmware one; tools/ci_hosted.py holds this condition equal to the gate step's.
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ (needs.changes.outputs.run_panel != 'false' && (matrix.images == 'esp32s3' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false') || (contains(matrix.sets, 'esp32p4') && needs.changes.outputs.build_p4 != 'false') || (contains(matrix.sets, 'esp32c3-4mb') && needs.changes.outputs.build_esp32c3_4mb != 'false') || (contains(matrix.sets, 'esp32s3-4mb') && needs.changes.outputs.build_esp32s3_4mb != 'false') || (contains(matrix.sets, 'esp32-4mb') && needs.changes.outputs.build_esp32_4mb != 'false'))) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
+      volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
+    defaults: {run: {shell: bash}}
+    # A known gap in CI-23, not a dated hold: each leg's time is in the step "Compose the shipped set".
+    timeout-minutes: 60
+    # A failing other-chips leg must not cancel the required one.
+    strategy:
+      fail-fast: false
+      # esp32s3, then the other chips, one leg per image class, side by side. a pull request's matrix holds
+      # another chip's leg only when its gate can run (ci_changes.py legs); every leg otherwise, or when that output is missing.
+      matrix: ${{ fromJSON(needs.changes.outputs.panel_matrix || '{"include":[{"images":"esp32s3","park":"panel","sets":"esp32s3"},{"images":"esp32p4","park":"panel-p4","sets":"esp32p4 esp32p4-rev3"},{"images":"esp32c3-4mb","park":"panel-c3-4mb","sets":"esp32c3-4mb"},{"images":"esp32s3-4mb","park":"panel-s3-4mb","sets":"esp32s3-4mb esp32s3-4mb-quad"},{"images":"esp32-4mb","park":"panel-esp32-4mb","sets":"esp32-4mb"}]}') }}
+    # @req CI-9 - runs when the diff touches a path it reads (`run_panel`, ci_changes.py TABLE).
+    # Starts beside logic/validate, as probe does. @req CI-37
+    # @req CAP-7 - the budget step reads the PR body, live.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    needs: [changes]
+    if: ${{ !cancelled() }}
+    env:
+      IDF_CCACHE_ENABLE: "1"
+      IMAGES: ${{ matrix.images }}
+      PARK: ${{ matrix.park }}
+      SETS: ${{ matrix.sets }}
+    steps:

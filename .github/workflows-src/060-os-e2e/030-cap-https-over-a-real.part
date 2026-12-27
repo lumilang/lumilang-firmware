@@ -1,0 +1,155 @@
+      # @req PLG-58: the libcurl backend against a loopback server, conditional GET included; must run.
+      - name: cap_https over a real socket
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/cap_https over a real socket' --traced --check || exit 0
+          cd plugin/test
+          cc -Wall -Wextra -Werror -o /tmp/test_cap_https_stream_wire test_cap_https_stream_wire.c \
+             ../host/real/real_cap_https.c ../host/fakes/fake_cap_tcp.c \
+             -I../caps/cap_https/include -I../caps/cap_tcp/include -I../host/shim -I../host/fakes -lcurl
+          /tmp/test_cap_https_stream_wire
+
+      # @req CI-12 - steps that share no state run at once; what they share (host objects, the
+      # render harness, apt) is built above, one at a time. Parallel steps do not cut CPU.
+      - parallel:
+
+          # CI-12 - in the group since 2026-11-01: it ran alone for 127 s ahead of the group, and it shares nothing with the members, which already run harness.py tiers beside it.
+          - name: A plugin's logic, on this machine (tier 1)
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A plugin's logic, on this machine (tier 1)" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A plugin's logic, on this machine (tier 1)" --traced --check || exit 0
+              python3 plugin/host/harness.py test
+
+          # @req DEV-49 @req PLG-102 @req PLG-125 @req PLG-172 @req PLG-182: links libcurl, which "cppcheck and clang-tidy" installs; parallel-safe only while it shares no temp dir, genembed key or port.
+          - name: The dev Python session on the host
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The dev Python session on the host' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The dev Python session on the host' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'HOST_SANITIZE=1 python3 plugin/test/test_cap_python.py' \
+                'python3 plugin/test/test_python_compatibility.py' \
+                'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
+                'python3 plugin/test/test_python_score.py' \
+                'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
+                'python3 panel/test/test_lumilang_python_caps.py' \
+                'python3 panel/test/test_lumilang_python_frame.py'
+
+          # @req UI-19
+          # @req FMT-2
+          #
+          # 45 recorded tree dumps - nine documents at five geometries - rendered
+          # through harness.py's tier 2 and compared byte for byte, plus the
+          # hoisted/flat pairs UI-19 says must be the same screen. 23 s.
+          #
+          # It has never been in CI, and the migration that added this line is
+          # exactly why it should be: tier 2 names its own sources rather than
+          # reading PANEL_SRCS, so wiring luminode into the six recipes that mention
+          # lumilang.c left this one link broken - 36 renders, `undefined reference
+          # to luminode_parse` - and NOTHING in this workflow would have said so.
+          # It is here rather than in `validate` because it needs LVGL, which this
+          # job already fetches at the pinned version.
+          - name: Nine documents at five geometries lay out the way they did
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Nine documents at five geometries lay out the way they did' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Nine documents at five geometries lay out the way they did' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_layout.py' \
+                'python3 lumilang/test_percent_budget.py'
+
+          # @req UI-26 @req UI-29 @req UI-50 @req UI-51
+          #
+          # The suite above projects a render down to GEOMETRY, so it cannot see
+          # a colour, a stroke or a sweep: without these an `arc_*` or `line_*`
+          # key could be parsed, validated and dropped with this workflow green.
+          # test_line.py also holds shapes and `at` in `fill`/percentage boxes
+          # and in boxes a patch resizes. Same job: both need LVGL.
+          - name: An arc's style classes reach the pixel
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/An arc's style classes reach the pixel" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/An arc's style classes reach the pixel" --traced --check || exit 0
+              python3 lumilang/test_arc.py
+          - name: A shape's style classes reach the pixel
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A shape's style classes reach the pixel" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A shape's style classes reach the pixel" --traced --check || exit 0
+              python3 lumilang/test_line.py
+          # @req FMT-24 - which keys each kind reads, drawn on the renderer, and lumilangcheck and the engine's report held to it.
+          - name: Every key lumilangcheck accepts on a kind is one the renderer reads there
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Every key lumilangcheck accepts on a kind is one the renderer reads there' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Every key lumilangcheck accepts on a kind is one the renderer reads there' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 tools/kindkeys.py selftest' \
+                'python3 lumilang/render_harness/build.py --trace' \
+                'python3 tools/kindkeys.py check'
+          # @req UI-58 - a component read through its scope renders, reads and patches as its written-out twin.
+          - name: A component read through its scope is its written-out twin
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A component read through its scope is its written-out twin' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A component read through its scope is its written-out twin' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 panel/test/fuzz_templates.py --runs 100'
+
+          # @req CI-9 - corpus sweeps that caught nothing on a pull request run after the merge (the post-merge tier).
+          - name: energy_house is clean on five boards and its links read the sign
+            if: steps.gate.outputs.run == 'true' && github.event_name != 'pull_request' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/energy_house is clean on five boards and its links read the sign' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/energy_house is clean on five boards and its links read the sign' --traced --check || exit 0
+              python3 lumilang/examples/energy_house/test_energy_house.py
+          # @req UI-65 - the speaker mixer on the five boards with 3, 6 and 12 speakers.
+          - name: sonos_mixer is clean on every board
+            timeout-minutes: 70
+            if: steps.gate.outputs.run == 'true' && github.event_name != 'pull_request' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/sonos_mixer is clean on every board' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/sonos_mixer is clean on every board' --traced --check || exit 0
+              python3 lumilang/examples/sonos_mixer/test_sonos_mixer.py
+          # @req UI-66 - look.md's acceptance over the HA gallery: press feedback by 100 ms, no swap pairs, calm at rest.
+          - name: The HA library acknowledges a press and is still at rest
+            if: steps.gate.outputs.run == 'true' && github.event_name != 'pull_request' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The HA library acknowledges a press and is still at rest' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The HA library acknowledges a press and is still at rest' --traced --check || exit 0
+              python3 lumilang/test_ha_look.py
+          # The sweep above composes each plugin alone, which makes samsung-tv its
+          # own home app - so plug.c never calls stop(), and the test asking
+          # whether a queued control command survives an app close skips itself.
+          # @req PLG-52
+          # lumilang-remote's claim on the front needs a home app and another.
+          # @req PLG-94
+          - name: Tests that need a second app in the set (tier 1)
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Tests that need a second app in the set (tier 1)' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Tests that need a second app in the set (tier 1)' --traced --check || exit 0
+              python3 plugin/host/harness.py test samsung-tv --with sonos-remote
+              python3 plugin/host/harness.py test lumilang-remote --with launcher --with calculator
+              python3 plugin/host/harness.py test lumilang-remote --with launcher --with example-browser
+              python3 plugin/host/harness.py test example-browser --with launcher
+              python3 plugin/host/harness.py test plugin-manager --with launcher
+          - name: The doubles refuse where the capabilities refuse
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The doubles refuse where the capabilities refuse' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The doubles refuse where the capabilities refuse' --traced --check || exit 0
+              python3 plugin/host/harness.py contract

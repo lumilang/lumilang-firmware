@@ -1,0 +1,61 @@
+      # @req CI-12 - host LVGL through the OS job's /ccache/os-host: the same sources and flags hit what os-e2e compiled on this node.
+      - name: The host builds go through ccache when the runner has the volume (CI-12)
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true'
+        run: bash tools/ci_host_ccache.sh os-host 1G
+      # npm is not on the lumilang runners' image: a pinned Node brings it.
+      - uses: actions/setup-node@v4
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        with:
+          node-version: '22'
+      # A perf gate (ci_when --performance): on a pull request only when its diff touches what its two arms compile and draw
+      # (measured-paths.txt) or `run-perf-gates` was set; main always. The modules stay installed for the steps below either way.
+      - name: What a document costs against the same screen written by hand
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          tools/npm_ci.sh --prefix lumilang-tools && tools/npm_ci.sh
+          measured=$(grep -v '^#' panel/test/lvglcmp/measured-paths.txt) || { echo "::error::panel/test/lvglcmp/measured-paths.txt names no path: the cost ratchet cannot tell what it measures"; exit 1; }
+          python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step "lvglcmp/What a document costs against the same screen written by hand" \
+            $measured --check || { rc=$?; [ "$rc" = 1 ] || exit "$rc"; exit 0; }
+          python3 panel/test/lvglcmp/build.py /tmp/lvglcmp-bin os
+          # A cost figure past its baseline only warns; differing framebuffers stay red (tools/sizeadvisory.py, QUALITY-GATES.md).
+          python3 tools/sizeadvisory.py -- python3 panel/test/lvglcmp/suite.py check /tmp/lvglcmp-bin --no-ir
+          python3 panel/test/lvglcmp/versus/versus.py check --out /tmp/versus   # the comparison page's instrument, against known cases
+      # @req CI-40 - the scheduled run on main records what the step above only reported as improved, through a pull request with auto-merge.
+      - name: The cost ratchet's byte savings are recorded (the scheduled run)
+        timeout-minutes: 15
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        env:
+          BASELINE_BOT_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN }}
+        run: |
+          [ -n "$BASELINE_BOT_TOKEN" ] || { echo "::notice::BASELINE_BOT_TOKEN is not set (CI-40), so this run records no cost-ratchet savings"; exit 0; }
+          python3 panel/test/lvglcmp/suite.py check /tmp/lvglcmp-bin --no-ir --update --lower-only
+          python3 tools/savings_pull_request.py --name lvglcmp panel/test/lvglcmp/baseline.json
+      # @req HW-23 - the e-paper boards' wire bytes from real I1 renders; here, not os-e2e, for the host LVGL this job
+      # already holds (CI-12). A pull request runs them only when it touches an e-paper board or its driver; main always.
+      - name: The e-paper flushes send the bytes a real I1 render drew
+        timeout-minutes: 15
+        if: (steps.gate.outputs.run == 'true' && (needs.changes.outputs.build_epd != 'false' || github.event_name != 'pull_request')) && !cancelled()
+        run: python3 panel/test/test_epd_frame.py
+      # @req UI-118 - the display test screen's pixels from real LVGL, its pool against the 8 KB cap, and each planted slip red.
+      # Its mutants, most of its time (#3034): main always, a pull request only when it edits the screen or its test.
+      - name: The display test draws what the register says, and its slips go red
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          m=--mutants
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "lvglcmp/The display test draws what the register says, and its slips go red" \
+            panel/main/display_test panel/test/test_display_test --check || { rc=$?; [ "$rc" = 1 ] || exit "$rc"; m=; }
+          python3 panel/test/test_display_test.py $m
+      # @req UI-119 - the Display screen: controls by bus, every change through the trial as FIELDS classes it, dtest/resume, slips red.
+      - name: The Display screen changes options only through the trial, and its slips go red
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: python3 panel/test/test_display_options.py --mutants
+      # @req PROV-3 - the network picker: every network a scan hears is a row that joins it, one per name, and its pages draw.
+      - name: The network picker lists every network a scan hears
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: python3 panel/test/test_wifi_picker.py

@@ -1,0 +1,15 @@
+
+      # build.yml is the concatenation of .github/workflows-src/; a hand edit of it, or a merge that left it behind, fails here. @req CI-41
+      - name: build.yml is what its source parts generate
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/build.yml is what its source parts generate' --check || exit 0
+          python3 tools/ci_generate.py selftest && python3 tools/ci_generate.py check
+      # @req CI-58 - a workflow edit must not hand the release key to a build, a pull request or another job.
+      - name: Only the publishing job reads the release key
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/Only the publishing job reads the release key' --check || exit 0
+          python3 tools/test_release_key_scope.py

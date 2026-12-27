@@ -1,0 +1,86 @@
+      # @req CI-9 - see the probe job's identical gate step.
+      - name: Should this job do real work (CI-9)
+        timeout-minutes: 60
+        id: gate
+        shell: bash
+        run: |
+          # @req HW-29 @req HW-54 - on a pull request, the other chips' leg only when it touches what one of their images reads.
+          run=${{ needs.changes.outputs.run_panel != 'false' && (matrix.images == 'esp32s3' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false') || (contains(matrix.sets, 'esp32p4') && needs.changes.outputs.build_p4 != 'false') || (contains(matrix.sets, 'esp32c3-4mb') && needs.changes.outputs.build_esp32c3_4mb != 'false') || (contains(matrix.sets, 'esp32s3-4mb') && needs.changes.outputs.build_esp32s3_4mb != 'false') || (contains(matrix.sets, 'esp32-4mb') && needs.changes.outputs.build_esp32_4mb != 'false')) }}
+          ship=false other=false kernels=false
+          if [ "$IMAGES" = esp32s3 ]; then ship=$run; kernels=${{ needs.changes.outputs.run_panel_kernels != 'false' }}; else other=$run; fi
+          printf 'run=%s\nship=%s\nother=%s\nkernels=%s\n' "$run" "$ship" "$other" "$kernels" >> "$GITHUB_OUTPUT"
+          if [ "$run" != true ]; then
+            echo "::notice::CI-9: this PR touches nothing the $IMAGES images read, so the real build is skipped - this job still reports success (issue #384)."
+          fi
+
+      # @req CI-12 - the two build trees are parked beside the workspace between jobs on this runner
+      # (the probe jobs' clean checkout would delete them in place); only a finished job parks them.
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+      # setup_fields.json, which the derived firmware headers are written from (CI-42).
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
+      - name: Take the parked build trees back (CI-12)
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          t="$GITHUB_WORKSPACE/../../ci-trees/$PARK"
+          if [ -d "$t/sets" ]; then rm -rf panel/sets panel/build.sim; mv "$t/sets" panel/sets; mv "$t/build.sim" panel/build.sim 2>/dev/null || true; fi
+          [ ! -d "$t/managed_components" ] || { rm -rf panel/managed_components; mv "$t/managed_components" panel/managed_components; }
+          # Another leg's tree would be shipchecked here as if built now, and parked twice.
+          for set in panel/sets/*/; do case " $SETS " in *" $(basename "$set") "*) ;; *) rm -rf "$set" ;; esac; done
+          rm -rf panel/sets/esp32s3/ship/build/panel-* panel/sets/esp32s3/ship/build/flash-parts panel/sets/esp32s3/ship/build/flash_args-*
+          rm -rf panel/sets/esp32c3-4mb/ship/build/classout panel/sets/esp32s3-4mb/ship/build/classout panel/sets/esp32-4mb/ship/build/classout
+          rm -rf panel/sets/esp32s3-4mb-quad/ship/build/classout
+          # A kernel tree parked before panel-kernels existed (CI-23); remove this line after 2027-01-09.
+          rm -rf panel/sets/esp32s3/psrtbench
+          # A file every parked tree records being built from gets an old mtime, every other one now: a checkout here rewrites only what changed since this
+          # workspace's last checkout, so an unstamped file can be older than an object a parked tree built from other bytes (#2249).
+          records=()
+          for tree in panel/sets/*/*/ panel/build.sim/; do [ -d "$tree/build" ] || [ "$tree" = panel/build.sim/ ] && [ -d "$tree" ] && records+=("${tree}ci-blobs"); done
+          : > "$RUNNER_TEMP/common-blobs"
+          if [ ${#records[@]} -gt 0 ] && ls "${records[@]}" > /dev/null 2>&1; then
+            sort "${records[0]}" > "$RUNNER_TEMP/common-blobs"
+            for record in "${records[@]:1}"; do sort "$record" | comm -12 "$RUNNER_TEMP/common-blobs" - > "$RUNNER_TEMP/next-blobs"; mv "$RUNNER_TEMP/next-blobs" "$RUNNER_TEMP/common-blobs"; done
+          else
+            echo "::notice::a parked tree records no blobs, so every file is stamped now: ninja rebuilds through ccache"
+          fi
+          git ls-files -s | sort > "$RUNNER_TEMP/tracked-blobs"
+          comm -23 "$RUNNER_TEMP/tracked-blobs" "$RUNNER_TEMP/common-blobs" | cut -f2 | tr '\n' '\0' | xargs -0 -r touch -c -h --
+          comm -12 "$RUNNER_TEMP/tracked-blobs" "$RUNNER_TEMP/common-blobs" | cut -f2 | tr '\n' '\0' | xargs -0 -r touch -c -h -d @1000000000 --
+          touch "$RUNNER_TEMP/trees-taken"
+
+      # As on the probe job: the image is identified before it builds
+      # anything.
+      - name: The toolchain is the one the tree records
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: python3 tools/idfcheck.py check
+
+      # The probe job's settings: one directory on the node that every IDF job shares, content-addressed.
+      - name: Cache settings
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: bash tools/ci_ccache_env.sh
+      # No compiler-cache step, for the reason the probe job states at
+      # length: the cache is already on this node, and the toolchain it was
+      # filled by is checked above and hashed into every entry.
+      - name: Compiler cache, before
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          command -v ccache >/dev/null \
+            || echo "WARNING: no ccache on PATH - IDF_CCACHE_ENABLE is decoration"
+          ccache --version | head -1 || true
+          ccache -p 2>/dev/null \
+            | grep -E 'cache_dir|base_dir|hash_dir|max_size|sloppi|compiler|stats_log' || true
+          du -sh "$CCACHE_DIR" 2>/dev/null \
+            || echo "no $CCACHE_DIR yet: this build starts cold"
+          ccache -s || true

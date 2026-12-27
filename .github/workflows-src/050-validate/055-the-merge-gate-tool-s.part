@@ -1,0 +1,10 @@
+
+      # The merge gate's, ciwatch's and the shared GitHub cache's own controls (mocked gh, a scratch repo): no network, about a second.
+      - name: The merge gate tool still says what it claims
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+        run: |
+          python3 tools/prgate.py selftest > /dev/null
+          python3 tools/ciwatch.py selftest > /dev/null
+          python3 tools/github_cache.py selftest > /dev/null
+          python3 tools/comment_once.py selftest > /dev/null

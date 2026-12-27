@@ -1,0 +1,9 @@
+      # @req FMT-29 - the panel reads value strings only: no checked-in document, embedded C document, doc snippet,
+      # test or generator holds an old read form, named by file and line. The allow-list is the parser's own table
+      # (VALUE_REFERENCES, lumilang/engine/luminode.c), which only shrinks.
+      - name: No old value form is left
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/No old value form is left' --check || exit 0
+          python3 tools/valuemigrate.py check --repo

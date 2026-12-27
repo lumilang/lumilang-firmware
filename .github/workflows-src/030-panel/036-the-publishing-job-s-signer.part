@@ -1,0 +1,10 @@
+
+      # @req CI-58 - the signer the publishing job runs on main, judged here by espsecure with throwaway keys.
+      - name: The publishing job's signer puts espsecure's block on the release copies
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The publishing job's signer puts espsecure's block on the release copies" \
+            tools/release_sign.py tools/test_release_sign.py tools/ota_signature.py panel/ota_release.pub plugin/plugc.py \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 tools/test_release_sign.py'

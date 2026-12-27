@@ -1,0 +1,12 @@
+      # @req LAB-30 - DEVELOPING.md's own commands, on this runner without ESP-IDF: the Linux panel and the browser page start, answer and follow an edit.
+      # A pull request that touches the builds or the guide runs it, and the scheduled run always does; no push waits for its downloads.
+      - name: The commands of DEVELOPING.md start and follow an edit
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_logic != 'false' && !cancelled()
+        run: |
+          [ "$GITHUB_EVENT_NAME" != push ] || exit 0
+          python3 tools/ci_shard.py --step 'logic/The commands of DEVELOPING.md start and follow an edit' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The commands of DEVELOPING.md start and follow an edit' \
+            DEVELOPING.md tools/light_build tools/fetchdep.py plugin/host/live_panel.py plugin/host/harness.py plugin/host/os/host_live.c plugin/host/real/ \
+            panel/test/test_plug_verify.py panel/test/deps/ tools/websim/mkwebsim.py tools/websim/lumilang-widget.js tools/websim/wasi.js tools/wasmsim/wasmsim.py \
+            tools/wasmsim/deps/ lumilang-engine -- python3 tools/light_build/test_light_build.py

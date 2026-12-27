@@ -47,7 +47,7 @@ PACKAGE_VARIABLE = re.compile(r"\b\w*(?:PKGS|PACKAGES)=[\"']([^\"'$]+)[\"']")
 PROSE_LINE = re.compile(r"^\s*(-\s+)?(name|description|catches|evidence|usage):|^\s*(echo|printf)\b")
 
 USES = re.compile(r"^\s*(?:-\s+)?uses:\s*[\"']?([^\s\"'#]+)")
-IMAGE = re.compile(r"^\s*(?:-\s+)?(?:image|container):\s*[\"']?([^\s\"'#]+)", re.M)
+IMAGE = re.compile(r"^\s*(?:-\s+)?(?:image|container):[ \t]*[\"']?([^\s\"'#]+)", re.M)
 FROM = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", re.M | re.I)
 # The image a Dockerfile asks to be built by: Docker honours the line only among the directives at the head.
 FRONTEND = re.compile(r"\A(?:#[ \t]*\w+[ \t]*=.*\n)*?#[ \t]*syntax[ \t]*=[ \t]*(\S+)")

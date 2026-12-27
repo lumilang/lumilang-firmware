@@ -1,0 +1,28 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "button",
+    "id": "b",
+    "width": "20mm",
+    "height": "20mm",
+    "on": {
+     "tap": {
+      "emit": "../../etc/system.reboot"
+     }
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "go"
+     }
+    ]
+   }
+  ]
+ }
+}

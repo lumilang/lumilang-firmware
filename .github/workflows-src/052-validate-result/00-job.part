@@ -1,0 +1,14 @@
+  # @req CI-23 - the one required context `lumilang documents`, however many parts the job runs as.
+  validate-result:
+    name: lumilang documents
+    needs: [validate]
+    permissions: {contents: read}
+    # not always(): a run a newer push cancelled starts no job, so a stale head spends nothing more.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Every part of lumilang documents passed
+        timeout-minutes: 10
+        run: |
+          [ "${{ needs.validate.result }}" = success ] || { echo "::error::a part of lumilang documents reported ${{ needs.validate.result }}"; exit 1; }

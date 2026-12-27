@@ -1,0 +1,17 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "col",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {"type": "button", "id": "tap", "text": "ok", "on": {"tap": {"emit": "sys.restart"}}},
+   {"type": "button", "id": "short", "text": "ok", "on": {"tap": "sys.wifi"}},
+   {"type": "button", "id": "hold", "text": "ok", "on": {"hold": {"emit": "sys.ota_check"}}},
+   {"type": "slider", "id": "change", "value": 3, "on": {"change": {"emit": "sys.netsetup"}}},
+   {"type": "button", "id": "bound", "text": "ok", "on": {"tap": {"emit": {"$": "verb"}}}},
+   {"type": "button", "id": "plain", "text": "ok", "on": {"tap": "light.toggle"}}
+  ]
+ }
+}

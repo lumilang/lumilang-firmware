@@ -1,0 +1,14 @@
+          # @req UI-27 @req UI-57 @req UI-100 @req UI-106 @req UI-198 @req UI-207 - the patch protocol, a finger's path through a drag, the keyboard, the focus keys, a scroller's elastic end and its pull, driven by pixel, key and state step through the host render.
+          - name: A patch, a finger's path and a key walk draw and report what they should
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A patch, a finger's path and a key walk draw and report what they should" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A patch, a finger's path and a key walk draw and report what they should" --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_patch_steps.py' \
+                'python3 lumilang/test_drag_path.py' \
+                'python3 lumilang/test_keyboard_keys.py' \
+                'python3 lumilang/test_focus_keys.py' \
+                'python3 lumilang/test_scroll_elastic.py' \
+                'python3 lumilang/test_scroll_pull.py'

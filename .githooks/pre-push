@@ -1,0 +1,179 @@
+#!/bin/sh
+# Fast, local, pre-CI checks - installed automatically for every lab
+# workspace (see tiny-template.yml/lab-template.yml's workspace-clone step;
+# a human clone outside the lab system runs
+# `git config core.hooksPath .githooks` once, see root CLAUDE.md).
+#
+# A CHECK THAT CANNOT RUN IS A FAILURE, NOT A SKIP. @req PLAB-27
+#
+# Every tool this hook needs is required, and a workspace missing one is
+# refused at the preflight below rather than graded on the subset that
+# happened to be installed. A
+# SKIP line reads as a pass to anyone glancing at the output, and on
+# 2026-09-19 that is exactly what it bought: a lab with neither lizard nor
+# ruff skipped both, printed "all local checks passed", and PR #692 went red
+# on five CI contexts - four of them a CI-9 cascade from the one complexcheck
+# failure the skip had hidden. Two real defects reached CI that way in a row.
+# The remedy is to push from somewhere that has the tools, which means a lab:
+# the lab's seed installs jscpd,
+# lizard and ruff into every lab of both tiers. `git push --no-verify` is
+# retired here (2026-09-18) - a failing hook means fix the environment it
+# fails in.
+#
+# It grades the tree CI builds, not the tree it is run in. CI's
+# `pull_request` jobs check out the MERGE of the head into main as main is
+# when the run starts, so this fetches origin's main, merges the pushed commit
+# into it (in git's object store, nothing checked out is touched) and runs the
+# battery from a scratch worktree of the result that holds only the gate's own
+# files (each localgate lane checks the whole merged tree out): the merged
+# tree's own baselines and its own tests. That is also what makes a hand
+# `git push origin other` grade `other` rather than whatever is checked out.
+# A branch that does not merge is refused, because CI does not run on one
+# either, and a main that cannot be fetched is refused, because a merge it
+# cannot see is not the one CI builds. The reason: main's copycheck went red
+# at 1930a318 (#1223) on a pair whose baseline line a textual merge had
+# dropped, every push graded on its own head had passed, and its own CI had
+# run on a merge made before #1227 landed. @req PLAB-27
+#
+# WHAT IT RUNS is a declared set, in about a minute (2026-10-14): the lint and
+# register ratchets of CI's `logic` and `validate` jobs (tools/localgate.py
+# DECLARED), then the host tests whose script names a file the push changes,
+# until the minute is spent. Every other step of those jobs is named LEFT TO CI in
+# the report file the last line names (GATE_VERBOSE=1 prints it all): CI runs
+# it on the same merge. @req PLAB-27 @req PLAB-38
+set -u
+# git hands hooks an absolute GIT_DIR from a linked worktree; a child `git
+# init` elsewhere (fetchdep's cache) then re-inits THIS repo as bare.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# Preflight: every tool the battery below needs, named once, checked before
+# anything runs. All of them at once rather than one refusal per push - a
+# workspace missing three tools should learn that in one go.
+#
+# cc covers more than the obvious .c steps: test_pluginfs, test_plug_requires,
+# test_plug_request and test_plug_stored are python that shells out to `cc`
+# and dies on FileNotFoundError, not on an assertion. Grep for `cc` inside a
+# test before adding it below.
+need() { printf '%s\n' "$1" >> "$MISSING_LIST"; }
+MISSING_LIST=$(mktemp) || exit 1
+# git hands a pre-push hook its ref list on STDIN, and the git-lfs upload at
+# the bottom of this file is the only thing here that reads it. Save it
+# BEFORE the battery runs and give every check `</dev/null`: they all inherit
+# this stdin, and one of them consuming a byte would leave git-lfs a short
+# list - uploading nothing, exiting 0, and letting a push that "passed" be
+# refused by origin with no local signal.
+REFS=$(mktemp) || exit 1
+PRE=refs/prepush/$$
+SCRATCH=""
+drop_scratch() {
+  [ -z "$SCRATCH" ] || git worktree remove --force "$SCRATCH" >/dev/null 2>&1 || rm -rf "$SCRATCH"
+  SCRATCH=""
+}
+PINS=""
+trap 'rm -f "$MISSING_LIST" "$REFS" ${PINS:+"$PINS"}; drop_scratch; git update-ref -d "$PRE" >/dev/null 2>&1' EXIT
+cat > "$REFS"
+command -v cc    >/dev/null 2>&1 || need "cc      - a C compiler; the host-test battery compiles and runs"
+command -v node  >/dev/null 2>&1 || need "node    - tools/test_page.js, exactly as CI's own step needs it"
+command -v git-lfs >/dev/null 2>&1 || need "git-lfs - uploads the objects behind every *.png pointer (.gitattributes)"
+command -v ruff  >/dev/null 2>&1 || need "ruff    - python correctness"
+command -v timeout >/dev/null 2>&1 || need "timeout - coreutils; every stage below stops at a named limit instead of hanging"
+[ -x tools/node_modules/.bin/jscpd ] || need "jscpd   - tools/copycheck.py (npm ci --prefix tools)"
+python3 -c "import lizard" >/dev/null 2>&1 || need "lizard  - tools/complexcheck.py"
+python3 -c "import yaml"   >/dev/null 2>&1 || need "PyYAML  - tools/reqtrace.py, tools/benchcheck.py"
+if [ -s "$MISSING_LIST" ]; then
+  echo "pre-push: this workspace cannot run the whole gate, so it is not graded on part of it."
+  echo
+  sed 's/^/  /' "$MISSING_LIST"
+  echo
+  echo "Push from a lab, which has all of them:"
+  echo "    labctl pull <lab> <branch> --local && labctl push <lab> <branch>"
+  echo "A lab that is itself missing one has a seed-checktools that did not"
+  echo "finish - read its init-container log rather than working around it."
+  exit 1
+fi
+
+FAIL=0
+
+run() {
+  label=$1; shift
+  t0=$(date +%s)
+  out=$("$@" 2>&1 </dev/null); rc=$?
+  t1=$(date +%s)
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL  $label  ($((t1 - t0))s)"
+    printf '%s\n' "$out" | sed "s/^/      /"
+    return 1
+  fi
+  [ -z "${GATE_VERBOSE:-}" ] || echo "PASS  $label  ($((t1 - t0))s)"
+}
+
+# localgate keeps its four lane worktrees (logic and validate, two each) in LOCALGATE_TMPDIR between pushes: 114 MB or
+# more each on a lab's panel volume, accepted for 3-5 s a lane in place of 65-86 s. Deleting localgate-lane-* there
+# frees the space; the next push builds the lanes again.
+# What CI's `logic` and `validate` jobs check is build.yml's own step list,
+# which tools/localgate.py reads and declares from; nothing is listed here twice.
+# localgate stops its own steps at its limit (DECLARED_LIMIT); this stops localgate itself a minute later.
+battery() {
+  bounded 360 "localgate (CI's logic and validate steps)" \
+    python3 tools/localgate.py --root . --base "${GATE_BASE:-}" --declared ${GATE_VERBOSE:+--verbose} </dev/null
+}
+
+# graded_commit, the merge CI builds, lives in a file of its own so that
+# tools/test_graded_commit.py can hold it to a fixture repository.
+. .githooks/graded-commit
+
+# Grade one pushed commit: the merge CI builds, from a scratch worktree of the gate's own files.
+grade() {
+  local label=$1 sha=$2 got graded base rc=0 t0
+  t0=$(date +%s)
+  got=$(graded_commit "$sha") || rc=$?
+  case $rc in
+    0) ;;
+    2) echo "pre-push: $label is already in origin's main - nothing new to grade"; return 0 ;;
+    *) return 1 ;;
+  esac
+  set -- $got; graded=$1; base=$2
+  scratch_dir || return 1
+  scratch_tree "$SCRATCH" "$graded" || return 1
+  [ -e "$SCRATCH/tools/node_modules" ] || ln -sfn "$PWD/tools/node_modules" "$SCRATCH/tools/node_modules"
+  echo "pre-push: $label = $(printf %.9s "$sha") graded as $(printf %.9s "$graded")$([ "$graded" = "$sha" ] || echo ", merged into origin's main $(printf %.9s "$base")") (fetch, merge and worktree: $(($(date +%s) - t0))s)"
+  ( cd "$SCRATCH" && CI_HEAD_REF=${CI_HEAD_REF:-${label#refs/heads/}} && GATE_BASE=$base && export CI_HEAD_REF GATE_BASE && battery ) || rc=1
+  drop_scratch
+  return "$rc"
+}
+
+# The pins of every pushed ref (submodule_pins, in graded-commit), asked once from this checkout's own submodule
+# clones while the refs are graded.
+PINS=$(mktemp) || exit 1
+run "submodules   (every pin is on its own origin, PLAB-29)" submodule_pins > "$PINS" 2>&1 &
+PINS_PID=$!
+ZERO=0000000000000000000000000000000000000000
+GRADED=0
+while read -r lref lsha rref rsha; do
+  case "$rref" in refs/heads/*) ;; *) continue ;; esac
+  [ "$lsha" != "$ZERO" ] || continue
+  GRADED=1
+  grade "$rref" "$lsha" || FAIL=1
+done < "$REFS"
+# Run by hand with no ref list on stdin: grade what is checked out.
+[ "$GRADED" = 1 ] || [ -s "$REFS" ] || grade "refs/heads/$(git branch --show-current)" "$(git rev-parse HEAD)" || FAIL=1
+wait "$PINS_PID" || FAIL=1
+cat "$PINS"
+
+echo
+if [ "$FAIL" -ne 0 ]; then
+  echo "pre-push: blocked - fix the above. --no-verify is retired; it is not the answer here."
+  exit 1
+fi
+# git-lfs installs its OWN pre-push hook, and core.hooksPath (root CLAUDE.md)
+# displaces it - so this hook has to do that job too. Without it a branch
+# carrying an LFS-tracked file passes every check here and is then rejected
+# by origin's pre-receive, "Uploads missing for ... try git lfs push --all",
+# which is what `labctl push` of a new lumilang/examples/ screenshot hit. It
+# runs after the gate, so a red branch never uploads, and it is NOT guarded
+# on git-lfs being installed: a missing one is in the preflight above with
+# every other tool, because a check that cannot run is a failure, not a skip.
+# @req PLAB-27
+lfs_upload "$@" < "$REFS" || exit 1
+echo "pre-push: all local checks passed"

@@ -1,0 +1,90 @@
+          # @req CI-12 - what ran one after another once this block was done runs in it: each writes its own temp directories, or `probe/test/host/build`,
+          # where tools/ci_shard.py holds the two steps that make into it to two different parts, and the site's and the packages' `npm ci` stay in their own folders.
+          # The probe's console commands (the steps the setup service orders) against a simulated board: the real
+          # firmware sources, each command's record checked. Seconds.
+          - name: Probe console steps
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Probe console steps' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Probe console steps' --traced --check || exit 0
+              make -C probe/test/host backtest
+          # Each golden profile's console against lumilang-tools' golden records: a probe change that moves a record fails here
+          # until lumilang-tools holds the new file and this tree pins it. @req HW-34
+          - name: Probe records against the golden records
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Probe records against the golden records' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Probe records against the golden records' --traced --check || exit 0
+              make -C probe/test/host golden
+          # What the probe and the panel ask of esp_lcd for each board class, and the differences between them that are meant. @req HW-97
+          - name: Display driver call streams
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Display driver call streams' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Display driver call streams' --traced --check || exit 0
+              python3 tools/lcdgolden.py check
+          # Each real past mistake of the chain put back into a copy of the tree: a gate that stays green is a missed mutant; the mutants only
+          # the setup service can catch are named and left to tools/private_checks.sh. @req WEB-41
+          - name: The chain gates fail on the mistakes that happened
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The chain gates fail on the mistakes that happened' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The chain gates fail on the mistakes that happened' --traced --check || exit 0
+              python3 tools/ci_when.py probe/ tools/fpflow.js tools/e2e_identify.py tools/e2e_identify.js tools/chain_mutants.py tools/linecheck.py lumilang-tools -- sh -c "python3 tools/chain_mutants.py selftest --without-service && python3 tools/chain_mutants.py run --set fast --without-service"
+          # @req WEB-1
+          # @req WEB-7
+          #
+          # The LumiLang documentation site. It is here and not in os-e2e - where
+          # the module is built - because it needs none of that: the page
+          # fetches ../sim/render.wasm at runtime, and the only repository file
+          # this build compiles against is tools/websim/wasi.js, by alias. This
+          # job already has the pinned node and npm jscpd needed, so the
+          # marginal cost is an `npm ci` per committed lockfile. os-e2e is
+          # the workflow's longest job already (CI-12); adding to it would have
+          # been the wrong place.
+          - name: The LumiLang documentation site
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_site != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The LumiLang documentation site' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang documentation site" --traced -- \
+                bash -ec 'tools/npm_ci.sh --prefix docs && npm run --prefix docs build && npm test --prefix docs'
+          # @req HW-41 - the importer's reserved pins against logic.c compiled; its fixtures through the board tools.
+          - name: An imported board config passes the board checks and names no reserved pin
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_npm != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/An imported board config passes the board checks and names no reserved pin' --check || exit 0
+              python3 tools/test_board_import.py
+          # @req FMT-5 - each lib-* rule on its own case, each lib_* fixture against its .resolved.json.
+          - name: Component libraries resolve, and each refusal fires
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_pack != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Component libraries resolve, and each refusal fires' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/Component libraries resolve, and each refusal fires" --traced -- node lumilang-tools/packages/lumilangcheck/test_lumilanglib.mjs
+          # @req WEB-12 - the language server over stdio, as a desktop editor drives it.
+          - name: The LumiLang language server
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lang != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The LumiLang language server' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang language server" --traced -- node tools/lumilang-lsp/test_lsp.mjs
+          # @req WEB-13 - LumiLang's XML form: round trips, source map, lumilang-lsp's diagnostics on the XML.
+          - name: The LumiLang XML form
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lang != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The LumiLang XML form' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang XML form" --traced -- node tools/lumilang-xml/test_lumilangxml.mjs
+          # @req WEB-14 - the formatter: idempotent and meaning-preserving on every document, JSON and XML.
+          - name: The LumiLang formatter
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lang != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The LumiLang formatter' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang formatter" --traced -- node tools/lumilang-xml/test_format.mjs

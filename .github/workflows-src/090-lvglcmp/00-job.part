@@ -1,0 +1,52 @@
+  # @req CAP-3
+  #
+  # Closes #269: CAP-3's ram_peak bound (40,960 B) and its sibling byte bounds
+  # are stated in the register and enforced by a ratchet
+  # (panel/test/lvglcmp/suite.py check) that no required context ran. This
+  # job is that context. It is NOT the whole suite - see --no-ir below - but
+  # it is what CAP-3's `accepts` actually asks for: the bounds "held by a
+  # ratchet and not by a reading."
+  #
+  # WHY --no-ir, AND WHY THIS IS NOT A WORKAROUND. suite.py measures two
+  # different things by two different means: the framebuffer digest identity
+  # and every byte figure (ram_peak, ram_live, pool_used, pool_max, bss,
+  # data) come from running the built binary directly (cmp_heap.c's wrapped
+  # allocator, lv_mem_monitor()); only the instruction count (`ir`) runs the
+  # binary under valgrind --tool=callgrind. Neither runner pool has valgrind:
+  # checked directly on github-runner-0 (k3s) and it is also absent from the
+  # `hosted` package list in ci/images.yml - it is baked into the LAB image
+  # that neither runner pool's pod spec runs.
+  # Adding it to either image has its own review,
+  # not something to fold in here quietly. So this job runs with --no-ir:
+  # every bound CAP-3 states in bytes, and the digest identity the whole
+  # comparison rests on, is still attested; only the ir figures are not, and
+  # suite.py's own --no-ir handling (see its docstring) keeps that an
+  # explicit, checked omission rather than a false "no longer measured".
+  #
+  # WHY THE ubuntu POOL, NOT k3s. lvglcmp needs a real host build of LVGL and
+  # cJSON at their pinned versions, which the ESP-IDF
+  # image cannot supply (no cmake, and ESP-IDF v6.1 dropped its own cJSON
+  # copy) and ubuntu-runner already carries (ci/images.yml's `hosted`
+  # packages: cmake, ninja-build, gcc). "the OS, booted on a host" above
+  # already proves this exact LVGL_DIR/CJSON_DIR/IDF_PATH=/nonexistent
+  # arrangement on this pool; this job repeats only the LVGL+cJSON half of
+  # it, not WAMR or wasi-sdk, which lvglcmp does not link.
+  #
+  # A SEPARATE CACHE DIRECTORY from the OS job's $HOME/.cache/df-host,
+  # deliberately, even though both jobs want the same two pinned checkouts:
+  # they can land on the same runner pod at different times, and this job's
+  # own cache-miss path does `rm -rf` on its own directory. Sharing one would
+  # make an --update to one job's pin logic capable of deleting the other
+  # job's WAMR/wasi-sdk cache on a version bump. A few extra MB per runner
+  # buys not having to reason about that.
+  lvglcmp:
+    name: lvglcmp ratchet (CAP-3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read, actions: read, pull-requests: read}
+    # @req CI-9 - runs on its own `run_lvglcmp` flag (lumilang/ fixtures, panel/test/lvglcmp/baseline.json); the bucket decision is
+    # the "Should this job do real work" step, as on probe (#384). on a pull request it starts only once probe logic
+    # and board data and lumilang documents passed; a push, the schedule and dispatch run it whatever they report.
+    needs: [changes, logic, validate]
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    steps:

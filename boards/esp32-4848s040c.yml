@@ -1,0 +1,108 @@
+# @req HW-1 @req HW-31
+# Box: SKU 10100010 (2629), ESP32-4848S040C_I, 480x480, 4" IPS, capacitive.
+# Not driven by this project yet. Pins from two sources that agree on all:
+#   [A] Arduino_GFX Arduino_GFX_dev_device.h ESP32_4848S040_86BOX_GUITION
+#   [B] rzeldent platformio-espressif32-sunton esp32-4848S040CIY1/CIY3.json
+# "_I" is read as IPS: Sunton's _I_Y_1 / _I_Y_3 (CIY1/CIY3) add 1 or 3 relays,
+# the only difference between [B]'s files. Relays recorded below; no source states their level, so no `out` is made.
+# [B]'s LED_GPIO=16 is HSYNC; ignored.
+
+id: esp32-4848s040c
+sku: ESP32-4848S040C_I
+name: Guition ESP32-4848S040 4.0" 480x480
+vendor: Sunton / Guition
+diagonal_inch: 4.0
+diagonal_inch_source: declared
+schematic: https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-4848S040CIY1.json
+
+panel:
+  width: 480
+  height: 480
+  interface: rgb
+  controller: ST7701            # ST7701S per vendor listings; same init either way
+  type: IPS
+  unverified: true              # [A] and [B] agree; not driven by this project
+  readback: false               # 3-wire bus has no MISO wired
+  # @req HW-11. No active area is published; 4.0 in from the label. 480x480 over
+  # 101.6 mm is 170 dpi.
+  shape: rect
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  diagonal_mm: 101.6
+  pins:
+    de: 18
+    vsync: 17
+    hsync: 16
+    pclk: 21
+    backlight: 38
+    backlight_active: high      # [A] drives it high to light; [B] the same
+    rst: none                   # no reset line; the init starts with SWRESET
+    # D0..D15 in esp_lcd order: B0-B4, G0-G5, R0-R4 ([A]'s own mapping). [B]
+    # lists R first and sets BGR in MADCTL instead; the two cancel out to this.
+    data: [4, 5, 6, 7, 15, 8, 20, 3, 46, 9, 10, 11, 12, 13, 14, 0]
+    init_spi: {cs: 39, sck: 48, mosi: 47}   # 9-bit 3-wire, mode 0
+  timing:                       # [A] and [B] agree except pclk (12 vs 12.5 MHz)
+    pclk_hz: 12500000           # [B]; [A] asks 12 MHz
+    hsync_pulse: 8
+    hsync_back: 50
+    hsync_front: 10
+    vsync_pulse: 8
+    vsync_back: 20
+    vsync_front: 10
+    hsync_active_low: true      # both sources: hsync_idle_low false, i.e. idles high
+    vsync_active_low: true
+    pclk_active_neg: false
+    # A missed PSRAM fetch left a static ~100 px shift on glass (2026-10-07).
+    dma_restart_vsync: true     # setup rgbrst=1: restart the GDMA every VSYNC
+    # Glass 2026-10-12: bb=4 beside rgbrst ghosted the left ~150 px a few lines down and
+    # streaked bright content rightwards; bb=0 + rgbrst=1 is clean (owner's photos).
+    bounce_lines: 0             # setup bb=0: no bounce buffers
+  # [B] swaps and mirrors nothing; [A]'s demo passes rotation 1 to Arduino_RGB_Display, a demo's choice, not taken.
+  # @req HW-180 @req HW-198. The catalogue records GPIO 38 as an LEDC PWM output in rzeldent/esp32-smartdisplay (src/esp32_smartdisplay.c, as
+  # boards/reference/boards/esp32_4848s040_86box_guition.yaml cites it); that source states no rate, so 5 kHz is the one the Waveshare and M5Stack vendors use. Never run on glass.
+  backlight_pwm_hz: 5000        # [C] the catalogue's LEDC PWM; the rate is unverified
+
+touch:
+  controller: GT911
+  addr: "0x5D"                  # [B]; INT is not wired, so 0x14 is possible
+  type: capacitive
+  bus: i2c
+  unverified: true
+  poll_only: true
+  freq_hz: 400000               # [B]
+  pins:
+    sda: 19                     # also native USB D-; the board has a UART bridge
+    scl: 45
+    int: none
+    rst: none
+
+mcu:
+  chip: ESP32-S3
+  flash_mb: 16                  # [B] upload.flash_size
+  image_class: esp32s3
+  psram_mb: 8                   # not stated by either source; N16R8 module assumed
+  psram_mode: oct               # [B] memory_type qio_opi
+  psram_unverified: true
+  unverified: true
+
+relays:                         # only on the _Y_ variants, see the header
+  - {gpio: 40, variants: [Y1, Y3]}
+  - {gpio: 2, variants: [Y3]}
+  - {gpio: 1, variants: [Y3]}
+
+lumilang_classes: [regular, landscape]   # 71.7 mm a side; w >= h resolves landscape
+status: pins-from-source
+
+console:
+  primary: uart0
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L267
+  panel.rgb_order: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L79
+  panel.rotation: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L83
+  panel.timing: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L37
+  panel.pins.backlight: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L22
+  touch.controller: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L89
+  touch.addr: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L97
+  touch.flipped: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-4848S040CIY1.json#L110

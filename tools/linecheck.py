@@ -8,6 +8,7 @@ board-fingerprint package (lumilang-tools), the tid tally (tools/tidtally.py) an
 prints (probe/, panel/main/, components/) or the page makes itself (`{t: 'sent'}` in tools/fpflow.js).
 
     linecheck.py check      fail on a type read and printed by nothing, or a panel source the API refuses (SRV-86)
+                            --without-service: only what the page and the package read (the service's source is private)
     linecheck.py list       every read type, its first reader and its emitter
     linecheck.py selftest   fixtures: proves `check` fails on a reader without an emitter
 
@@ -27,14 +28,14 @@ READS = (re.compile(r"(?<!typeof )(?:\b\w+\.)t\s*===?\s*['\"](\w+)['\"]"),
          re.compile(r"->>'t'\s*=\s*'(\w+)'"))
 
 
-def readers(root):
+def readers(root, service=True):
     package = root / "lumilang-tools" / "packages" / "board-fingerprint"
     api = root / "lumilang-fleet-api" / "src"
-    for need in (package, api):
+    for need in (package, api) if service else (package,):
         if not need.is_dir():
             raise SystemExit(f"linecheck: {need.relative_to(root)} is not checked out, so its readers cannot be read")
-    files = [root / "tools" / "fpflow.js", root / "tools" / "mksite.py", root / "tools" / "tidtally.py", *sorted(package.glob("*.js")), *sorted((package / "python").glob("board_*.py")),
-             *sorted((api / "boards").rglob("*.ts")), *sorted((api / "setups").rglob("*.ts"))]
+    files = [root / "tools" / "fpflow.js", root / "tools" / "tidtally.py", *sorted(package.glob("*.js")), *sorted((package / "python").glob("board_*.py")),
+             *(path for part in ("boards", "setups") if service for path in sorted((api / part).rglob("*.ts")))]
     found = {}
     for path in files:
         for number, text in enumerate(path.read_text().splitlines(), 1):
@@ -83,15 +84,18 @@ def api_sources(root):
     return set(re.findall(r'"(\w+)"', API_SOURCES.search(text)[1])) if API_SOURCES.search(text) else set()
 
 
-def problems(root):
-    read, printed = readers(root), emitters(root)
+def problems(root, service=True):
+    """What the page, the package and, with `service`, the setup service read and nothing sends."""
+    read, printed = readers(root, service), emitters(root)
     if len(read) < 5 or len(printed) < 10:
         return [f"found {len(read)} read types and {len(printed)} printed ones: the scan did not run"]
+    unprinted = [f"{name} is read at {where} and printed by nothing" for name, where in sorted(read.items()) if name not in printed]
+    if not service:
+        return unprinted
     sent, stored = panel_sources(root), api_sources(root)
     if len(sent) < 5 or len(stored) < 5:
         return [f"found {len(sent)} panel sources and {len(stored)} the API stores: the scan did not run"]
-    return [f"{name} is read at {where} and printed by nothing" for name, where in sorted(read.items()) if name not in printed] + \
-           [f"source {name} (panel/main/{where}) is sent in a screen report and the API refuses it" for name, where in sorted(sent.items()) if name not in stored]
+    return unprinted + [f"source {name} (panel/main/{where}) is sent in a screen report and the API refuses it" for name, where in sorted(sent.items()) if name not in stored]
 
 
 def selftest():
@@ -115,6 +119,7 @@ def selftest():
         assert found == ["tid is read at tools/tidtally.py:1 and printed by nothing",
                          "touch_bus is read at lumilang-tools/packages/board-fingerprint/rank.js:1 and printed by nothing",
                          "source derived (panel/main/trial.c) is sent in a screen report and the API refuses it"], found
+        assert problems(root, service=False) == found[:2], problems(root, service=False)
         screens = root / "lumilang-fleet-api/src/setups/screens.ts"
         screens.write_text(screens.read_text().replace('"touch",', '"touch", "derived",'))
         (root / "probe/main/console.c").write_text((root / "probe/main/console.c").read_text()
@@ -141,10 +146,12 @@ def main(argv):
     if command != "check":
         print(__doc__, file=sys.stderr)
         return 2
-    found = problems(ROOT)
+    service = "--without-service" not in argv
+    found = problems(ROOT, service)
     for problem in found:
         print(f"linecheck: {problem}")
-    print(f"linecheck: {len(readers(ROOT))} read types, every one printed; every panel source stored" if not found else
+    print(f"linecheck: {len(readers(ROOT, service))} read types, every one printed; "
+          + ("every panel source stored" if service else "what the setup service reads and stores is left to tools/private_checks.sh") if not found else
           "linecheck: add the emitter or remove the reader, or let the API store the source (SRV-86)")
     return 1 if found else 0
 

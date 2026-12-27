@@ -1,0 +1,143 @@
+          # idfcheck runs in the probe and panel jobs; this proves it can fail.
+          - name: idfcheck refuses another toolchain and a record by tag
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/idfcheck refuses another toolchain and a record by tag' --check || exit 0
+              python3 tools/test_idfcheck.py
+          - name: Requirements must stay traceable
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/Requirements must stay traceable' --check || exit 0
+              python3 tools/reqtrace.py check
+          # The decision log's tool proves its refusals on a scratch directory, then checks decisions/ itself. @req REG-1
+          - name: The decisions tool refuses what it should
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The decisions tool refuses what it should' --check || exit 0
+              python3 tools/decisions.py selftest >/dev/null && python3 tools/decisions.py check
+          # A register entry held to a word budget, so it stays readable; the count only goes down. @req REG-13
+          - name: A register entry stays within its size budget
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/A register entry stays within its size budget' --check || exit 0
+              python3 tools/registersize.py selftest >/dev/null && python3 tools/registersize.py check
+          # The other half of the register: `reqtrace` asks whether every
+          # requirement is traceable into the tree, this asks whether every tree
+          # is answerable to the register. A directory in no classification fails
+          # here, so a new stray tree costs an edit to requirements.yml's `trees:`
+          # block and therefore an admission in a diff - and a classification left
+          # behind by a deleted tree fails too, because a claim about nothing is
+          # the kind that survives a deletion PR. @req REG-2
+          - name: Every tree says whether it ships
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/Every tree says whether it ships' --check || exit 0
+              python3 tools/treecheck.py check
+          # And the check shown able to fail, before a pass from it counts.
+          # MEASURING.md's rule, benchcheck.py's shape: `check` passed this tree on
+          # its first run, which is exactly what a check that asserts nothing does.
+          - name: The tree check is shown able to fail
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The tree check is shown able to fail' --check || exit 0
+              python3 tools/treecheck.py selftest
+          # Third-party source is fetched at a pin, not committed, unless
+          # tools/vendor-allowlist.yml names a decision record for the copy.
+          # @req REG-7
+          - name: No committed third-party source without a recorded decision
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/No committed third-party source without a recorded decision' --check || exit 0
+              python3 tools/vendorcheck.py check
+          # A plain blob under an LFS pattern shows modified in every checkout. @req CI-36
+          - name: LFS-routed paths are committed as pointers
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/LFS-routed paths are committed as pointers' --check || exit 0
+              python3 tools/pointercheck.py selftest && python3 tools/pointercheck.py check
+          - name: The vendoring check is shown able to fail
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The vendoring check is shown able to fail' --check || exit 0
+              python3 tools/vendorcheck.py selftest
+          # A dependency named anywhere in the tree has an entry in dependencies.yml with its source and licence,
+          # nothing new floats, and the firmware's patches and compiled-in assets are listed. @req SEC-6 @req LIC-2
+          - name: Every dependency is listed with its source and licence
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/Every dependency is listed with its source and licence' --check || exit 0
+              python3 tools/depinventory.py check
+          - name: The dependency inventory check is shown able to fail
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The dependency inventory check is shown able to fail' --check || exit 0
+              python3 tools/depinventory.py selftest
+          # Offline: a version two files must spell alike, the lab image's and the firmware's; an upstream release never reaches it. @req REG-14
+          - name: The lab image and the firmware carry the same dependency versions
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_validate != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The lab image and the firmware carry the same dependency versions' --check || exit 0
+              python3 tools/test_dependency_freshness.py && python3 tools/dependency_freshness.py check
+          # Ids collide only across open branches, so this reads the open PRs; it exits 2, never 0, when it cannot ask. @req REG-3
+          - name: A requirement id is allocated once, across every open branch
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_ids != 'false' && !cancelled()
+            env:
+              GH_TOKEN: ${{ github.token }}   # reads the public registers; the others hold through ids.json's floor
+            run: |
+              python3 tools/ci_shard.py --step 'validate/A requirement id is allocated once, across every open branch' --check || exit 0
+              python3 tools/reqidcheck.py check
+          # The check shown able to fail, on the register rather than on the
+          # network: four deliberate mis-allocations, plus the two rules that
+          # must NOT fail - another pair's collision, and "could not ask".
+          # MEASURING.md's rule, the same way treecheck and benchcheck carry it.
+          # @req REG-3
+          - name: That check is shown able to fail
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_ids != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/That check is shown able to fail' --check || exit 0
+              python3 tools/reqidcheck.py selftest
+          # The stack bound fails on what it cannot bound: an unresolved indirect
+          # call, an unknown frame, a dynamic one, recursion, a stack too small. @req UI-90
+          - name: The stack bound is shown able to fail
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_bound != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The stack bound is shown able to fail' --check || exit 0
+              python3 tools/stackbound.py selftest
+          # A step that repeats an unguarded step of a job it `needs:` costs a runner for nothing. @req CI-18
+          - name: No job repeats a step of a job it needs
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/No job repeats a step of a job it needs' --check || exit 0
+              python3 tools/ciredundant.py selftest
+              python3 tools/ciredundant.py check
+          # A public repository runs on GitHub's runners only.
+          - name: Every job names a GitHub-hosted runner
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_cidog != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/Every job names a GitHub-hosted runner' --check || exit 0
+              python3 tools/ci_hosted.py selftest
+              python3 tools/ci_hosted.py check
+          # The PPA workaround for esp-idf#19096 expires, so a forgotten latch is flagged. @req HW-93
+          - name: The PPA workaround is not past its expiry or its ESP-IDF pin
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/The PPA workaround is not past its expiry or its ESP-IDF pin' --check || exit 0
+              python3 tools/ppaworkaround.py selftest && python3 tools/ppaworkaround.py check

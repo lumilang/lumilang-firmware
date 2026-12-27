@@ -1,0 +1,30 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "button",
+    "id": "b",
+    "width": "20mm",
+    "height": "20mm",
+    "on": {
+     "tap": {
+      "set": {
+       "x": "{x+1}"
+      }
+     }
+    },
+    "children": [
+     {
+      "type": "label",
+      "text": "{x}"
+     }
+    ]
+   }
+  ]
+ }
+}

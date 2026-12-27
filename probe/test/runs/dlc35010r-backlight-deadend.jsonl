@@ -1,0 +1,40 @@
+{"_expect":"violations","_codes":["blamed-an-answer-that-was-never-given","called-a-board-unknown-after-its-own-filter-emptied-the-field","drove-a-pin-before-asking-what-the-panel-is"],"_note":"Backlight bisection confirmed GPIO 2, which is not the backlight (the board is dlc35010r, backlight 46). The wrong verdict then cut 47 candidates and emptied the shortlist, and the probe reported the wiring as absent from a corpus that contained it. Recorded before board.panel_class existed, so this run drove pins without anybody having been asked what the panel was. That is what the drove-a-pin-before-asking-what-the-panel-is code records here, and like every other code in this list it is permanent in this transcript - a fix changes what a NEW run does."}
+{"t":"stage","n":1,"of":7,"name":"silicon","doing":"what the chip says about itself - costs nothing, drives nothing","stack_free":9720}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":16.0,"psram_kb":0,"psram_mode":"quad","flash_src":"physical","free_heap_kb":344}
+{"t":"efuse","psram_cap":"8M","psram_vendor":"AP_3v3","flash_cap":"none","flash_vendor":0,"note":"in-package silicon only"}
+{"t":"stage","n":2,"of":7,"name":"wiring","doing":"which pins are already spoken for, and which buses are idling","stack_free":7256}
+{"t":"i2c","sda":38,"scl":39,"addr":"0x38","likely":"FT6236/FT5x06 (capacitive)","confirmed":true}
+{"t":"stage","n":3,"of":7,"name":"identity","doing":"narrowing against every board on file","stack_free":7256}
+{"t":"match","source":"board file","id":"dlc35010r","panel":"480x320","controller":"ILI9488","pins_known":true}
+{"t":"stage","n":4,"of":7,"name":"panel","doing":"the first step that drives pins","stack_free":7256}
+{"t":"note","msg":"a device answered on this bus, so no panel signal can share those pins - excluding them","sda":38,"scl":39}
+{"t":"answer","id":"board.marks","value":"done"}
+{"t":"answer","id":"board.headers","value":""}
+{"t":"answer","id":"board.touch","value":"yes"}
+{"t":"answer","id":"touch.hold","value":"ready"}
+{"t":"inventory","loaded":13,"free":18}
+{"t":"ruled_out","id":"dis08070h","by":"a pin you named as a header","pin":39}
+{"t":"ruled_out","id":"dragon_radar","by":"a pin you named as a header","pin":38}
+{"t":"warn","msg":"8 candidate(s) were ruled out by pins you named as headers, not by measurement."}
+{"t":"note","msg":"backlight candidates, most likely first: 2,45,21,5,48,1,4,46,3,8,0,6,47,9,42,10. These are the only pins about to be driven."}
+{"t":"stage","name":"backlight","doing":"finding the backlight among 16 candidate pins by halving"}
+{"t":"answer","id":"bl.baseline","value":"dark"}
+{"t":"driving","pins":[2,45,21,5,48,1,4,46],"level":1,"why":"backlight test"}
+{"t":"answer","id":"bl.polarity","value":"blink"}
+{"t":"released"}
+{"t":"driving","pins":[2,45,21,5],"level":1,"why":"backlight test"}
+{"t":"answer","id":"bl.glow","value":"was"}
+{"t":"released"}
+{"t":"driving","pins":[2,45],"level":1,"why":"backlight test"}
+{"t":"answer","id":"bl.glow","value":"was"}
+{"t":"released"}
+{"t":"driving","pins":[2],"level":1,"why":"backlight test"}
+{"t":"answer","id":"bl.glow","value":"was"}
+{"t":"released"}
+{"t":"driving","pins":[2],"level":1,"why":"backlight test"}
+{"t":"answer","id":"bl.confirm","value":"was"}
+{"t":"released"}
+{"t":"verdict","backlight":2,"active":"high","rest_state":"dark"}
+{"t":"note","msg":"47 candidates ruled out by the backlight alone"}
+{"t":"stage","name":"shortlist","doing":"ranking 154 candidate pin maps"}
+{"t":"note","msg":"every candidate needs a pin this chip reserves, so none of them can be this board. That is a real answer: this wiring is not in the corpus."}

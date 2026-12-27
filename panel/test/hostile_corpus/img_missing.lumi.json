@@ -1,0 +1,17 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "image",
+    "id": "im",
+    "src": "no_such_icon_xyz",
+    "alt": "x"
+   }
+  ]
+ }
+}

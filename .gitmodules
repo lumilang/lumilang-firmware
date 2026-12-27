@@ -4,20 +4,6 @@
 [submodule "lumilang-tools"]
 	path = lumilang-tools
 	url = https://github.com/lumilang/lumilang-tools.git
-[submodule "specs"]
-	path = specs
-	url = https://github.com/lumilang/private-specs.git
-	update = none
-	shallow = true
 [submodule "lumilang-interfaces"]
 	path = lumilang-interfaces
 	url = https://github.com/lumilang/lumilang-interfaces.git
-[submodule "lumilang-fleet-api"]
-	path = lumilang-fleet-api
-	url = https://github.com/lumilang/private-server.git
-[submodule "private-devtools"]
-	path = private-devtools
-	url = https://github.com/lumilang/private-devtools.git
-[submodule "boards"]
-	path = boards
-	url = https://github.com/lumilang/lumilang-boards.git

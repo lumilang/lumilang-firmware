@@ -1,0 +1,104 @@
+      # @req CI-3
+      # wasm32 has the target's 4-byte pointer, long and size_t, not its stdint spellings (`wasmsim.py abi`); !cancelled() so a red step above still reports.
+      - name: The renderer, built and rendered where a pointer is four bytes
+        timeout-minutes: 30
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/The renderer, built and rendered where a pointer is four bytes' --traced --kept tools/wasmsim/build --check || exit 0
+          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
+          # the last: the docs page's RAM readout against lvglcmp's baseline (CAP-6)
+          python3 tools/ci_par.py -j 1 --timeout 1500 \
+            'python3 tools/wasmsim/test_word_size.py' \
+            'python3 tools/wasmsim/test_path_free.py' \
+            'names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA"); python3 tools/wasmsim/wasmsim.py check --examples "$names"' \
+            'python3 tools/wasmsim/wasmsim.py ram'
+
+      # @req CAP-3
+      #
+      # What the renderer spends on the example documents (LVGL pool high water,
+      # heap live and peak, both boards), held to benchmarks/memory-baseline.json
+      # A regression fails; a saving only warns and the scheduled run records it.
+      # Few seconds on the module the step above built. Fix: `python3 tools/memhistory.py record --baseline`
+      # (it writes only what grew). A perf gate (ci_when --performance): on a pull request only when its diff
+      # touches what it reads or `run-perf-gates` was set; main always.
+      - name: What a document costs the renderer, held to its baseline
+        timeout-minutes: 20   # above ci_par's 900 s, so ci_par names what ran out (#3741)
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step 'os-e2e-web/What a document costs the renderer, held to its baseline' --traced --check || exit 0
+          # memhistory builds its runner on the reference-types runtime; the PR's merge commit needs its parents to be judged against main
+          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA" || true
+          # one after another a red memhistory would hide the pool check (CI-49): @req CAP-1 poolsweep is the tightest draw of each screen against benchmarks/pool-floor.json
+          python3 tools/ci_par.py -j 1 --timeout 900 \
+            'python3 tools/memhistory.py check' \
+            'python3 tools/poolsweep.py check'
+
+      # @req CI-54 @req CI-55 - the renderer's RAM and instructions on wasm32, summed over benchmarks/ceiling-set.json, against the frozen caps
+      # of benchmarks/ram-cap.json and instruction-cap.json (floor(level x 1.005)); a cap never moves by itself. A perf gate like the step above that a moved engine pin starts too;
+      # the module is the one it built (cached), about 20 s each. The event's labels and body only let `critical-fix` + `Critical:` pass over a cap, loudly.
+      - name: The renderer's RAM stays under its frozen ceiling
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step "os-e2e-web/The renderer's RAM stays under its frozen ceiling" --traced --check || exit 0
+          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
+          python3 tools/ci_par.py -j 1 --timeout 540 \
+            'python3 tools/ceilings.py selftest' \
+            'python3 tools/ceilings.py check ram'
+
+      - name: The renderer's instructions stay under their frozen ceiling
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --performance --base "$CI_PR_BASE" --step "os-e2e-web/The renderer's instructions stay under their frozen ceiling" --traced --check || exit 0
+          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
+          python3 tools/ceilings.py check instructions
+
+      # @req CI-40 - the scheduled run on main lowers what the step above only warned of, through a pull request with auto-merge.
+      - name: The renderer's savings are recorded (the scheduled run)
+        timeout-minutes: 70
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+        env:
+          BASELINE_BOT_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN }}
+        run: |
+          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
+          python3 tools/memhistory.py lower
+          python3 tools/savings_pull_request.py --name memory benchmarks/memory-baseline.json benchmarks/memory-history.csv
+
+      # @req MEA-5 - what each document pattern costs per phase (wasm32 instructions, heap, pool, widgets),
+      # against benchmarks/pattern-baseline.json. Warn-only, and the scheduled run only: about 70 s on a job
+      # already over CI-12, and runners have no valgrind, so the x86 Ir tier is measured in labs.
+      - name: What each document pattern costs, against its baseline (the scheduled run)
+        timeout-minutes: 70
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule'
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/What each document pattern costs, against its baseline (the scheduled run)' --traced --check || exit 0
+          python3 tools/patbench.py check --tiers meter,wamr
+
+      # @req CI-3 - the browser simulator: the module the steps above built, assembled once, then held in node's V8 as Chrome runs it.
+      - name: The browser simulator is assembled from the built module
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/The browser simulator is assembled from the built module' --traced --check || exit 0
+          # @req CI-12 - on a pull request render-2x.wasm is built only when the docs editor job, its one reader there, will run.
+          python3 tools/websim/mkwebsim.py --no-build ${{ github.event_name == 'pull_request' && '--no-ref32' || '' }} \
+            ${{ github.event_name == 'pull_request' && needs.changes.outputs.docs_editor == 'false' && '--no-2x' || '' }} tools/websim/build/sim
+
+      # @req CI-12 - side by side: these share the built module and write nowhere another reads. The examples are the representative set plus what the change touches.
+      # @req CI-12 - a pull request skips the 32-bit reference module and the 2x renderer, which main and the scheduled run keep.
+      - parallel:
+
+          # @req CI-3 @req MEA-3
+          - name: The same renderer, through the browser's WASI host
+            timeout-minutes: 70
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e-web/The same renderer, through the browser's WASI host" --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 300 \
+                'node tools/websim/test_websim.js' \
+                '[ "$GITHUB_EVENT_NAME" = pull_request ] || node tools/websim/test_ref32.js' \
+                'node tools/websim/test_meter.js' \
+                'python3 tools/wasmsim/test_wasmmeter.py'
+

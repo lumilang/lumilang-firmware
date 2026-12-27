@@ -1,0 +1,207 @@
+{
+ "schema": "evidence/2",
+ "id": "00000000000000000000000000000000",
+ "client": {
+  "version": "local"
+ },
+ "chip": "ESP32-S3",
+ "serial": {
+  "seconds": 10,
+  "lines": 36,
+  "dropped": 0,
+  "text": "ESP-ROM:esp32s3-20210327\nrst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)\nI (312) cpu_start: redacted\nI (330) wifi: redacted\nI (331) wifi: redacted\nGuru Meditation Error: Core  1 panic'ed (LoadProhibited). Exception was unhandled.\nBacktrace: 0x42012345:0x3fc9a0b0 0x42001234:0x3fc9a0d0\nELF file SHA256: bbbbccddeeff0011\nRebooting...\nESP-ROM:esp32s3-20210327\nrst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)\nI (312) cpu_start: redacted\nI (330) wifi: redacted\nI (331) wifi: redacted\nGuru Meditation Error: Core  1 panic'ed (LoadProhibited). Exception was unhandled.\nBacktrace: 0x42012345:0x3fc9a0b0 0x42001234:0x3fc9a0d0\nELF file SHA256: bbbbccddeeff0011\nRebooting...\nESP-ROM:esp32s3-20210327\nrst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)\nI (312) cpu_start: redacted\nI (330) wifi: redacted\nI (331) wifi: redacted\nGuru Meditation Error: Core  1 panic'ed (LoadProhibited). Exception was unhandled.\nBacktrace: 0x42012345:0x3fc9a0b0 0x42001234:0x3fc9a0d0\nELF file SHA256: bbbbccddeeff0011\nRebooting...\nESP-ROM:esp32s3-20210327\nrst:0x3 (RTC_SW_SYS_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)\nI (312) cpu_start: redacted\nI (330) wifi: redacted\nI (331) wifi: redacted\nGuru Meditation Error: Core  1 panic'ed (LoadProhibited). Exception was unhandled.\nBacktrace: 0x42012345:0x3fc9a0b0 0x42001234:0x3fc9a0d0\nELF file SHA256: bbbbccddeeff0011\nRebooting..."
+ },
+ "flash": {
+  "slots": [
+   {
+    "label": "ota_0",
+    "offset": 131072,
+    "header": "e9010000000000000000000000000000000000000000000000000000000000003254cdab000000000000000000000000312e342e3000000000000000000000000000000000000000000000000000000070616e656c00000000000000000000000000000000000000000000000000000031323a30303a303000000000000000004e6f762032342032303236000000000076352e3500000000000000000000000000000000000000000000000000000000aabbccddeeff00112233445566778899aabbccddeeff001122334455667788990000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   },
+   {
+    "label": "ota_1",
+    "offset": 3276800,
+    "header": "e9010000000000000000000000000000000000000000000000000000000000003254cdab000000000000000000000000312e352e302d646576000000000000000000000000000000000000000000000070616e656c00000000000000000000000000000000000000000000000000000031323a30303a303000000000000000004e6f762032342032303236000000000076352e3500000000000000000000000000000000000000000000000000000000bbbbccddeeff00112233445566778899aabbccddeeff001122334455667788990000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   }
+  ],
+  "table": {
+   "entries": [
+    {
+     "type": 1,
+     "subtype": 2,
+     "offset": 36864,
+     "size": 24576,
+     "label": "nvs"
+    },
+    {
+     "type": 1,
+     "subtype": 0,
+     "offset": 61440,
+     "size": 8192,
+     "label": "otadata"
+    },
+    {
+     "type": 1,
+     "subtype": 1,
+     "offset": 69632,
+     "size": 4096,
+     "label": "phy_init"
+    },
+    {
+     "type": 0,
+     "subtype": 16,
+     "offset": 131072,
+     "size": 3145728,
+     "label": "ota_0"
+    },
+    {
+     "type": 0,
+     "subtype": 17,
+     "offset": 3276800,
+     "size": 3145728,
+     "label": "ota_1"
+    },
+    {
+     "type": 1,
+     "subtype": 130,
+     "offset": 6422528,
+     "size": 1048576,
+     "label": "storage"
+    }
+   ]
+  },
+  "otadata": {
+   "size": 8192,
+   "entries": [
+    "01000000ffffffffffffffffffffffffffffffffffffffff020000009a984347",
+    "02000000ffffffffffffffffffffffffffffffffffffffff010000007437f655"
+   ]
+  },
+  "nvs": {
+   "size": 24576,
+   "entries": [
+    {
+     "namespace": "wifi",
+     "key": "ssid",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "wifi",
+     "key": "pass",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "ident",
+     "key": "key",
+     "type": "blob",
+     "dropped": true
+    },
+    {
+     "namespace": "ident",
+     "key": "id",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "panelcfg",
+     "key": "id",
+     "type": "string",
+     "value": "esp32-4848s040c"
+    },
+    {
+     "namespace": "panelcfg",
+     "key": "w",
+     "type": "u32",
+     "value": "480"
+    },
+    {
+     "namespace": "panelcfg",
+     "key": "h",
+     "type": "u32",
+     "value": "480"
+    },
+    {
+     "namespace": "panelcfg",
+     "key": "cfg",
+     "type": "blob",
+     "dropped": true
+    },
+    {
+     "namespace": "panelprev",
+     "key": "id",
+     "type": "string",
+     "value": "dlc35010r"
+    },
+    {
+     "namespace": "setuprvt",
+     "key": "src",
+     "type": "string",
+     "value": "hang"
+    },
+    {
+     "namespace": "setuprvt",
+     "key": "pend",
+     "type": "u8",
+     "value": "1"
+    },
+    {
+     "namespace": "setuprvt",
+     "key": "boots",
+     "type": "u8",
+     "value": "3"
+    },
+    {
+     "namespace": "ota",
+     "key": "url",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "ota",
+     "key": "tried",
+     "type": "string",
+     "value": "0.9.9"
+    },
+    {
+     "namespace": "ota",
+     "key": "tries",
+     "type": "u8",
+     "value": "2"
+    },
+    {
+     "namespace": "ota",
+     "key": "floor",
+     "type": "i32",
+     "value": "-5"
+    },
+    {
+     "namespace": "broker",
+     "key": "host",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "broker",
+     "key": "mqtt_pass",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "broker",
+     "key": "token",
+     "type": "string",
+     "dropped": true
+    },
+    {
+     "namespace": "broker",
+     "key": "retries",
+     "type": "u8",
+     "dropped": true
+    }
+   ]
+  }
+ },
+ "read_seconds": 0
+}

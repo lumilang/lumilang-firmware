@@ -1,0 +1,76 @@
+# @req CAP-7 @req MEA-1
+
+id: image-budget
+title: Internal heap each shipped image starts with, under QEMU, beside the static figures CI holds
+taken: 2026-10-22
+by: the flash and RAM budget work (branch flash-ram-budget, portable lab flashram)
+
+why: >
+  CAP-7 holds flash code, read-only data, static DRAM and IRAM per image in CI (benchmarks/image-budget.json),
+  but the panel job boots nothing, so the internal heap an image starts with is not held there. This records it
+  per class, so the first CI job that boots a class image has a figure to hold, and so a reader can see how much
+  of each class's internal RAM the static figures leave.
+
+measured: >
+  The heap_init lines of each release image booted under QEMU with blank NVS (no board, Wi-Fi off), summed over
+  the byte-addressable internal regions; and for esp32c3-4mb, the free internal heap of the bench image
+  (PANEL_SIM) 21.7 s after boot, from HEALTH.
+unit: bytes
+
+boundary: >
+  heap_init: internal DRAM, D/IRAM and retention RAM handed to the allocator at startup, before the app allocates;
+  RTC RAM and the classic esp32's 32-bit-only IRAM region excluded. PSRAM does not start under QEMU, so the S3
+  figures are the no-PSRAM case. Settled heap: heap_int and heap_int_min of HEALTH, launcher in front, no network.
+  Excluded: Wi-Fi, TLS, a document on screen, anything glass sees.
+
+outcome: measured
+value: >
+  heap_init, byte-addressable internal: esp32c3-4mb 235,856 (108,784 + 116,496 + 10,576); esp32-4mb 232,240
+  (6,432 + 96,896 + 15,072 + 113,840; IRAM 50,312 not counted); esp32s3-4mb 301,252 (246,176 + 22,308 + 32,768);
+  esp32s3 296,868 (241,792 + 22,308 + 32,768). esp32c3-4mb bench, settled: heap_int 151,736, heap_int_min 135,840,
+  LVGL pool 48 KB with 6,624 used.
+unmeasurable_because: n/a
+
+baseline: >
+  benchmarks/lvgl-pool-c3.yml, 2026-10-21: esp32c3-4mb first heap_init region 108,896 after the 48 KB pool; here
+  108,784 (-112), from a lab build whose static DRAM is 144 B above CI's image.
+
+where:
+  host: portable tinylab flashram, QEMU 9.2.2 (esp_develop_9.2.2_20260417), taskset to 4 cores
+  target: esp32c3, esp32 and esp32s3 under QEMU; no board
+  toolchain: ESP-IDF 6.1 as pinned by tools/idfcheck.py, esp-15.2.0_20251204
+  tree: main 854827e (branch flash-ram-budget adds no firmware change)
+  config: plugc ship sets as the panel job builds them (esp32s3 the full PANEL_SET, each class launcher lumilang-remote mqtt-link), lab profile with PANEL_MQTT_PLUG and MQTT_LINK_BUILD_WINS unset
+  asserted: the heap_init lines and HEALTH are the images' own output; the image figures are imagebudget.py measure on the same build directories
+
+how: |
+  python3 plugin/plugc.py --target <class> build launcher lumilang-remote mqtt-link --name ship
+  (cd panel/sets/<class>/ship/build && esptool.py --chip <chip> merge_bin --fill-flash-size 4MB -o f.bin @flash_args)
+  qemu-system-<arch> -nographic -machine <chip> -drive file=f.bin,if=mtd,format=raw -serial file:boot.log -qmp unix:q.sock,server,nowait
+  grep heap_init boot.log; then QMP quit (this lab refuses signals, so `timeout` cannot stop QEMU)
+  SIM_TARGET=esp32c3-4mb espsim run launcher lumilang-remote mqtt-link; espsim wait-boot; espsim send HEALTH
+
+negative_control: >
+  The figures move the way the static ones do: the lab's esp32c3-4mb build carries 144 B more static DRAM than CI's
+  image and its first heap_init region is 112 B under lvgl-pool-c3.yml's. The CI check itself is shown failing by
+  `tools/imagebudget.py selftest` and by the trigger case, #2972, built before and after (tools/imagebudget.py check).
+
+doubt:
+  confidence: medium; heap_init is exact for the image booted, but these are lab builds, not CI's images, and the settled figure has no network
+  assumed: that QEMU places the same regions as the silicon, which ESP-IDF's own heap layout decides, not QEMU
+  not_controlled: the lab profile's MQTT settings beyond the two unset; the S3 runs without PSRAM under QEMU
+  error_sources: a region QEMU leaves out or adds; Wi-Fi's own allocations, which glass pays and QEMU never does
+
+invalidated_by: >
+  Any change to static DRAM or IRAM (benchmarks/image-budget.json moves with it), the LVGL pool size, the IDF pin,
+  or an sdkconfig fragment of a class.
+
+rederived_by: >
+  none - a QEMU boot per class; the panel job boots nothing and stays under its time budget (CAP-7's open line)
+
+committed_because: >
+  CAP-7 holds the static figures and names the boot heap as its unmet line; this is the figure that line will hold.
+
+cites: [CAP-7, PLG-73, HW-32]
+
+artifacts: lab flashram /tmp/boot-<class>.log and /tmp/qemu-run.log, gone with the lab; the figures are above

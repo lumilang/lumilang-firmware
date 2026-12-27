@@ -1,0 +1,7 @@
+      # FMT-30: no __*di3 in lumilang.c, and none in LumiLang's other objects beyond the image's int64_objects. A step of its own,
+      # run when the step above fails too, so it is green or red on its own while the staged list drifts. @req FMT-30
+      - name: LumiLang calls no 64-bit integer helper
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
+        shell: bash
+        run: python3 tools/mathhelpers.py int64 --built "$RUNNER_TEMP/built-images"

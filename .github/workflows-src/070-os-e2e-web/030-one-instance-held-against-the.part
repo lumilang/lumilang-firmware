@@ -1,0 +1,109 @@
+          # @req WEB-23
+          - name: One instance, held against the cold boot
+            timeout-minutes: 27   # all 167 examples, when a tools or engine pin takes them: 494 CPU seconds; the representative ones 15 s
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/One instance, held against the cold boot' --traced --check || exit 0
+              names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA")
+              export names
+              python3 tools/ci_par.py -j 1 --timeout 1500 \
+                'node tools/websim/test_resident.js --examples "$names"' \
+                'node tools/websim/test_contexts.js'
+
+          # @req WEB-20
+          - name: The 2x renderer, twice the layout and none of a panel's figures
+            timeout-minutes: 70
+            if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name != 'pull_request'
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e-web/The 2x renderer, twice the layout and none of a panel's figures" --traced --check || exit 0
+              names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA")
+              export names
+              # all 167 examples take the last one 825 CPU seconds
+              python3 tools/ci_par.py -j 1 --timeout 2100 \
+                'python3 plugin/host/render/test_density.py --examples "$names"' \
+                'node tools/websim/test_density.js' \
+                'node tools/websim/test_resident.js --density 2 --examples "$names"'
+
+          # @req WEB-10
+          - name: Resumed frames - a real drag, and minutes of them with no trap
+            timeout-minutes: 10
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/Resumed frames - a real drag, and minutes of them with no trap' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 300 \
+                'node tools/websim/test_drag.js' \
+                'node tools/websim/test_persistent.js' \
+                'node tools/websim/test_flow_continuity.js'
+
+          # @req UI-88 @req UI-64 @req CI-45
+          - name: Taps, drags and scrolls through the renderer
+            timeout-minutes: 10
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/Taps, drags and scrolls through the renderer' --traced --check || exit 0
+              rc=0; runs=()
+              for script in lumilang/examples/watch-launcher/test_tap lumilang/examples/thermostat/test_thermostat lumilang/examples/animations/test_animations lumilang/examples/room_scene/test_room lumilang/examples/room_glass/test_room lumilang/examples/heatpump_house/test_taps lumilang/examples/living_room/test_taps panel/test/test_drag_gesture panel/test/test_bind_gesture panel/test/test_arc_turn panel/test/test_press_track panel/test/test_local_pending panel/test/test_tap_zone panel/test/test_hit_shape panel/test/test_polygon_touch panel/test/test_scroll_keep panel/test/test_touch_arbitration panel/test/test_touch_hit panel/test/test_touch_press panel/test/test_scene3d_touch panel/test/test_touch_feed lumilang/examples/pages/test_pages plugin/plugins/lumilang-remote/test_demo; do
+                # A test ends with process.exitCode, never process.exit: node 24's exit hung twice after the verdict line (#3711).
+                if grep 'process\.exit(' $script.mjs | grep -vqE '^[[:space:]]+process\.exit\([02]\);'; then
+                  echo "::error::$script.mjs ends with process.exit: set process.exitCode instead (#3711)"; rc=1
+                fi
+                runs+=("$script :: node $script.mjs tools/websim/build/sim/render.wasm")
+              done
+              # 120 s each: the whole step takes 36-96 s; animations once hung 27 minutes (#3043).
+              python3 tools/ci_par.py -j 1 --timeout 120 "${runs[@]}" || rc=1
+              exit $rc
+
+          # @req CI-44 - interaction-known.json holds today's failures under open issues; a new, fixed or closed-issue one fails.
+          - name: Every example drag reaches both ends on every board
+            timeout-minutes: 10
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            env: {GH_TOKEN: "${{ github.token }}"}
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/Every example drag reaches both ends on every board' --traced --check || exit 0
+              names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA")
+              node panel/test/test_interaction.mjs tools/websim/build/sim/render.wasm --examples "$names" --issues
+
+          # @req UI-65 - render-debug.wasm and the internal harness have the judgements; what ships has none.
+          - name: The tree dump's internal judgements, only where they belong
+            timeout-minutes: 10
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e-web/The tree dump's internal judgements, only where they belong" --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 300 \
+                'node tools/lumilangdump/test_lumilangdump.mjs tools/websim/build/sim-debug/render-debug.wasm tools/websim/build/sim/render.wasm' \
+                'python3 tools/lumilangdump/test_lumilangdump.py'
+
+      # The page as it will be served: static files, same origin, no npm. The
+      # pages job copies this into the site under the same slug as the
+      # flashing page, and the docs editor reads it; a PR uploads it only while green.
+      # @req CI-9 - a pull request skips the steps its diff leaves unread, so their outputs may be absent; main requires them.
+      - name: The simulator page
+        timeout-minutes: 70
+        if: steps.gate.outputs.run == 'true' && (success() || github.event_name != 'pull_request' && !cancelled())
+        uses: actions/upload-artifact@v4
+        with:
+          name: websim
+          path: tools/websim/build/sim
+          if-no-files-found: ${{ github.event_name == 'pull_request' && 'ignore' || 'error' }}
+          retention-days: 1
+          overwrite: true
+
+      # @req WEB-17 - panel.js says what a board says, over a fake transport.
+      # @req WEB-18 - then its tarball, fw the version the shipped set's image carries.
+      - name: The virtual panel, and its bundle
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/The virtual panel, and its bundle' --traced --check || exit 0
+          # @req PLG-103 - test_python: the bundle's render.wasm runs a document's script: Flappy plays and a tap flaps
+          # @req PLG-136 - and a script that fails a MicroPython check stops alone: the module does not trap
+          # @req UI-85 - test_icons: a provider's icons through the browser's icon store, and through panel.js
+          python3 tools/ci_par.py -j 1 --timeout 300 \
+            'node tools/websim/test_panel.js tools/websim/build/sim/render.wasm' \
+            'node tools/websim/test_python.js tools/websim/build/sim/render.wasm' \
+            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' || red=1
+          fw=$(PLUG_BUILD="${GITHUB_SHA::7}" python3 plugin/plugc.py --target esp32s3 resolve $PANEL_SET \
+               | awk '$1 == "version" {print $2}')
+          python3 tools/websim/mkwebsim.py tools/websim/build/sim --bundle "$fw"
+          exit "${red:-0}"
+

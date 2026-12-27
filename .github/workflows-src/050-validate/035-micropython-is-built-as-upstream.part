@@ -1,0 +1,7 @@
+          # The selftest first, so a pass means it can still fire; check asks upstream which commit the pin's tag names. @req PLG-135
+          - name: MicroPython is built as upstream releases it
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_reg != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'validate/MicroPython is built as upstream releases it' --check || exit 0
+              python3 tools/micropythoncheck.py selftest && python3 tools/micropythoncheck.py check

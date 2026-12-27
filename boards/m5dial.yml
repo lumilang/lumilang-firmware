@@ -1,0 +1,102 @@
+# @req HW-1
+# Pins from esp-bsp bsp/m5dial/include/bsp/m5dial.h (master, 2026-10-02) and
+# M5Stack's M5Dial docs page; nothing here was measured by this project.
+id: m5dial
+sku: K130
+name: M5Stack Dial
+vendor: M5Stack
+diagonal_inch: 1.28
+diagonal_inch_source: declared
+schematic: https://docs.m5stack.com/en/core/M5Dial
+
+panel:
+  width: 240
+  height: 240
+  interface: spi
+  controller: GC9A01
+  unverified: true
+  readback: false                # BSP_LCD_MISO is GPIO_NUM_NC
+  # The BSP inverts, orders BGR and mirrors x through esp_lcd_gc9a01 (provenance); M5GFX agrees on invert.
+  invert: true
+  rgb_order: bgr
+  rotation:
+    mirror_x: true
+  shape: round
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  width_mm: 32.4                 # GC9A01 1.28" glass, 188 dpi: waveshare.com/wiki/1.28inch_LCD_Module states a 32.4 mm disc
+  height_mm: 32.4
+  pins:
+    sck: 6
+    mosi: 5
+    miso: none
+    cs: 7
+    dc: 4
+    rst: 8
+    backlight: 9
+    backlight_active: high
+  timing:
+    freq_write_hz: 40000000      # BSP_LCD_PIXEL_CLOCK_HZ
+
+touch:
+  controller: FT3267             # esp-bsp drives it with esp_lcd_touch_ft5x06
+  flipped: [mirror_x]            # the BSP mirrors the picture only and reads the touch unturned; inferred, not seen on glass
+  addr: "0x38"
+  type: capacitive
+  bus: i2c
+  unverified: true
+  pins:
+    sda: 11
+    scl: 12
+    int: 14
+    rst: none
+
+mcu:
+  chip: ESP32-S3
+  module: M5StampS3              # ESP32-S3FN8
+  flash_mb: 8
+  image_class: esp32s3-4mb-quad
+  psram_mb: none                 # no PSRAM: the C3-class RAM rules apply
+  unverified: true
+
+# Input has no section the firmware reads yet; listed here so boardgen counts
+# the pins as in use and the probe never drives them.
+buses:
+  encoder: {a: 41, b: 40}        # BSP_ENCODER_A/B, quadrature (espressif/knob)
+  button: 42                     # BSP_BTN_PRESS, the under-screen press key
+
+  port_a: {sda: 13, scl: 15, plugins: true}   # Grove Port A; HW-58: I2C bus 0 for plugins
+  port_b: {in: 1, out: 2}
+  buzzer: 3
+  power_hold: 46                 # drive high at boot or a battery-powered Dial switches off
+
+# HW-42: the encoder turns next and previous; its press is act (held: back). The board also has touch.
+keys:
+  - {pin: button, role: act}
+
+lumilang_classes: [round]
+status: pins-from-source
+
+console:
+  primary: usb_serial_jtag
+
+# PWR-9, HW-173: an LCD board sleeps no deeper than display_off. The under-screen press key's level is not stated here.
+wake:
+  sleep_modes:
+    display_off: {}
+  sources:
+    - {id: act, class: gpio, pin: button, modes: [display_off], action: consume_press}
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/m5dial.c#L240
+  panel.rgb_order: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/include/bsp/display.h#L35
+  panel.rotation: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/m5dial.c#L306
+  panel.offset: https://github.com/m5stack/M5GFX/blob/28d47949bdc84f30881623476f555398e2194313/extras/board_spec/boards/m5dial.json#L212
+  panel.pins.backlight: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/include/bsp/m5dial.h#L81
+  panel.pins.backlight_active: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/m5dial.c#L191
+  panel.pins.rst: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/include/bsp/m5dial.h#L80
+  touch.controller: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/m5dial.c#L278
+  touch.addr: https://github.com/m5stack/M5GFX/blob/28d47949bdc84f30881623476f555398e2194313/extras/board_spec/boards/m5dial.json#L235
+  touch.flipped: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/m5dial.c#L269
+  touch.pins.rst: https://github.com/espressif/esp-bsp/blob/40ceb8e7ff5038b742acf332d71d824fbf54b040/bsp/m5dial/m5dial.c#L263

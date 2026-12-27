@@ -1,0 +1,30 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "box",
+    "id": "b",
+    "width": "20mm",
+    "height": "20mm",
+    "on": {
+     "tap": {
+      "emit": "x"
+     }
+    },
+    "hit": {
+     "shape": "circle",
+     "at": [
+      50,
+      50
+     ],
+     "radius": 2000000000
+    }
+   }
+  ]
+ }
+}

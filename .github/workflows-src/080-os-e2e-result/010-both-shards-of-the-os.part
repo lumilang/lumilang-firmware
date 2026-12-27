@@ -1,0 +1,8 @@
+      - name: Both shards of the OS job passed
+        timeout-minutes: 10
+        if: ${{ always() }}
+        run: |
+          for result in "${{ needs['os-e2e'].result }}" "${{ needs['os-e2e-web'].result }}"; do
+            [ "$result" = success ] || { echo "::error::a shard of the OS job reported $result"; exit 1; }
+          done
+

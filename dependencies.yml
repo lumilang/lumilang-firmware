@@ -424,6 +424,7 @@ dependencies:
     pin: [tools/idf-image.yml, '^idf_describe: (\S+)']
     commit: [tools/idf-image.yml, '^idf_commit: (\S+)']
   toolchain espressif/idf image:
+    covers: [image espressif/idf]
     license: Apache-2.0
     source: https://hub.docker.com/r/espressif/idf
     why: the image the firmware builds in; lab and CI images are built on it
@@ -667,11 +668,15 @@ dependencies:
   submodule https://github.com/lumilang/private-devtools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/private-devtools.git
-    why: the debug modules (touch surfaces, framebench) CI and lab builds compile in; never in a release image
+    why: the debug modules (touch surfaces, framebench) lab builds and tools/private_checks.sh compile in; never in a release image
+  download github.com/lumilang/private-requirements:
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/private-requirements.git
+    why: tools/private_checks.sh compares this register with the private one; no workflow of this repository fetches it
   submodule https://github.com/lumilang/private-server.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/private-server.git
-    why: the fleet API the identify chain and the chain mutants run the flashing page against; never built into an image
+    why: the fleet API tools/private_checks.sh runs the identify chain and the chain mutants against; never built into an image
   submodule https://github.com/lumilang/private-specs.git:
     license: LicenseRef-third-party-documents
     source: https://github.com/lumilang/private-specs.git

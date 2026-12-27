@@ -1,0 +1,286 @@
+{
+  "recording": 1,
+  "identities": [
+    {
+      "n": 1,
+      "mac": "34:7E:5C:00:00:01",
+      "uuid": "RINCON_347E5C00000101400",
+      "serial": "34-7E-5C-00-00-01:B",
+      "ip": "192.168.4.5",
+      "room": "Zöne 3"
+    },
+    {
+      "n": 2,
+      "mac": "34:7E:5C:00:00:02",
+      "uuid": "RINCON_347E5C00000201400",
+      "serial": "34-7E-5C-00-00-02:B",
+      "ip": "192.168.4.4",
+      "room": "Zöne 2"
+    },
+    {
+      "n": 3,
+      "mac": "34:7E:5C:00:00:03",
+      "uuid": "RINCON_347E5C00000301400",
+      "serial": "34-7E-5C-00-00-03:B",
+      "ip": "192.168.4.1",
+      "room": "Zöne 5"
+    },
+    {
+      "n": 4,
+      "mac": "34:7E:5C:00:00:04",
+      "uuid": "RINCON_347E5C00000401400",
+      "serial": "34-7E-5C-00-00-04:B",
+      "ip": "192.168.4.2",
+      "room": "Zöne 1"
+    },
+    {
+      "n": 5,
+      "mac": "34:7E:5C:00:00:05",
+      "uuid": "RINCON_347E5C00000501400",
+      "serial": "34-7E-5C-00-00-05:B",
+      "ip": "192.168.4.3",
+      "room": "Zöne 4"
+    }
+  ],
+  "redaction": {
+    "tool": "tools/redact.py",
+    "version": "1.0",
+    "on": "2026-09-02",
+    "rules": "redaction.json, beside these files",
+    "distinct_values_replaced": {
+      "device identity (MAC, and the UUID and serial derived from it)": 5,
+      "network address": 5,
+      "human-chosen room name": 5
+    },
+    "derived_not_replaced": [
+      "<serialNum> from <MACAddress>, same six bytes with dashes and :B",
+      "RINCON_<mac>01400 from <MACAddress>, separators removed",
+      "the _MS and _MR service UUIDs from the device UUID"
+    ],
+    "fields_touched": {
+      "AVTransport.GetMediaInfo.xml": [
+        "CurrentURI",
+        "CurrentURIMetaData"
+      ],
+      "AVTransport.GetPositionInfo.xml": [
+        "TrackURI"
+      ],
+      "DeviceProperties.GetZoneAttributes.xml": [
+        "CurrentZoneName"
+      ],
+      "ZoneGroupTopology.GetZoneGroupState.xml": [
+        "Coordinator=",
+        "ID=",
+        "Location=",
+        "UUID=",
+        "ZoneGroupState",
+        "ZoneName="
+      ],
+      "device_description.xml": [
+        "MACAddress",
+        "UDN",
+        "deviceID",
+        "friendlyName",
+        "roomName",
+        "serialNum"
+      ]
+    },
+    "copied_unchanged": [],
+    "deliberately_not_redacted": [
+      "CurrentMute",
+      "CurrentSpeed",
+      "CurrentTransportState",
+      "CurrentTransportStatus",
+      "CurrentVolume",
+      "NrTracks",
+      "PlayMedium",
+      "RecordMedium",
+      "RelTime",
+      "SCPDURL",
+      "TrackDuration",
+      "WriteStatus",
+      "apiVersion",
+      "controlURL",
+      "deviceType",
+      "displayVersion",
+      "errorCode",
+      "errorDescription",
+      "eventSubURL",
+      "hardwareVersion",
+      "manufacturer",
+      "minApiVersion",
+      "modelDescription",
+      "modelName",
+      "modelNumber",
+      "seriesid",
+      "serviceId",
+      "serviceType",
+      "softwareVersion",
+      "zoneType"
+    ],
+    "why_not": "model names, firmware and API versions, service types and ids, control URLs, transport state, volume and the structure of a fault envelope are the evidence. A scrubbed fault proves nothing, and over-redaction is how a recording becomes a file that agrees with everything."
+  },
+  "of": "sonos-remote",
+  "recorded_from": "one Sonos SYMFONISK Bookshelf and, through its ZoneGroupTopology, four other zones on the same network",
+  "recorded_by": "a capture script that POSTs each SOAP action to the speaker and writes the response body; it asks for volume 999 on purpose so the refusal is recorded too",
+  "reached_this_tree_as": "a redacted copy: every value that identifies the household was replaced before it was committed, and the zone-group numbers too.",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/xml/device_description.xml"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml",
+        "body": "device_description.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/MediaRenderer/AVTransport/Control",
+        "soapaction": "urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "AVTransport.GetTransportInfo.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/MediaRenderer/AVTransport/Control",
+        "soapaction": "urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "AVTransport.GetPositionInfo.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/MediaRenderer/AVTransport/Control",
+        "soapaction": "urn:schemas-upnp-org:service:AVTransport:1#GetMediaInfo"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "AVTransport.GetMediaInfo.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/MediaRenderer/RenderingControl/Control",
+        "soapaction": "urn:schemas-upnp-org:service:RenderingControl:1#GetVolume"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "RenderingControl.GetVolume.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/MediaRenderer/RenderingControl/Control",
+        "soapaction": "urn:schemas-upnp-org:service:RenderingControl:1#GetMute"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "RenderingControl.GetMute.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/ZoneGroupTopology/Control",
+        "soapaction": "urn:schemas-upnp-org:service:ZoneGroupTopology:1#GetZoneGroupState"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "ZoneGroupTopology.GetZoneGroupState.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/DeviceProperties/Control",
+        "soapaction": "urn:schemas-upnp-org:service:DeviceProperties:1#GetZoneAttributes"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "DeviceProperties.GetZoneAttributes.xml"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/MediaRenderer/RenderingControl/Control",
+        "soapaction": "urn:schemas-upnp-org:service:RenderingControl:1#SetVolume"
+      },
+      "response": {
+        "status": 500,
+        "content_type": "text/xml; charset=\"utf-8\"",
+        "body": "fault.SetVolume.xml"
+      },
+      "note": "asked for DesiredVolume 999 on purpose. A recording that kept only the exchanges that succeeded has recorded a service that does not exist (PLAB-8), and a refusal is the hardest fixture to invent honestly."
+    }
+  ],
+  "album_art": {
+    "art_baseline.jpg": "a synthetic stand-in drawn here for the cover the speaker served, which showed what was playing: a 64x64 baseline JPEG of about the same size",
+    "art_progressive.head.jpg": "the first 512 bytes of a synthetic 600x600 progressive JPEG, standing in for the head of the real cover. A whole cover is over the panel's 4 KB art budget and is refused on size before its kind is read, so only the head that carries the SOF marker is kept.",
+    "art_square.jpg": "a synthetic 640x640 green JPEG standing in for a service's cover (about the size a streaming service serves): the app test serves it from a speaker's own /getaa path and tells it from the drawn sleeve by its colour",
+    "art_square.png": "a synthetic 640x640 blue PNG with a yellow square, standing in for a radio station's logo, which is often a PNG: the app test serves it by an absolute URL"
+  },
+  "stand_in_images": {
+    "art_baseline.jpg": "9110534a08587bc6cb5e327703f963636ed22536a7316759f3cc9cee8dd28c3b",
+    "art_progressive.head.jpg": "95782b4bc9a0da30ad3989c1f05a3d8ac33bd645ca32ebbea3d5db476328a25c",
+    "art_square.jpg": "f31c6d902370c70507b1b4b7515429e5af4bd56bd521460ce8ab143d12496653",
+    "art_square.png": "dc6bdae6f87b24366e2f81605b313d489bc2c562c67d1e407607fca8dde0f4ea"
+  },
+  "not_recorded": [
+    "the SSDP M-SEARCH reply. There is none in this tree and none in the reference: capture_fixtures.py records SOAP and the description, and ssdp_probe.py measures which zones answer and keeps no datagram. So discovery in every test here is SCRIPTED - fake_ssdp_add_hit() writing a hit - and not replayed. To make it a recording, run an M-SEARCH for urn:schemas-upnp-org:device:ZonePlayer:1 against a real speaker, keep the unicast reply verbatim including CACHE-CONTROL, LOCATION, SERVER, ST and USN, and redact it here: the USN carries the device UUID and the LOCATION carries the address, both of which this directory already maps.",
+    "the status line and the response headers of every exchange but the fault, because capture_fixtures.py writes only the body. So a mock built from this cannot reproduce a Content-Type, a Content-Length or a Connection header, and nothing here can catch a plugin that depends on one.",
+    "timing: how long each answer took, which PLAB-8 asks for where it mattered.",
+    "any exchange over the SSL ports the description advertises (1443, 1843)."
+  ],
+  "attestation": {
+    "rule": "the suite passes before and after redaction. The before-half is a one-time measurement, because the unredacted capture is not kept in this tree.",
+    "on": "2026-09-02",
+    "before": {
+      "suite": "plugin/test/test_sonos_parse.c",
+      "against": "plugin/test/fixtures/sonos (the unredacted captures)",
+      "result": "56 checks, 0 failures"
+    },
+    "after": {
+      "suite": "plugin/test/test_sonos_parse.c",
+      "against": "this directory",
+      "result": "56 checks, 11 failures",
+      "reading": "all eleven were assertions written against the household's own values (a speaker UUID, an address, two room names, the album art URI). None was structural: every parse still parsed, the double escaping still unwound, the topology walk still bounded itself."
+    },
+    "after_host_suite": {
+      "suite": "plugin/plugins/sonos-remote/test_sonos_remote.c",
+      "against": "this directory",
+      "result": "40 checks, 0 failures"
+    },
+    "after_expected_values_read_from_the_recording": {
+      "on": "2026-11-30",
+      "suite": "plugin/test/test_sonos_parse.c",
+      "against": "this directory, and a second mapping of it",
+      "result": "60 checks, 0 failures"
+    },
+    "under_a_second_mapping": {
+      "how": "redact.py reredact --in plugin/host/fixtures/sonos-remote --out /tmp/rr/sonos-remote --rules ...; FIXTURES=/tmp/rr harness.py test sonos-remote",
+      "result": "40 checks, 0 failures",
+      "why": "the repeatable half. It needs no original, it runs forever, and it fails a test that was tuned to the placeholder values rather than to the structure - which is exactly the eleven above."
+    }
+  }
+}

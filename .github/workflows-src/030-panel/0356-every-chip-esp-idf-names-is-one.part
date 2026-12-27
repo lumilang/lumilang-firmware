@@ -1,0 +1,8 @@
+      # chip-models.json is the pinned ESP-IDF's own list, committed so the chip check runs where there is no ESP-IDF.
+      # This is the job that has one: an ESP-IDF bump that adds a chip turns it red here, before a board on that chip
+      # reaches a person and the panel announces "unknown" at it. @req WEB-111
+      - name: The committed chip models are the pinned ESP-IDF's
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
+        shell: bash
+        run: python3 -I tools/journeys/chipnames.py pinned

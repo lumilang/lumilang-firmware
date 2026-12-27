@@ -1,0 +1,42 @@
+{"_expect": "violations", "_codes": ["colour-fault-reported-not-corrected", "offset-reported-not-corrected"], "_note": "A maintainer's ESP32-4848S040 (esp32-4848s040c), 2026-10-07, build 9cc3cc1. Stages 1-3 are the operator's transcript verbatim (deduplicated !sync answers); stages 4-5 are RECONSTRUCTED from the operator's report: the ST7701 board-file map was refused (no init in that build, GPIO 20 native USB) and esp32_s3_rpi_dpi's data order drew - red on B4,R3..R0, a purple leftmost stripe - accepted as a cosmetic fault; then the corner squares sat ~2 mm off and the run only printed a verdict."}
+{"t": "stage", "n": 1, "of": 7, "name": "silicon", "doing": "what the chip says about itself - costs nothing, drives nothing", "stack_free": 9704}
+{"t": "board", "chip": "ESP32-S3", "rev": 2, "cores": 2, "flash_mb": 16.0, "psram_kb": 8192, "psram_mode": "oct", "flash_src": "physical", "free_heap_kb": 8522}
+{"t": "package", "pkg_ver": 0}
+{"t": "efuse", "psram_cap": "8M", "psram_vendor": "AP_3v3", "flash_cap": "none", "flash_vendor": 0, "note": "in-package silicon only - none means not in the package, not absent from the board"}
+{"t": "stage", "n": 2, "of": 7, "name": "wiring", "doing": "which pins are already spoken for, and which buses are idling", "stack_free": 7912}
+{"t": "note", "msg": "SDA was held low - clocked the bus to release a device left mid-transaction", "sda": 38, "scl": 39, "freed": false}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 38, "sda_state": "held_low", "sda_mv": -1, "scl": 39, "scl_state": "free", "scl_mv": -1}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 19, "sda_state": "held_high", "sda_mv": 3100, "scl": 20, "scl_state": "analog", "scl_mv": 5}
+{"t": "i2c", "sda": 19, "scl": 45, "addr": "0x5D", "likely": "GT911 (capacitive)", "confirmed": true}
+{"t": "i2c", "sda": 19, "scl": 45, "addr": "0x14", "likely": "GT911 alt addr (capacitive)", "confirmed": true}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 11, "sda_state": "analog", "sda_mv": 5, "scl": 12, "scl_state": "analog", "scl_mv": 3}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 17, "sda_state": "analog", "sda_mv": 7, "scl": 18, "scl_state": "analog", "scl_mv": 6}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 15, "sda_state": "analog", "sda_mv": 5, "scl": 16, "scl_state": "analog", "scl_mv": 5}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 19, "sda_state": "held_high", "sda_mv": 3100, "scl": 18, "scl_state": "analog", "scl_mv": 6}
+{"t": "note", "msg": "not scanned - a line is not idling like a bus", "sda": 13, "sda_state": "analog", "sda_mv": 5, "scl": 14, "scl_state": "analog", "scl_mv": 3}
+{"t": "stage", "n": 3, "of": 7, "name": "identity", "doing": "narrowing against every board on file", "stack_free": 7800}
+{"t": "match", "source": "board file", "id": "esp32-4848s040c", "panel": "480x480", "controller": "ST7701", "pins_known": true}
+{"t": "match", "source": "reference", "id": "ESP32-4848S040CIY1", "mcu": "ESP32-S3", "touch": "GT911", "also_known_as": "ESP32-4848S040CIY3, esp32_4848s040ciy1, esp32_4848s040ciy3, square CYD 4 inch"}
+{"t": "done", "matched": 2, "of": 39, "note": "a shared wiring names a family, not a unit - these boards are sold under different names and are wired the same"}
+{"t": "match", "source": "pin inventory", "id": "dlc35010r", "panel": "480x320", "controller": "ILI9488", "bus": "i80", "pins_known": true, "loaded": 9, "of": 20, "backlight": 46, "bl_tier": "free"}
+{"t": "match", "source": "pin inventory", "id": "esp32-4848s040c", "panel": "480x480", "controller": "ST7701", "bus": "rgb", "pins_known": true, "loaded": 11, "of": 21, "backlight": 38, "bl_tier": "unknown"}
+{"t": "match", "source": "pin inventory", "id": "m5dial", "panel": "240x240", "controller": "GC9A01", "bus": "spi", "pins_known": true, "loaded": 0, "of": 6, "backlight": 9, "bl_tier": "free"}
+{"t": "match", "source": "pin inventory", "id": "nm-epd-420", "panel": "400x300", "controller": "SSD1683", "bus": "spi", "pins_known": true, "loaded": 0, "of": 6, "backlight": -2, "bl_tier": "never"}
+{"t": "ruled_out", "source": "pin inventory", "id": "waveshare-p4-7b", "by": "a pin this chip does not provide", "pin": 33, "pins": 2, "of": 2, "note": "the board file claims pins this silicon reserves or does not have, so whatever is on this desk, it is not that"}
+{"t": "note", "msg": "2 board file(s) state a map too sparse for the agreement test below to mean anything - a panel's inputs are high-impedance, so a few pins reading free is what a correct map looks like too. They were named above, and each is tried before the harvested corpus rather than ranked inside it.", "named": 2}
+{"t": "note", "msg": "4 board file(s) are possible on this chip and none of them agrees with the measured pins closely enough to be promoted on agreement.", "possible": 4}
+{"t": "note", "msg": "that is everything this board can establish without driving a pin or asking a question. The rest of the bring-up does both, so it waits to be asked for: send run. The flashing page sends it for you."}
+{"t": "state", "phase": "idle", "asking": null, "safe_mode": false, "cmd": "run", "note": "this line answers !sync, which is safe to send at any moment - it is never taken as an answer"}
+{"t": "stage", "n": 4, "of": 7, "run": 1, "name": "panel", "doing": "x"}
+{"t": "candidate", "rank": 1, "id": "esp32_s3_rpi_dpi", "controller": "unknown", "bus": "rgb", "score": 11, "source": "pin inventory", "also_known_as": "", "needs_init": false}
+{"t": "roles", "bus": "rgb", "de": 18, "vsync": 17, "hsync": 16, "pclk": 21, "backlight": -1, "data": [4, 3, 2, 1, 0, 10, 9, 8, 7, 6, 5, 15, 14, 13, 12, 11]}
+{"t": "panel", "board": "esp32_s3_rpi_dpi", "controller": "unknown", "bus": "rgb-16", "size": "480x480", "up": true, "note": "x"}
+{"t": "ask", "id": "rgb.saw", "q": "What is on the panel?", "ui": "buttons", "opts": []}
+{"t": "answer", "id": "rgb.saw", "value": "colours"}
+{"t": "ask", "id": "rgb.saw", "q": "What is on the panel?", "ui": "buttons", "opts": []}
+{"t": "answer", "id": "rgb.saw", "value": "colours"}
+{"t": "verdict", "found": "esp32_s3_rpi_dpi", "controller": "unknown", "exact": false, "confidence": "confirmed", "note": "x"}
+{"t": "stage", "n": 5, "of": 7, "run": 1, "name": "colour", "doing": "x"}
+{"t": "ask", "id": "refine.edges", "q": "Do they reach the edges?", "ui": "buttons", "opts": []}
+{"t": "answer", "id": "refine.edges", "value": "gap"}
+{"t": "verdict", "geometry": "offset", "note": "x"}

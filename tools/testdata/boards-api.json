@@ -1,0 +1,939 @@
+{
+ "note": "contract-shaped cards (lumilang-fleet-api contract/boards.md) and their setup lines, a trimmed copy of the API's catalogue; tools/pageharness.js serves them",
+ "boards": [
+  {
+   "id": "dlc35010r",
+   "name": "Elecrow CrowPanel ESP32 Terminal 3.5\"",
+   "maker": "Elecrow",
+   "chip": "ESP32-S3",
+   "controller": "ILI9488",
+   "bus": "i80",
+   "w": 480,
+   "h": 320,
+   "inch": 3.5,
+   "touch": true,
+   "tier": "verified",
+   "shape": "rect",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display",
+    "sources": [
+     "https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display"
+    ]
+   }
+  },
+  {
+   "id": "waveshare-p4-7b",
+   "name": "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B",
+   "maker": "Waveshare",
+   "chip": "ESP32-P4",
+   "controller": "EK79007",
+   "bus": "mipi_dsi",
+   "w": 1024,
+   "h": 600,
+   "inch": 7.0,
+   "touch": true,
+   "tier": "verified",
+   "shape": "rect",
+   "status": "builtin",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://www.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-7B",
+    "sources": [
+     "https://www.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-7B"
+    ]
+   }
+  },
+  {
+   "id": "dis03024h",
+   "name": "Elecrow CrowPanel 2.4\" HMI (WZ2432R024)",
+   "maker": "Elecrow",
+   "chip": "ESP32",
+   "controller": "ILI9341V",
+   "bus": "spi",
+   "w": 240,
+   "h": 320,
+   "inch": 2.4,
+   "touch": true,
+   "tier": "experimental",
+   "shape": "rect",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240",
+    "sources": [
+     "https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240"
+    ]
+   }
+  },
+  {
+   "id": "dis08070h",
+   "name": "Elecrow CrowPanel 7.0\" HMI (WZ8048C070)",
+   "maker": "Elecrow",
+   "chip": "ESP32-S3",
+   "controller": "EK9716BD3+EK73002ACGB",
+   "bus": "rgb",
+   "w": 800,
+   "h": 480,
+   "inch": 7.0,
+   "touch": true,
+   "tier": "experimental",
+   "shape": "rect",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480",
+    "sources": [
+     "https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480"
+    ]
+   }
+  },
+  {
+   "id": "esp-box-lite",
+   "name": "Espressif Esp-box-lite",
+   "maker": "Espressif",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 320,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp-box-lite/include/bsp/esp-box-lite.h#L87",
+    "sources": [
+     "https://github.com/espressif/esp-bsp/blob/master/bsp/esp-box-lite/include/bsp/esp-box-lite.h#L87"
+    ]
+   }
+  },
+  {
+   "id": "esp32_p4_eye",
+   "name": "Espressif ESP32 P4 EYE",
+   "maker": "Espressif",
+   "chip": "ESP32-P4",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_p4_eye/include/bsp/esp32_p4_eye.h#L92",
+    "sources": [
+     "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_p4_eye/include/bsp/esp32_p4_eye.h#L92"
+    ]
+   }
+  },
+  {
+   "id": "esp32_s3_usb_otg",
+   "name": "Espressif ESP32 S3 USB OTG",
+   "maker": "Espressif",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_s3_usb_otg/include/bsp/esp32_s3_usb_otg.h#L75",
+    "sources": [
+     "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_s3_usb_otg/include/bsp/esp32_s3_usb_otg.h#L75"
+    ]
+   }
+  },
+  {
+   "id": "esp32_s3_box",
+   "name": "Espressif ESP32-S3-BOX-Lite",
+   "maker": "Espressif",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 320,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup250_ESP32_S3_Box_Lite.h#L12",
+    "sources": [
+     "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup250_ESP32_S3_Box_Lite.h#L12"
+    ]
+   }
+  },
+  {
+   "id": "esp32_s3_eye",
+   "name": "ESP32 S3 EYE",
+   "maker": "generic",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L392",
+    "sources": [
+     "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L392",
+     "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_s3_eye/include/bsp/esp32_s3_eye.h#L93"
+    ]
+   }
+  },
+  {
+   "id": "lilygo_t_display_s3",
+   "name": "Lilygo T Display S3",
+   "maker": "LilyGO",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "i80",
+   "w": 170,
+   "h": 320,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L663",
+    "sources": [
+     "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L663",
+     "https://github.com/espressif/arduino-esp32/blob/bb0bb3ec57fbcf7efb8409f727fb792e3d28fe79/variants/lilygo_t_display_s3/pins_arduino.h#L29",
+     "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup206_LilyGo_T_Display_S3.h#L20"
+    ]
+   }
+  },
+  {
+   "id": "lilygo_t_display_s3_pro",
+   "name": "Lilygo T Display S3 Pro",
+   "maker": "LilyGO",
+   "chip": "ESP32-S3",
+   "controller": "ST7796",
+   "bus": "spi",
+   "w": 222,
+   "h": 480,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L726",
+    "sources": [
+     "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L726"
+    ]
+   }
+  },
+  {
+   "id": "lilygo_t_embed_48db",
+   "name": "LilyGo T-Embed S3",
+   "maker": "LilyGo",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 170,
+   "h": 320,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup210_LilyGo_T_Embed_S3.h#L14",
+    "sources": [
+     "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup210_LilyGo_T_Embed_S3.h#L14"
+    ]
+   }
+  },
+  {
+   "id": "tft_espi_setup207_lilygo_t_hmi",
+   "name": "LilyGo T-HMI",
+   "maker": "LilyGo",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "i80",
+   "w": 240,
+   "h": 320,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup207_LilyGo_T_HMI.h#L21",
+    "sources": [
+     "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup207_LilyGo_T_HMI.h#L21"
+    ]
+   }
+  },
+  {
+   "id": "lilygo_t_qt_pro_674a",
+   "name": "LilyGo T-QT Pro S3",
+   "maker": "LilyGo",
+   "chip": "ESP32-S3",
+   "controller": "GC9A01",
+   "bus": "spi",
+   "w": 128,
+   "h": 128,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup211_LilyGo_T_QT_Pro_S3.h#L14",
+    "sources": [
+     "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup211_LilyGo_T_QT_Pro_S3.h#L14"
+    ]
+   }
+  },
+  {
+   "id": "m5dial",
+   "name": "M5Stack Dial",
+   "maker": "M5Stack",
+   "chip": "ESP32-S3",
+   "controller": "GC9A01",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": 1.28,
+   "touch": true,
+   "tier": "experimental",
+   "shape": "round",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://docs.m5stack.com/en/core/M5Dial",
+    "sources": [
+     "https://docs.m5stack.com/en/core/M5Dial"
+    ]
+   }
+  },
+  {
+   "id": "nm-epd-420",
+   "name": "NM-EPD-420 E-Paper Board",
+   "maker": "RockBase",
+   "chip": "ESP32-S3",
+   "controller": "SSD1683",
+   "bus": "spi",
+   "w": 400,
+   "h": 300,
+   "inch": 4.2,
+   "touch": false,
+   "tier": "experimental",
+   "shape": "rect",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/RockBase-iot/NM-EPD-420",
+    "sources": [
+     "https://github.com/RockBase-iot/NM-EPD-420"
+    ]
+   }
+  },
+  {
+   "id": "trmnl-og-75",
+   "name": "TRMNL 7.5\" (OG) DIY Kit",
+   "maker": "Seeed Studio",
+   "chip": "ESP32-S3",
+   "controller": "UC8179",
+   "bus": "spi",
+   "w": 800,
+   "h": 480,
+   "inch": 7.5,
+   "touch": false,
+   "tier": "experimental",
+   "shape": "rect",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf",
+    "sources": [
+     "https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf"
+    ]
+   }
+  },
+  {
+   "id": "esp32_1732s019c",
+   "name": "Sunton ESP32-1732S019C",
+   "maker": "Sunton",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 170,
+   "h": 320,
+   "inch": null,
+   "touch": true,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-1732S019C.json",
+    "sources": [
+     "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-1732S019C.json",
+     "https://github.com/rzeldent/esp32-smartdisplay/blob/main/src/esp32_smartdisplay.c"
+    ]
+   }
+  },
+  {
+   "id": "esp32_1732s019",
+   "name": "Sunton ESP32 1732S019",
+   "maker": "Sunton",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 170,
+   "h": 320,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L160",
+    "sources": [
+     "https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L160",
+     "https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display/blob/0564a140c76de76ef34a8b7115044e7c6c852695/Variants/README.md#L7",
+     "https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-1732S019N.json#L1",
+     "https://github.com/rzeldent/esp32-smartdisplay/blob/38e9ebabe3e4044159c4e95192d432607ed70588/src/esp32_smartdisplay.c#L200"
+    ]
+   }
+  },
+  {
+   "id": "esp32-2424s012",
+   "name": "Guition (Sunton) ESP32-2424S012 1.28\" round",
+   "maker": "Sunton / Guition",
+   "chip": "ESP32-C3",
+   "controller": "GC9A01",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": 1.28,
+   "touch": true,
+   "tier": "experimental",
+   "shape": "round",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-2424S012C.json",
+    "sources": [
+     "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-2424S012C.json"
+    ]
+   }
+  },
+  {
+   "id": "esp32-4848s040c",
+   "name": "Guition ESP32-4848S040 4.0\" 480x480",
+   "maker": "Sunton / Guition",
+   "chip": "ESP32-S3",
+   "controller": "ST7701",
+   "bus": "rgb",
+   "w": 480,
+   "h": 480,
+   "inch": 4.0,
+   "touch": true,
+   "tier": "experimental",
+   "shape": "rect",
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-4848S040CIY1.json",
+    "sources": [
+     "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-4848S040CIY1.json"
+    ]
+   }
+  },
+  {
+   "id": "waveshare_esp32_s3_lcd_1_3",
+   "name": "Waveshare ESP32 S3 LCD 1 3",
+   "maker": "Waveshare",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L991",
+    "sources": [
+     "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L991",
+     "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L999"
+    ]
+   }
+  },
+  {
+   "id": "waveshare_esp32_s3_lcd_1_47",
+   "name": "Waveshare ESP32 S3 LCD 1 47",
+   "maker": "Waveshare",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 172,
+   "h": 320,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L1017",
+    "sources": [
+     "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L1017"
+    ]
+   }
+  },
+  {
+   "id": "waveshare_esp32s3",
+   "name": "Waveshare ESP32-S3-Touch-LCD-1.28",
+   "maker": "Waveshare",
+   "chip": "ESP32-S3",
+   "controller": "GC9A01",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup302_Waveshare_ESP32S3_GC9A01.h#L6",
+    "sources": [
+     "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup302_Waveshare_ESP32S3_GC9A01.h#L6"
+    ]
+   }
+  },
+  {
+   "id": "esp32_s3touchlcd2p8",
+   "name": "Waveshare ESP32-S3-Touch-LCD-2.8",
+   "maker": "Waveshare",
+   "chip": "ESP32-S3",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 320,
+   "inch": null,
+   "touch": true,
+   "tier": "experimental",
+   "shape": null,
+   "status": "ready",
+   "reason": null,
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-s3touchlcd2p8.json",
+    "sources": [
+     "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-s3touchlcd2p8.json",
+     "https://github.com/rzeldent/esp32-smartdisplay/blob/main/src/esp32_smartdisplay.c"
+    ]
+   }
+  },
+  {
+   "id": "adafruit_35_featherwing",
+   "name": "Adafruit 35 Featherwing",
+   "maker": "Adafruit",
+   "chip": "ESP32",
+   "controller": "HX8357",
+   "bus": "spi",
+   "w": null,
+   "h": null,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "catalogue",
+    "text": "The panel image has no HX8357 driver on spi."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": null,
+    "sources": []
+   }
+  },
+  {
+   "id": "adafruit_camera_esp32s3",
+   "name": "Adafruit Camera ESP32S3",
+   "maker": "Adafruit",
+   "chip": "ESP32-S3",
+   "controller": "unknown",
+   "bus": "spi",
+   "w": null,
+   "h": null,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "catalogue",
+    "text": "The source names no single display controller."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": null,
+    "sources": []
+   }
+  },
+  {
+   "id": "adafruit_feather_esp32s2_reversetft",
+   "name": "Adafruit Feather ESP32S2 Reversetft",
+   "maker": "Adafruit",
+   "chip": "ESP32-S2",
+   "controller": "unknown",
+   "bus": "spi",
+   "w": null,
+   "h": null,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "catalogue",
+    "text": "The source names no single display controller."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": null,
+    "sources": []
+   }
+  },
+  {
+   "id": "adafruit_feather_esp32s2_tft",
+   "name": "Adafruit Feather ESP32S2 TFT",
+   "maker": "Adafruit",
+   "chip": "ESP32-S2",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 135,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "nobuild",
+    "text": "This build has no panel image for ESP32-S2."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/lovyan03/LovyanGFX/blob/45dc36beb61f67dfd33a19954a1227acb02cad25/src/lgfx/v1_autodetect/LGFX_AutoDetect_ESP32_all.hpp#L1756",
+    "sources": [
+     "https://github.com/lovyan03/LovyanGFX/blob/45dc36beb61f67dfd33a19954a1227acb02cad25/src/lgfx/v1_autodetect/LGFX_AutoDetect_ESP32_all.hpp#L1756",
+     "https://github.com/espressif/arduino-esp32/blob/bb0bb3ec57fbcf7efb8409f727fb792e3d28fe79/variants/adafruit_feather_esp32s2_tft/pins_arduino.h#L27"
+    ]
+   }
+  },
+  {
+   "id": "adafruit_feather_esp32s3_reversetft",
+   "name": "Adafruit Feather ESP32S3 Reversetft",
+   "maker": "Adafruit",
+   "chip": "ESP32-S3",
+   "controller": "unknown",
+   "bus": "spi",
+   "w": null,
+   "h": null,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "catalogue",
+    "text": "The source names no single display controller."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": null,
+    "sources": []
+   }
+  },
+  {
+   "id": "adafruit_funhouse",
+   "name": "Adafruit Funhouse ESP32S2",
+   "maker": "Adafruit",
+   "chip": "ESP32-S2",
+   "controller": "ST7789",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "nobuild",
+    "text": "This build has no panel image for ESP32-S2."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/lovyan03/LovyanGFX/blob/45dc36beb61f67dfd33a19954a1227acb02cad25/src/lgfx/v1_autodetect/LGFX_AutoDetect_ESP32_all.hpp#L1799",
+    "sources": [
+     "https://github.com/lovyan03/LovyanGFX/blob/45dc36beb61f67dfd33a19954a1227acb02cad25/src/lgfx/v1_autodetect/LGFX_AutoDetect_ESP32_all.hpp#L1799",
+     "https://github.com/espressif/arduino-esp32/blob/bb0bb3ec57fbcf7efb8409f727fb792e3d28fe79/variants/adafruit_funhouse_esp32s2/pins_arduino.h#L24"
+    ]
+   }
+  },
+  {
+   "id": "esp32_c3_lcdkit",
+   "name": "Espressif ESP32 C3 Lcdkit",
+   "maker": "Espressif",
+   "chip": "ESP32-C3",
+   "controller": "GC9A01",
+   "bus": "spi",
+   "w": 240,
+   "h": 240,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "nobuild",
+    "text": "This build has no panel image for ESP32-C3."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_c3_lcdkit/include/bsp/esp32_c3_lcdkit.h#L81",
+    "sources": [
+     "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_c3_lcdkit/include/bsp/esp32_c3_lcdkit.h#L81"
+    ]
+   }
+  },
+  {
+   "id": "guition_jc2432w328c",
+   "name": "Guition ESP32-2432W328",
+   "maker": "Guition",
+   "chip": "ESP32",
+   "controller": "ILI9341",
+   "bus": "spi",
+   "w": 240,
+   "h": 320,
+   "inch": null,
+   "touch": true,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "nobuild",
+    "text": "This build has no panel image for ESP32."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": "https://github.com/lovyan03/LovyanGFX/blob/45dc36beb61f67dfd33a19954a1227acb02cad25/src/lgfx/v1_autodetect/LGFX_AutoDetect_ESP32_all.hpp#L3207",
+    "sources": [
+     "https://github.com/lovyan03/LovyanGFX/blob/45dc36beb61f67dfd33a19954a1227acb02cad25/src/lgfx/v1_autodetect/LGFX_AutoDetect_ESP32_all.hpp#L3207",
+     "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/JC2432W328C.json",
+     "https://github.com/rzeldent/esp32-smartdisplay/blob/main/src/esp32_smartdisplay.c"
+    ]
+   }
+  },
+  {
+   "id": "jc3248w535",
+   "name": "Guition JC3248W535",
+   "maker": "Guition",
+   "chip": null,
+   "controller": "AXS15231B",
+   "bus": "qspi",
+   "w": 320,
+   "h": 480,
+   "inch": null,
+   "touch": false,
+   "tier": "experimental",
+   "shape": null,
+   "status": "unsupported",
+   "reason": {
+    "code": "catalogue",
+    "text": "A QSPI panel is not described by a setup line yet."
+   },
+   "confirmations": 0,
+   "attribution": {
+    "source": null,
+    "sources": []
+   }
+  }
+ ],
+ "lines": {
+  "dlc35010r": {
+   "setup": "id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320 dw=16 sig=18,48,45,-1,-1,46,-1 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4 bl_low=0 swap_xy=1 mirror_x=0 mirror_y=1 bgr=1 swap_bytes=0 invert=0 tsda=38 tscl=39 tctrl=FT6236/FT5x06 dmm=89 shape=rect",
+   "source": "https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display",
+   "experimental": false
+  },
+  "dis03024h": {
+   "setup": "id=dis03024h ctrl=ILI9341V bus=spi w=240 h=320 dw=0 sig=14,13,-1,15,2,-1,27 bl_low=0 swap_xy=0 mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=0 tsda=-1 tscl=-1 tctrl=XPT2046 tcs=33 tmiso=12 dmm=61 shape=rect",
+   "source": "https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240",
+   "experimental": true
+  },
+  "dis08070h": {
+   "setup": "id=dis08070h ctrl=EK9716BD3+EK73002ACGB bus=rgb w=800 h=480 dw=16 sig=41,40,39,0,2,-1,-1 data=15,7,6,5,4,9,46,3,8,16,1,14,21,47,48,45 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=19 tscl=20 tctrl=GT911 dmm=178 shape=rect rgb=15000000,48,40,40,31,13,1,8 rgbrst=1 bb=4",
+   "source": "https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480",
+   "experimental": true
+  },
+  "esp-box-lite": {
+   "setup": "id=esp-box-lite ctrl=ST7789 bus=spi w=320 h=240 dw=0 sig=7,6,-1,5,4,48,45 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp-box-lite/include/bsp/esp-box-lite.h#L87",
+   "experimental": true
+  },
+  "esp32_p4_eye": {
+   "setup": "id=esp32_p4_eye ctrl=ST7789 bus=spi w=240 h=240 dw=0 sig=17,16,-1,18,19,15,20 bl_low=1 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_p4_eye/include/bsp/esp32_p4_eye.h#L92",
+   "experimental": true
+  },
+  "esp32_s3_usb_otg": {
+   "setup": "id=esp32_s3_usb_otg ctrl=ST7789 bus=spi w=240 h=240 dw=0 sig=6,7,-1,5,4,8,9 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/espressif/esp-bsp/blob/master/bsp/esp32_s3_usb_otg/include/bsp/esp32_s3_usb_otg.h#L75",
+   "experimental": true
+  },
+  "esp32_s3_box": {
+   "setup": "id=esp32_s3_box ctrl=ST7789 bus=spi w=240 h=320 dw=0 sig=7,6,-1,5,4,48,45 bl_low=1 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup250_ESP32_S3_Box_Lite.h#L12",
+   "experimental": true
+  },
+  "esp32_s3_eye": {
+   "setup": "id=esp32_s3_eye ctrl=ST7789 bus=spi w=240 h=240 dw=0 sig=21,47,-1,44,43,-1,48 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L392",
+   "experimental": true
+  },
+  "lilygo_t_display_s3": {
+   "setup": "id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 sig=8,9,7,6,5,38,-1 data=39,40,41,42,45,46,47,48 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L663",
+   "experimental": true
+  },
+  "lilygo_t_display_s3_pro": {
+   "setup": "id=lilygo_t_display_s3_pro ctrl=ST7796 bus=spi w=222 h=480 dw=0 sig=18,17,8,39,9,47,48 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L726",
+   "experimental": true
+  },
+  "lilygo_t_embed_48db": {
+   "setup": "id=lilygo_t_embed_48db ctrl=ST7789 bus=spi w=170 h=320 dw=0 sig=12,11,-1,10,13,9,15 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup210_LilyGo_T_Embed_S3.h#L14",
+   "experimental": true
+  },
+  "tft_espi_setup207_lilygo_t_hmi": {
+   "setup": "id=tft_espi_setup207_lilygo_t_hmi ctrl=ST7789 bus=i80 w=240 h=320 dw=8 sig=8,-1,7,6,-1,38,-1 data=48,47,39,40,41,42,45,46 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup207_LilyGo_T_HMI.h#L21",
+   "experimental": true
+  },
+  "lilygo_t_qt_pro_674a": {
+   "setup": "id=lilygo_t_qt_pro_674a ctrl=GC9A01 bus=spi w=128 h=128 dw=0 sig=3,2,-1,5,6,1,10 bl_low=1 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup211_LilyGo_T_QT_Pro_S3.h#L14",
+   "experimental": true
+  },
+  "m5dial": {
+   "setup": "id=m5dial ctrl=GC9A01 bus=spi w=240 h=240 dw=0 sig=6,5,-1,7,4,8,9 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=11 tscl=12 tctrl=FT3267 wmm=32 hmm=32 shape=round",
+   "source": "https://docs.m5stack.com/en/core/M5Dial",
+   "experimental": true
+  },
+  "nm-epd-420": {
+   "setup": "id=nm-epd-420 ctrl=SSD1683 bus=spi w=400 h=300 dw=0 sig=2,1,-1,46,4,5,-1,6 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1 dmm=107 shape=rect keys=45,0",
+   "source": "https://github.com/RockBase-iot/NM-EPD-420",
+   "experimental": true
+  },
+  "trmnl-og-75": {
+   "setup": "id=trmnl-og-75 ctrl=UC8179 bus=spi w=800 h=480 dw=0 sig=7,9,-1,44,10,38,-1,4 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1 wmm=163 hmm=98 shape=rect keys=2,3,5",
+   "source": "https://files.seeedstudio.com/wiki/XIAO_Gadget/TRMNL_Kit_Pic/XIAO_ePaper_driver_board_sch.pdf",
+   "experimental": true
+  },
+  "esp32_1732s019c": {
+   "setup": "id=esp32_1732s019c ctrl=ST7789 bus=spi w=170 h=320 dw=0 sig=12,13,-1,10,11,1,14 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=9 tscl=46 tctrl=GT911 trst=3 tirq=8",
+   "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-1732S019C.json",
+   "experimental": true
+  },
+  "esp32-2424s012": {
+   "setup": "id=esp32-2424s012 ctrl=GC9A01 bus=spi w=240 h=240 dw=0 sig=6,7,-1,10,2,-1,3 bl_low=0 swap_xy=0 mirror_x=1 mirror_y=0 bgr=1 swap_bytes=0 invert=1 tsda=4 tscl=5 tctrl=CST816 trst=1 wmm=32 hmm=32 shape=round keys=9",
+   "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-2424S012C.json",
+   "experimental": true
+  },
+  "esp32-4848s040c": {
+   "setup": "id=esp32-4848s040c ctrl=ST7701 bus=rgb w=480 h=480 dw=16 sig=18,17,16,21,38,-1,-1 data=4,5,6,7,15,8,20,3,46,9,10,11,12,13,14,0 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=19 tscl=45 tctrl=GT911 dmm=102 shape=rect rgb=12500000,8,50,10,8,20,10,0 rgbrst=1 bb=0 ispi=39,48,47",
+   "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-4848S040CIY1.json",
+   "experimental": true
+  },
+  "waveshare_esp32_s3_lcd_1_3": {
+   "setup": "id=waveshare_esp32_s3_lcd_1_3 ctrl=ST7789 bus=spi w=240 h=240 dw=0 sig=40,41,-1,39,38,42,20 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L991",
+   "experimental": true
+  },
+  "waveshare_esp32_s3_lcd_1_47": {
+   "setup": "id=waveshare_esp32_s3_lcd_1_47 ctrl=ST7789 bus=spi w=172 h=320 dw=0 sig=40,45,-1,42,41,39,48 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/moononournation/Arduino_GFX/blob/master/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L1017",
+   "experimental": true
+  },
+  "waveshare_esp32s3": {
+   "setup": "id=waveshare_esp32s3 ctrl=GC9A01 bus=spi w=240 h=240 dw=0 sig=10,11,12,9,8,14,2 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/Bodmer/TFT_eSPI/blob/master/User_Setups/Setup302_Waveshare_ESP32S3_GC9A01.h#L6",
+   "experimental": true
+  },
+  "esp32_s3touchlcd2p8": {
+   "setup": "id=esp32_s3touchlcd2p8 ctrl=ST7789 bus=spi w=240 h=320 dw=0 sig=40,45,-1,42,41,39,5 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=1 tscl=3 tctrl=CST328 trst=2",
+   "source": "https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-s3touchlcd2p8.json",
+   "experimental": true
+  },
+  "esp32_1732s019": {
+   "setup": "id=esp32_1732s019 ctrl=ST7789 bus=spi w=170 h=320 dw=0 sig=12,13,-1,10,11,1,14 bl_low=0 swap_xy=0 mirror_x=0 mirror_y=0 bgr=0 swap_bytes=0 invert=0 tsda=-1 tscl=-1",
+   "source": "https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L160",
+   "experimental": true
+  }
+ }
+}

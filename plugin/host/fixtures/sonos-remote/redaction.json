@@ -1,0 +1,37 @@
+{
+  "redaction": 1,
+  "of": "sonos-remote",
+  "why": "These were captured from a household: five speakers, their MAC addresses, the UUIDs derived from them, the LAN they sit on, the names somebody gave their rooms, and the account link and track of whatever was playing. BIZ-4 says a secret must not be readable back through any interface this project offers, and a committed fixture is such an interface.",
+  "seed": {
+    "mac": [
+      "<MACAddress>([0-9A-Fa-f:]{17})</MACAddress>",
+      "<serialNum>([0-9A-Fa-f-]{17}):[A-Z]</serialNum>",
+      "RINCON_([0-9A-Fa-f]{12})"
+    ],
+    "room": [
+      "<roomName>([^<]*)</roomName>",
+      "<CurrentZoneName>([^<]*)</CurrentZoneName>",
+      "ZoneName=&quot;([^&]*)&quot;"
+    ]
+  },
+  "opaque": [
+    { "why": "the account link behind a virtual line-in: identifies the Spotify account this household pays for", "pattern": "spotify:([0-9a-f]{32})", "fill": "0" },
+    { "why": "a Spotify track id: what was playing, and therefore when somebody was home", "pattern": "spotify:track:([0-9A-Za-z]{22})", "fill": "0" },
+    { "why": "the album-art CDN path, which is the same fact by another route", "pattern": "i\\.scdn\\.co/image/([0-9a-f]{40})", "fill": "0" }
+  ],
+  "text": [
+    { "why": "listening history", "pattern": "&lt;dc:title&gt;([^&]+)&lt;/dc:title&gt;", "with": "A Test Track" },
+    { "why": "listening history", "pattern": "&lt;dc:creator&gt;([^&]+)&lt;/dc:creator&gt;", "with": "Test Artist" },
+    { "why": "listening history", "pattern": "&lt;upnp:album&gt;([^&]+)&lt;/upnp:album&gt;", "with": "Test Album (Deluxe Version)" }
+  ],
+  "keep": [
+    "manufacturer", "modelNumber", "modelName", "modelDescription",
+    "softwareVersion", "hardwareVersion", "apiVersion", "minApiVersion",
+    "displayVersion", "zoneType", "seriesid",
+    "deviceType", "serviceType", "serviceId", "controlURL", "eventSubURL",
+    "SCPDURL", "errorCode", "errorDescription",
+    "CurrentTransportState", "CurrentTransportStatus", "CurrentSpeed",
+    "CurrentVolume", "CurrentMute", "TrackDuration", "RelTime", "NrTracks",
+    "PlayMedium", "RecordMedium", "WriteStatus"
+  ]
+}

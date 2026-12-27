@@ -1,0 +1,8 @@
+          # Each lv_obj call taken out of LumiLang keeps a marker naming its step, calls and taker. The selftest first, so a
+          # pass means it can still fire. @req CI-48
+          - name: A deleted lv_obj call keeps a true marker
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/A deleted lv_obj call keeps a true marker' --check || exit 0
+              python3 tools/lvobjmark.py selftest && python3 tools/lvobjmark.py check

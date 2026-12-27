@@ -1,0 +1,225 @@
+# @req CI-32
+# @req CI-33
+# @req CI-35
+# @req CI-57
+name: lumilang-fuzz
+
+# The LumiLang renderer's eight libFuzzer targets (lumilang/fuzz/README.md), every night, under ASan+UBSan as
+# fuzz_lumilang.py runs them. Separate from fuzz.yml (the parsers, 03:17) so neither's budget decides the other's.
+# After doc and state, their corpus goes through lumilangcheck and the renderer side by side (CI-34).
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Per-target wall-clock budget, in seconds"
+        required: false
+        default: "1500"
+      targets:
+        description: "JSON list of targets; empty for all eight"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+  actions: read   # the corpus, from the last run that uploaded it
+
+# One run per branch at a time: a branch's dispatch never cancels another branch's pending run or the nightly.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# npm fails fast on a stalled registry, as build.yml sets it (#3066).
+env:
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  npm_config_update_notifier: 'false'
+  npm_config_prefer_offline: 'true'
+  npm_config_fetch_timeout: '20000'
+  npm_config_fetch_retries: '2'
+  npm_config_fetch_retry_mintimeout: '2000'
+  npm_config_fetch_retry_maxtimeout: '10000'
+
+jobs:
+  fuzz:
+    name: fuzz lumilang ${{ matrix.target }}
+    # A runner starts empty: the corpus is the last run's artifact, merged in below.
+    runs-on: ubuntu-24.04
+    # doc and state: the differential after the campaign, up to 15 minutes of it minimising.
+    timeout-minutes: ${{ (matrix.target == 'doc' || matrix.target == 'state') && 120 || 75 }}
+    strategy:
+      fail-fast: false
+      # The pool has two runners: a dispatched run takes one, so the nightly (and fuzz.yml) always has the other.
+      max-parallel: ${{ github.event_name == 'schedule' && 2 || 1 }}
+      matrix:
+        target: ${{ fromJSON(inputs.targets || '["perf", "estimate", "doc", "state", "seq", "image", "scene3d", "expr"]') }}
+    env:
+      T: ${{ matrix.target }}
+      SECS: ${{ inputs.seconds || 1500 }}
+      CORPUS: /home/runner/fuzz-corpus/lumilang_${{ matrix.target }}
+      FUZZ_LUMILANG_BUILD: /home/runner/.cache/lumilang-fuzz-build
+    steps:
+      # The triage below stops in time for the steps after it, counted from here.
+      - name: When the job started
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/lumilang-fuzz-setup
+      # lumilangcheck, for the differential and for whether an estimate finding is one (CAP-1: the document must pass
+      # it on a 4848S040), and lumilanglib, which resolves the seeds' `use` (fuzz_lumilang.py prime()).
+      - uses: ./.github/actions/submodules
+      - name: Node dependencies
+        run: tools/npm_ci.sh --prefix lumilang-tools && tools/npm_ci.sh
+
+      # estimate is built 32-bit, an esp32s3's pointer width: i386 libc, libgcc and libstdc++ (libFuzzer), once per runner.
+      - name: 32-bit libraries
+        timeout-minutes: 3
+        run: ls /usr/lib/gcc/x86_64-linux-gnu/*/32/libstdc++.so >/dev/null 2>&1 || tools/ci_apt.sh --no-install-recommends g++-multilib
+
+      - name: Build the eight targets
+        run: HOST_JOBS=2 python3 lumilang/fuzz/fuzz_lumilang.py --build
+
+      # @req CI-35 - the corpus the last run kept. None yet (a first night) is said and skipped.
+      - name: The corpus the last run kept
+        id: shared
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "lumilang/fuzz")
+          from sanitizer_report import api
+          name = f"lumilang-fuzz-corpus-{os.environ['T']}"
+          found = api("GET", f"/repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts?name={name}&per_page=5")
+          artifacts = [artifact for artifact in found["artifacts"] if not artifact["expired"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"run={artifacts[0]['workflow_run']['id'] if artifacts else ''}\n")
+          print(f"{name}: from run {artifacts[0]['workflow_run']['id']}" if artifacts else f"::notice::no {name} kept yet")
+          PY
+      - uses: actions/download-artifact@v4
+        if: steps.shared.outputs.run != ''
+        with:
+          name: lumilang-fuzz-corpus-${{ matrix.target }}
+          run-id: ${{ steps.shared.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/shared-corpus
+
+      # Last night's corpus cut to what still adds coverage, the tree's own documents merged in.
+      - name: Minimise the kept corpus
+        run: python3 lumilang/fuzz/fuzz_lumilang.py "$T" --merge "$CORPUS" "$RUNNER_TEMP/shared-corpus"
+
+      # A finding exits non-zero and leaves its input, triaged below; a failure that left none is a broken run.
+      - name: Fuzz ${{ matrix.target }}
+        run: |
+          python3 lumilang/fuzz/fuzz_lumilang.py "$T" --time "$SECS" --keep-going \
+            --corpus-dir "$CORPUS" --artifacts "$RUNNER_TEMP/art" 2>&1 | tail -c 200000 > "$RUNNER_TEMP/fuzz.log"
+          status=${PIPESTATUS[0]}
+          tail -n 30 "$RUNNER_TEMP/fuzz.log"
+          if [ "$status" != 0 ] && [ -z "$(ls -A "$RUNNER_TEMP/art" 2>/dev/null)" ]; then
+            echo "::error::fuzzing $T failed (exit $status) and left no input"
+            exit 1
+          fi
+
+      # One directory per unique stack, its input minimised; the filing job below decides what is new. It stops at a
+      # deadline that leaves the later steps their time (LIMIT_MIN is timeout-minutes above); a stop is red at the end.
+      - name: Minimise and dedupe what it found
+        id: triage
+        env:
+          LIMIT_MIN: ${{ (matrix.target == 'doc' || matrix.target == 'state') && 120 || 75 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/art"
+          case "$T" in doc|state) after=20 ;; perf) after=15 ;; *) after=5 ;; esac
+          deadline=$(( JOB_STARTED + (LIMIT_MIN - after) * 60 - $(date +%s) ))
+          python3 lumilang/fuzz/triage.py "$T" "$RUNNER_TEMP/art" --out "$RUNNER_TEMP/triaged/$T" \
+            --deadline-secs "$deadline" || true   # 1: a finding; 2: the deadline, failed below
+          if [ ! -f "$RUNNER_TEMP/triaged/$T/findings.json" ]; then
+            echo "::error::triage of $T did not finish"
+            exit 1
+          fi
+
+      # The corpus measured an input a process, the worst per counter minimised: a ranking, not filed.
+      - name: The worst documents per counter
+        if: matrix.target == 'perf'
+        run: |
+          python3 lumilang/fuzz/triage.py worst "$CORPUS" --out "$RUNNER_TEMP/triaged/worst" --minimise-secs 45
+          cat "$RUNNER_TEMP/triaged/worst/perf.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # @req CI-34 - the corpus, last night's and tonight's, judged by lumilangcheck and the sanitised renderer on two
+      # boards; each disagreement class's smallest input kept for the filing job.
+      - name: The sanitised renderer for the differential
+        if: matrix.target == 'doc' || matrix.target == 'state'
+        run: HOSTCC=$(command -v cc || command -v clang) HOST_JOBS=2 python3 lumilang/render_harness/build.py --sanitize
+      - name: lumilangcheck against the renderer on the ${{ matrix.target }} corpus
+        if: matrix.target == 'doc' || matrix.target == 'state'
+        run: python3 lumilang/fuzz/differential.py run "$T" "$CORPUS" --out "$RUNNER_TEMP/differential/$T"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumilang-fuzz-corpus-${{ matrix.target }}
+          path: ${{ env.CORPUS }}
+          retention-days: 3   # the next night; older than that, it merges none and says so
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lumilang-fuzz-${{ matrix.target }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/triaged
+            ${{ runner.temp }}/differential
+            ${{ runner.temp }}/fuzz.log
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
+
+      # A triage cut off by its deadline left inputs no one replayed, so a new stack may hide in them (CI-14).
+      - name: Triage reached every input the fuzzer left
+        if: ${{ !cancelled() && steps.triage.outcome == 'success' }}
+        run: |
+          if [ -f "$RUNNER_TEMP/triaged/$T/unfinished.json" ]; then
+            echo "::error::triage of $T stopped at its deadline: $(cat "$RUNNER_TEMP/triaged/$T/unfinished.json")"
+            exit 1
+          fi
+
+  file:
+    name: file new findings, one issue a stack or class
+    needs: fuzz
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lumilang-fuzz-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/found
+      # Red on a stack no `fuzz` issue carries yet, green on known ones. The body is sanitizer output and a
+      # minimised input, both untrusted: triage.py builds the JSON, nothing is spliced into a shell string.
+      - name: One issue per new stack
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 lumilang/fuzz/triage.py file "$RUNNER_TEMP/found" --unfiled "$RUNNER_TEMP/unfiled"
+      # @req CI-32 - what GitHub could not take after the retries: `triage.py file DIR` on the download files it.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lumilang-fuzz-unfiled-${{ github.run_id }}
+          path: ${{ runner.temp }}/unfiled
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
+      # @req CI-34 - one issue per new disagreement class, labelled fuzz and differential; red on a new one.
+      - name: One issue per new differential class
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 lumilang/fuzz/differential.py file "$RUNNER_TEMP/found"
+      # @req CI-57 - a leg that broke or ran out of time leaves nothing above to file; say so in an issue.
+      - name: Report a fuzz job that did not succeed
+        if: always() && github.event_name == 'schedule' && needs.fuzz.result != 'success'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 tools/dailyreport.py workflow

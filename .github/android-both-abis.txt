@@ -1,0 +1,8 @@
+# What makes a pull request build armeabi-v7a beside arm64-v8a (tools/ci_when.py --reads, the android job's APK step).
+# Android's own C and its build, and every file with a 32-bit ARM branch (__arm__, __ARM_ARCH, __thumb__), which only
+# armeabi-v7a compiles; `ci_changes.py check` fails on such a file this list does not name. The LVGL pin moves LVGL's.
+android/native/
+android/mkapk.py
+plugin/host/
+panel/main/idf_component.yml
+lumilang/engine/lumilang_math.h

@@ -4,7 +4,7 @@
 Each mutant puts one real past mistake back into a temporary hard-linked copy of the tree (never the working tree) and
 runs the gates, cheapest first, until one goes red. A mutant no gate catches is MISSED and fails this script.
 
-    chain_mutants.py run [--set fast|slow|all] [--only NAME,...] [--matrix] [--jobs N]   --matrix runs every gate on every mutant
+    chain_mutants.py run [--set fast|slow|all] [--only NAME,...] [--matrix] [--jobs N] [--without-service]   --matrix runs every gate on every mutant
     chain_mutants.py list                                                           each mutant, the mistake it repeats, its set
     chain_mutants.py selftest                                                       proves a missed mutant and a stale edit each fail, a submodule not checked out is left out, and every mutant applies
 
@@ -35,6 +35,9 @@ GATES = {   # cheapest first
     "race": ["python3", "tools/e2e_identify.py", "--host", "fp_gt911_s3"],   # a client placed in the US: the race runs, the decay does not
     "console": ["python3", "probe/test/test_fp_console.py"],
 }
+SERVICE = "lumilang-fleet-api"   # private: a checkout without it runs --without-service
+SERVICE_GATES = ("replay", "decay", "race")
+SERVICE_READS = ("line-renamed",)   # linecheck catches it by the service's own reader
 FAST_GATES = ("linecheck", "golden", "backtest")
 FINGERPRINT_CORE = "components/board_fp/bfp_core.c"
 FINGERPRINT_FLOW = "tools/fpflow.js"
@@ -160,6 +163,21 @@ def summary(name, results):
     return f"{name:26} {verdict:34} {seconds:5.1f} s  (" + " ".join(f"{gate} {'red' if failed else 'ok'} {spent:.1f}" for gate, failed, spent, _ in results) + ")" + "".join(f"\n    {gate}: {last}" for gate, failed, _, last in results if failed)
 
 
+def needs_service(name, mutant):
+    """Whether only the private setup service, its source or its answers, can catch the mutant."""
+    _, by, edits = mutant
+    return name in SERVICE_READS or any(file.startswith(SERVICE) for file, _, _ in edits) or all(gate in SERVICE_GATES for gate in by)
+
+
+def without_service(commands, mutants):
+    """The gates and mutants a public checkout can run; what is left out is named, and tools/private_checks.sh runs it."""
+    left = [name for name, mutant in mutants.items() if needs_service(name, mutant)]
+    print(f"chain_mutants: without the setup service, left to tools/private_checks.sh: {', '.join(left)}", flush=True)
+    gates = {gate: [*command, "--without-service"] if gate == "linecheck" else command
+             for gate, command in commands.items() if gate not in SERVICE_GATES}
+    return gates, {name: mutant for name, mutant in mutants.items() if name not in left}
+
+
 def is_fast(mutant):
     return all(gate in FAST_GATES for gate in mutant[1])
 
@@ -192,7 +210,7 @@ def run(arguments, commands=GATES, mutants=MUTANTS, base=ROOT):
     return 1 if missed else 0
 
 
-def selftest():
+def selftest(mutants=MUTANTS):
     with tempfile.TemporaryDirectory(prefix="chain-mutants-selftest-") as directory:
         base = Path(directory) / "tree"
         base.mkdir()
@@ -217,12 +235,15 @@ def selftest():
             assert "stale mutant" in str(stale)
         else:
             raise AssertionError("a stale edit was applied")
-    for name, (_, _, edits) in MUTANTS.items():   # a pin bump that moves a mutated line fails here, not after merge in the slow set
+    gates, public = without_service(GATES, MUTANTS)
+    assert public and set(gates) == set(GATES) - set(SERVICE_GATES), "a public run lost a gate it can run, or kept one it cannot"
+    assert all(set(by) & set(gates) for _, by, _ in public.values()), "a public run keeps a mutant none of its gates can catch"
+    for name, (_, _, edits) in mutants.items():   # a pin bump that moves a mutated line fails here, not after merge in the slow set
         for file, old, _ in edits:
             count = (ROOT / file).read_text().count(old)
             assert count == 1, f"stale mutant {name}: {file} holds {count} copies of {old[:60]!r}"
     print("chain_mutants selftest: a caught mutant is red, one the gate cannot see is missed, a stale edit and a write through a link each fail,"
-          f" a submodule not checked out is left out, and all {len(MUTANTS)} mutants apply to this tree")
+          f" a submodule not checked out is left out, and all {len(mutants)} mutants apply to this tree")
     return 0
 
 
@@ -233,17 +254,19 @@ def main():
     parser.add_argument("--only")
     parser.add_argument("--matrix", action="store_true")
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--without-service", action="store_true", help="leave out, by name, what needs the private setup service's source")
     arguments = parser.parse_args()
     sys.path.insert(0, str(ROOT / "tools"))
     import fingerprint_data
     fingerprint_data.ensure()   # the mutated copies carry the package's generated files
+    commands, mutants = without_service(GATES, MUTANTS) if arguments.without_service else (GATES, MUTANTS)
     if arguments.command == "selftest":
-        return selftest()
+        return selftest(mutants)
     if arguments.command == "list":
         for name, (mistake, by, _) in MUTANTS.items():
             print(f"{name:26} {'fast' if is_fast(MUTANTS[name]) else 'slow'} {','.join(by):10} {mistake}")
         return 0
-    return run(arguments)
+    return run(arguments, commands, mutants)
 
 
 if __name__ == "__main__":

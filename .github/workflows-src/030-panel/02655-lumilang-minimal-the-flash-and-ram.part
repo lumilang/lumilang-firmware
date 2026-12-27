@@ -1,0 +1,20 @@
+      # @req MEA-22 - LumiLang-minimal: the engine and the LVGL it needs alone (lumilang/minimal), linked at the shipped optimisation and at -Os and run under QEMU; its flash and RAM go to the size report as figures no gate charges. A push to main and the scheduled run always measure in full; a pull request that changes what the image reads (the engine pin included) links its leg's chip, esp32c3 and esp32s3, at the shipped optimisation only (the minimal image and the Home Assistant cards build), and measures in full when it touches lumilang/minimal/ or carries run-perf-gates.
+      - name: LumiLang-minimal, the flash and RAM of the engine alone (MEA-22)
+        timeout-minutes: 25
+        if: steps.gate.outputs.run == 'true' && (matrix.images == 'esp32c3-4mb' || matrix.images == 'esp32s3-4mb') && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/lumilangmin.py selftest > /dev/null
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'panel/LumiLang-minimal, the flash and RAM of the engine alone (MEA-22)' \
+            lumilang-engine lumilang/engine/ lumilang/include/ lumilang/minimal/ lumilang/ports/ panel/main/lvhook/ panel/main/patches/ panel/main/idf_component.yml \
+            panel/sdkconfig.defaults panel/sdkconfig.psram panel/sdkconfig.psram.quad panel/sdkconfig.esp32c3-4mb panel/sdkconfig.esp32s3-4mb \
+            tools/lumilangmin.py tools/lumilangcensus.py tools/lvglcensus.py tools/bench_counter.h tools/idf-image.yml -- bash -eo pipefail -c '
+              mkdir -p "$RUNNER_TEMP/sizes"
+              out="$RUNNER_TEMP/sizes/sizes-$PARK-minimal.json"
+              if python3 tools/ci_when.py --performance --base "$CI_PR_BASE" lumilang/minimal/ --check; then
+                python3 tools/lumilangmin.py measure --chip "${IMAGES%-4mb}" --out "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                python3 tools/lumilangmin.py measure --chip "${IMAGES%-4mb}" --arm shipped ha --link-only --out "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+              fi'
+        env:
+          IMAGES: ${{ matrix.images }}

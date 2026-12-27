@@ -1,0 +1,129 @@
+          # @req UI-28 @req UI-30 @req UI-31 @req UI-44
+          # Sweeps against the tier-2 binary: one lv_anim_t per value on a retarget, the short way, from where
+          # the hand is; a flow line's anim and a document's line compiles go with it (valgrind parts skip in CI).
+          - name: Closed-loop sweeps retarget the short way, from where they are
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Closed-loop sweeps retarget the short way, from where they are' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Closed-loop sweeps retarget the short way, from where they are' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 plugin/host/render/test_arc_anim.py' \
+                'python3 plugin/host/render/test_scene3d_render.py' \
+                'python3 plugin/host/render/test_sailboat_render.py' \
+                'python3 plugin/host/render/test_needle_anim.py' \
+                'python3 plugin/host/render/test_retarget_live.py' \
+                'python3 plugin/host/render/test_motion_policy.py' \
+                'python3 plugin/host/render/test_tick_determinism.py' \
+                'python3 plugin/host/render/test_route_layout.py' \
+                'python3 plugin/host/render/test_trend_history.py' \
+                'python3 plugin/host/render/test_flow_quality.py' \
+                'python3 plugin/host/render/test_partial_refresh_equals_full.py' \
+                'python3 plugin/host/render/test_flow_lifecycle.py' \
+                'python3 plugin/host/render/test_hidden_kept.py' \
+                'python3 plugin/host/render/test_gate_hugging.py' \
+                'python3 plugin/host/render/test_motion_rest.py' \
+                'python3 plugin/host/render/test_exact_motion.py' \
+                'python3 plugin/host/render/test_expr_pool_dedup.py'
+
+          # Needs the render_harness built above. @req UI-49
+          - name: A binding's own ease, every curve, frame by frame
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A binding's own ease, every curve, frame by frame" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A binding's own ease, every curve, frame by frame" --traced --check || exit 0
+              python3 plugin/host/render/test_binding_ease.py
+
+          # @req UI-59 - #1660: a cached static layer draws what a direct draw does, and spares the static shapes.
+          - name: Static shapes under a moving one are blitted from a cached layer, pixel for pixel
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Static shapes under a moving one are blitted from a cached layer, pixel for pixel' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Static shapes under a moving one are blitted from a cached layer, pixel for pixel' --traced --check || exit 0
+              python3 plugin/host/render/test_static_layer_cache.py
+
+          # @req UI-57 - #1672: a finger's write passes over what reads none of its keys, and nothing passed over would move.
+          - name: A finger's write reads again only what reads a key it wrote
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A finger's write reads again only what reads a key it wrote" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A finger's write reads again only what reads a key it wrote" --traced --check || exit 0
+              python3 plugin/host/render/test_finger_keys.py
+
+          # @req UI-57 - #3241: a server's patch passes over what reads none of the members it moved, and nothing passed over would move.
+          - name: A server's patch reads again only what reads a member it moved
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A server's patch reads again only what reads a member it moved" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A server's patch reads again only what reads a member it moved" --traced --check || exit 0
+              python3 plugin/host/render/test_server_keys.py
+
+          # @req UI-94 - a surface marked `cache` blits what a direct draw draws, and falls back when PSRAM is short.
+          - name: A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A cached surface is blitted pixel for pixel and drawn directly when PSRAM is short' --traced --check || exit 0
+              python3 plugin/host/render/test_surface_cache.py
+
+          # @req UI-55
+          - name: Position and size follow state without a rebuild
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Position and size follow state without a rebuild' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Position and size follow state without a rebuild' --traced --check || exit 0
+              python3 plugin/host/render/test_bound_geometry.py
+
+          # @req UI-51 - a line mixing a `progress` run with a repeat.binding
+          # name keeps reading the binding on every frame, not just at build.
+          - name: A line's repeat.binding survives its own tick trigger
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A line's repeat.binding survives its own tick trigger" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A line's repeat.binding survives its own tick trigger" --traced --check || exit 0
+              python3 plugin/host/render/test_line_binding_tick.py
+
+          # @req PLG-21
+          #
+          # Unlike the step above, this one drives harness.py rather than the
+          # tier-2 binary: #709 was the harness passing `--state` through
+          # unresolved, which every test that runs the binary directly is blind
+          # to by construction.
+          - name: A state given to harness.py render reaches the picture
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            # @req CAP-6 - and one read in pieces and patched as trees, as
+            # lumilang-remote keeps it, draws the pixels its merged text draws.
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A state given to harness.py render reaches the picture' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state given to harness.py render reaches the picture' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 plugin/host/render/test_state_reaches_render.py' \
+                'python3 plugin/host/render/test_state_tree.py'
+
+          # @req FMT-6 - a `_` member in any example changes no report and no pixel.
+          - name: A note in a document is ignored
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A note in a document is ignored' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A note in a document is ignored' --traced --check || exit 0
+              python3 plugin/host/render/test_notes_ignored.py
+
+          # @req UI-61 - a theme a server sets on a running screen draws what that
+          # theme draws from the start, every example document.
+          - name: A theme set live draws what it draws from the start
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A theme set live draws what it draws from the start' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A theme set live draws what it draws from the start' --traced --check || exit 0
+              python3 plugin/host/render/test_theme_live.py
+

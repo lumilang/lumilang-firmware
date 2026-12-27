@@ -1,0 +1,11 @@
+          # @req OTA-3 @req OTA-18 - the update row says how the last check ended, and a channel switch that fails is no failed check.
+          - name: The settings sheet says how a check and a channel switch ended
+            timeout-minutes: 10
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The settings sheet says how a check and a channel switch ended' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The settings sheet says how a check and a channel switch ended' panel/main lumilang/engine plugin/host plugin/host/scenarios/settings-source.yml plugin/host/scenarios/settings-channel.yml plugin/host/scenarios/settings-channel-pinned.yml -- python3 tools/ci_par.py -j 1 --timeout 300 \
+                'python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-source.yml --out artifacts/os-settings-source' \
+                'python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-channel.yml --out artifacts/os-settings-channel' \
+                'python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-channel-pinned.yml --out artifacts/os-settings-channel-pinned'
+

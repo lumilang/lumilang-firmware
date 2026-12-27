@@ -1,0 +1,52 @@
+          # @req UI-13 - here as well as in the document job, because this is the
+          # job that photographs the screens and the one whose artifacts a person
+          # looks at when something is wrong with what is on the glass.
+          - name: Every glyph a document names must exist in the face that draws it
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Every glyph a document names must exist in the face that draws it' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Every glyph a document names must exist in the face that draws it' --traced --check || exit 0
+              python3 lumilang/glyphcheck.py
+          # The expression compiler and evaluator, its caps (DEV-21's depth among them). @req UI-42
+          - name: What an expression compiles to, with LVGL faked away
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/What an expression compiles to, with LVGL faked away' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/What an expression compiles to, with LVGL faked away' --traced --check || exit 0
+              # the tests below: @req UI-106 @req UI-57 @req UI-91 @req UI-5 @req UI-53 @req PRO-7 @req OTA-14 @req DEV-24 @req UI-49 @req UI-50 @req UI-60
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 panel/test/test_ota_screen.py'
+          # @req CI-19 - the drivers that joined last, beside the step above on the same records build.
+          - name: A state change, a repeat and a text field behave as written on the records build
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A state change, a repeat and a text field behave as written on the records build' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state change, a repeat and a text field behave as written on the records build' --traced --check || exit 0
+              # the tests below: @req UI-106 @req DEV-3 @req NET-3 @req UI-33 @req UI-51 @req HW-73 @req SEC-28 @req SEC-29 @req SEC-32
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 panel/test/test_lumilang_dev3.py' \
+                'python3 panel/test/test_shell_layers.py' \
+                'python3 panel/test/test_system_screens.py' \
+                'python3 panel/test/test_confirm_pattern.py' \
+                'python3 panel/test/test_surface_reproducers.py'
+          # @req LAB-13 @req LAB-1 - SCROLL and SCROLLTO cut out of ctrl_channel.c: an offset held to the content, a row brought into view, an unknown id refused.
+          - name: The control channel scrolls a records document to an offset or a row
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The control channel scrolls a records document to an offset or a row' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The control channel scrolls a records document to an offset or a row' --traced --check || exit 0
+              python3 panel/test/test_ctrl_scroll.py
+
+          # @req UI-59 - one widget for a shapes group; a state change invalidates only the cells it changed. @req UI-181 - two draw units draw what one draws.
+          - name: A shapes group is one widget and repaints per child
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A shapes group is one widget and repaints per child' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A shapes group is one widget and repaints per child' --traced --check || exit 0
+              python3 panel/test/test_rast_units.py
+

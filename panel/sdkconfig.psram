@@ -1,0 +1,111 @@
+# @req HW-18
+#
+# The PSRAM tier, as one file. Everything in this project that is only true
+# of a board with external RAM lives here and nowhere else, and a build gets
+# it by asking for it: plugc.py appends this fragment to SDKCONFIG_DEFAULTS
+# when PANEL_PSRAM is on, and passes nothing when it is off. Off, this file
+# is not read at all - so "the no-PSRAM tier" is a statement about what the
+# build was handed, not a set of negations scattered through the defaults.
+#
+# Why a fragment and an environment variable rather than a Kconfig option of
+# our own: panel/main/CMakeLists.txt already made this choice once for
+# PANEL_SIM, and the reasoning carries over unchanged - a composer that has
+# to edit sdkconfig to choose a board is a composer that can corrupt the tree
+# it is building from. This project owns no Kconfig symbols at all; every
+# CONFIG_ in panel/sdkconfig.defaults* is upstream ESP-IDF's, and the way
+# this tree selects a variant is a named fragment plus an environment
+# variable (PANEL_SIM, PLUG_LINK). This is the third of those, not a fourth
+# mechanism.
+#
+# PANEL_PSRAM defaults from plugin/targets.json's psram_bytes, so nothing
+# about today's builds changes by default: esp32s3 is 8 MB and gets this,
+# esp32 and esp32c3 are 0 and do not. What is new is that the default can be
+# overridden - PANEL_PSRAM=0 on an esp32s3 builds the same silicon for a
+# board with the part unpopulated, which is the tier this project is
+# currently trying to fit and which had no way to be built before.
+
+# --- the part itself -------------------------------------------------------
+#
+# Moved here from panel/sdkconfig.defaults.esp32s3, which is why the history
+# below is about a target file: it was per-target because the tier and the
+# target used to be the same statement, and they are not any more.
+#
+# On the classic ESP32 CONFIG_SPIRAM=y links esp_psram's initialisation into
+# IRAM, and that part's iram0_0_seg is 128 KiB against a Wi-Fi stack that
+# already wants 36 KiB of it: the panel overflowed iram0_0_seg by 5,620 bytes
+# and could not be linked for IDF_TARGET=esp32 at all. CONFIG_SPIRAM_MODE_OCT
+# is not even a symbol outside the S3 and the C3, so every non-S3 build also
+# printed "unknown kconfig symbol 'SPIRAM_MODE_OCT' assigned to 'y'" and
+# carried on - a configuration line that looked applied and was not. plugc.py
+# refuses PANEL_PSRAM=1 on a target whose targets.json psram_bytes is 0 for
+# exactly those two reasons, so this file cannot reach a build it would break.
+#
+# The 3.5" board's efuse says psram_cap 8M, vendor AP_3v3 - eight megabytes of
+# PSRAM inside the package. Every build before 2026-09-03 asked the wrong way
+# and reported it missing:
+#
+#   E quad_psram: PSRAM chip is not connected, or wrong PSRAM line mode
+#
+# which is what a quad build says about an octal part, because the mode is a
+# compile-time choice and each is invisible to the other. An 8 MB in-package
+# part on an S3 is octal.
+#
+# IGNORE_NOTFOUND stays, and the flag does not make it redundant. The flag
+# says which tier this image was built for; IGNORE_NOTFOUND says what a
+# PSRAM-tier image does when it meets a board that turns out not to have the
+# part - it boots with a smaller display buffer rather than failing. Those
+# are different questions and the answer to the second is still "boot".
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+# 80 MHz is the S3's octal speed; the P4 sets 200 MHz in sdkconfig.psram.esp32p4 (HW-29).
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# --- what the presence of the part then lets us do -------------------------
+#
+# @req HW-17
+# mbedTLS otherwise allocates every byte of a TLS session from internal DRAM,
+# and the input record buffer alone is the largest single runtime allocation
+# this firmware makes - held for a whole OTA download, and takeable twice at
+# once. The obvious option is CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC and it is the
+# wrong one: it asks heap_caps_calloc for MALLOC_CAP_SPIRAM with no fallback,
+# so on a board whose PSRAM is absent - which IGNORE_NOTFOUND above says is a
+# board this image must still serve - every mbedTLS allocation returns NULL
+# and TLS stops working. DEFAULT routes through plain malloc() instead, which
+# prefers PSRAM only above CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL and stays on
+# "internal only" entirely when no PSRAM came up, so a PSRAM-tier image on a
+# board with the part missing gets today's behaviour; that half is run on a
+# booted PSRAM-less target, not just read. The security trade this takes
+# knowingly - TLS record plaintext in external RAM this build does not
+# encrypt - is argued in the register entry, and rests on what actually
+# crosses this connection being a public manifest and a public image. Costs
+# nothing at link time - the saving is in what the heap hands out during a
+# session, so an idf.py size table is evidence for neither direction.
+#
+# This line is in this file rather than in sdkconfig.defaults because it is
+# only ever a saving where PSRAM exists: on the no-PSRAM tier it resolves to
+# a different code path (plain calloc rather than heap_caps_calloc with
+# MALLOC_CAP_INTERNAL) that reaches the same heaps and allocates the same
+# 23,352 bytes, measured - so it buys nothing there and it is one more thing
+# to reason about. Why, and what was read back out of which artefact, in
+# requirements/HW-17.md and HW-21.
+CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+
+# Display tuning (S3 + octal PSRAM). The default CPU clock was 160 MHz and the
+# compiler level -Og. SPIRAM_FETCH_INSTRUCTIONS/RODATA move flash text and
+# rodata to PSRAM (+1.1 KB DIRAM, no flash saving).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=y
+
+# @req HW-53
+# 32 KB instruction cache: the code runs from PSRAM, instruction refills are 80-95 % of its traffic and the
+# render path does not fit the default 16 KB (HW-53).
+# Glass 2026-10-08, lab-board (dlc35010r, esp32s3, octal PSRAM), turntable_house_v2 orbiting, median of
+# six cycles: frame 102.7 -> 76.4 ms (-25.6 %), full repaint 65.1 -> 51.5 ms (-20.9 %).
+# Cost: +16 KB of IRAM taken from the heap; settled free internal heap 97.9 K -> 81.8 K, boot low-water 53.1 K -> 40.0 K.
+# Not measured: another document or board, the 64 KB data cache (+1.9 ms for 32 KB more, 8 K boot low-water: refused).
+# Re-measure: `tools/psramtrace.py glass` builds the glass demo; its baseline (bench*.sdkconfig) keeps the 16 KB cache.
+# CONFIG_ESP32S3_INSTRUCTION_CACHE_16KB is not set
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y

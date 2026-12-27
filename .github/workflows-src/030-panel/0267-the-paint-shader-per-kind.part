@@ -1,0 +1,9 @@
+      # @req CAP-14 - LumiLang's paint shader per kind against benchmarks/shader-budget.json, into this leg's figures: a budget passed warns, a paint function in no kind fails.
+      - name: The paint shader per kind (CAP-14)
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python3 tools/shader_census.py selftest > /dev/null
+          python3 tools/shader_census.py check --built "$RUNNER_TEMP/built-images" --out "$RUNNER_TEMP/sizes/shader-$PARK.json" | tee -a "$GITHUB_STEP_SUMMARY"

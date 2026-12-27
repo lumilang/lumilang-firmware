@@ -1,0 +1,110 @@
+{
+ "source": "@lumilang/board-import (lumilang-tools 78c7cc1) on its test/fixtures/esphome/m5stack-dial.yaml",
+ "result": {
+  "ok": true,
+  "format": "esphome",
+  "board": {
+   "id": "m5stack-dial",
+   "name": "m5stack-dial",
+   "unverified": true,
+   "status": "imported",
+   "import": {
+    "format": "esphome",
+    "importer": "@lumilang/board-import@0.1.0",
+    "input_sha256": "91269ed4f421db987dbfb56d4934178c9a4ecaa319c27171958d07f09fcb6076"
+   },
+   "panel": {
+    "width": 240,
+    "height": 240,
+    "interface": "spi",
+    "controller": "GC9A01",
+    "unverified": true,
+    "shape": "round",
+    "pins": {
+     "sck": 6,
+     "mosi": 5,
+     "miso": "none",
+     "cs": 7,
+     "dc": 4,
+     "rst": 8,
+     "backlight": 9,
+     "backlight_active": "high"
+    }
+   },
+   "touch": {
+    "controller": "FT5x06",
+    "addr": "0x38",
+    "type": "capacitive",
+    "bus": "i2c",
+    "unverified": true,
+    "pins": {
+     "sda": 11,
+     "scl": 12
+    }
+   },
+   "mcu": {
+    "chip": "ESP32-S3",
+    "unverified": true
+   }
+  },
+  "unmapped": [],
+  "uncertain": [
+   {
+    "path": "panel.width",
+    "why": "GC9A01A's native size; the config states none"
+   },
+   {
+    "path": "panel.shape",
+    "why": "GC9A01 is a round-glass controller"
+   }
+  ],
+  "warnings": [],
+  "refused": [],
+  "errors": [],
+  "hint": {
+   "name": "m5stack-dial",
+   "friendly_name": "M5Stack Dial"
+  },
+  "provenance": {
+   "format": "esphome",
+   "format_version": null,
+   "importer": "@lumilang/board-import@0.1.0",
+   "input_sha256": "91269ed4f421db987dbfb56d4934178c9a4ecaa319c27171958d07f09fcb6076",
+   "mapped": [
+    "display[0].cs_pin",
+    "display[0].dc_pin",
+    "display[0].model",
+    "display[0].platform",
+    "display[0].reset_pin",
+    "esp32.variant",
+    "esphome.friendly_name",
+    "esphome.name",
+    "i2c[0].scl",
+    "i2c[0].sda",
+    "light[0].output",
+    "output[1].pin",
+    "spi[0]",
+    "spi[0].clk_pin",
+    "spi[0].mosi_pin",
+    "touchscreen[0].address",
+    "touchscreen[0].platform"
+   ],
+   "unmapped": [],
+   "ignored": [
+    "api",
+    "binary_sensor",
+    "captive_portal",
+    "display[0].id",
+    "logger",
+    "ota",
+    "rc522_i2c",
+    "rtttl",
+    "sensor",
+    "time",
+    "touchscreen[0].i2c_id",
+    "touchscreen[0].id",
+    "wifi"
+   ]
+  }
+ }
+}

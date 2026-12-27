@@ -1,0 +1,30 @@
+  validate:
+    # @req CI-23 - three parts side by side (tools/ci_shard.py); `validate-result` reports them as the one required context.
+    name: "lumilang documents: part ${{ matrix.shard }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # The ubuntu pool, for node: lumilangcheck is JavaScript.
+    runs-on: ubuntu-24.04
+    # @req CI-9 - `changes` decides which check groups run; unset runs them all.
+    needs: [changes]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 25   # a hang guard: a push checks every example and document (CI-60), 9 minutes on a busy runner (2026-12-27)
+    # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
+    defaults:
+      run:
+        shell: 'bash --noprofile --norc -c "TIMEFORMAT=ci-cpu\ $(sha256sum $1 | cut -c1-12)\ %3U\ %3S; time bash -e $1" ci-cpu {0}'
+    # The workflow default is `contents: read`, which is right for every other
+    # job here. This one asks the API which pull requests are open, and a
+    # token without `pull-requests: read` gets a 403 - which reqidcheck
+    # correctly reports as "could not ask" and exits 2 on, rather than passing.
+    # That is the design working, and it is also a red job until the token can
+    # ask, so grant the one extra scope here rather than widening the default.
+    # @req REG-3
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env: {CI_SHARD: '${{ matrix.shard }}/3'}
+    steps:

@@ -65,16 +65,6 @@
       "why": "on a site built from the esp32s3 images only there is no -dev manifest and no ESP32 or ESP32-C3 image in the probe and release manifests; on the real site the pages job decides",
       "no_repair": "measured on main on 2026-11-24 and carried here from tools/owner_flows/expected-red.json, which named no cause anyone had attributed; issue 2 holds the work of attributing each one.",
       "proved_by": "python3 tools/owner_flows.py site DIR, in the pages job, against the site it is about to publish"
-    },
-    {
-      "id": "replay-owner-2026-12-25",
-      "kind": "journey",
-      "issue": 59,
-      "since": "2026-12-25",
-      "gone_by": "2027-01-25",
-      "why": "the owner's own stored install records `undefined` as the answer to all six picture questions, so the record a person downloads says nothing about what he answered; recordFaults is right to refuse it",
-      "no_repair": "the page must write each answer into the record as it is given, which is a change to the record writer and not one string this check can swap",
-      "says": "record stores \"undefined\"|no answer"
     }
   ]
 }

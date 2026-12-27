@@ -1,0 +1,13 @@
+  # @req CI-37 - the OS job's one required context: its two shards run side by side on two runners, and this reports
+  # their result, so the ruleset names one check however the job is split.
+  os-e2e-result:
+    name: the OS, booted on a host
+    needs: [changes, os-e2e, os-e2e-web]
+    # not always(): a run a newer push cancelled starts no job, so a stale head spends nothing more.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: read   # the commit rule lists the pull request's commits (CI-46)
+    steps:

@@ -1,0 +1,8 @@
+          # @req MEA-20 - CONFIG_PAINT_METER is set by the bench's fragment alone, the ledger's rows each have their per-document file, the tool's refusals fire.
+          - name: The accelerator ledger is well formed, and the counters stay off in shipped builds
+            timeout-minutes: 5
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/The accelerator ledger is well formed, and the counters stay off in shipped builds' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The accelerator ledger is well formed, and the counters stay off in shipped builds' --traced --check || exit 0
+              python3 tools/pixelbench.py check && python3 tools/pixelbench.py selftest

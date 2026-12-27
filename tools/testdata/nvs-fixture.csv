@@ -1,0 +1,8 @@
+key,type,encoding,value
+wifi,namespace,,
+ssid,data,string,THIS-IS-A-TEST-FIXTURE
+pass,data,string,flash-must-not-erase-me
+panelcfg,namespace,,
+id,data,string,dlc35010r
+w,data,u32,480
+h,data,u32,320

@@ -1,0 +1,127 @@
+# @req HW-1 @req HW-89
+# Waveshare ESP32-S3-Touch-LCD-4B, sold as the ESP32-S3 Smart 86 Box (item 32052): ESP32-S3-WROOM-1-N16R8, a 4"
+# 480x480 IPS ST7701 on RGB, in an 86 mm wall box. Every value is transcribed from these sources; none is measured yet.
+#   [W] waveshare.com/wiki/ESP32-S3-Touch-LCD-4B, retrieved 2026-10-14
+#   [S] Waveshare's schematic ESP32-S3-Touch-LCD-4B.pdf (sha256 171d4d3a...6014879): net names
+#   [B] waveshare/esp32_s3_touch_lcd_4b 2.0.0, component registry (Waveshare-ESP32-components 9daffb7, Apache-2.0)
+#   [A] Waveshare's ESP32-S3-Touch-LCD-4B-Demos.zip (sha256 a9025815...fc7e84f): Arduino 06_LVGL_Arduino_v9.ino
+
+# The ST7701's 3-wire init bus is on the TCA9554 and its sequence is Waveshare's own, so the init goes out through
+# the expander (HW-89). No relay ([W], [S]); the Guition 86 box with relays is boards/esp32-4848s040c.yml.
+
+id: waveshare-esp32-s3-smart-86-box
+sku: ESP32-S3-Touch-LCD-4B       # [W]; Waveshare item 32052
+name: Waveshare ESP32-S3 Smart 86 Box 4.0" 480x480
+vendor: Waveshare
+diagonal_inch: 4.0
+diagonal_inch_source: declared
+schematic: https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B/ESP32-S3-Touch-LCD-4B.pdf
+
+panel:
+  width: 480
+  height: 480
+  interface: rgb
+  controller: ST7701             # [W], [B]
+  type: IPS                      # [W]
+  unverified: true
+  readback: false                # the init bus has no MISO
+  # @req HW-176. Backlight 'off' is GPIO4 high, which only biases the boost feedback and may not cut the LEDs ([S] R37),
+  # so sleep also blanks the controller: DISPOFF 0x28 over the init bus, DISPON 0x29 on wake ([B] esp_lcd_st7701 2.0.3
+  # esp_lcd_st7701_rgb.c panel_st7701_disp_on_off sends these; no source gives a sleep-in sequence for this board)
+  sleep_display_off: true
+  note: >
+    Backlight off is computed and unconfirmed: GPIO4 high only biases the AP3032 boost's feedback (R30 across LED_K,
+    R37) and CTRL is pulled up with no enable, so off may still pass up to about 2 mA, a faint flicker that follows the
+    supply ([S] p1, AP3032 DS Rev 1.2 VFB 188-212 mV; reports/boards/smart86-backlight-schematic.md). So sleep also
+    blanks the controller (HW-176).
+  # @req HW-11. Only the diagonal is published ([W]); 480x480 over 101.6 mm is 167 dpi.
+  shape: rect
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  diagonal_mm: 101.6
+  pins:
+    de: 17                       # [B] esp32_s3_touch_lcd_4b.h 45-48
+    vsync: 3
+    hsync: 46
+    pclk: 9
+    backlight: 4                 # [B] h 71, [S] net BL
+    backlight_active: low        # [B] .c 364-370 sets duty 100 - percent: BL feeds the AP3032 boost's feedback
+                                 # through R37 ([S]), as on the Waveshare P4 7B, so duty 0 is full light
+    rst: none                    # the expander's EXIO7 ([S] net LCD_RST): io_expander.lcd_reset
+    # D0..D15 in esp_lcd order ([B] h 50-65 DATA0-15): B0-B4 40 41 42 2 1, G0-G5 21 8 18 45 38 39, R0-R4 10-14
+    data: [40, 41, 42, 2, 1, 21, 8, 18, 45, 38, 39, 10, 11, 12, 13, 14]
+    init_spi: expander           # cs, sck, sda are io_expander's lcd_init_* (HW-89)
+  timing:                        # [B] .c 457: esp_lcd_st7701 2.0.3's ST7701_480_480_PANEL_60HZ_RGB_TIMING
+    pclk_hz: 16000000            # (include/esp_lcd_st7701.h 130-142); [A] differs (8/50/10, 8/20/10)
+    hsync_pulse: 10
+    hsync_back: 10
+    hsync_front: 20
+    vsync_pulse: 10
+    vsync_back: 10
+    vsync_front: 10
+    hsync_active_low: true       # [B] sets no idle flags: esp_lcd's syncs idle high
+    vsync_active_low: true
+    pclk_active_neg: false
+    # The Guition 4848S040's glass guards (same S3, controller and size): restart the GDMA every VSYNC, no bounce
+    # buffers. [B] instead gives 20 bounce lines and no restart; which this glass wants is for the glass.
+    dma_restart_vsync: true
+    bounce_lines: 0
+  rotation: 0                    # [B] mirrors and swaps nothing
+  # @req HW-180. The vendor dims the pin with LEDC: 5 kHz, 10 bits, duty 1023 x (100 - percent) / 100 (the line above's
+  # inversion); the panel's own mapping is board_io_backlight.h's. Never run on glass.
+  backlight_pwm_hz: 5000         # [B] .c 341-346 (timer_num 1, freq_hz 5000, LEDC_TIMER_10_BIT), retrieved 2026-10-20
+
+touch:
+  controller: GT911              # [W], [B]
+  addr: "0x5D"                   # [B] .c 516, [A]: EXIO6 (INT) held low through reset; the panel does not drive
+                                 # EXIO6, so the touch chain's GT911 try at 0x14 covers an INT that floated high
+  type: capacitive
+  bus: i2c
+  unverified: true
+  poll_only: true                # INT is the expander's EXIO6 ([S] net TP_INT)
+  freq_hz: 400000                # [B] Kconfig 17-25, fast mode by default
+  pins:
+    sda: 47                      # [B] h 34-35, [A] Wire.begin(47, 48)
+    scl: 48
+    int: none
+    rst: none                    # the expander's EXIO5 ([S] net TP_RST): io_expander.touch_reset
+
+io_expander:                     # @req HW-67 @req HW-89
+  chip: TCA9554                  # [W] TCA9554PWR, [B]
+  bus: touch
+  addr: "0x20"                   # [B] h 76 ESP_IO_EXPANDER_I2C_TCA9554_ADDRESS_000, [A] 0x20
+  lcd_reset: 7                   # [S] EXIO7 LCD_RST; [A] hands 7 to the init bus as its reset
+  touch_reset: 5                 # [S] EXIO5 TP_RST; [B] .c 399-406 pulses it
+  lcd_init_cs: 0                 # [B] h 67-69, [S] EXIO0 LCD_CS, EXIO1 LCD_SDA, EXIO2 LCD_SCL
+  lcd_init_sck: 2
+  lcd_init_sda: 1
+
+peripherals:                     # documentation; an entry with a `driver` reaches part= (HW-172)
+  - {name: pmic, part: AXP2101, bus: touch, addr: "0x34"}              # [W]; XPowersLib AXP2101Constants.h 3 in [A]
+  - {name: rtc, part: PCF85063, bus: touch, addr: "0x51", driver: pcf85063}   # @req DEV-43; [W]; SensorLib PCF85063Constants.h 39 in [A]
+  - {name: imu, part: QMI8658, bus: touch, addr: "0x6B", driver: qmi8658}   # @req DEV-44; [W], [S]: SA0 to ground; INT1 and INT2 end on test pads P4 and P3, so it is polled
+  - {name: codec, part: ES8311, bus: touch, addr: "0x18"}              # [W]; [A] 07_ES8311/es8311.h 18
+  - {name: echo_canceller, part: ES7210, bus: touch, addr: "0x40"}     # [W], [S]
+  - {name: speaker_amp, part: NS4150B}                                 # [S]; enabled by EXIO3 (PA_CTRL, [B] h 42)
+
+mcu:
+  chip: ESP32-S3
+  module: ESP32-S3-WROOM-1-N16R8 # [W], [S]
+  flash_mb: 16
+  image_class: esp32s3
+  psram_mb: 8
+  psram_mode: oct
+  unverified: true
+
+console:
+  primary: uart0                 # [S] a CH343P on UART0 at the USB TO UART port; the other USB-C is native USB
+
+status: pins-from-source
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.timing: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_s3_touch_lcd_4b/esp32_s3_touch_lcd_4b.c#L457
+  panel.invert: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_s3_touch_lcd_4b/esp32_s3_touch_lcd_4b.c#L93
+  panel.rgb_order: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_s3_touch_lcd_4b/esp32_s3_touch_lcd_4b.c#L475
+  panel.rotation: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_s3_touch_lcd_4b/esp32_s3_touch_lcd_4b.c#L572
+  touch.flipped: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_s3_touch_lcd_4b/esp32_s3_touch_lcd_4b.c#L509

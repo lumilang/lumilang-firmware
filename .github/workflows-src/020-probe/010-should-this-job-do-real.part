@@ -1,0 +1,60 @@
+      # @req CI-9 - the bucket decision itself, moved here from the job's own
+      # `if:` (see the comment above `runs-on:`). A step-level `if: false`
+      # reports that step `skipped` without touching the job's own
+      # conclusion; when every later step is gated the same way, the job
+      # still finishes `success` with nothing built, which is what a
+      # required-check context needs to stop blocking a merge it was always
+      # correct to let through (issue #384).
+      - name: Should this job do real work (CI-9)
+        timeout-minutes: 10
+        id: gate
+        shell: bash
+        run: |
+          # @req HW-29 - the P4 probe on a pull request only when it touches what the P4 images read.
+          run=${{ needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request') }}
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" != true ]; then
+            echo "::notice::CI-9: this change reaches nothing the probe build reads (CI-60 on a push: no input of the published probe changed), so the real build is skipped - this job still reports success on its required-check context (issue #384)."
+          fi
+
+      - uses: actions/checkout@v4
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+      # setup_fields.json, which the derived firmware headers are written from (CI-42).
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
+
+      # CI-4 puts this job on the same image the labs run, which is the whole
+      # point of it. That image was `release-v5.5`, a tag on a branch that
+      # moves; since 2026-09-03 it is the release tag `v6.1`, which does
+      # not - but a tag is a name, not an identity, and what has kept the
+      # runner and every lab on one copy of it is `imagePullPolicy:
+      # IfNotPresent` and a single node, not anything this repository
+      # says. So say it: idf-image.yml records the ESP-IDF and
+      # mbedTLS this fleet is built from, and this step is what turns a
+      # republished tag into a red build instead of a firmware that differs
+      # from yesterday's for reasons nobody can name. First step in the job,
+      # because everything after it is only meaningful once the toolchain is
+      # the recorded one.
+      #
+      # LAB-14 pinned the manifests to a digest, and this step is still the
+      # only thing standing between this job and a silently different
+      # compiler - because THE RUNNER'S OWN PIN IS NOT IN THIS REPOSITORY.
+      # `runs-on: [self-hosted, lumilang-esp32]` names a StatefulSet in the cluster, not
+      # a container this workflow starts, and on 2026-09-04 that StatefulSet
+      # still asked for `espressif/idf:v6.1` by tag with IfNotPresent. So for
+      # the labs the digest is the fix and this check is the backstop; for
+      # the runner this check is the whole of it, until the pin out there
+      # moves too.
+      - name: The toolchain is the one the tree records
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: python3 tools/idfcheck.py check
+      # @req CI-9 - a pull request's first red required step stops what is left of this job (tools/ci_stop.py).
+      - uses: ./.github/actions/stop-on-red
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true'
+

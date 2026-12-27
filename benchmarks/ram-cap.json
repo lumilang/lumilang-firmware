@@ -1,0 +1,36 @@
+{
+ "schema": 1,
+ "resource": "ram",
+ "quantity": "LumiLang heap after the build and LumiLang heap peak, each summed over every document and board of the set, and the module's static data (.data + .bss of render.wasm less the LVGL pool array, which is a fixed board setting and never counted as RAM saved), [wasm32], bytes",
+ "set": {
+  "file": "benchmarks/ceiling-set.json",
+  "tier": "baseline",
+  "id": "ed76349f6546"
+ },
+ "frozen_at": "8a2c2c4bd72e764468efae33adfeb1a741f35a7c",
+ "frozen_on": "2026-11-20",
+ "reason": "the ruling of 2026-11-20: every ceiling is main's level plus 0.5 % room, and all metrics are expected to improve",
+ "not_capped": {
+  "lvgl_pool_array_bytes": 98304,
+  "lvgl_pool_high_water_summed_bytes": 66384
+ },
+ "note": "a cap is floor(level x 1.005); only the owner changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. A changed set is frozen once again, never read as a regression",
+ "rows": {
+  "heap_after_build": {
+   "unit": "B",
+   "main": 430429,
+   "cap": 432581
+  },
+  "heap_peak": {
+   "unit": "B",
+   "main": 479370,
+   "cap": 481766
+  },
+  "static_data": {
+   "unit": "B",
+   "main": 27304,
+   "cap": 27440
+  }
+ },
+ "exceptions": []
+}

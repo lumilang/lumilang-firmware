@@ -1,0 +1,118 @@
+          # @req UI-66 - a look's steps the glass cannot show draw no frame.
+          - name: A look's steps the glass cannot show draw no frame
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A look's steps the glass cannot show draw no frame" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A look's steps the glass cannot show draw no frame" --traced --check || exit 0
+              python3 plugin/host/render/test_look_unseen.py
+          # @req UI-49 @req UI-57 - a tap's `set` eases like a server change; a drag lands in its frame.
+          - name: A tap's set eases as a server change does
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A tap's set eases as a server change does" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A tap's set eases as a server change does" --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_set_ease.py' \
+                'python3 lumilang/test_bind_native.py'
+          # @req FMT-16 - every value of one tap's set reads the state from before the tap; an emit reports what was written.
+          - name: A tap's set reads the state from before the tap
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A tap's set reads the state from before the tap" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A tap's set reads the state from before the tap" --traced --check || exit 0
+              python3 lumilang/test_set_snapshot.py
+          # @req FMT-15 - a split document, joined whole or a screen at a time, draws what the document draws on every screen.
+          - name: A split document draws every screen as the whole one
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A split document draws every screen as the whole one' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A split document draws every screen as the whole one' --traced --check || exit 0
+              python3 lumilang/test_lazy.py
+          # @req UI-7 - a row stretched across a col that hugs is never 0 wide, and still matches a wider sibling (#1117).
+          - name: A stretch into a hugging parent is never zero
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A stretch into a hugging parent is never zero' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A stretch into a hugging parent is never zero' --traced --check || exit 0
+              python3 lumilang/test_stretch_hug.py
+          # @req UI-133 - `||` and `&&` in a bound size give the deciding operand, patched in place.
+          - name: A bound size's || and && give the deciding operand
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A bound size's || and && give the deciding operand" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A bound size's || and && give the deciding operand" --traced --check || exit 0
+              python3 lumilang/test_expression_logic.py
+          # @req UI-15 - an `each` that does not scroll lays its items out as the same children written out would.
+          - name: A list that does not scroll lays its items out as children
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A list that does not scroll lays its items out as children' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A list that does not scroll lays its items out as children' --traced --check || exit 0
+              python3 lumilang/test_each_layout.py
+          # @req UI-66 - an image's scale and rotate looks pivot on its centre and keep its fit, on five boards.
+          - name: An image scales and turns about its centre
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/An image scales and turns about its centre' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An image scales and turns about its centre' --traced --check || exit 0
+              python3 lumilang/test_image_pivot.py
+          # An image node draws what host_render.c draws, 35 renders. @req UI-60
+          - name: An image node draws its bytes, or holds its place
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/An image node draws its bytes, or holds its place' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An image node draws its bytes, or holds its place' --traced --check || exit 0
+              python3 lumilang/test_image.py
+          # @req UI-27 - a render is its board's colour format: RGB565 by default, the e-paper board's I1 on --color i1.
+          - name: A render is in its board's colour format
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/A render is in its board's colour format" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A render is in its board's colour format" --traced --check || exit 0
+              python3 lumilang/test_colour_format.py
+          # @req UI-89 - a declared global reads its default until fed, a moved one patches once, an unread one costs nothing; SPEC's table is globals.json.
+          - name: A document reads the global state it declares, and nothing else moves it
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A document reads the global state it declares, and nothing else moves it' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A document reads the global state it declares, and nothing else moves it' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 panel/test/test_panel_globals.py' \
+                'python3 plugin/host/render/test_globals_render.py' \
+                'python3 tools/globalsdoc.py check'
+          - name: espresso's tank corner stays a clean border blend
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "os-e2e/espresso's tank corner stays a clean border blend" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/espresso's tank corner stays a clean border blend" --traced --check || exit 0
+              sh lumilang/examples/render.sh espresso
+              python3 lumilang/examples/espresso/test_corner.py
+
+          # @req UI-51 - eight sub-floor buttons excused by a `note`, graded on both round panels.
+          - name: watch-launcher is clean on both round panels
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/watch-launcher is clean on both round panels' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/watch-launcher is clean on both round panels' --traced --check || exit 0
+              python3 lumilang/examples/watch-launcher/test_launcher.py
+          - name: heatpump_house is clean on five boards in every state
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/heatpump_house is clean on five boards in every state' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/heatpump_house is clean on five boards in every state' --traced --check || exit 0
+              python3 lumilang/examples/heatpump_house/test_boards.py
+

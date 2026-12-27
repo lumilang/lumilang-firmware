@@ -1,0 +1,98 @@
+      # @req CI-9 - the bucket decision as the probe job's gate step makes it.
+      - name: Should this job do real work (CI-9)
+        timeout-minutes: 20
+        id: gate
+        shell: bash
+        run: |
+          run=${{ needs.changes.outputs.run_os_e2e != 'false' }}
+          idle=${{ contains(needs.changes.outputs.os_e2e_idle, format(',{0},', matrix.shard)) }}
+          if [ "$run" != true ]; then
+            echo "::notice::CI-9: this PR touches nothing this job reads, so this job's real work is skipped - this job still reports success on its required-check context (issue #384)."
+          elif [ "$idle" = true ]; then
+            run=false
+            echo "::notice::CI-9: no step of this shard would run on this PR (the changes job's os_e2e_idle), so its checkout and set-up are skipped; main runs it."
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      # @req CI-12 - the host tier's object trees are parked beside the workspace between jobs on this runner.
+      # blob:none, as validate: a cold pod's full clone took 121-123 s here; the steps read history only as names and one build.yml.
+      - uses: actions/checkout@v4
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        with: {fetch-depth: 0, filter: blob:none}
+      # setup_fields.json, which the derived firmware headers are written from (CI-42).
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
+      #@ci-verdict look-up
+      - name: Take the parked host build trees back (CI-12)
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        shell: bash
+        run: |
+          t="$GITHUB_WORKSPACE/../../ci-trees/os"
+          [ -d "$t/host" ] && mv "$t/host" plugin/host/build
+          [ -d "$t/render" ] && mv "$t/render" lumilang/render_harness/build
+          [ -d "$t/wasm" ] && mv "$t/wasm" tools/wasmsim/build
+          true
+      # @req CI-12 - the host tier the OS job's shards both build on (.github/actions/os-host-tier).
+      - uses: ./.github/actions/os-host-tier
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+      # @req FMT-2 @req CI-51 - best effort: without gperf, lumilanggen --check names the word table unchecked and passes, which must not turn a green tree red.
+      - name: gperf, so the generated word table is actually checked
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/gperf, so the generated word table is actually checked' --traced --check || exit 0
+          tools/ci_apt.sh --optional gperf
+          command -v gperf >/dev/null 2>&1 \
+            && echo "gperf: $(gperf --version | head -1)" \
+            || echo "gperf: not available, so lumilanggen --check names its output as unchecked and passes"
+
+      # @req CI-12 - cc and gcc are symlinks to ccache (its masquerade form: $HOSTCC is argv[0], so "ccache cc" in it fails), keyed in
+      # /ccache/os-host, a sibling of the IDF cache's /ccache/ci with its own size cap, so neither evicts the other. Only when the runner
+      # mounts /ccache. Not `[ -w /ccache ]`: pods run as root, so mkdir works on the pod's own disk, where a cache dies with the pod,
+      # as the parked trees do, and saves nothing. No mount, no change. CCACHE_NOCPP2 stays off: it turns `/* fall through */` into
+      # -Werror=implicit-fallthrough.
+      - name: The host builds go through ccache when the runner has the volume (CI-12)
+        timeout-minutes: 3
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: bash tools/ci_host_ccache.sh os-host 1G
+
+      - name: The harness can run here
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The harness can run here' --traced --check || exit 0
+          python3 plugin/host/harness.py doctor
+
+      # PLG-29's missing half: the host suite, in CI, on every push. Each of
+      # these takes seconds and each asks a different question - a plugin's own
+      # logic, what a two-app set reaches that one app cannot, the doubles
+      # refusing where the capabilities refuse, and the boundary between a
+      # plugin and the core.
+
+      # The eight lumilang host steps share lumilang.c's objects through panel/test/lumilang_cc.py's
+      # cache; this one shows the cache rebuilds on a change and never keeps a warning. @req CI-19
+      - name: The objects the lumilang host tests share are rebuilt when a source changes
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'os-e2e/The objects the lumilang host tests share are rebuilt when a source changes' --check || exit 0
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The objects the lumilang host tests share are rebuilt when a source changes' --traced --check || exit 0
+          python3 panel/test/test_lumilang_cc.py
+
+      # A pixel-level regression for the UI-48 corner-clip apex defect
+      # (research/ui48-corner-apex-defect.md). Renders fresh, same job, same
+      # reason as the two steps above: needs the real LVGL this job already
+      # builds - a committed PNG needs LFS, which this runner pool does not
+      # have (confirmed live: `validate`'s own attempt at fetching one this
+      # way failed twice, missing binary then missing content).
+      - name: lumilang render_harness builds
+        timeout-minutes: 20
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/lumilang render_harness builds' --traced --kept lumilang/render_harness/build --kept plugin/host/build --check || exit 0
+          python3 lumilang/render_harness/build.py

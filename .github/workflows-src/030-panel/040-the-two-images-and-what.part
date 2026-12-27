@@ -1,0 +1,100 @@
+      - name: The two images, and what is in them
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          set -e
+          . "$IDF_PATH/export.sh"
+          cd panel/sets/esp32s3/ship/build
+          # Two images, for two different jobs. The merged one is flashed over
+          # USB onto a blank board and contains the bootloader and partition
+          # table. The plain app binary is what goes over the air - the OTA
+          # path writes an app slot and nothing else, so handing it a merged
+          # image would write a bootloader into the middle of a partition.
+          #
+          # `plugc build` leaves a merged flash_image.bin of its own, but that
+          # one is padded to 4 MB for QEMU's backing file; this is the same
+          # merge the page has always served.
+          esptool.py --chip esp32s3 merge_bin -o panel-esp32s3.bin @flash_args
+          cp panel.bin panel-ota-esp32s3.bin
+          # @req WEB-4
+          #
+          # And the third thing, which is what the flashing page now serves.
+          #
+          # The merged image above is one blob from 0x0 to the end of the app,
+          # and `esptool merge_bin` fills every gap between the parts with
+          # 0xFF. `nvs` is at 0x9000, in the gap between the partition table
+          # and the app, and 0xFF is what erased flash reads as - so writing
+          # that blob from offset 0 blanks NVS, which is why flashing a panel
+          # over USB used to cost its Wi-Fi credentials and the configuration
+          # the probe left for it. Measured on the published artefact: all
+          # 24 576 bytes of 0x9000..0xf000 in panel-esp32s3.bin were 0xFF.
+          #
+          # So the parts are published as well, in the layout ESP-IDF names
+          # them in, with the build's own flasher_args.json beside them. That
+          # file is copied rather than transcribed: it is what `idf.py flash`
+          # itself reads, so the offsets on the page are the offsets of this
+          # build and cannot drift from its partition table. tools/mksite.py
+          # turns it into a multi-part manifest and refuses one that would
+          # cover `nvs` or skip `otadata`.
+          #
+          # It sits inside build/ so that upload-artifact's common-ancestor
+          # path stays this directory and the other three files keep the names
+          # the pages job looks for.
+          variants=""  # @req OTA-2 - panel-dev.bin (PANEL_OTA_DEV_KEY) is the same app for the dev channel.
+          [ -f panel-dev.bin ] && variants="-dev"
+          for v in "" $variants; do
+            [ -z "$v" ] || sed "s/panel\.bin/panel$v.bin/" flash_args > "flash_args$v"
+            [ -z "$v" ] || esptool.py --chip esp32s3 merge_bin -o "panel-esp32s3$v.bin" "@flash_args$v"
+            [ -z "$v" ] || cp "panel$v.bin" "panel-ota-esp32s3$v.bin"
+            mkdir -p "flash-parts/panel-esp32s3$v"
+            cp flasher_args.json "flash-parts/panel-esp32s3$v/"
+            python3 - "$v" <<'PY'
+          import json, os, shutil, sys
+          v = sys.argv[1]
+          spec = json.load(open("flasher_args.json"))
+          for off, rel in sorted(spec["flash_files"].items(),
+                                 key=lambda kv: int(kv[0], 16)):
+              dst = os.path.join("flash-parts/panel-esp32s3" + v, rel)
+              os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+              shutil.copy2(rel.replace("panel.bin", f"panel{v}.bin"), dst)
+              print(f"  {int(off, 16):#010x}  {os.path.getsize(dst):>9}  {rel}")
+          PY
+          done
+          # The linker map travels with the images. It is the only place the
+          # address of a plain C symbol is written down, and the pages job
+          # needs it to read g_plug_count out of the binary it is about to
+          # publish. It is not a .bin, so it never reaches the site.
+          cp panel.map panel-esp32s3.map
+          # @req UI-65 - tools/lumilangdump never ships: not linked, and none of its field names in the image.
+          if grep -q 'lumilangdump\.c\.obj' panel.map || grep -aqE '"(clip|starved|glyph_gap|grab)":' panel.bin; then
+            echo "::error::the shipped esp32s3 image carries tools/lumilangdump"; exit 1
+          fi
+          # @req WEB-22 @req MEA-12 - nor any PANEL_DEBUG_MODULES module, nor the frame-timing module.
+          if grep -q 'private-devtools/debug/' panel.map || grep -aqE '@@TS|framebench-module' panel.bin; then
+            echo "::error::the shipped esp32s3 image carries an internal debug module"; exit 1
+          fi
+          # @req UI-118 - no bench verb (DTEST and the rest) nor test-gated code in any shipped class; the list is read from panel/main.
+          python3 "$GITHUB_WORKSPACE/tools/shipcheck.py" check "$GITHUB_WORKSPACE"/panel/sets/*/ship/build
+          ls -l panel-esp32s3*.bin panel-ota-esp32s3*.bin
+          for f in panel-ota-esp32s3*.bin; do
+            python3 "$GITHUB_WORKSPACE/tools/mksite.py" --inspect "$f" > "$f.facts"
+            echo "$f: $(grep "^signed by" "$f.facts")"
+          done
+          cd "$GITHUB_WORKSPACE"
+          # @req PLG-5
+          #
+          # The whole lesson of #51, as a check rather than as a comment. The
+          # end-to-end scenario composes sets in the harness and drives them,
+          # so the loop was proven while the artifact a person flashes was
+          # never looked at: for months it was a plain `idf.py build`, which
+          # links plug_empty.c - g_plug_count 0, g_plug_set_id "uncomposed" -
+          # and boots to a panel with no launcher and no way to get one.
+          #
+          # So: read the set identifier and the plugin count back out of the
+          # linked image, and fail if the set is empty. Everything printed
+          # here comes from the binary itself.
+          python3 tools/mksite.py --inspect \
+            panel/sets/esp32s3/ship/build/panel-ota-esp32s3.bin \
+            panel/sets/esp32s3/ship/build/panel-esp32s3.map \
+            --target esp32s3

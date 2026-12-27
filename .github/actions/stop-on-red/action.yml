@@ -1,0 +1,18 @@
+# @req CI-9 - on a pull request the first red required step stops what is left of the calling job, and fails it (except on the POC
+# pull request; a panel leg stops only for logic or validate); on other events only the OS jobs stop, for logic or validate (tools/ci_stop_watch.py judge).
+# The caller needs `actions: read`; a step that names `ci-trees` or `ci9-stop` (a build tree's take-back and park, the size figures) still runs after the stop.
+name: Stop on a red required check
+description: starts tools/ci_stop_watch.py, which stops this job's remaining steps once a required check is red
+runs:
+  using: composite
+  steps:
+    - name: Stop when a required check is red (CI-9)
+      if: github.head_ref != 'lv-obj-records-poc'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        JOBS_URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
+      run: |
+        cp tools/ci_stop_guard.sh "$RUNNER_TEMP/ci_stop_guard.sh"
+        echo "BASH_ENV=$RUNNER_TEMP/ci_stop_guard.sh" >> "$GITHUB_ENV"
+        nohup python3 tools/ci_stop_watch.py > /dev/null 2>&1 &

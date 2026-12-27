@@ -1,0 +1,47 @@
+#!/bin/sh
+# After a branch checkout (`git clone` and `git worktree add` run one;
+# post-merge calls this) every submodule the tree pins is at its pin: `git
+# worktree add` never initialises one, and a branch switch or a merge leaves
+# one at the old commit. A
+# submodule on a branch of its own, or dirty, is somebody's work: left alone,
+# with a note. A first clone comes from a local module clone (the main
+# checkout's, or $SUBMODULE_SOURCE - a lab passes the seed's), so it needs no
+# network; only a commit that lacks goes to origin, where a missing credential
+# ends in a note rather than a prompt.
+set -u
+[ "${3:-0}" = 1 ] || exit 0              # a file checkout, not a branch one
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+cd "$(git rev-parse --show-toplevel)" || exit 0
+[ -f .gitmodules ] || exit 0
+src="${SUBMODULE_SOURCE:-$(git rev-parse --path-format=absolute --git-common-dir)/modules}"
+git submodule status 2>/dev/null | while read -r st path _; do
+  name=$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' \
+         | awk -v p="$path" '$2==p {sub(/^submodule\./,"",$1); sub(/\.path$/,"",$1); print $1}')
+  # `update = none` marks an opt-in module (specs/), fetched only by tools/specs_fetch.sh. @req PLAB-40
+  [ "$(git config -f .gitmodules "submodule.$name.update" 2>/dev/null)" = none ] && continue
+  case "$st" in
+    -*)
+      git submodule init -q -- "$path"
+      if [ -d "$src/$name" ] && git -c protocol.file.allow=always -c "submodule.$name.url=$src/$name" \
+           submodule update -q --no-fetch -- "$path" 2>/dev/null; then
+        # A local clone maps the source's BRANCHES to origin/*, which would
+        # make its unpushed commits look pushed: take its real origin/* instead.
+        git -C "$path" for-each-ref --format='delete %(refname)' refs/remotes/origin | git -C "$path" update-ref --stdin
+        git -C "$path" fetch -q "$src/$name" '+refs/remotes/origin/*:refs/remotes/origin/*' 2>/dev/null || true
+      fi
+      git submodule sync -q -- "$path"
+      GIT_TERMINAL_PROMPT=0 git submodule update -q --init --recursive -- "$path" 2>/dev/null \
+        || echo "post-checkout: submodule $path not initialised - no credential for it?" >&2 ;;
+    +*)
+      # Detached with commits no ref holds is work too: moving HEAD orphans it.
+      if [ -z "$(git -C "$path" branch --show-current 2>/dev/null)" ] \
+         && [ -z "$(git -C "$path" status --porcelain 2>/dev/null)" ] \
+         && [ -z "$(git -C "$path" rev-list -n1 HEAD --not --branches --tags --remotes 2>/dev/null)" ]; then
+        GIT_TERMINAL_PROMPT=0 git submodule update -q --recursive -- "$path" 2>/dev/null \
+          || echo "post-checkout: submodule $path is not at its pin and could not be moved there" >&2
+      else
+        echo "post-checkout: submodule $path is on a branch, dirty or holds commits no ref has - left where it is, not at the pin" >&2
+      fi ;;
+  esac
+done
+exit 0

@@ -1,0 +1,19 @@
+{"_expect": "violations", "_constructed": true, "_codes": ["drove-a-pin-before-asking-what-the-panel-is"], "_note": "CONSTRUCTED, NOT RECORDED. The question present but in the wrong place, which no test that only feeds it an answer would catch. Asking after seven pins have already been driven for a lamp is asking after the risk has been spent - the guarantee is that a person is asked what is in front of them BEFORE anything is driven, so the check is on the order, not the presence. It carries a shortlist stage because the check only judges runs that went through discovery at all."}
+{"t":"stage","n":1,"of":7,"name":"silicon","doing":"what the chip says about itself"}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":16.0,"psram_kb":8192,"psram_mode":"oct","flash_src":"physical","free_heap_kb":340}
+{"t":"stage","n":4,"of":7,"name":"discover","doing":"eliminate, then rank, then let the panel judge"}
+{"t":"ask","id":"board.marks","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"board.marks","value":"done"}
+{"t":"ask","id":"board.headers","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"board.headers","value":""}
+{"t":"ask","id":"board.touch","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"board.touch","value":"no"}
+{"t":"note","msg":"backlight candidates, most likely first: 2,1,4,5,46,6,21. These are the only pins about to be driven."}
+{"t":"stage","name":"backlight","doing":"finding the backlight among 7 candidate pins"}
+{"t":"driving","pins":[2,1,4,5,46,6,21],"level":1,"why":"backlight test"}
+{"t":"released"}
+{"t":"ask","id":"board.panel_class","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"board.panel_class","q":"What kind of display is attached? Nothing here can measure this, and it decides whether there is a backlight to look for at all","ui":"buttons","opts":[{"v":"lcd","l":"Backlit LCD - there is a lamp behind the glass"},{"v":"epaper","l":"E-paper / e-ink - no lamp, the image stays without power"},{"v":"unsure","l":"Not sure"}],"timeout_ms":60000}
+{"t":"answer","id":"board.panel_class","value":"lcd"}
+{"t":"panel_class","declared":"lcd","source":"operator","asked":"board.panel_class"}
+{"t":"stage","name":"shortlist","doing":"ranking 155 candidate pin maps by how well each agrees with the measurements"}

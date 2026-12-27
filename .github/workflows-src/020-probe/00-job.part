@@ -1,0 +1,44 @@
+  probe:
+    name: probe (${{ matrix.target }})
+    # "work happens in the lab, and CI runs the lab". the lab cluster
+    # is the runner in our own cluster, on the same espressif/idf:v6.1
+    # image every lab runs, so there is no image to extract and the toolchain
+    # is the one the labs already use. Verified before switching (then on
+    # release-v5.5): IDF_PATH set, idf.py answers the recorded version,
+    # ccache/cmake/ninja/git/python3 present.
+    #
+    # No `container:` here, deliberately. The runner IS that image; asking it
+    # to start the same image again through the mounted docker socket would
+    # pull, nest and slow down the thing this change exists to speed up.
+    #
+    # `k3s` is the label the deployment sets and the one that can be read back
+    # from the manifest; an `esp32` label exists on GitHub's side too. Only one
+    # is required, because runs-on demands ALL listed labels and a job pinned
+    # to a label nothing carries queues forever instead of failing.
+    #
+    # NOT for `probe logic and board data`: it runs tools/test_page.js and this
+    # image has no node.
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ (needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request')) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
+      volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
+    defaults: {run: {shell: bash}}
+    timeout-minutes: 20
+    permissions: {contents: read, actions: read, pull-requests: read}
+    # @req CI-9 - probe/ reads nothing in lumilang/, panel/ or plugin/. The bucket decision is the gate step, not a job-level
+    # `if:` (that reports `skipped` and deadlocked the ruleset, #384); `!cancelled()` keeps a failed `changes` from skipping this job.
+    # Starts beside logic/validate: its result is its own, and theirs stays red on their own contexts. @req CI-37
+    needs: [changes]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      # One image per silicon family, not per board. esp-web-tools reads the
+      # chip off the device and picks the matching build, so a single button
+      # on the page serves every board we own.
+      # a pull request's matrix holds esp32c3 and esp32p4 only when their gate can run (ci_changes.py legs).
+      matrix: ${{ fromJSON(needs.changes.outputs.probe_matrix || '{"target":["esp32","esp32s3","esp32c3","esp32p4"]}') }}
+    env:
+      # idf.py uses ccache when this is set; the caches below are what make it
+      # pay. Most pushes change one file in probe/main and rebuild all of IDF.
+      IDF_CCACHE_ENABLE: "1"
+    steps:

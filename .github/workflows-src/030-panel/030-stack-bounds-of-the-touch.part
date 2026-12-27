@@ -1,0 +1,11 @@
+      # The touch task's and the touch report's worst-case stack, bounded from
+      # that call graph with 25% to spare, and what one level of a document
+      # build costs the LVGL task (tools/stackbound.json). @req UI-90 @req DEV-21
+      - name: Stack bounds of the touch task, its report and a build level
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          set -e
+          . "$IDF_PATH/export.sh"
+          python3 tools/stackbound.py check panel/sets/esp32s3/ship/build

@@ -1,0 +1,165 @@
+          # @req CAP-1 @req REG-7 - panel/main/patches/lvgl/ is in the host LVGL: a full pool fails a rotated image's draw, not the panel. @req UI-180: each LVGL capability flag holds its own cases, and panel/BUILD-FLAGS.md names every flag.
+          - name: A pool too full for a transform fails that draw, not the panel
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A pool too full for a transform fails that draw, not the panel' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A pool too full for a transform fails that draw, not the panel' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 panel/test/test_lvgl_patches.py' \
+                'python3 panel/test/test_lvgl_flags.py' \
+                'python3 tools/lvgl_flags_check.py check' \
+                'python3 panel/test/test_lvgl_objects_cut.py'
+          # @req UI-52 - a node's inline style draws what the same body as its last class draws.
+          - name: An inline style is a nameless class after s
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/An inline style is a nameless class after s' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An inline style is a nameless class after s' --traced --check || exit 0
+              python3 lumilang/test_inline_style.py
+          # @req UI-59 - a shapes group draws what its children draw as widgets; tick and ease move it.
+          - name: A shapes group draws its widget twin
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A shapes group draws its widget twin' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A shapes group draws its widget twin' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_shapes.py' \
+                'python3 lumilang/test_repeat_index.py'
+          # @req FMT-23 - every reference example of the one-shot benchmark is a clean first shot through the real lumilangcheck and renderer, known-bad replies get their verdicts, and the twelve coverage scenarios' witnesses, known-bad documents and alternative forms hold theirs.
+          - name: The one-shot benchmark scores through the real checkers
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The one-shot benchmark scores through the real checkers' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The one-shot benchmark scores through the real checkers' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/render_harness/build.py' \
+                'python3 benchmarks/oneshot/test_oneshot_pipeline.py' \
+                'python3 benchmarks/oneshot/test_oneshot_scenarios.py'
+          # @req UI-134 - a fill painted from its place is the same pixels in any band, clip, corner and opacity.
+          - name: A procedural fill is the same in every band
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A procedural fill is the same in every band' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A procedural fill is the same in every band' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_paint.py' \
+                'python3 lumilang/test_glow_soft.py' \
+                'python3 lumilang/test_pixel_mix.py'
+          # @req UI-190 - every non-dithered blend kernel, LumiLang's and LVGL's RGB565 mix, rounds each channel down; a planted nearest offset is caught.
+          - name: Every blend kernel rounds down
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/Every blend kernel rounds down' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Every blend kernel rounds down' --traced --check || exit 0
+              python3 panel/test/test_blend_floor.py --selftest
+          # @req UI-137 - a shadow is a function of its place: the same pixels in any band, and none when none is stated.
+          - name: A shadow is the same in every band
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A shadow is the same in every band' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A shadow is the same in every band' --traced --check || exit 0
+              python3 lumilang/test_shadow.py
+          # @req UI-96 - an image built without e-paper links no 1-bit face and draws colour as the full image does.
+          - name: An image without e-paper draws colour the same
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/An image without e-paper draws colour the same' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/An image without e-paper draws colour the same' lumilang/ plugin/host/ -- python3 lumilang/test_epaper_off.py
+          # @req UI-208 @req MEA-22 - the engine with every optional part out draws the minimal document as the full engine does, at rest, pressed and tapped, and refuses a document of each part it leaves out.
+          - name: The minimal engine draws its document as the full engine does
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The minimal engine draws its document as the full engine does' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The minimal engine draws its document as the full engine does' lumilang/ plugin/host/ -- python3 lumilang/test_minimal.py
+          # @req UI-137 - a soft shadow held to the edge of its keys, shapes, contexts and patches: the same pixels in every band, none past its reach, the checker and the engine agreeing.
+          - name: A shadow holds at the edge of its keys, shapes and contexts
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A shadow holds at the edge of its keys, shapes and contexts' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A shadow holds at the edge of its keys, shapes and contexts' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_libdoc.py' \
+                'python3 lumilang/render_harness/build.py --sanitize' \
+                'python3 lumilang/test_shadow_torture.py'
+          # @req UI-31 - a scale is one object LumiLang draws, the same pixels in any band.
+          - name: A scale draws the same in every band
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A scale draws the same in every band' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A scale draws the same in every band' --traced --check || exit 0
+              python3 lumilang/test_scale.py
+          # @req UI-54 @req UI-66 - a class's state looks draw in list order; a release eases back.
+          # @req UI-19 - in every state, a node's text label paints no box over its border and ring.
+          # @req UI-101 - a 1-bit ring shows on a black fill too, inside the box.
+          # @req UI-100 - an arc in edit mode steps, ends, commits once and cancels.
+          # @req UI-155 - an over-specified layout is cut, never shrunk, and each case lands where SPEC section 3 says.
+          - name: A state look is its body, and a press eases back
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A state look is its body, and a press eases back' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A state look is its body, and a press eases back' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/test_focus_layers.py' \
+                'python3 lumilang/test_layer_dismiss.py' \
+                'python3 lumilang/test_states.py' \
+                'python3 lumilang/test_text_label.py' \
+                'python3 lumilang/test_text_list.py' \
+                'python3 lumilang/test_specification_layout.py' \
+                'python3 lumilang/test_overspecified_layout.py' \
+                'python3 lumilang/test_focus_mono.py' \
+                'python3 lumilang/test_focus_edit.py' \
+                'python3 lumilang/test_focus_spatial.py'
+          # @req UI-66 - `while` looks layer in list order, move and revert frame by frame, never build again.
+          - name: A look holds while its condition does, and moves in and out
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A look holds while its condition does, and moves in and out' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A look holds while its condition does, and moves in and out' --traced --check || exit 0
+              python3 lumilang/test_while.py
+          # @req SEC-22 - the hostile corpus's layout documents on real LVGL, sanitised: resolved parent first, never a give-up.
+          - name: A percent of a hugging parent resolves parent first and the panel stays up
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A percent of a hugging parent resolves parent first and the panel stays up' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A percent of a hugging parent resolves parent first and the panel stays up' --traced --check || exit 0
+              python3 lumilang/test_hostile_render.py
+          # @req MEA-4 - 100 drawn loads, refusals and clears return the pool and the heap to where cycle 2 left them; LeakSanitizer finds no block lost; every example and fixture levels off through its lifecycle.
+          - name: A replaced, refused or cleared document returns its memory
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A replaced, refused or cleared document returns its memory' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A replaced, refused or cleared document returns its memory' --traced --check || exit 0
+              python3 tools/ci_par.py -j 1 --timeout 900 \
+                'python3 lumilang/render_harness/build.py --sanitize' \
+                'python3 lumilang/test_reload.py'
+          # @req UI-66 - lists, native controls, drops, keys, the tick's wrap, and 40 tiles' heap and frame visits.
+          - name: A look holds at its edges, and says what it costs
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A look holds at its edges, and says what it costs' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A look holds at its edges, and says what it costs' --traced --check || exit 0
+              python3 lumilang/test_while_edges.py
+          # @req UI-30 @req UI-36 - a bound value's range and reading keep their fractions: bar, slider, arc, needle, scale, flow, trend.
+          - name: A bound value keeps its fractions
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            timeout-minutes: 20
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A bound value keeps its fractions' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A bound value keeps its fractions' --traced --check || exit 0
+              python3 lumilang/test_bound_range.py

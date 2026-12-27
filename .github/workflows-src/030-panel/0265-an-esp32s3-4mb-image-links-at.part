@@ -1,0 +1,13 @@
+      # @req CAP-11 - an esp32s3-4mb image linked at 24 bits and one configured at 32, so RGB888 and the full-colour LVGL configuration stay buildable while no shipped image uses them; the 24-bit size goes to the size report as a level no flash gate charges. Only the scheduled run and a dispatch build them; a pull request keeps the host test (lumilang/test_full_colour.py).
+      - name: An esp32s3-4mb image links at 24 bits (CAP-11)
+        timeout-minutes: 25
+        if: steps.gate.outputs.run == 'true' && matrix.images == 'esp32s3-4mb' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !cancelled()
+        shell: bash
+        run: |
+          plugins="launcher lumilang-remote mqtt-link"
+          mkdir -p "$RUNNER_TEMP/sizes"
+          PANEL_COLOR_DEPTH=24 python3 plugin/plugc.py --target esp32s3-4mb build $plugins --name rgb888
+          python3 plugin/host/lvconf.py check panel/sets/esp32s3-4mb/rgb888/sdkconfig
+          PANEL_COLOR_DEPTH=32 PLUGC_LUMILANG_OBJECTS=1 python3 plugin/plugc.py --target esp32s3-4mb build $plugins --name rgb888x32
+          python3 plugin/host/lvconf.py check panel/sets/esp32s3-4mb/rgb888x32/sdkconfig
+          python3 tools/sizefigures.py full-colour --target esp32s3-4mb --name rgb888 --depth 24 --out "$RUNNER_TEMP/sizes/sizes-$PARK-rgb888.json"

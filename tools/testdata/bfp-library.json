@@ -1,0 +1,238 @@
+{
+ "format": "board-fingerprint-library",
+ "v": 1,
+ "version": "2026.10.08.test",
+ "sha256": null,
+ "boards": {
+  "esp32-4848s040c": {
+   "samples": [
+    {
+     "board": "esp32-4848s040c",
+     "sample": "t-a",
+     "unit": "u1",
+     "prov": {
+      "origin": "bench"
+     },
+     "fp": {
+      "t": "fp",
+      "v": 2,
+      "src": "probe",
+      "fw": "bench",
+      "chip": "ESP32-S3",
+      "rev": 2,
+      "cores": 2,
+      "cpu_mhz": 160,
+      "pkg": 0,
+      "blk": 104,
+      "strap": 24,
+      "rst": 1,
+      "flash": {
+       "mb": 16,
+       "mfr": "68",
+       "dev": "4018"
+      },
+      "psram": {
+       "mb": 8,
+       "mode": "oct",
+       "vid": "0d",
+       "src": "mr"
+      },
+      "con": {
+       "u0": true,
+       "usj": false
+      },
+      "pins": "0=H11 1=F10 2=F10 3=L00 4=A11 5=A11 6=X11 7=H11 8=L00 9=F10 10=F10 11=H11 12=H11 13=L00 14=L00 15=A11 16=F10 17=F10 18=H11 21=L00 38=H11 39=H11 40=X11 41=L00 42=F10 45=F10 46=H11 47=L00 48=F10",
+      "usb": {
+       "vid": 6790,
+       "pid": 29987
+      }
+     }
+    }
+   ]
+  },
+  "dlc35010r": {
+   "samples": [
+    {
+     "board": "dlc35010r",
+     "sample": "t-b",
+     "unit": "u1",
+     "prov": {
+      "origin": "bench"
+     },
+     "fp": {
+      "t": "fp",
+      "v": 2,
+      "src": "probe",
+      "fw": "bench",
+      "chip": "ESP32-S3",
+      "rev": 2,
+      "cores": 2,
+      "cpu_mhz": 160,
+      "pkg": 0,
+      "blk": 104,
+      "strap": 24,
+      "rst": 1,
+      "flash": {
+       "mb": 16,
+       "mfr": "68",
+       "dev": "4018"
+      },
+      "psram": {
+       "mb": 8,
+       "mode": "oct",
+       "vid": "0d",
+       "src": "mr"
+      },
+      "con": {
+       "u0": true,
+       "usj": false
+      },
+      "pins": "0=H11 1=F10 2=H11 3=F10 4=F10 5=L00 6=X11 7=F10 8=F10 9=H11 10=H11 11=L00 12=L00 13=F10 14=F10 15=A11 16=F10 17=F10 18=H11 21=L00 38=H11 39=F10 40=F10 41=H11 42=H11 45=L00 46=F10 47=F10 48=L00"
+     }
+    }
+   ]
+  },
+  "nm-epd-420": {
+   "samples": [
+    {
+     "board": "nm-epd-420",
+     "sample": "t-c",
+     "unit": "u1",
+     "prov": {
+      "origin": "bench"
+     },
+     "fp": {
+      "t": "fp",
+      "v": 2,
+      "src": "probe",
+      "fw": "bench",
+      "chip": "ESP32-S3",
+      "rev": 2,
+      "cores": 2,
+      "cpu_mhz": 160,
+      "pkg": 0,
+      "blk": 104,
+      "strap": 24,
+      "rst": 1,
+      "flash": {
+       "mb": 16,
+       "mfr": "68",
+       "dev": "4018"
+      },
+      "psram": {
+       "mb": 8,
+       "mode": "oct",
+       "vid": "0d",
+       "src": "mr"
+      },
+      "con": {
+       "u0": true,
+       "usj": false
+      },
+      "pins": "0=H11 1=F10 2=H11 3=F10 4=F10 5=L00 6=X11 7=F10 8=F10 9=H11 10=H11 11=L00 12=L00 13=F10 14=F10 15=A11 16=F10 17=F10 18=H11 21=L00 38=L00 39=F10 40=F10 41=H11 42=H11 45=L00 46=F10 47=L00 48=L00"
+     }
+    }
+   ]
+  },
+  "m5dial": {
+   "samples": [
+    {
+     "board": "m5dial",
+     "sample": "t-d",
+     "unit": "u1",
+     "prov": {
+      "origin": "bench"
+     },
+     "fp": {
+      "t": "fp",
+      "v": 2,
+      "src": "probe",
+      "fw": "bench",
+      "chip": "ESP32-S3",
+      "rev": 2,
+      "cores": 2,
+      "cpu_mhz": 160,
+      "pkg": 0,
+      "blk": 104,
+      "strap": 24,
+      "rst": 1,
+      "flash": {
+       "mb": 16,
+       "mfr": "68",
+       "dev": "4018"
+      },
+      "psram": {
+       "mb": 8,
+       "mode": "oct",
+       "vid": "0d",
+       "src": "mr"
+      },
+      "con": {
+       "u0": true,
+       "usj": false
+      },
+      "pins": "0=H11 1=H11 2=F10 3=F10 4=F10 5=F10 6=F10 7=F10 8=F10 9=L00 10=L00 11=F10 12=F10 13=H11 14=H11 15=F10 16=F10 17=F10 18=F10 21=F10 38=F10 39=F10 40=F10 41=F10 42=F10 45=F10 46=H11 47=F10 48=F10"
+     }
+    }
+   ]
+  }
+ },
+ "catalogue": [
+  {
+   "id": "esp32-4848s040c",
+   "chip": "ESP32-S3",
+   "vendor": "Guition",
+   "name": "ESP32-4848S040",
+   "sku": "ESP32-4848S040C_I_Y_3",
+   "attrs": {
+    "shape": "square",
+    "tech": "colour",
+    "diag_in": 4,
+    "touch": true,
+    "res": "480x480"
+   }
+  },
+  {
+   "id": "dlc35010r",
+   "chip": "ESP32-S3",
+   "vendor": "Elecrow",
+   "name": "CrowPanel ESP32 Terminal 3.5\"",
+   "sku": "DLC35010R",
+   "attrs": {
+    "shape": "rect",
+    "tech": "colour",
+    "diag_in": 3.5,
+    "touch": true,
+    "res": "480x320"
+   }
+  },
+  {
+   "id": "nm-epd-420",
+   "chip": "ESP32-S3",
+   "vendor": "NM",
+   "name": "NM-EPD-420",
+   "sku": null,
+   "attrs": {
+    "shape": "rect",
+    "tech": "epaper",
+    "diag_in": 4.2,
+    "touch": false,
+    "res": "400x300"
+   }
+  },
+  {
+   "id": "m5dial",
+   "chip": "ESP32-S3",
+   "vendor": "M5Stack",
+   "name": "Dial",
+   "sku": "K130",
+   "attrs": {
+    "shape": "round",
+    "tech": "colour",
+    "diag_in": 1.28,
+    "touch": true,
+    "res": "240x240"
+   }
+  }
+ ]
+}

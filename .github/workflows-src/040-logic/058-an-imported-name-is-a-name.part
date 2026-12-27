@@ -1,0 +1,11 @@
+          # A Python module of this tree that cannot be imported fails nothing else here: the suites that import one are
+          # run by jobs gated on their own read lists, and the one step that runs the QEMU console harness directly runs
+          # only on the schedule. #199 removed two helpers plugin/test/test_qemu.py no longer used and panel's QEMU
+          # harness still imported, and ten QEMU modules died at import with every job green. @req CI-62
+          - name: An imported name is a name its module defines
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/An imported name is a name its module defines' --check || exit 0
+              python3 -I tools/importcheck.py selftest
+              python3 -I tools/importcheck.py check

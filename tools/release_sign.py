@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Replace the build's signature on every published panel image with the release key's. @req CI-58 @req OTA-2
 
-    PANEL_OTA_KEY=<release PEM> python3 tools/release_sign.py ARTIFACTS
+    PANEL_OTA_KEY=<release PEM> PANEL_OTA_DEV_KEY=<dev PEM> python3 tools/release_sign.py ARTIFACTS
 
-ARTIFACTS holds the run's downloaded artifacts. The build signs with the dev key and embeds panel/ota_release.pub; a
-file or directory named *-dev keeps the dev signature. Nothing is written unless every image passes. Without
-PANEL_OTA_KEY it signs nothing and refuses any signed image. Needs openssl only: espsecure ships no wheel, and
+ARTIFACTS holds the run's downloaded artifacts. The build signs with a key of its own run and embeds panel/ota_release.pub; a
+file or directory named *-dev gets the dev channel's signature, every other one the release key's. Nothing is written unless
+every image passes. Without a key it signs nothing of that kind and refuses any signed image of it. Needs openssl only: espsecure ships no wheel, and
 installing it would put a source build and its dependencies beside the release key (tools/test_release_sign.py holds
 the signature block to espsecure's).
 """
@@ -21,6 +21,7 @@ from pathlib import Path
 import ota_signature
 
 KEY_VARIABLE = "PANEL_OTA_KEY"
+DEV_KEY_VARIABLE = "PANEL_OTA_DEV_KEY"
 SECTOR = ota_signature.SIG_SECTOR
 BLOCK_MAGIC = b"\xe7\x02\x00\x00"       # secure boot v2, RSA
 BLOCK_CHECKED = 1196                    # the bytes a signature block's CRC-32, stored after them, covers
@@ -49,7 +50,7 @@ def openssl(arguments, pem):
     """`openssl <arguments>` with the private key on stdin, so it is never written to disk."""
     made = subprocess.run(["openssl", *arguments], input=(pem + "\n").encode(), capture_output=True)
     if made.returncode:
-        raise Refused(f"openssl {arguments[0]} could not use {KEY_VARIABLE} (exit {made.returncode})")
+        raise Refused(f"openssl {arguments[0]} could not use {KEY_VARIABLE} or {DEV_KEY_VARIABLE} (exit {made.returncode})")
     return made.stdout
 
 
@@ -69,20 +70,23 @@ def release_key(pem):
     """(public DER, key digest) of the release key; Refused unless a signature block can hold it."""
     public = openssl(["rsa", "-RSAPublicKey_out", "-outform", "DER"], pem)
     if len(public) != 398 or not public.endswith(EXPONENT.to_bytes(3, "big")):
-        raise Refused(f"{KEY_VARIABLE} is not an RSA-3072 key with exponent {EXPONENT}")
+        raise Refused(f"{KEY_VARIABLE} or {DEV_KEY_VARIABLE} is not an RSA-3072 key with exponent {EXPONENT}")
     return public, ota_signature.pem_key_digest(pem)
 
 
-def needs_release_signature(name, blob, public, digest):
-    """True for an app image that carries its build's signature; Refused when it may not publish. No key: `public` is None."""
+def needs_signature(name, blob, public, digest):
+    """True for an app image that carries its build's signature; Refused when it may not publish. `public` is the release key's
+    public half, which every image embeds, and `digest` the signer this one must have; None without that key."""
     if blob[:1] != b"\xe9" or blob[0x20:0x24] != APP_DESCRIPTOR:
         return False
     if len(blob) - SECTOR not in signature_offsets(blob):
-        if public and any(part.startswith("panel") for part in name.parts) and blob[12] in SIGNED_CHIPS:
-            raise Refused(f"{name} is not signed: its build had no dev key, so a board would check no update")
+        if digest and any(part.startswith("panel") for part in name.parts) and blob[12] in SIGNED_CHIPS:
+            raise Refused(f"{name} is not signed: its build had no key, so a board would check no update")
         return False
-    if not public:
-        raise Refused(f"{name} is signed by its build and there is no release key ({KEY_VARIABLE} empty: the release environment's secret OTA_SIGNING_KEY is not set): it would publish as the release image")
+    if not digest:
+        raise Refused(f"{name} is signed by its build and there is no release key or, for a -dev file, no dev key ({KEY_VARIABLE} or "
+                      f"{DEV_KEY_VARIABLE} empty: the release environment's secret OTA_SIGNING_KEY or OTA_DEV_SIGNING_KEY is not set): "
+                      "it would publish with a signature no panel accepts")
     if signer_at(blob, len(blob) - SECTOR) == digest:
         return False    # reused from the last publish
     if name.name != LOADER and public not in blob:
@@ -91,13 +95,10 @@ def needs_release_signature(name, blob, public, digest):
     return True
 
 
-def release(artifacts, pem):
-    """{path: new bytes} for every published file under `artifacts` whose signature changes; Refused otherwise."""
-    files = {path: path.read_bytes() for path in sorted(artifacts.rglob("*.bin"))
-             if not any(Path(part).stem.endswith("-dev") for part in path.relative_to(artifacts).parts)}
-    public, digest = release_key(pem) if pem else (None, None)
+def resigned(artifacts, files, pem, public, digest):
+    """{path: new bytes} for each of `files` whose signature changes to `pem`'s."""
     replaced = {blob[-SECTOR:]: signature_sector(blob[:-SECTOR], pem) for path, blob in files.items()
-                if needs_release_signature(path.relative_to(artifacts), blob, public, digest)}
+                if needs_signature(path.relative_to(artifacts), blob, public, digest)}
     written = {}
     for path, blob in files.items():
         result = blob
@@ -110,6 +111,19 @@ def release(artifacts, pem):
     return written
 
 
+def release(artifacts, pem, dev_pem):
+    """{path: new bytes} for every published file under `artifacts` whose signature changes; Refused otherwise."""
+    shipped, development = {}, {}
+    for path in sorted(artifacts.rglob("*.bin")):
+        is_dev = any(Path(part).stem.endswith("-dev") for part in path.relative_to(artifacts).parts)
+        (development if is_dev else shipped)[path] = path.read_bytes()
+    public, digest = release_key(pem) if pem else (None, None)
+    dev_digest = release_key(dev_pem)[1] if dev_pem else None
+    if dev_pem and not pem:
+        raise Refused(f"{DEV_KEY_VARIABLE} without {KEY_VARIABLE}: what the dev channel's images embed cannot be checked")
+    return {**resigned(artifacts, shipped, pem, public, digest), **resigned(artifacts, development, dev_pem, public, dev_digest)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("artifacts", type=Path)
@@ -117,13 +131,13 @@ def main():
     if not artifacts.is_dir():
         parser.error(f"{artifacts} is not a directory")
     try:
-        written = release(artifacts, (os.environ.get(KEY_VARIABLE) or "").strip())
+        written = release(artifacts, *((os.environ.get(name) or "").strip() for name in (KEY_VARIABLE, DEV_KEY_VARIABLE)))
     except (Refused, ValueError) as why:
         print(f"::error::release_sign refused: {why}")
         return 1
     for path, blob in written.items():
         path.write_bytes(blob)
-        print(f"release_sign: {path.relative_to(artifacts)} carries the release signature")
+        print(f"release_sign: {path.relative_to(artifacts)} carries its publishing key's signature")
     print(f"release_sign: {len(written)} files changed")
     return 0
 

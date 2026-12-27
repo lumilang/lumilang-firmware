@@ -1,0 +1,30 @@
+# The engine, the tools and the interfaces are public; private-server and private-devtools are `update = none` in .gitmodules, so
+# no workflow here fetches them (tools/private_checks.sh does, outside this repository). @req WEB-15
+name: submodules
+description: Check out the public submodules LumiLang pins, at the commit it pins, with no token.
+inputs:
+  only:
+    description: Space-separated submodule paths to check out, shallow; empty means every public submodule, in full.
+    default: ''
+runs:
+  using: composite
+  steps:
+    # Every container job checks its submodules out before it builds, so its disk is freed here; nothing happens in any other job.
+    - uses: ./.github/actions/free-disk
+    - shell: bash
+      env: {ONLY: "${{ inputs.only }}"}
+      run: |
+        # --force: a reused checkout can hold a pin with an emptied work tree, which a plain update leaves.
+        update() { git submodule update --init --recursive --force "$@"; }
+        if [ -z "$ONLY" ]; then
+          update --jobs 8
+        else
+          # Each named submodule in its own process: most of the time is its own fetches. `init` first, alone, as it writes .git/config.
+          git submodule init $ONLY
+          pids=()
+          for path in $ONLY; do update --depth 1 -- "$path" & pids+=($!); done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          [ "$failed" = 0 ] || exit 1
+        fi
+        git submodule status

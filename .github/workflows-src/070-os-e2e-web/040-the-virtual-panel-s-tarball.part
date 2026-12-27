@@ -1,0 +1,39 @@
+      - name: The virtual panel's tarball
+        timeout-minutes: 70
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtual-panel
+          path: tools/websim/build/virtual-panel-*.tgz
+          if-no-files-found: ${{ github.event_name == 'pull_request' && 'ignore' || 'error' }}
+          retention-days: 1
+          overwrite: true
+
+      - name: The host and wasm builds' ccache hits (CI-12)
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled() && env.CCACHE_DIR != ''
+        run: |
+          {
+            echo "### host and wasm builds through ccache"
+            echo '```'
+            ccache --show-log-stats -v 2>&1 || true
+            du -sh "$CCACHE_DIR" "${WASMSIM_CCACHE_DIR:-$CCACHE_DIR}" 2>&1 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      #@ci-verdict keep
+      - name: Memory guard report
+        timeout-minutes: 10
+        if: always() && steps.gate.outputs.run == 'true'
+        run: |
+          if [ -s "$RUNNER_TEMP/ci9-stop" ]; then echo "::error::$(cat "$RUNNER_TEMP/ci9-stop")"; exit 1; fi
+          if [ -s "$RUNNER_TEMP/memguard" ]; then
+            sed 's/^/::error::/' "$RUNNER_TEMP/memguard"
+            exit 1
+          fi
+      # @req CI-49 - each red step of this job by name, once every step has run; the job is red already.
+      - name: Every red step of this job is named at its end
+        timeout-minutes: 10
+        if: failure() && steps.gate.outputs.run == 'true'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: python3 tools/ci_stop.py red
+

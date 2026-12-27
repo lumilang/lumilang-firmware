@@ -1,0 +1,36 @@
+      # @req CI-12 - side by side on each part's runner: the vector-off frames build the panel project, each other member its own project
+      # under panel/test/ in its own build directory.
+      - parallel:
+          # An esp32s3 image with CONFIG_PANEL_VECTOR_BODIES off links no vector body and draws the default image's frames, on QEMU esp32s3. @req UI-95
+          - name: The vector bodies off link none and draw the same frames
+            timeout-minutes: 30
+            if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/The vector bodies off link none and draw the same frames" \
+                panel/main/lvhook/ panel/main/pixel_kernels/ lumilang/engine/lumilang_paint.inc lumilang/engine/lumilang_poly_raster.inc tools/vectorframes.py \
+                tools/pixelbench.py tools/psramtrace.py tools/psramtrace/ tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 tools/vectorframes.py run --out "$RUNNER_TEMP/vectorframes"'
+          # The esp32s3's PIE blend kernels draw what LVGL's scalar loops draw, on QEMU esp32s3. @req UI-95
+          - name: PIE blend kernels against LVGL's scalar loops
+            timeout-minutes: 10
+            if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/PIE blend kernels against LVGL's scalar loops" \
+                panel/main/lvhook/lv_blend_pie panel/test/blend_pie/ panel/test/test_blend_pie.py tools/bench_counter.h tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_blend_pie.py'
+          # LumiLang's blend loops keep their instruction cost a pixel on QEMU esp32s3 (-O2) and esp32c3 (-Os). @req UI-188
+          - name: LumiLang blend loops hold their instruction cost a pixel
+            timeout-minutes: 10
+            if: matrix.part == 'costs' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/LumiLang blend loops hold their instruction cost a pixel" \
+                lumilang/engine/lumilang_paint.inc lumilang/engine/lumilang_poly_raster.inc panel/main/lvhook/lv_blend_pie panel/main/pixel_kernels/ panel/test/blend_cost/ panel/test/test_blend_cost.py tools/bench_counter.h tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_blend_cost.py'
+          # Each vector body of panel/main/pixel_kernels against its scalar reference: the esp32s3 PIE body on QEMU esp32s3, the SWAR bodies on esp32c3. @req UI-95
+          - name: Pixel kernels' vector bodies against their scalar references
+            timeout-minutes: 15
+            if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/Pixel kernels' vector bodies against their scalar references" \
+                panel/main/pixel_kernels/ panel/test/vector_kernels/ panel/test/test_vector_kernels.py tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_vector_kernels.py --target esp32s3; python3 panel/test/test_vector_kernels.py --target esp32c3'

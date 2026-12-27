@@ -1,0 +1,27 @@
+# What CI installs before it runs the python checks, pinned to a major
+# version rather than to whatever the index serves that morning.
+#
+# jsonschema is the one that matters: plugin/test/test_boundaries.py
+# validates every plugin.json with it and fails when the import does. A
+# major-version bump changes what a manifest has to be to be valid, which is a decision, not an upgrade - so it happens in this
+# file, in a commit, rather than on a Tuesday.
+#
+# setup-python caches pip's wheels on the hash of this file. Both python
+# jobs install both packages: pulling one extra wheel is cheaper than
+# maintaining two lists that drift.
+jsonschema>=4,<5
+PyYAML>=6,<7
+# ruff is pinned EXACTLY, unlike the two ranged pins above, and for the
+# reason this file's header gives about jsonschema. A linter's minor
+# releases add rules; a range would let an index that turned over on a
+# Tuesday fail a commit nobody made. Which rules run is a decision, so it
+# lives here.
+ruff==0.6.9
+# lizard is pinned EXACTLY, like ruff and unlike the ranged pins above.
+# It is what decides whether a function's complexity got worse, and a
+# release that counts one boolean operator differently would move every
+# number in tools/complexity-baseline.json without a commit. Which is to
+# say: the version IS part of the measurement. Bumping it means
+# re-recording the baseline, in the same commit, so the diff shows what
+# moved.
+lizard==1.24.0

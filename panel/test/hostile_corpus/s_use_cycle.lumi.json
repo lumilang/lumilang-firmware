@@ -1,0 +1,26 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "node_self"
+   }
+  ]
+ },
+ "components": {
+  "node_self": {
+   "root": {
+    "type": "box",
+    "children": [
+     {
+      "type": "node_self"
+     }
+    ]
+   }
+  }
+ }
+}

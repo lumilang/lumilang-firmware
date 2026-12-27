@@ -1,0 +1,74 @@
+name: Provision wasi-sdk on this runner
+description: >
+  Fetches and trims the pinned wasi-sdk release onto this runner's disk
+  (WASI_SDK env var), or does nothing if it is already there at the pinned
+  version. The version, address and checksum are tools/wasmsim/deps/wasi-sdk.json's;
+  an archive with other bytes is refused.
+
+  os-e2e's host tier uses it for tools/wasmsim's render.wasm.
+  The trim itself (238 MB out of an 819 MB release: no libclang/liblldb,
+  no clang-tidy/wasm-component-ld, three of the four sysroots) is os-e2e's
+  own figure and argument, unchanged by the move.
+
+  On the node's disk (/arc-cache, shared by every runner pod there) rather
+  than in `actions/cache`: the round trip is the expensive part (581 MB over
+  the network), and a node that already has it should not pay that again.
+
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        wasi=$(jq -er .version tools/wasmsim/deps/wasi-sdk.json)
+        echo "wasi=$wasi" >> "$GITHUB_OUTPUT"
+        echo "WASI_SDK=$HOME/.cache/wasi-sdk" >> "$GITHUB_ENV"
+    # On the node's /arc-cache, keyed by the pin, built once per node under a lock and renamed into place
+    # (tools/arc_cache.sh): a runner pod's home dies with its job, so a home copy was a download every job.
+    - name: wasi-sdk, on this node's disk
+      shell: bash
+      run: |
+        set -euo pipefail
+        . tools/arc_cache.sh
+        arc_cache_take wasi-sdk 'wasi-sdk-${{ runner.os }}-${{ steps.pin.outputs.wasi }}' "$HOME/.cache/wasi-sdk"
+        [ -n "$ARC_CACHE_NEW" ] || exit 0
+        V=${{ steps.pin.outputs.wasi }}
+        REL=wasi-sdk-${V}-x86_64-linux
+        W=$(mktemp -d)
+        curl -fsSL -o "$W/wasi.tar.gz" "$(jq -er .url tools/wasmsim/deps/wasi-sdk.json)"
+        echo "$(jq -er .sha256 tools/wasmsim/deps/wasi-sdk.json)  $W/wasi.tar.gz" | sha256sum -c -
+        tar -xzf "$W/wasi.tar.gz" -C "$W" && rm -f "$W/wasi.tar.gz"
+        S=$W/$REL
+        T=$ARC_CACHE_NEW
+        mkdir -p "$T"/bin "$T"/lib "$T"/share/wasi-sysroot/include "$T"/share/wasi-sysroot/lib
+        # The compiler's major version is read out of the release rather than
+        # written down, so a wasi-sdk bump does not silently copy nothing.
+        CLANG=$(basename "$(ls -d "$S"/bin/clang-[0-9]* | head -1)")
+        cp -a "$S"/bin/"$CLANG" "$S"/bin/clang.cfg "$S"/bin/clang++.cfg \
+              "$S"/bin/lld "$S"/bin/llvm-ar "$S"/bin/llvm-nm "$S"/bin/llvm-objdump \
+              "$S"/bin/llvm-size "$S"/bin/llvm-objcopy "$S"/bin/llvm-strings "$T/bin/"
+        ( cd "$T/bin"
+          ln -sf "$CLANG" clang; ln -sf clang clang++; ln -sf clang clang-cpp
+          ln -sf lld wasm-ld; ln -sf lld ld.lld
+          ln -sf llvm-ar ar; ln -sf llvm-ar ranlib; ln -sf llvm-ar llvm-ranlib
+          ln -sf llvm-nm nm; ln -sf llvm-objdump objdump; ln -sf llvm-size size
+          ln -sf llvm-objcopy objcopy; ln -sf llvm-objcopy strip
+          ln -sf llvm-objcopy llvm-strip; ln -sf llvm-strings strings
+          for t in wasm32-wasip1 wasm32-wasip1-threads wasm32-wasip2 wasm32-wasip3; do
+            ln -sf clang "$t-clang"; ln -sf clang "$t-clang++"
+          done )
+        cp -a "$S"/lib/libclang-cpp.so.*-wasi-sdk "$S"/lib/libLLVM.so.*-wasi-sdk "$T/lib/"
+        cp -a "$S"/lib/libedit.so.* "$T/lib/" 2>/dev/null || true
+        cp -a "$S"/lib/libxml2.so.* "$T/lib/" 2>/dev/null || true
+        cp -a "$S"/lib/clang "$T/lib/"
+        cp -a "$S"/share/wasi-sysroot/include/c++ \
+              "$S"/share/wasi-sysroot/include/wasm32-wasip1 "$T/share/wasi-sysroot/include/"
+        cp -a "$S"/share/wasi-sysroot/lib/wasm32-wasip1 "$T/share/wasi-sysroot/lib/"
+        cp -a "$S/VERSION" "$T/" 2>/dev/null || true
+        rm -rf "$W"
+        # A trimmed toolchain that does not run is worse than none: it would
+        # fail later, inside a module build, as a missing header.
+        "$T/bin/clang" --target=wasm32 --version
+        du -sm "$T"
+        arc_cache_publish

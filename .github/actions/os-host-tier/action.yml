@@ -1,0 +1,171 @@
+# @req CI-12 - what both shards of the OS job build on: the memory guard, the stop on a red logic or validate, the
+# submodules, Python, Node and its packages, the pinned versions read out of the files that declare them, and LVGL, cJSON, WAMR, wasi-sdk
+# and binaryen on the node's disk. The caller gates it on its CI-9 step.
+name: OS host tier
+description: what both shards of the OS job need before their own steps
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/memory-guard
+
+    - uses: ./.github/actions/stop-on-red
+    - uses: ./.github/actions/submodules
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - run: pip install --quiet -r .github/ci-requirements.txt
+      shell: bash
+    # lumilangcheck and lumilanglib, which both shards run from node_modules; npm is not on the runners' image.
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Node dependencies
+      shell: bash
+      run: tools/npm_ci.sh
+
+    # The versions, read out of the files that already declare them rather
+    # than typed again here: a second copy of a pin is a pin that goes stale
+    # silently. The step fails rather than guessing when it cannot read one.
+    #
+    # It also fixes where the harness looks. $LVGL_DIR and $CJSON_DIR are the
+    # escape hatches harness.py documents for exactly this case, and IDF_PATH
+    # is pointed at nothing on purpose: the two checks that read it - doctor's
+    # esp_err comparison and test_boundaries' platform-double comparison -
+    # then say "no IDF here" instead of quietly comparing against whatever a
+    # runner image happens to carry.
+    - name: Which versions this tier is built from
+      id: pins
+      shell: bash
+      run: |
+        set -euo pipefail
+        lvgl=$(sed -n 's/.*lvgl\/lvgl: *"[~^]*\([0-9.]*\)".*/\1/p' panel/main/idf_component.yml)
+        wamr=$(sed -n 's/.*wasm-micro-runtime: *"[~^]*\([0-9.]*\)".*/\1/p' tools/wasmsim/wamr.yml)
+        wasi=$(jq -er .version tools/wasmsim/deps/wasi-sdk.json)
+        binaryen=$(jq -er .version tools/wasmsim/deps/binaryen.json)
+        # cJSON is host-only test code now (PLG-133): its version is the host tests' own fetchdep pin.
+        cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/plugins/samsung-proto/deps/cjson.json)
+        for v in "$lvgl" "$wamr" "$wasi" "$cjson" "$binaryen"; do
+          [ -n "$v" ] || { echo "a pinned version could not be read - see this step"; exit 1; }
+        done
+        echo "lvgl=v$lvgl"     >> "$GITHUB_OUTPUT"
+        echo "wamr=WAMR-$wamr" >> "$GITHUB_OUTPUT"
+        echo "cjson=v$cjson"   >> "$GITHUB_OUTPUT"
+        echo "wasi=$wasi"      >> "$GITHUB_OUTPUT"
+        echo "binaryen=$binaryen" >> "$GITHUB_OUTPUT"
+        {
+          echo "LVGL_DIR=$HOME/.cache/df-host/lvgl"
+          echo "CJSON_DIR=$HOME/.cache/df-host/cjson"
+          echo "WAMR_HOST=$HOME/.cache/df-host/wamr"
+          echo "WASI_SDK=$HOME/.cache/wasi-sdk"
+          # _BIN: see the lab template's note - WASM_OPT is taken, and
+          # means an optimisation flag to tools/wasmsim/wasmsim.py.
+          echo "WASM_OPT_BIN=$HOME/.cache/binaryen/wasm-opt"
+          echo "IDF_PATH=/nonexistent"
+        } >> "$GITHUB_ENV"
+        echo "lvgl v$lvgl, WAMR $wamr, cJSON $cjson, wasi-sdk $wasi, binaryen $binaryen"
+
+    # 31 MB in one tree keyed by the three pins, trimmed as the tinylab's init containers trim (LVGL 170 MB to the
+    # 29 MB a host build reads; WAMR source to its 560 KB archive). On the node's disk: a pod's home dies with its job.
+    - name: LVGL, cJSON and WAMR, on this node's disk
+      shell: bash
+      run: |
+        set -euo pipefail
+        . tools/arc_cache.sh
+        arc_cache_take df-host 'host-${{ runner.os }}-${{ steps.pins.outputs.lvgl }}-${{ steps.pins.outputs.wamr }}-${{ steps.pins.outputs.cjson }}-ref1' "$HOME/.cache/df-host"
+        [ -n "$ARC_CACHE_NEW" ] || exit 0
+        C=$ARC_CACHE_NEW
+        git clone -q --depth 1 --branch ${{ steps.pins.outputs.lvgl }} \
+          https://github.com/lvgl/lvgl.git "$C/lvgl"
+        rm -rf "$C"/lvgl/.git "$C"/lvgl/tests "$C"/lvgl/demos "$C"/lvgl/docs \
+               "$C"/lvgl/examples "$C"/lvgl/scripts "$C"/lvgl/env_support \
+               "$C"/lvgl/zephyr "$C"/lvgl/xmls
+        git clone -q --depth 1 --branch ${{ steps.pins.outputs.cjson }} \
+          https://github.com/DaveGamble/cJSON.git "$C/cjson"
+        rm -rf "$C/cjson/.git"
+        git clone -q --depth 1 --branch ${{ steps.pins.outputs.wamr }} \
+          https://github.com/bytecodealliance/wasm-micro-runtime.git "$C/wamr-src"
+        # Classic interpreter, no libc, no WASI, no pthread library: the base
+        # wamr-reftypes.sh builds wasmsim's runtime beside.
+        mkdir -p /tmp/wamr-proj
+        cat > /tmp/wamr-proj/CMakeLists.txt <<'CMEOF'
+        cmake_minimum_required(VERSION 3.14)
+        project(vmlib C ASM)
+        set(WAMR_ROOT_DIR $ENV{WAMR_SRC})
+        set(WAMR_BUILD_PLATFORM "linux")
+        set(WAMR_BUILD_TARGET "X86_64")
+        set(WAMR_BUILD_INTERP 1)
+        set(WAMR_BUILD_FAST_INTERP 0)
+        set(WAMR_BUILD_AOT 0)
+        set(WAMR_BUILD_JIT 0)
+        set(WAMR_BUILD_LIBC_BUILTIN 0)
+        set(WAMR_BUILD_LIBC_WASI 0)
+        set(WAMR_BUILD_MULTI_MODULE 0)
+        set(WAMR_BUILD_SIMD 0)
+        set(WAMR_BUILD_LIB_PTHREAD 0)
+        set(WAMR_BUILD_REF_TYPES 0)
+        set(CMAKE_BUILD_TYPE Release)
+        include(${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
+        add_library(vmlib STATIC ${WAMR_RUNTIME_LIB_SOURCE})
+        CMEOF
+        export WAMR_SRC="$C/wamr-src"
+        cmake -S /tmp/wamr-proj -B /tmp/wamr-proj/build > /dev/null
+        cmake --build /tmp/wamr-proj/build > /dev/null
+        mkdir -p "$C/wamr/lib" "$C/wamr/include"
+        cp /tmp/wamr-proj/build/libvmlib.a "$C/wamr/lib/"
+        cp "$C"/wamr-src/core/iwasm/include/*.h "$C/wamr/include/"
+        cp "$C"/wamr-src/core/version.h "$C/wamr/include/"
+        sed -n 's/#define WAMR_VERSION_\(MAJOR\|MINOR\|PATCH\) //p' \
+          "$C/wamr-src/core/version.h" | paste -sd. > "$C/wamr/VERSION"
+        # And a second runtime, identical to that one except for the
+        # single line that turns reference types on. It is needed because
+        # tools/wasmsim links its module against wasi-libc, and wasi-sdk's
+        # prebuilt libc.a carries call-indirect-overlong in its own code
+        # bytes - so the runtime above cannot load a hello-world, let alone
+        # the renderer, and no flag on our sources changes that.
+        #
+        # The recipe is the script rather than a third copy of the CMake
+        # above, so the lab and this job build the same second runtime.
+        # 6 s at -j4 in a lab; it is in the cache with the rest.
+        WAMR_SRC="$C/wamr-src" WAMR_REF="$C/wamr-ref" \
+          WAMR_REF_BUILD=/tmp/wamr-ref-build \
+          bash tools/wasmsim/wamr-reftypes.sh
+        # 27 MB of source that produced a 560 KB archive. It is not kept.
+        rm -rf "$C/wamr-src"
+        du -sm "$C"/*
+        arc_cache_publish
+
+    # 238 MB trimmed out of an 819 MB release, and the trim is what makes it
+    # cacheable at all. What goes is libclang and liblldb (56 MB nothing here
+    # links), clang-tidy and wasm-component-ld (17 MB nothing here invokes)
+    # and three of the four sysroots, because a panel module is built for
+    # one. The figures and the argument are the lab template's; this is the
+    # same reduction.
+    #
+    # .github/actions/wasi-sdk reads the version pin itself; steps.pins.outputs.wasi
+    # above still prints in this job's own diagnostic line, unused otherwise.
+    - name: wasi-sdk
+      uses: ./.github/actions/wasi-sdk
+
+    # Binaryen's wasm-opt, one member out of the release, checked against tools/wasmsim/deps/binaryen.json.
+    # On the node's disk, for the reasons the host-tier step above states.
+    - name: binaryen, on this node's disk
+      shell: bash
+      run: |
+        set -euo pipefail
+        . tools/arc_cache.sh
+        arc_cache_take binaryen 'binaryen-${{ runner.os }}-${{ steps.pins.outputs.binaryen }}' "$HOME/.cache/binaryen"
+        [ -n "$ARC_CACHE_NEW" ] || exit 0
+        BV=${{ steps.pins.outputs.binaryen }}
+        T=$ARC_CACHE_NEW
+        W=$(mktemp -d)
+        curl -fsSL -o "$W/binaryen.tar.gz" "$(jq -er .url tools/wasmsim/deps/binaryen.json)"
+        echo "$(jq -er .sha256 tools/wasmsim/deps/binaryen.json)  $W/binaryen.tar.gz" | sha256sum -c -
+        # The archive is named for the platform and its one top-level directory is not.
+        tar -xzOf "$W/binaryen.tar.gz" "binaryen-version_${BV}/bin/wasm-opt" > "$T/wasm-opt"
+        rm -rf "${W:?}"
+        chmod +x "$T/wasm-opt"
+        # A toolchain that does not run is worse than none: it would fail
+        # later, inside a module build, as a module that never suspends.
+        "$T/wasm-opt" --version
+        du -sm "$T"
+        arc_cache_publish

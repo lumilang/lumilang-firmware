@@ -1,0 +1,183 @@
+# @req HW-1
+
+# LIVE since the ESP32-P4 port (HW-29, HW-10, HW-30): panel/ builds for
+# esp32p4, drives this panel over MIPI-DSI and reaches Wi-Fi through the C6.
+# The port is compile/link-proven only; nothing below has run under it yet.
+
+# What is unusual about this file is where its values come from. They are not
+# traced from a schematic and not inferred from a SKU: every pin, clock and
+# timing below has driven this exact board in continuous use since 2026-09-04,
+# as the firmware of a kitchen wall clock (ESP-IDF 5.5, esp_lcd_ek79007,
+# esp_lcd_touch_gt911, esp_hosted). Where a measured value differs from
+# Espressif's EV-board defaults or Waveshare's own firmware, the comment says
+# so - those are the places a port copied from the reference corpus goes wrong.
+
+# The probe has not seen this board: an untried pin map, not an answer key (HW-40).
+
+# Four traps that are not visible in any field below:
+
+#   - Chip revision v1.3. ESP-IDF 5.5 defaults the P4 minimum to v3.1 and an
+#     image built that way refuses to boot here ("requires chip revision in
+#     range [v3.1 - v3.99]"). v1.x and v3.x are binary-incompatible per
+#     Kconfig; --force is not a fix. Needed:
+#       CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+#       CONFIG_ESP32P4_REV_MIN_100=y
+
+#   - The flash is 32 MB but the flash mapping is 24-bit, i.e. 16 MB. An app
+#     partition whose image reaches past 16 MB is written byte-perfect and
+#     then rejected by esp_ota_end ("Address 0x00f50000 is out of range for
+#     24bit flash mapping"). Waveshare's factory table puts ota_1 above it.
+
+#   - LDO channel 3 must be set to 2500 mV (VDD_MIPI_DPHY) before
+#     esp_lcd_new_dsi_bus. esp_lcd does not do it, and without it that call
+#     never returns.
+
+#   - The console must be USB-Serial-JTAG (CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG).
+#     UART0's default pins 37/38 are not broken out, and anything written
+#     straight to stdout - a panic message - goes nowhere.
+
+# @req HW-1
+id: waveshare-p4-7b
+sku: ESP32-P4-WIFI6-Touch-LCD-7B
+name: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B
+vendor: Waveshare
+diagonal_inch: 7.0
+diagonal_inch_source: declared
+schematic: https://www.waveshare.com/wiki/ESP32-P4-WIFI6-Touch-LCD-7B
+# @req WEB-4 - shown on the flashing page's card; no hash signs, the page's reader cuts at them.
+install_note: Installing the panel replaces the firmware this board runs now, a clock for example, and cannot run beside it. Ticking Erase device also wipes everything it stored (NVS). The C6 radio keeps its own firmware.
+
+panel:
+  width: 1024
+  height: 600
+  interface: mipi_dsi
+  controller: EK79007          # espressif/esp_lcd_ek79007 ^2.0.2
+  unverified: false            # driven on hardware, see the header
+  readback: false              # not tried
+  # --- physics -----------------------------------------------------------
+  # @req HW-11. A pixel is 4.8 % wider than tall (pxa 1048, HW-95). The glass
+  # outline is 164.28 x 99.17 mm; the product page lists both short side first.
+  shape: rect
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  width_mm: 154.58
+  height_mm: 86.42
+  size_source: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B product page (waveshare.com/esp32-p4-wifi6-touch-lcd-7b.htm), Display Specifications, Display Area (HxV) 86.42 x 154.58 mm, read 2026-10-14
+  diagonal_mm: 177.8           # 7.0 in, from the product name
+  pins:
+    rst: 33                    # active low, 10k pull-down
+    backlight: 32
+    backlight_active: low      # INVERTED, and in the circuit rather than
+                               # the pin: GPIO 32 feeds the AP3032's FB node
+                               # through R85, so more duty means less LED
+                               # current and duty 0 is full brightness.
+                               # LEDC at 10 bit / 5 kHz works. Do not also
+                               # set output_invert - that cancels it and the
+                               # panel is dark. Waveshare's own firmware logs
+                               # "ledc: GPIO 32 is not usable"; it is usable.
+                               # Start dark: between DPI output starting and
+                               # the framebuffers being cleared the panel
+                               # scans uninitialised PSRAM.
+  backlight_pwm_hz: 5000   # measured on this glass: LEDC 10 bit / 5 kHz, inverted by backlight_active: low, in daily use as a kitchen clock since 2026-10-10 (display-fleet#1976)
+  dsi:
+    lanes: 2
+    lane_mbps: 1000            # measured; the driver's default is 900
+    dphy_ldo: {channel: 3, mv: 2500}
+    virtual_channel: 0
+    dbi_cmd_bits: 8
+    dbi_param_bits: 8
+  timing:
+    pclk_hz: 52000000          # 52 MHz x 24 bit = 1.25 Gbit/s over 2 x 1000
+    hsync_pulse_width: 10
+    hsync_back_porch: 160
+    hsync_front_porch: 160
+    vsync_pulse_width: 1
+    vsync_back_porch: 23
+    vsync_front_porch: 12
+  bits_per_pixel: 24           # RGB888 runs; RGB565 runs too
+  rgb_order: rgb
+  framebuffers: 2              # in PSRAM, 1.84 MB each at RGB888; dma2d on.
+                               # Clear both and esp_cache_msync(C2M) them
+                               # before the panel shows them.
+  # Gamma. The driver's init sequence writes 0x80..0x86 = 8B 78 84 88 A8 E3
+  # 88, which is the EK79007 gamma curve (14 points, two per register,
+  # datasheet rev 1.9 p. 21/24/25) tuned for Espressif's EV board. On this
+  # panel it lifts the shadows hard: #1c2229 shows as mid slate blue. 0x88
+  # in all seven registers is the panel's own flat curve, then 0x11 (sleep
+  # out) with 120 ms.
+  init_override:
+    - [0x80, [0x88]]
+    - [0x81, [0x88]]
+    - [0x82, [0x88]]
+    - [0x83, [0x88]]
+    - [0x84, [0x88]]
+    - [0x85, [0x88]]
+    - [0x86, [0x88]]
+    - [0x11, [], 120]
+  # Built in upside down (HW-70): turned on the CPU (auto on dsi); the GT911 reads upright, so touch is not turned.
+  rotation: 180
+  # The vendor's BSP mirrors both axes of the picture (180) and of the touch too (.c 519-521); the touch here reads upright on this
+  # glass, so the two differ on the touch alone and the glass stands.
+
+touch:
+  controller: GT911            # espressif/esp_lcd_touch_gt911 ^1.2
+  addr: "0x5D"                 # answers on 0x14 instead after some cold
+                               # starts, and there is no reset line to fix it
+  type: capacitive
+  bus: i2c
+  unverified: false
+  poll_only: true              # INT_TP ends at test point TP1
+  freq_hz: 400000              # measured
+  pins:
+    sda: 7
+    scl: 8
+    int: none
+    rst: none
+  # Set an I2C timeout. esp_lcd_panel_io_i2c turns 0 into -1, i.e. wait
+  # forever, and a wedged bus then stalls whichever task polls the touch.
+
+mcu:
+  chip: ESP32-P4
+  revision: v1.3               # see the header - this is the trap
+  flash_mb: 32                 # DIO, 80 MHz; mapping limited to 16 MB
+  image_class: esp32p4
+  psram_mb: 32
+  psram_mode: hex              # 200 MHz
+  console: usb_serial_jtag
+  unverified: false            # the chip, revision, flash and PSRAM are what the clock firmware has run on since 2026-09-04
+
+# The P4 has no radio. Wi-Fi 6 is an ESP32-C6 coprocessor on SDIO, reached
+# through esp_hosted + esp_wifi_remote. The C6 shipped with a 1.4.x
+# esp-hosted slave; with a 3.x host it never reported losing the AP, so the
+# link looked up while it was down. It now runs 3.0.7 to match the host.
+
+# The flashing page reaches the P4 only: the C6 is updated over SDIO from the
+# P4 (esp-hosted OTA) or through its own UART at the top edge, so a board
+# brought up from the page keeps whatever C6 firmware it came with.
+coprocessor:
+  chip: ESP32-C6
+  transport: sdio
+  sdio_slot: 1
+  sdio_bus_width: 4
+  sdio_clk_khz: 40000
+  pins:
+    cmd: 19
+    clk: 18
+    d0: 14
+    d1: 15
+    d2: 16
+    d3: 17
+    reset: 54                  # active low
+  esp_hosted: "3.0.7"
+
+buses:
+  # Edge connectors, PH2.0. The 4th pin of I2C and UART is VCC behind solder
+  # jumper H3 (5V | 3V3, factory state undocumented); CAN and RS485 carry
+  # the fixed Core_5V rail.
+  p3_header: [2, 3, 4, 5, 28, 29, 30, 31, 34, 36]
+  p1_header: [46, 47, 48, 49, 50, 51, 52]
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.rgb_order: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_p4_wifi6_touch_lcd_7b/include/bsp/display.h#L37
+  panel.rotation: https://github.com/waveshareteam/Waveshare-ESP32-components/blob/9daffb7168b3c093a330da700988a22092294eef/bsp/esp32_p4_wifi6_touch_lcd_7b/esp32_p4_wifi6_touch_lcd_7b.c#L563

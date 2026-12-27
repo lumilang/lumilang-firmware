@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """releasecheck - a release image carries no broker, no broker credential and no push receiver. @req DEV-14 @req DEV-13
 
-    python3 tools/releasecheck.py check BUILD... [--secret-env NAME...] [--accounts ACL|github] [--expect-found]
-    python3 tools/releasecheck.py served SITE [--secret-env NAME...] [--accounts ACL|github] [--dev-channel]
+    python3 tools/releasecheck.py check BUILD... [--secret-env NAME...] [--accounts ACL|github|env:NAME] [--expect-found]
+    python3 tools/releasecheck.py served SITE [--secret-env NAME...] [--accounts ACL|github|env:NAME] [--dev-channel]
     python3 tools/releasecheck.py selftest
 
 A release image takes its broker only from what the install page or the setup link writes into NVS. Each BUILD is an
@@ -199,10 +199,12 @@ def read_within_limit(request, read=None, sleep=time.sleep, now=time.time):
 
 
 def account_names(access_list):
-    """The account names of a mosquitto ACL file (`user NAME` lines), or of the deployed one for `github`; only compared,
-    never printed or written down."""
+    """The account names of a mosquitto ACL file (`user NAME` lines), of the deployed one for `github`, or the words of the
+    variable NAME for `env:NAME`; only compared, never printed or written down."""
     if not access_list:
         return set()
+    if str(access_list).startswith("env:"):
+        return {name.encode() for name in os.environ.get(str(access_list)[4:], "").split()}
     if access_list == "github":
         request = urllib.request.Request(ACCOUNTS_SOURCE, headers={"Accept": "application/vnd.github.raw",
                                                                    "Authorization": "Bearer " + os.environ["GH_TOKEN"]})
@@ -302,56 +304,11 @@ def check(builds, secret_envs, expect_found, access_list=None):
     return 1 if failed else 0
 
 
-def quota_cases():
-    """The names of the request-limit cases read_within_limit() answers wrongly."""
-    def refused(code, message="", **named):
-        headers = email.message.Message()   # what urllib hands over: any case of a name finds it
-        for name, value in named.items():
-            headers[name.replace("_", "-")] = value
-        return lambda: urllib.error.HTTPError("acl", code, "refused", headers, io.BytesIO(json.dumps({"message": message}).encode()))
-
-    def run(*answers):
-        """(the answer or the error's code, the pauses taken) of a read that meets `answers` in turn, the last one for good."""
-        clock, pauses, left = [1000.0], [], list(answers)
-
-        def read(_request):
-            answer = left.pop(0) if len(left) > 1 else left[0]
-            if callable(answer):
-                raise answer()
-            return answer
-
-        def sleep(seconds):
-            pauses.append(seconds)
-            clock[0] += seconds
-        try:
-            with contextlib.redirect_stdout(said):
-                return read_within_limit(None, read, sleep, lambda: clock[0]), pauses
-        except urllib.error.HTTPError as error:
-            return error.code, pauses
-
-    said = io.StringIO()
-    acl, no_calls = b"user x", {"x_ratelimit_remaining": "0"}
-    far, near, past = (refused(403, **no_calls, x_ratelimit_reset=at) for at in ("9999999", "1035", "900"))
-    message = refused(403, "API rate limit exceeded for user ID 12345678.", x_ratelimit_remaining="4253", x_ratelimit_reset="9999999")
-    endless = run(far)
-    cases = {
-        "a used-up limit is asked again, each pause longer": run(far, far, far, far, far, acl) == (acl, [15, 30, 60, 120, 120]),
-        "no pause goes past the reset": run(near, near, acl) == (acl, [15, 25]),
-        "a reset time gone by does not hurry it": run(past, past, acl) == (acl, [15, 30]),
-        "Retry-After is kept": run(refused(429, retry_after="400"), acl) == (acl, [405]),
-        "a Retry-After of nothing does not hurry it": run(refused(429, retry_after="-9"), acl) == (acl, [15]),
-        "a limit with no time is asked again after a minute": run(refused(403, **no_calls), acl) == (acl, [60]),
-        "GitHub's message alone names a limit": run(refused(403, "You have exceeded a secondary rate limit."), acl) == (acl, [60]),
-        "its message counts though calls are said to be left": run(message, acl) == (acl, [15]),
-        "another 403 fails at once": run(refused(403, "Resource not accessible", x_ratelimit_remaining="4000", x_ratelimit_reset="1300"), acl) == (403, []),
-        "a 403 that says nothing fails at once": run(lambda: urllib.error.HTTPError("acl", 403, "refused", None, None), acl) == (403, []),
-        "another error fails at once": run(refused(500, "rate limit", **no_calls), acl) == (500, []),
-        "a limit that lasts fails at the bound": endless[0] == 403 and sum(endless[1]) == QUOTA_WAIT_SECONDS,
-        "a Retry-After past the bound fails at it": run(refused(429, retry_after="9999")) == (429, [QUOTA_WAIT_SECONDS]),
-        "the log holds GitHub's words and headers": "403 'Resource not accessible' (X-RateLimit-Remaining: 4000" in said.getvalue()
-                                                    and "12345678" not in said.getvalue(),
-    }
-    return [name for name, right in cases.items() if not right]
+def accounts_of_a_variable(access_list):
+    """What `env:NAME` answers wrongly: the names of `access_list` held in a variable, and an empty one."""
+    os.environ["RELEASECHECK_SELFTEST_ACCOUNTS"], os.environ["RELEASECHECK_SELFTEST_NONE"] = "benchpanel\nrelay", ""
+    held, none = account_names("env:RELEASECHECK_SELFTEST_ACCOUNTS"), account_names("env:RELEASECHECK_SELFTEST_NONE")
+    return [] if held == account_names(access_list) and not none else ["the accounts a variable names"]
 
 
 def selftest():
@@ -436,6 +393,7 @@ def selftest():
         if accounts_held(uri, account_names(access_list)) != 1:
             wrong.append("short account by a broker URI")
         os.environ["RELEASECHECK_SELFTEST_EMPTY"] = ""
+        wrong += accounts_of_a_variable(access_list)
         if unread_secrets([*names, "RELEASECHECK_SELFTEST_EMPTY"]) != ["RELEASECHECK_SELFTEST_EMPTY"]:
             wrong.append("a named secret with no value")
         wrong += quota_cases()

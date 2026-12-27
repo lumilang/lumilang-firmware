@@ -1,0 +1,45 @@
+      # Each image this leg built, from its link map, against benchmarks/image-budget.json and, LVGL per module, against
+      # benchmarks/lvgl-usage.json and, LumiLang per part, against benchmarks/lumilang-usage.json and, the firmware beside it per
+      # part, against benchmarks/firmware-usage.json; a raise names a register id in a `Budget:` line of the PR body, read live so
+      # an edit and a re-run count. No build of its own; a saving only warns. The libgcc helpers LumiLang calls are held to
+      # tools/math-helpers.json. @req CAP-7 @req CAP-8 @req CAP-9 @req FMT-30
+      - name: Flash, internal RAM and LVGL held to their baselines
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -e
+          python3 tools/imagebudget.py selftest > /dev/null
+          python3 tools/lvglcensus.py selftest > /dev/null
+          python3 tools/lumilangcensus.py selftest > /dev/null
+          python3 tools/firmwarecensus.py selftest > /dev/null
+          python3 tools/record_from_ci.py selftest > /dev/null
+          python3 tools/mathhelpers.py selftest > /dev/null
+          python3 tools/sizeadvisory.py selftest > /dev/null
+          python3 tools/assert_sites.py selftest > /dev/null
+          # Each reports before the step fails, so one baseline's failure hides nothing of the others'.
+          # A baseline finding only warns (tools/sizeadvisory.py); the debug, dead, refused and slot rules stay red.
+          failed=0
+          for tool in imagebudget lvglcensus lumilangcensus firmwarecensus; do
+            python3 tools/sizeadvisory.py -- python3 "tools/$tool.py" check --built "$RUNNER_TEMP/built-images" ${PULL_NUMBER:+--base "$CI_PR_BASE" --pull "$PULL_NUMBER"} || failed=1
+          done
+          python3 tools/grey_blend_check.py link --built "$RUNNER_TEMP/built-images" || failed=1   # @req CAP-12 - e-paper is supported: every image keeps the L8 blenders
+          python3 tools/assert_sites.py link --built "$RUNNER_TEMP/built-images" || failed=1   # @req WEB-103 - a failed LVGL check names its own site: each calls the handler, none shares a call
+          python3 tools/mathhelpers.py check --built "$RUNNER_TEMP/built-images" ${PULL_NUMBER:+--base "$CI_PR_BASE" --pull "$PULL_NUMBER"} || failed=1
+          exit "$failed"
+      # @req CI-40 - the scheduled run on main lowers what the step above only warned of, through a pull request with auto-merge.
+      - name: The image savings are recorded (the scheduled run)
+        timeout-minutes: 60
+        if: steps.gate.outputs.run == 'true' && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && !cancelled()
+        shell: bash
+        env:
+          BASELINE_BOT_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN }}
+        run: |
+          set -e
+          for tool in imagebudget lvglcensus lumilangcensus firmwarecensus; do
+            python3 "tools/$tool.py" lower --built "$RUNNER_TEMP/built-images"
+          done
+          python3 tools/savings_pull_request.py --name "images-${{ matrix.park }}" benchmarks/image-budget.json benchmarks/lvgl-usage.json benchmarks/lumilang-usage.json benchmarks/firmware-usage.json

@@ -1,0 +1,20 @@
+# @req CI-61 - a job whose status is success keeps each step's pass for this pull request's next head (tools/ci_verdict.py).
+name: Keep this run's passes
+description: merges this run's passes over the restored ones and saves them under the prefix the look-up step chose
+inputs:
+  job: {description: the build.yml job id the look-up step named, required: true}
+  status: {description: the calling job's job.status; anything but success keeps nothing, required: true}
+runs:
+  using: composite
+  steps:
+    - id: collect
+      shell: bash
+      env: {CI_VERDICT_JOB: "${{ inputs.job }}", CI_VERDICT_STATUS: "${{ inputs.status }}"}
+      run: python3 tools/ci_verdict.py collect --job "$CI_VERDICT_JOB" --status "$CI_VERDICT_STATUS"
+    # A failed save loses only the reuse on the next head.
+    - if: steps.collect.outputs.save == 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/ci-verdict/kept
+        key: ${{ steps.collect.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}

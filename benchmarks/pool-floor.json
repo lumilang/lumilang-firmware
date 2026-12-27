@@ -1,0 +1,340 @@
+{
+ "instrument": "tools/wasmsim render.wasm (wasm32, LVGL max_used over load, build and first draw, whole-frame)",
+ "head": "4b0f2d50",
+ "margin": {
+  "fraction": 0.25,
+  "least": 4096
+ },
+ "granule": {
+  "psram": 8192,
+  "internal": 4096
+ },
+ "screens": {
+  "240x320": {
+   "boards": [
+    "dis03024h"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 11724,
+   "allowance": 1672,
+   "tightest": [
+    [
+     11724,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     11324,
+     "lumilang/examples/watch_braid/watch_braid-guilloche-c3.lumi.json",
+     null
+    ],
+    [
+     9432,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     9432,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     9060,
+     "lumilang/examples/watch_braid/watch_braid-sunray-c3.lumi.json",
+     null
+    ]
+   ]
+  },
+  "800x480": {
+   "boards": [
+    "dis08070h"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 26216,
+   "allowance": 2012,
+   "tightest": [
+    [
+     26216,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     15568,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     15568,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     12564,
+     "lumilang/examples/window-blinds/window-blinds.lumi.json",
+     "window-blinds.state.json"
+    ],
+    [
+     11324,
+     "lumilang/examples/watch_braid/watch_braid-guilloche-c3.lumi.json",
+     null
+    ]
+   ]
+  },
+  "480x320": {
+   "boards": [
+    "dlc35010r"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 15744,
+   "allowance": 1672,
+   "tightest": [
+    [
+     15744,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     12388,
+     "lumilang/examples/window-blinds/window-blinds.lumi.json",
+     "window-blinds.state.json"
+    ],
+    [
+     11440,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     11440,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     11324,
+     "lumilang/examples/watch_braid/watch_braid-guilloche-c3.lumi.json",
+     null
+    ]
+   ]
+  },
+  "240x240r": {
+   "boards": [
+    "esp32-2424s012",
+    "m5dial"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 11748,
+   "allowance": 1712,
+   "tightest": [
+    [
+     11748,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     11324,
+     "lumilang/examples/watch_braid/watch_braid-guilloche-c3.lumi.json",
+     null
+    ],
+    [
+     9416,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     9416,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     9060,
+     "lumilang/examples/watch_braid/watch_braid-sunray-c3.lumi.json",
+     null
+    ]
+   ]
+  },
+  "480x480": {
+   "boards": [
+    "esp32-4848s040c",
+    "waveshare-esp32-s3-smart-86-box"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 15744,
+   "allowance": 1740,
+   "tightest": [
+    [
+     15744,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     15568,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     15568,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     12556,
+     "lumilang/examples/window-blinds/window-blinds.lumi.json",
+     "window-blinds.state.json"
+    ],
+    [
+     11824,
+     "lumilang/examples/stone/stone-marble.lumi.json",
+     "stone.state.json"
+    ]
+   ]
+  },
+  "1280x720": {
+   "boards": [
+    "m5stack-tab5"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 37540,
+   "allowance": 2808,
+   "tightest": [
+    [
+     37540,
+     "lumilang/examples/window-blinds/window-blinds.lumi.json",
+     "window-blinds.state.json"
+    ],
+    [
+     26348,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     22420,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     22420,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     17704,
+     "lumilang/examples/stone/stone-marble.lumi.json",
+     "stone.state.json"
+    ]
+   ]
+  },
+  "400x300m": {
+   "boards": [
+    "nm-epd-420"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 15708,
+   "allowance": 2328,
+   "tightest": [
+    [
+     15708,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     11500,
+     "lumilang/examples/watch_braid/watch_braid-guilloche-c3.lumi.json",
+     null
+    ],
+    [
+     10960,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     10960,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     9236,
+     "lumilang/examples/watch_braid/watch_braid-sunray-c3.lumi.json",
+     null
+    ]
+   ]
+  },
+  "800x480m": {
+   "boards": [
+    "trmnl-og-75"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 24376,
+   "allowance": 2708,
+   "tightest": [
+    [
+     24376,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     15592,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     15592,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     11988,
+     "lumilang/examples/window-blinds/window-blinds.lumi.json",
+     "window-blinds.state.json"
+    ],
+    [
+     11688,
+     "lumilang/examples/parking_chart/parking_chart.lumi.json",
+     "parking_chart-back.state.json"
+    ]
+   ]
+  },
+  "1024x600": {
+   "boards": [
+    "waveshare-p4-7b"
+   ],
+   "documents": 270,
+   "rows": 685,
+   "peak": 26240,
+   "allowance": 2284,
+   "tightest": [
+    [
+     26240,
+     "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+     "parking_gauge-back.state.json"
+    ],
+    [
+     19172,
+     "lumilang/examples/window-blinds/window-blinds.lumi.json",
+     "window-blinds.state.json"
+    ],
+    [
+     19032,
+     "lumilang/examples/std-instrument/std-instrument-copy.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     19032,
+     "lumilang/examples/std-instrument/std-instrument.lumi.json",
+     "std-instrument.state.json"
+    ],
+    [
+     13488,
+     "lumilang/examples/stone/stone-marble.lumi.json",
+     "stone.state.json"
+    ]
+   ]
+  }
+ }
+}

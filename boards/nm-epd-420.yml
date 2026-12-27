@@ -1,0 +1,138 @@
+# @req HW-1 @req HW-23
+# RockBase NM-EPD-420 v1.0. Sources: "photo" = a maintainer's board, silkscreen and the
+# panel's flex label (2026-10-07, running Meshtastic 2.8.0, black-only boot
+# screen); "mesh" = RockBase's Meshtastic variant for this board
+# (github.com/RockBase-iot/NM-EPD-420, docs/codes/platformio/boards/variants/
+# nm_epd_420/, fetched 2026-10-07); "source" = RockBase's src/config.h.
+# The panel stays unverified until a boot is recorded on glass (HW-23).
+id: nm-epd-420
+sku: NM-EPD-420
+name: NM-EPD-420 E-Paper Board
+vendor: RockBase
+diagonal_inch: 4.2
+diagonal_inch_source: declared
+schematic: https://github.com/RockBase-iot/NM-EPD-420   # docs/sch/SCH_NM-EPD-420-V1.0.pdf
+
+panel:
+  width: 400
+  height: 300
+  interface: spi
+  # Flex label HINK-E042A87 (SSD1683, B/W in Meshtastic); black and white runs today on glass, so bw is the default.
+  # The listing and RockBase's README say this SKU may be tri-colour (GDEY042Z98, SSD1683, or a UC8179 part), unproven.
+  model: HINK-E042A87
+  controller: SSD1683
+  color_mode: bw                  # the proven default: 1 bpp, today's init, RAM 0x24 (bw | bwr | bwy; HW-46)
+  color_variants:                 # selected over the broker, no reflash: EPDVARIANT tricolour
+    bwr:
+      status: unconfirmed         # confirmed only once a red pixel is seen on this glass (HW-46's glass test)
+      note: "SSD1683 tri-colour (GDEY042Z98 class), same init; red plane to RAM 0x26 only for a frame with red, full refresh"
+  refresh:                        # components/board_io/epd_panel.c
+    full: "0x22=0xF7"             # OTP full LUT at the sensed temperature; first frame, every 11th
+    partial: "0x22=0xFC"          # display mode 2, old image in RAM 0x26; 10 between fulls (Meshtastic's limit)
+  unverified: true                # model and pins confirmed (photo, mesh); the driver is not seen on glass
+  readback: false                 # PIN_EPD_MISO -1: the flex has no data-out line
+  shape: rect
+  shape_source: declared
+  tech: epaper
+  tech_source: declared
+  diagonal_mm: 106.68             # 4.2 in; no published active area
+  pins:                           # source + mesh agree (PIN_EINK_*); not on the silkscreen
+    sck: 2
+    mosi: 1
+    miso: none
+    cs: 46
+    dc: 4
+    rst: 5
+    busy: 6                       # high while refreshing
+    backlight: none
+
+mcu:
+  chip: ESP32-S3
+  flash_mb: 16                    # mesh: board json flash_size 16MB, default_16MB.csv
+  image_class: esp32s3
+  psram_mb: 8                     # probe scan C (this unit, 8 MB octal) and SCH ESP32-S3R8; mesh: qio_opi
+  unverified: true
+
+buses:
+  # LoRa and SD share the second SPI bus (photo + mesh). The panel never
+  # drives the radio: `hold` below keeps it unpowered, the rest stay inputs.
+  lora: {cs: 8, sck: 9, mosi: 10, miso: 11, rst: 12, busy: 13, dio1: 14, en: 47}   # photo: HT-RA62 (SX1262)
+  sd: {cs: 7, sck: 9, mosi: 10, miso: 11}          # photo: CS IO7, CLK IO9, CMD IO10, DATA IO11
+  i2c: {sda: 39, scl: 38}                          # photo + mesh; AHT20 and the ES8311 codec
+  button_boot: 0                                   # photo: BOOT IO0, wakes from deep sleep (RTC GPIO)
+  button_user: 45                                  # photo: USER IO45; for the panel: next page or wake
+  battery_adc: 3                                   # photo V_BAT IO3; mesh: ADC1_CH2, divider x2, 12 dB
+  battery_adc_en: 43                               # mesh ADC_CTRL, high enables the divider (U0TXD)
+  battery_vctl: 42                                 # photo: pad IO42 beside BAT_vctl; SCH gives it no net; role unknown (BAT_vctl is 43)
+  sensor_power: 40                                 # photo T_vctl IO40, mesh AHTX0_POWER_PIN: high powers the AHT20
+  codec_en: 44                                     # mesh PIN_ES8311_POWER (U0RXD)
+  amp_en: 41                                       # mesh PIN_AMP_ENABLE, low keeps the class-D amp off
+
+# HW-42: what the two keys are for. USER steps, BOOT acts (holds: previous, back). Which key sits where on the
+# board is not documented, so the roles are the ones that make the common work two short presses.
+keys:
+  - {pin: button_user, role: step}
+  - {pin: button_boot, role: act}
+
+# What the board carries, from RockBase's schematic (SCH_NM-EPD-420-V1.0.pdf), factory-test firmware and Meshtastic
+# variant; ~/workspace/reports/boards/nm-epd-420-onboard.md has the evidence per part. A sensor with `driver` is read by the panel
+# (tools/boardgen.py -> the firmware's part= text, DEV-32, DEV-67); nothing else here is driven. Nobody has yet seen it answer.
+sensors:
+  - name: climate
+    chip: AHT20                   # photo "TEMP"; SCH, README, factory test T6, mesh AHTX0
+    bus: i2c                      # buses.i2c above: SDA 39, SCL 38
+    addr: "0x38"
+    power: {gpio: 40, level: high}   # T_vctl: the sensor's rail is off until this is high; the panel raises it per sample
+    measures: [temperature_c, humidity_pct]
+    driver: aht20
+
+# Declared, not driven (the panel never touches them; HW-37 keeps its fingerprint off their pins).
+peripherals:
+  - {name: codec, part: ES8311, bus: i2c, addr: "0x18", enable: {gpio: 44, level: high}, i2s: {mclk: 21, bclk: 15, lrck: 17, dout: 18, din: 16}}   # SCH also draws ES8316/ES8389 alternates
+  - {name: speaker_amp, part: NS4150B, enable: {gpio: 41, level: high}}   # drives the onboard speaker; held off (hold: amp_off)
+  - {name: microphone, part: LMD4737 PDM, via: codec}                    # README, factory test T5; SCH also lists an LMA3722
+  - {name: charger, part: LGS4056HEP}                                    # SCH part name; its CHG and DONE LEDs are not seen on any GPIO
+  - {name: usb, part: USB-C, dm: 19, dp: 20}                             # native USB, console.primary above
+
+battery:
+  adc: 3
+  divider: 2.0                    # mesh ADC_MULTIPLIER
+  enable: 43
+  connector: BAT+/GND JST         # photo; switch SW6 ON/OFF, USB-C charger
+
+# Driven at panel boot before the display starts (tools/boardgen.py -> panel/main/board_hold.h).
+hold:
+  lora_power: {gpio: 47, level: low}   # V_ctl: mesh drives it high to power the SX1262
+  amp_off: {gpio: 41, level: low}
+
+lumilang_classes: []
+status: pins-from-source          # silkscreen-confirmed where the photo says so; the panel's pins are not printed
+
+console:
+  primary: usb_serial_jtag        # S3 native USB on the USB-C port (mesh: ARDUINO_USB_CDC_ON_BOOT)
+
+# A maintainer flashes over USB-C; no agent has flashed this board. BOOT held + RESET if the port does not show.
+flashing:
+  backup:                         # Meshtastic first: the whole 16 MB
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 read_flash 0 0x1000000 nm-epd-420-meshtastic-2.8.0.bin
+  install:                        # merge-bin of plugc's bootloader, table, app plus tools/boardnvs.py at 0x9000
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 erase_flash
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 nm-epd-420-LumiLang.bin
+  restore:
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 erase_flash
+    - esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 nm-epd-420-meshtastic-2.8.0.bin
+
+# PWR-9, HW-173: BOOT is an RTC pad and wakes deep sleep (level and pull as power_sleep.c arms every key today, not read from the
+# schematic). USER is GPIO 45, a strap and no RTC pad: it never woke deep sleep, so it is listed for display_off only
+# (`hwsupport.py wake` shows deep refused for it, with the pads that would work).
+wake:
+  sleep_modes:
+    display_off: {}
+    deep: {note: "e-paper; budget not measured"}
+  sources:
+    - {id: step, class: gpio, pin: button_user, modes: [display_off], action: consume_press}
+    - {id: act, class: gpio, pin: button_boot, level: low, pull: up, modes: [display_off, deep], action: consume_press}
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/RockBase-lab/NM-EPD-420/blob/271e3cfc73d2e83614be18f9a9690ad4c2e97d4f/src/ui/epd_ssd1619a_420c.cpp#L276
+  panel.rotation: https://github.com/RockBase-lab/NM-EPD-420/blob/271e3cfc73d2e83614be18f9a9690ad4c2e97d4f/src/ui/epd_ssd1619a_420c.cpp#L268

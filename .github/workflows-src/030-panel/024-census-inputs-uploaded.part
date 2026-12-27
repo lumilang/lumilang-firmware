@@ -1,0 +1,18 @@
+      # @req CAP-9 - what the census tools read of each image this leg linked, uploaded before the baselines step can fail.
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
+        continue-on-error: true   # a person's: no job reads it
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' && steps.nobroker.outcome != 'failure' }}
+        with:
+          name: census-inputs-${{ matrix.park }}
+          path: |
+            panel/sets/*/ship/build/panel.map
+            panel/sets/*/ship/build/CMakeCache.txt
+            panel/sets/*/ship/build/esp-idf/lumilang/CMakeFiles/**/*.obj
+            panel/sets/*/ship/build/esp-idf/lumilang_remote/CMakeFiles/**/*.obj
+            panel/sets/*/ship/build/esp-idf/main/CMakeFiles/**/plug_*.obj
+            panel/sets/*/ship/build/esp-idf/lvgl__lvgl/CMakeFiles/**/*.obj
+          retention-days: 1
+          overwrite: true
+          compression-level: 1
+          if-no-files-found: ignore

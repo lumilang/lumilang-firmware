@@ -1,0 +1,9 @@
+      # The LAN join's record, address and signed-login checks, against the vectors servers also pass and the IDF tree's PSA crypto built for the host. @req SEC-36
+      - name: The LAN join keeps only a login signed under the code on the glass
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The LAN join keeps only a login signed under the code on the glass" \
+            plugin/plugins/mqtt-link plugin/test/test_lan_join lumilang-interfaces \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_lan_join.py'

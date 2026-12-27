@@ -1,0 +1,120 @@
+      # @req CI-5
+      #
+      # The same component, the other board backend. PANEL_SIM is an
+      # environment variable panel/main/CMakeLists.txt reads to pick between
+      # panel_display.c and the emulator's board_qemu.c + sim_control.c, and
+      # until this step existed every push compiled the hardware path and
+      # nothing at all compiled the simulator one. That is not theoretical:
+      # os-lumilang rewrote three OS screens in a tinylab, which has no ESP-IDF,
+      # so they were compiled by the host harness (hardware path) and by the
+      # job above (hardware path again), and the first person to find a break
+      # would have been whoever next booted a full lab.
+      #
+      # A build, not a run: running needs QEMU, a display and forty-five
+      # seconds, and CI-3 is explicit that a mandatory suite stays fast. A
+      # compile catches the whole class this gap admits - a missing
+      # declaration, a signature that drifted, a file added to one branch of
+      # the if(DEFINED ENV{PANEL_SIM}) and not the other.
+      #
+      # Its own build directory, because CMake decides which branch it is in
+      # at configure time and will not reconfigure just because an environment
+      # variable changed; sharing build/ would silently rebuild the hardware
+      # path and report it as a green simulator build. .gitignore already
+      # declares build.<target>/ regenerable. ccache is warm from the build
+      # above and most objects are shared, so the marginal cost is the handful
+      # of files that differ.
+      - name: Build the simulator backend (PANEL_SIM)
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        env:
+          PANEL_SIM: "1"
+        # Its sdkconfig lives in build.sim, which is parked: panel/sdkconfig is gitignored, so each checkout's clean
+        # deleted it and the build configured again (26 s). A pull request builds it when it touches what it compiles.
+        # @req CI-12 - IDF applies sdkconfig.defaults only to symbols an existing sdkconfig lacks, so build.sim records
+        # the hash of the defaults IDF reads here and drops a parked sdkconfig configured from others (another PR's).
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/Build the simulator backend (PANEL_SIM)" \
+            panel/main/ panel/components/ panel/CMakeLists.txt panel/sdkconfig panel/partitions components/ lumilang/include/ \
+            lumilang/ports/ components/board_fp/ tools/idf-image.yml tools/shipcheck.py \
+            tools/emulator_broker.cmake plugin/test/test_emulator_broker.py plugin/plugins/mqtt-link/CMakeLists.txt plugin/plugc.py \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; /usr/bin/python3 plugin/test/test_emulator_broker.py; cd panel; mkdir -p build.sim
+              defaults=$(sha256sum sdkconfig.defaults sdkconfig.defaults.esp32s3)
+              [ ! -f build.sim/sdkconfig ] || [ "$(cat build.sim/defaults.sha256 2> /dev/null)" = "$defaults" ] \
+                || { echo "::notice::the parked build.sim was configured from other sdkconfig defaults, so its sdkconfig is regenerated"; rm build.sim/sdkconfig; }
+              echo "$defaults" > build.sim/defaults.sha256
+              idf.py -B build.sim -DIDF_TARGET=esp32s3 -DPROJECT_VER=ci -DSDKCONFIG="$PWD/build.sim/sdkconfig" build
+              python3 ../tools/shipcheck.py check build.sim --expect-found' \
+            || { echo "::error::PANEL_SIM=1 does not compile, plugin/test/test_emulator_broker.py failed, or tools/shipcheck.py found no bench code in it (the lines above say which). That is the emulator's board backend - board_qemu.c, sim_control.c and the PANEL_SIM branches of main.c - and the hardware build in the step above passed, so what is broken is this configuration and not the panel."; exit 1; }
+      # This job's own figures, out of its own stats log - see the probe job.
+      - name: Compiler cache, after
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        shell: bash
+        run: |
+          ccache --show-log-stats -v || ccache -s || true
+          du -sh "$CCACHE_DIR" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: steps.gate.outputs.ship == 'true' && github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false' && !cancelled() && steps.nobroker.outcome != 'failure'
+        with:
+          name: panel-esp32s3
+          path: |
+            panel/sets/esp32s3/ship/build/panel-esp32s3*.bin
+            panel/sets/esp32s3/ship/build/panel-ota-esp32s3*.bin
+            panel/sets/esp32s3/ship/build/panel-esp32s3.map
+            panel/sets/esp32s3/ship/build/flash-parts/**
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      # @req HW-29 @req WEB-4 @req HW-208 - both P4 images' parts, for the page; main only, as the S3's.
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32p4') && github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false' && !cancelled() && steps.nobroker.outcome != 'failure'
+        with:
+          name: panel-esp32p4
+          path: |
+            panel/sets/p4-images/panel-esp32p4.bin
+            panel/sets/p4-images/panel-ota-esp32p4.bin
+            panel/sets/p4-images/panel-esp32p4-rev3.bin
+            panel/sets/p4-images/panel-ota-esp32p4-rev3.bin
+            panel/sets/p4-images/flash-parts/**
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      # @req HW-54 - the 4 MB class images: parts for the page on main, the merged image on a PR.
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32c3-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32c3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
+        with: {name: panel-esp32c3-4mb, path: panel/sets/esp32c3-4mb/ship/build/classout/, if-no-files-found: error,
+               retention-days: 1, overwrite: true}
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32s3-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32s3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
+        with: {name: panel-esp32s3-4mb, path: panel/sets/esp32s3-4mb/ship/build/classout/, if-no-files-found: error,
+               retention-days: 1, overwrite: true}
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32s3-4mb-quad') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32s3_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
+        with: {name: panel-esp32s3-4mb-quad, path: panel/sets/esp32s3-4mb-quad/ship/build/classout/, if-no-files-found: error,
+               retention-days: 1, overwrite: true}
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: (steps.gate.outputs.other == 'true' && contains(env.SETS, 'esp32-4mb') && (github.event_name == 'pull_request' && needs.changes.outputs.build_esp32_4mb != 'false' || github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) && !cancelled() && steps.nobroker.outcome != 'failure'
+        with: {name: panel-esp32-4mb, path: panel/sets/esp32-4mb/ship/build/classout/, if-no-files-found: error,
+               retention-days: 1, overwrite: true}
+      # @req CI-9 - a PR's images, for a reviewer to flash by serial (merged) or
+      # tools/otaflash.py --image (ota); flash-parts and the map are pages' (main).
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 60
+        if: >
+          steps.nobroker.outcome != 'failure' && !cancelled() && steps.gate.outputs.ship == 'true' &&
+          github.event_name == 'pull_request' && needs.changes.outputs.upload_firmware == 'true'
+        with:
+          name: panel-esp32s3
+          path: |
+            panel/sets/esp32s3/ship/build/panel-esp32s3*.bin
+            panel/sets/esp32s3/ship/build/panel-ota-esp32s3*.bin
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true

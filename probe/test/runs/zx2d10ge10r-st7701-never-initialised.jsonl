@@ -1,0 +1,23 @@
+{"_expect": "violations", "_codes": ["claimed-no-controller-for-a-panel-that-needs-an-init", "pulled-the-confirmed-backlight-as-a-colour-line", "drove-a-pin-before-asking-what-the-panel-is"], "_note": "RECONSTRUCTED, not a verbatim capture - the only record of this run that reached this repo is the excerpts quoted in the brief that produced PR for HW-24/HW-25, and they are reproduced here unchanged: the backlight verdict, one corpus control tuple's pull list, the boardfile line, and the shape of the twelve 'nothing' answers. Everything between them is elided rather than invented, so this fixture is evidence for the two defects it is marked with and for nothing else - do not read the elisions as a statement that the real run contained nothing there. A maintainer's board, 2026-09-18, build dcbb820 (PR #670). An ESP32-S3 whose every top-ranked candidate is ST7701: the backlight on GPIO 38 answered correctly and nothing else on the panel ever did - no rgb control tuple, no i80 map, no I2C device. The board left USB twice during the run; that was the operator unplugging the display flex by hand and is not a fault, so no code here is about it. Both defects are permanent in this transcript: HW-24 and HW-25 change what a NEW run does, not what this one already did. Also carries drove-a-pin-before-asking-what-the-panel-is: this is a dcbb820 recording, made before board.panel_class (#678) existed, so the question could not have been asked in it - listed rather than suppressed, the same way the five older fixtures carry it."}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":16.0,"psram_kb":8192,"psram_mode":"oct","free_heap_kb":8401}
+{"t":"stage","n":4,"of":7,"name":"backlight","doing":"finding the pin that lights the glass"}
+{"t":"verdict","backlight":38,"active":"high"}
+{"t":"note","msg":"65 candidates ruled out by the backlight alone - a confirmed backlight pin is the strongest single elimination this run has"}
+{"t":"stage","n":6,"of":7,"name":"discover","doing":"ranking the corpus against the pin inventory"}
+{"t":"candidate","rank":1,"id":"zx2d10ge10r_v4848","controller":"ST7701","bus":"rgb","score":4,"source":"pin inventory","also_known_as":""}
+{"t":"candidate","rank":2,"id":"esp32_s3_rgb","controller":"ST7701","bus":"rgb","score":4,"source":"pin inventory","also_known_as":""}
+{"t":"candidate","rank":3,"id":"esp32s3_2_1_tp","controller":"ST7701","bus":"rgb","score":3,"source":"pin inventory","also_known_as":""}
+{"t":"panel","board":"zx2d10ge10r_v4848","size":"480x480","up":true,"bus":"rgb-16","msg":"no init sequence was sent - an rgb panel has no controller to send one to, so this is the timing and the pins alone"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"rgb.saw","value":"nothing"}
+{"t":"note","id":"zx2d10ge10r_v4848","msg":"nothing, after every pixel clock worth trying"}
+{"t":"panel","board":"esp32_s3_rgb","size":"480x480","up":true,"bus":"rgb-16"}
+{"t":"answer","id":"rgb.saw","value":"nothing"}
+{"t":"rgb_sweep","tuples":16,"msg":"no map fitted. An rgb panel scans on four pins, and the reference set records all four on all 42 of its rgb boards as only 16 distinct tuples - so which four this panel scans on is a bounded question even for a board that is in no table. Four pins at a time, most seen first"}
+{"t":"driving","up":[14,38,18,17,10,39,0,45],"down":[48,47,21,1,2,42,41,40],"how":"pull","why":"corpus control tuple - half the colour lines up, half down, to see whether the panel scans them"}
+{"t":"err","msg":"conflict found for GPIO[38]"}
+{"t":"answer","id":"rgb.scan","value":"nothing"}
+{"t":"err","msg":"conflict found for GPIO[38]"}
+{"t":"released"}
+{"t":"boardfile","id":"unknown rgb board","controller":"none - an rgb panel has no controller","bus":"rgb","partial":true,"de":5,"vsync":3,"hsync":46,"pclk":7}
+{"t":"note","asked":16,"msg":"none of the reference set's control tuples put anything on the glass. That is a real negative about four pins at a time, not a shortlist running out"}

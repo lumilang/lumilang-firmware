@@ -4,7 +4,7 @@
     . $IDF_PATH/export.sh && python3 tools/test_release_sign.py
     python3 tools/test_release_sign.py --help    this text
 
-No key is stored: both are made per run.
+No key is stored: all three are made per run.
 """
 import hashlib
 import os
@@ -76,46 +76,57 @@ def read(directory):
     return {str(path.relative_to(directory)): path.read_bytes() for path in sorted(directory.rglob("*.bin"))}
 
 
-def release_sign(artifacts, key):
-    environment = {name: value for name, value in os.environ.items() if name != plugc.SIGN_ENV}
-    if key:
-        environment[plugc.SIGN_ENV] = key.read_text()
+def release_sign(artifacts, key, dev=None):
+    environment = {name: value for name, value in os.environ.items() if name not in (plugc.SIGN_ENV, "PANEL_OTA_DEV_KEY")}
+    environment |= {name: pem.read_text() for name, pem in ((plugc.SIGN_ENV, key), ("PANEL_OTA_DEV_KEY", dev)) if pem}
     done = subprocess.run([sys.executable, str(TOOL), str(artifacts)], capture_output=True, text=True, env=environment)
     return done.returncode, done.stdout + done.stderr
 
 
+def channel_checks(channel, after, release, dev, scratch):
+    """The dev channel's copies: `channel` as built, `after` the tree once signed."""
+    copies = [name for name in channel if name != "panel-esp32s3/panel-esp32s3-dev.bin"]
+    for name in copies:
+        yield f"{name} verifies with the dev key alone", verifies(after[name], dev, scratch) and not verifies(after[name], release, scratch)
+    yield "the merged dev image holds the dev-signed app", \
+        after["panel-esp32s3/panel-esp32s3-dev.bin"] == merged(after["panel-esp32s3/panel-ota-esp32s3-dev.bin"])
+
+
 def checks(scratch):
-    release, dev = new_key(scratch, "release"), new_key(scratch, "dev")
+    release, dev, build = (new_key(scratch, name) for name in ("release", "dev", "build"))
     release_public, dev_public = public_der(release), public_der(dev)
-    panel = signed(app(ESP32S3, release_public), dev, scratch)
-    twin = signed(app(ESP32S3, release_public), dev, scratch)
-    loader = signed(app(ESP32C3, label=b"loader"), dev, scratch)
-    small = signed(app(ESP32C3, release_public, b"small"), dev, scratch)
+    panel = signed(app(ESP32S3, release_public), build, scratch)
+    twin = signed(app(ESP32S3, release_public), build, scratch)
+    reused = signed(app(ESP32S3, release_public, b"reused"), dev, scratch)
+    loader = signed(app(ESP32C3, label=b"loader"), build, scratch)
+    small = signed(app(ESP32C3, release_public, b"small"), build, scratch)
     shipped, small_class = "panel-esp32s3", "panel-esp32c3-4mb/flash-parts/panel-esp32c3-4mb"
     published = {f"{shipped}/panel-ota-esp32s3.bin": panel, f"{shipped}/panel-esp32s3.bin": merged(panel),
                  f"{shipped}/flash-parts/panel-esp32s3/panel.bin": panel, f"{small_class}/panel.bin": small, f"{small_class}/chainload.bin": loader}
-    untouched = {f"{shipped}/panel-ota-esp32s3-dev.bin": twin, f"{shipped}/panel-esp32s3-dev.bin": merged(twin),
-                 f"{shipped}/flash-parts/panel-esp32s3-dev/panel.bin": twin,
+    channel = {f"{shipped}/panel-ota-esp32s3-dev.bin": twin, f"{shipped}/panel-esp32s3-dev.bin": merged(twin),
+               f"{shipped}/flash-parts/panel-esp32s3-dev/panel.bin": twin}
+    untouched = {"panel-esp32s3-exp/panel-ota-esp32s3-exp-dev.bin": reused,
                  "panel-esp32p4/panel-ota-esp32p4.bin": app(ESP32P4), "probe-esp32s3/probe.bin": app(ESP32S3)}
-    artifacts = tree(scratch / "artifacts", {**published, **untouched})
-    status, output = release_sign(artifacts, release)
+    artifacts = tree(scratch / "artifacts", {**published, **channel, **untouched})
+    status, output = release_sign(artifacts, release, dev)
     after = read(artifacts)
     yield f"signing succeeds ({output.strip()[-300:]})", status == 0
     if status:
         return
     for name, blob in published.items():
         if name != f"{shipped}/panel-esp32s3.bin":   # the merged image, checked below
-            yield f"{name} verifies with the release key and no longer with the dev key", \
-                verifies(after[name], release, scratch) and not verifies(after[name], dev, scratch)
+            yield f"{name} verifies with the release key and no longer with the build's", \
+                verifies(after[name], release, scratch) and not verifies(after[name], build, scratch)
             yield f"{name} keeps every byte before its signature", after[name][:-SECTOR] == blob[:-SECTOR]
     yield "the merged image holds the release-signed app", after[f"{shipped}/panel-esp32s3.bin"] == merged(after[f"{shipped}/panel-ota-esp32s3.bin"])
-    yield "the dev files, the unsigned P4 image and the probe are left alone", all(after[name] == blob for name, blob in untouched.items())
+    yield from channel_checks(channel, after, release, dev, scratch)
+    yield "a dev file of an earlier publish, the unsigned P4 image and the probe are left alone", all(after[name] == blob for name, blob in untouched.items())
     reference = signed(published[f"{shipped}/panel-ota-esp32s3.bin"][:-SECTOR], release, scratch)[-SECTOR:]
     ours = after[f"{shipped}/panel-ota-esp32s3.bin"][-SECTOR:]
     # PSS salts each signature, so the signature (812..1196) and the block's CRC after it are the only bytes that may differ.
     yield "the signature block is espsecure's but for the salted signature and its CRC", \
         ours[:812] == reference[:812] and ours[1200:] == reference[1200:] and ours[812:1196] != reference[812:1196]
-    status, output = release_sign(artifacts, release)
+    status, output = release_sign(artifacts, release, dev)
     yield "a second run over a reused publish changes nothing", status == 0 and read(artifacts) == after
 
     unsigned = app(ESP32S3, release_public)
@@ -124,6 +135,7 @@ def checks(scratch):
         ("an unsigned esp32s3 image", {f"{shipped}/panel-ota-esp32s3.bin": unsigned}, release, "is not signed"),
         ("an app that embeds another key", {f"{shipped}/panel-ota-esp32s3.bin": signed(app(ESP32S3, dev_public), dev, scratch)},
          release, "ota_release.pub"),
+        ("a dev file signed by its build and no dev key", {f"{shipped}/panel-ota-esp32s3-dev.bin": twin}, release, "no dev key"),
         ("a merged image whose app has no copy of its own", {f"{shipped}/panel-esp32s3.bin": merged(panel)}, release, "another key"),
         ("one bad image beside a good one", {f"{shipped}/panel-ota-esp32s3.bin": panel, f"{small_class}/panel.bin": app(ESP32C3)}, release,
          "is not signed"),

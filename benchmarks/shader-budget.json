@@ -1,0 +1,103 @@
+{
+ "schema": 1,
+ "quantity": "object bytes of lumilang/engine/lumilang.c.obj, compiled for the chip with its image's flags: the code each kind's functions in lumilang_paint.inc and lumilang_paint_math.h hold wherever the compiler inlined them (DWARF line table), with their share of the section's literal pool, plus their tables; before linker relaxation, so an image's build and a LumiLang-objects build measure alike (tools/shader_census.py)",
+ "measured_at": "09a35ed9ec7cf678c47aac386498d741df52c355",
+ "measured_on": "2026-11-28",
+ "rules": "a soft limit, never a failure: a kind or the total over its budget warns in the panel and LumiLang-objects jobs and in the size report. A ramp shape or grain gets 2,048 B, a modifier or single pattern 512 B, a shared row main's level plus 10 %, rounded up; an exception starts at main's level. The total is main's level plus the inventory's headroom: plus 1,296 B on each esp32s3 image, plus 548 B on esp32c3-4mb; esp32p4 and esp32-4mb, which build the same kinds as the esp32s3, get main's level times the esp32s3-4mb ratio (21,472 / 20,176 B), rounded up; esp32p4-rev3, the same code built for rev 3 silicon (HW-208), takes esp32p4's. Radial and glow are standing exceptions at main's level, each with its reason. A function or file-scope table of the two paint files in no kind fails.",
+ "inlined_into": "pipeline",
+ "total": {"esp32s3": 21476, "esp32p4": 20466, "esp32p4-rev3": 20466, "esp32c3-4mb": 14822, "esp32s3-4mb": 21472, "esp32s3-4mb-quad": 21472, "esp32-4mb": 16628},
+ "kinds": {
+  "pipeline": {
+   "title": "Shared pipeline: frame, rows, corner-mask cover, blends, level table, pixel pack, dither, the esp32s3 vector rows, and code of other files inlined into a paint function",
+   "class": "shared",
+   "budget": {"esp32s3": 10167, "esp32p4": 9447, "esp32p4-rev3": 9447, "esp32c3-4mb": 7474, "esp32s3-4mb": 10161, "esp32s3-4mb-quad": 10161, "esp32-4mb": 7048},
+   "functions": ["paint_blend", "paint_blend_covered", "paint_blend_four", "paint_blend_placed", "paint_blend_plain", "paint_blend_row", "paint_blend_span", "paint_blend_swapped", "paint_blend_vector", "paint_color_of", "paint_cover_opacity", "paint_cover_run", "paint_covers", "paint_dear", "paint_draw", "paint_draw_in", "paint_fill_phases", "paint_frame_make", "paint_frame_open", "paint_frame_rows", "paint_level_make", "paint_level_table", "paint_mix_covered", "paint_mix_high", "paint_mix_low", "paint_mix_two", "paint_moving_row", "paint_pack", "paint_part_alone", "paint_part_next", "paint_part_target", "paint_phases", "paint_pixels", "paint_ramp_chunk", "paint_row", "paint_row_blended", "paint_row_clear_ends", "paint_row_cover", "paint_row_direct", "paint_row_inside", "paint_row_is_rounded", "paint_row_rounded", "paint_row_runs", "paint_row_thresholds", "paint_row_writes_whole", "paint_rows", "paint_rows_vector", "paint_scratch_close", "paint_scratch_open", "paint_scratch_rows", "paint_scratch_tables", "paint_trims", "paint_vector_row"]
+  },
+  "keys": {
+   "title": "Key reading: a document's gradient-* and fill-* keys into a recipe",
+   "class": "shared",
+   "budget": {"esp32s3": 1973, "esp32p4": 1833, "esp32p4-rev3": 1833, "esp32c3-4mb": 1560, "esp32s3-4mb": 1972, "esp32s3-4mb-quad": 1972, "esp32-4mb": 1654},
+   "functions": ["apply_fill_marks", "apply_fill_ramp", "apply_fill_stops", "apply_fill_to", "fill_key", "fill_left_out", "fill_number", "fill_ramp_shape", "paint_new", "paint_reset", "paint_settle_in", "ramp_drawn"]
+  },
+  "ramp_colour": {
+   "title": "Ramp colour: two or three stops (gradient-to, gradient-via, gradient-via-at), shared by every ramp shape",
+   "class": "shared",
+   "budget": {"esp32s3": 609, "esp32p4": 768, "esp32p4-rev3": 768, "esp32c3-4mb": 722, "esp32s3-4mb": 609, "esp32s3-4mb-quad": 609, "esp32-4mb": 616},
+   "functions": ["paint_ramp"]
+  },
+  "linear": {
+   "title": "Linear ramp across or down, bar and slider ramps included",
+   "class": "shape",
+   "budget": {"esp32s3": 2048, "esp32p4": 2048, "esp32p4-rev3": 2048, "esp32c3-4mb": 2048, "esp32s3-4mb": 2048, "esp32s3-4mb-quad": 2048, "esp32-4mb": 2048},
+   "functions": ["paint_blend_row_memo", "paint_carry", "paint_down_parameter", "paint_linear_row", "paint_linear_rows", "paint_linear_run", "paint_ramp_draw", "paint_ramp_make", "paint_ramp_strips", "paint_row_repeats", "paint_row_repeats_in"]
+  },
+  "radial": {
+   "title": "Radial ramp, its root table and its grain path",
+   "class": "shape",
+   "exception": "a standing exception at main's level: it holds the root table every radial row reads; the target is the 2,048 B of a ramp shape, by sharing that table",
+   "budget": {"esp32s3": 2994, "esp32p4": 2832, "esp32p4-rev3": 2832, "esp32c3-4mb": 2596, "esp32s3-4mb": 2990, "esp32s3-4mb-quad": 2990, "esp32-4mb": 2678},
+   "functions": ["paint_packed_entry", "paint_packed_fits", "paint_packed_table", "paint_packed_words", "paint_radial_axis", "paint_radial_bytes", "paint_radial_columns", "paint_radial_inside", "paint_radial_offsets", "paint_radial_open", "paint_radial_packed_open", "paint_radial_packed_pairs", "paint_radial_pairs", "paint_radial_phase", "paint_radial_pixel", "paint_radial_ramp", "paint_radial_roots", "paint_radial_row", "paint_radial_single", "paint_radial_span", "paint_radial_sweep", "paint_radial_tables", "paint_radial_tails", "paint_radial_walk", "paint_radius_run"]
+  },
+  "conic": {
+   "title": "Conic ramp: a turn around the centre",
+   "class": "shape",
+   "budget": {"esp32s3": 2048, "esp32p4": 2048, "esp32p4-rev3": 2048, "esp32c3-4mb": 2048, "esp32s3-4mb": 2048, "esp32s3-4mb-quad": 2048, "esp32-4mb": 2048},
+   "functions": ["paint_angle_run", "paint_turn"]
+  },
+  "grain": {
+   "title": "Grain: a hashed noise plane per seed (fill-grain, fill-seed)",
+   "class": "shape",
+   "budget": {"esp32s3": 2048, "esp32p4": 2048, "esp32p4-rev3": 2048, "esp32c3-4mb": 2048, "esp32s3-4mb": 2048, "esp32s3-4mb-quad": 2048, "esp32-4mb": 2048},
+   "functions": ["paint_copy_pixels", "paint_grain_bytes", "paint_grain_hash", "paint_grain_level", "paint_grain_levels", "paint_grain_open", "paint_grain_shift", "paint_grain_size", "paint_grain_slots", "paint_grain_wanted", "paint_hash", "paint_hash_end", "paint_hash_second", "paint_level_row", "paint_noise", "paint_tails_row"]
+  },
+  "glow": {
+   "title": "Glow: a soft ellipse of light (fill-glow, fill-glow-at)",
+   "class": "single",
+   "exception": "a standing exception at main's level: 524 to 562 B on each chip, 12 to 50 B over the 512 B of a modifier once its literal pool is counted",
+   "budget": {"esp32s3": 557, "esp32p4": 562, "esp32p4-rev3": 562, "esp32c3-4mb": 528, "esp32s3-4mb": 560, "esp32s3-4mb-quad": 560, "esp32-4mb": 524},
+   "functions": ["apply_fill_glow", "paint_glow_row"]
+  },
+  "two_ink": {
+   "title": "Two-ink: ramp and grain as thresholds on a mono e-paper panel",
+   "class": "single",
+   "budget": {"esp32s3": 512, "esp32p4": 512, "esp32p4-rev3": 512, "esp32c3-4mb": 512, "esp32s3-4mb": 512, "esp32s3-4mb-quad": 512, "esp32-4mb": 512},
+   "functions": ["paint_noise_byte", "paint_pixel_inks"]
+  },
+  "patterns_shared": {
+   "title": "Patterns, shared: track, line key and alpha, ink over, fill-blur",
+   "class": "shared",
+   "budget": {"esp32s3": 1161, "esp32p4": 1239, "esp32p4-rev3": 1239, "esp32c3-4mb": 14, "esp32s3-4mb": 1163, "esp32s3-4mb-quad": 1163, "esp32-4mb": 965},
+   "functions": ["fill_mark_named", "paint_frame_marks", "paint_ink_over", "paint_line_alpha", "paint_line_key", "paint_mark_chunk", "paint_mark_row", "paint_track_alpha", "paint_track_move", "paint_track_start"]
+  },
+  "lines": {
+   "title": "Lines, grid and streaks (fill-pattern)",
+   "class": "single",
+   "budget": {"esp32s3": 512, "esp32p4": 512, "esp32p4-rev3": 512, "esp32c3-4mb": 512, "esp32s3-4mb": 512, "esp32s3-4mb-quad": 512, "esp32-4mb": 512},
+   "functions": ["paint_family_run"]
+  },
+  "rings": {
+   "title": "Rings (fill-pattern: rings)",
+   "class": "single",
+   "budget": {"esp32s3": 512, "esp32p4": 512, "esp32p4-rev3": 512, "esp32c3-4mb": 512, "esp32s3-4mb": 512, "esp32s3-4mb-quad": 512, "esp32-4mb": 512},
+   "functions": ["paint_ring_mark", "paint_ring_run"]
+  },
+  "spokes": {
+   "title": "Spokes (fill-pattern: spokes)",
+   "class": "single",
+   "budget": {"esp32s3": 512, "esp32p4": 512, "esp32p4-rev3": 512, "esp32c3-4mb": 512, "esp32s3-4mb": 512, "esp32s3-4mb-quad": 512, "esp32-4mb": 512},
+   "functions": ["paint_spoke_mark", "paint_spoke_run"]
+  },
+  "dots": {
+   "title": "Dots (fill-pattern: dots)",
+   "class": "single",
+   "budget": {"esp32s3": 512, "esp32p4": 512, "esp32p4-rev3": 512, "esp32c3-4mb": 512, "esp32s3-4mb": 512, "esp32s3-4mb-quad": 512, "esp32-4mb": 512},
+   "functions": ["paint_dot_run"]
+  },
+  "dither": {
+   "title": "Dither pattern: the halftone mark (fill-pattern: dither)",
+   "class": "single",
+   "budget": {"esp32s3": 512, "esp32p4": 512, "esp32p4-rev3": 512, "esp32c3-4mb": 512, "esp32s3-4mb": 512, "esp32s3-4mb-quad": 512, "esp32-4mb": 512},
+   "functions": ["paint_halftone_run"]
+  }
+ }
+}

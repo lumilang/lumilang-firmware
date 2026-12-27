@@ -1,0 +1,26 @@
+{
+ "lumilang": 1,
+ "id": "t",
+ "root": {
+  "type": "box",
+  "width": "fill",
+  "height": "fill",
+  "children": [
+   {
+    "type": "box",
+    "id": "b",
+    "width": "{w}",
+    "height": "10mm"
+   },
+   {
+    "type": "arc",
+    "id": "a",
+    "value": {
+     "$": "v",
+     "min": 0,
+     "max": 100
+    }
+   }
+  ]
+ }
+}

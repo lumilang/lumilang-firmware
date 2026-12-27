@@ -1,0 +1,13 @@
+      # Everything from here to the build serves PLAB-3, which is where the
+      # numbers come from: 68 seconds with no compiler cache, 36 with a warm
+      # one, and 83 with a cache that is present and holds nothing for the
+      # objects being compiled. A cache that misses is the worst of the three,
+      # not the middle one, so the settings below exist to keep this job off
+      # that row and the statistics either side of the build are how anyone
+      # can tell whether they worked.
+      - name: Cache settings
+        timeout-minutes: 10
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        run: bash tools/ci_ccache_env.sh
+

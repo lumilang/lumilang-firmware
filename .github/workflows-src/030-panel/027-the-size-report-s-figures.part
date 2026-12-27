@@ -1,0 +1,23 @@
+      # @req CAP-9 - this leg's figures for the size report job (tools/sizefigures.py): every image it built, or the sets it skipped, or why a set
+      # has none. Its script names ci9-stop, so the CI-9 stop spares it and the report names the stop instead of an empty chip (CI-14).
+      - name: The size report's figures of this leg (CAP-9)
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sizes"
+          if [ "${{ steps.gate.outputs.run }}" = true ]; then
+            python3 tools/sizefigures.py selftest > /dev/null
+            python3 tools/sizefigures.py collect --built "$RUNNER_TEMP/built-images" --sets "$SETS" --stop "$RUNNER_TEMP/ci9-stop" --out "$RUNNER_TEMP/sizes/sizes-$PARK.json"
+          else
+            printf '{"schema": 1, "skipped": "%s"}\n' "$SETS" > "$RUNNER_TEMP/sizes/sizes-$PARK.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        with:
+          name: sizes-${{ matrix.park }}
+          path: ${{ runner.temp }}/sizes/
+          retention-days: 3   # a later head of the pull request that Layer B skips the panel on carries these (CAP-9)
+          overwrite: true
+          if-no-files-found: ignore

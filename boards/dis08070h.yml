@@ -1,0 +1,174 @@
+# @req HW-1
+#
+# ANSWER KEY: a board whose true map is known. Driven by the panel and offered by the page.
+#
+# `probe: answer_key` (boards/README.md, HW-40) means the ranker scores this board like any
+# other candidate (lumilang-tools#164, lumilang-tools#162) and a test run leaves it out with
+# `exclude`. A real owner's session still counts as its evidence; origin marks glass vs test.
+#
+# Brought back on 2026-10-08 on request: a WZ8048C070 V1.1 was
+# at hand (photo of the back, silkscreen cited below as [S]).
+#
+# Two facts below were established on hardware rather than traced, and they
+# are recorded here rather than promoted elsewhere, because a board file that
+# stays in the tree is a perfectly good place to keep them and inventing a
+# recorded run to hold them would be inventing a recorded run:
+#
+#   - 8 MB of octal PSRAM, read off the chip. The `psram_unverified: true`
+#     below predates that and is wrong; the probe now reports psram_kb and
+#     psram_mode and this board answers 8192 in oct mode.
+#   - the backlight is GPIO 2, active high, confirmed by driving it and
+#     watching the panel light. That one is not a trace, it is a measurement.
+#
+# Sources, each fact tagged with them (master at c9799db, 2026-10-06):
+#   [E] Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480: EAGLE schematics
+#       V1.0 (WZ8048C070-V1.0-20230321.sch), V2.0, V3.0; the V1.0 HMI-7.ino
+#       LovyanGFX config; readme.md section 3 and 7; PlatformIO70 board JSON
+#   [W] Elecrow wiki, "CrowPanel 7.0 ESP32 HMI" pin table
+#   [H] Elecrow's ESPHome/basic-hmi-70inch.yaml in [E]
+#   [S] the silkscreen on a tester's board, WZ8048C070 V1.1
+#   [M] measured on this board by the probe (see the header above)
+# Sunton's ESP32-8048S070C (boards/reference) is a look-alike, a cross-check
+# only: same data bus, de, vsync, hsync and backlight; PCLK 42 there, 0 here.
+#
+# V1.1 is not in Elecrow's repo (V1.0, V2.0, V3.0 are). Every V1.1 fact below
+# that the silkscreen does not show is read from V1.0/V2.0, which agree with
+# each other, and is marked unverified.
+
+id: dis08070h
+probe: answer_key
+sku: DIS08070H
+name: Elecrow CrowPanel 7.0" HMI (WZ8048C070)
+vendor: Elecrow
+board_marking: wz8048c070      # [S] "Wizee-ESP32 WZ8048C070"
+board_revision: V1.1           # [S]; not in [E], read as V1.0/V2.0 below
+diagonal_inch: 7.0
+diagonal_inch_source: declared
+schematic: https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480
+
+panel:
+  width: 800
+  height: 480
+  interface: rgb                 # driven by the S3's LCD peripheral; [S] a 40-pin FPC (J2)
+  controller: EK9716BD3+EK73002ACGB   # [W]; a pure RGB timing converter, sent nothing
+  type: TN
+  unverified: true               # [E] [W] [H] agree; not yet driven on glass by the panel
+  readback: false                # EK9716 is a pure RGB timing converter: no
+                                 # command bus, no registers, no RD line. An ID
+                                 # read is not "unavailable" here, it is
+                                 # meaningless - skip this board entirely.
+  # @req HW-11. A pixel is 7.8 % wider than tall (pxa 1078, HW-95); the
+  # diagonal is the product name's 7.0 in.
+  shape: rect
+  shape_source: declared
+  tech: tft
+  tech_source: declared
+  width_mm: 153.84
+  height_mm: 85.63
+  size_source: Elecrow 7.0 inch CrowPanel ESP32 HMI display product page (elecrow.com/esp32-display-7-inch-hmi-display-rgb-tft-lcd-touch-screen-support-lvgl.html), Specification, Active Area 153.84*85.63mm(W*H), read 2026-10-14
+  diagonal_mm: 177.8
+  pins:
+    pclk: 0                      # [E] [W] [H]; also the BOOT strap, never read at runtime
+    de: 41                       # [E] [W] [H]
+    vsync: 40
+    hsync: 39
+    backlight: 2                 # [E] [W] [M]
+    backlight_active: high       # [M]; [E] 100R into an MT9201 boost EN
+    # B0-B4, G0-G5, R0-R4 in esp_lcd's D0..D15 order: [E] HMI-7.ino and the V3.0
+    # LVGL example. [H] lists blue as 15,5,6,7,4 - bits 1 and 3 swapped against
+    # every other source, read as a typo there.
+    data: [15, 7, 6, 5, 4, 9, 46, 3, 8, 16, 1, 14, 21, 47, 48, 45]
+  timing:
+    pclk_hz: 15000000            # [E] every V1.0/V2.0 sketch, [H]; the V3.0 LVGL
+                                 # example alone says 24 MHz, not taken
+    hsync_front: 40              # [E]; [H] the same
+    hsync_pulse: 48
+    hsync_back: 40
+    vsync_front: 1
+    vsync_pulse: 31
+    vsync_back: 13
+    hsync_active_low: true       # [E] hsync_polarity 0
+    vsync_active_low: true       # [E] vsync_polarity 0
+    pclk_active_neg: true        # [E] pclk_active_neg 1
+    # @req HW-31. The 4848's guards (display-fleet#1843), recommended for this board when it came
+    # back: 15 MHz x 2 B is 30 MB/s of PSRAM fetch against the 4848's 25.
+    dma_restart_vsync: true      # setup rgbrst=1
+    bounce_lines: 4              # setup bb=4: 2 x 6.25 KB internal RAM
+
+touch:
+  controller: GT911              # [E] touch.h, schematic; [W]
+  addr: "0x5D"                   # [E]; the panel also tries 0x14
+  type: capacitive               # [S] a small FPC, P4, beside the panel's
+  bus: i2c
+  unverified: true
+  poll_only: true                # [E] sets INT and RST to -1 and polls
+  pins:
+    sda: 19                      # [E] [W]
+    scl: 20
+    int: 38                      # [E] V1.0/V2.0 net IO38_D, also the GPIO_D header ([S] "IO38");
+                                 # unverified on V1.1. Never driven: it latches the address
+    rst: none                    # [E] V1.0/V2.0: the panel's RESET follows chip EN; unverified on V1.1
+
+mcu:
+  chip: ESP32-S3                 # confirmed from ROM banner (ESP-ROM:esp32s3)
+  module: ESP32-S3-WROOM-1-N4R8  # [E] readme "Flash: 4MB, PSRAM: 8MB", PlatformIO70 JSON, [W]
+  flash_mb: 4                    # [E] [W]; the 4 MB esp32s3 class (plugin/targets.json esp32s3-4mb)
+  image_class: esp32s3-4mb
+  psram_mb: 8                    # [M]
+  psram_mode: oct                # [M]; [E] qio_opi, [H] octal
+  psram_unverified: false        # [M], see the header
+  unverified: false
+
+buses:
+  sd: {cs: 10, mosi: 11, sck: 12, miso: 13}   # [E] [W]
+  i2s: {sdata: 17, bclk: 42, lrclk: 18}       # [S] "IO17-I2S-SDIN IO42-I2S-BCLK IO18-I2S-LRCLK"; [E] NS4168
+  uart: {rx: 44, tx: 43}                      # [S] UART0 "IO44-RX0 IO43-TX0"; [W]
+  crowtail_d: 38                              # [S] GPIO_D "IO38" on both headers; the touch INT net
+
+audio:
+  amp: NS4168                    # [E]; [S] U11, and an "I2S-CTRL" pad with no GPIO named
+  connector: SPK                 # [S]
+
+revisions:
+  - id: v3
+    detect: "PCA9557 ACKs at I2C 0x18"      # cleanest revision discriminator
+    io_expander: {bus: touch, addr: "0x18", tp_reset: io0, tp_int: io1, lcd_reset: io2, lcd_power: io3}
+    note: >
+      Touch RST and INT hang off the expander, not the MCU. The panel needs the
+      IO0/IO1 reset sequence before lcd.begin(), and the backlight enabled last.
+      Not handled by the panel: a V3.0 board is out of this file's scope.
+  - id: v1v2
+    detect: "nothing ACKs at 0x18"
+    touch_int: 38                # GPIO38 is INT here, not RST as the vendor
+                                 # header's comment suggests - and INT is what
+                                 # latches the GT911 address at reset
+    note: >
+      V1.0 and V2.0 in [E]; a tester's V1.1 is read as this group. V2.0 added the
+      CH340C's auto-download (DTR/RTS), so a V1.x may need BOOT held by hand.
+
+lumilang_classes: [regular, wide, landscape]
+status: pins-from-schematic
+
+console:
+  primary: uart0                 # [E] CH340C (U6) on UART0; native USB is not on the connector
+
+# A tester flashes over the USB-C (CH340C, /dev/ttyUSB0). No agent has flashed this
+# board. If esptool cannot connect (V1.x has no auto-download): hold BOOT, tap
+# RESET, release BOOT. 4 MB = 0x400000.
+flashing:
+  backup:                        # the stock demo first: all 4 MB
+    - esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 read_flash 0 0x400000 dis08070h-stock.bin
+  install:                       # panel-esp32s3-4mb.bin is plugc's merged image of the 4 MB esp32s3 class; tools/boardnvs.py writes the pins at 0x9000
+    - esptool.py --chip esp32s3 --port /dev/ttyUSB0 erase_flash
+    - esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 panel-esp32s3-4mb.bin
+    - python3 tools/boardnvs.py dis08070h -o nvs.bin
+    - esptool.py --chip esp32s3 --port /dev/ttyUSB0 write_flash 0x9000 nvs.bin
+  restore:
+    - esptool.py --chip esp32s3 --port /dev/ttyUSB0 erase_flash
+    - esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 dis08070h-stock.bin
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.rotation: https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480/blob/c9799dba5a382b7f6b7fadcf754142dea595029b/example/V1.0_and_V2.0/Arduino/arduino_code/Arduino_7inch/V1.0_HMI-7/HMI-7.ino#L71
+  panel.timing: https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480/blob/c9799dba5a382b7f6b7fadcf754142dea595029b/example/V1.0_and_V2.0/Arduino/arduino_code/Arduino_7inch/V1.0_HMI-7/HMI-7.ino#L47
+  touch.controller: https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480/blob/c9799dba5a382b7f6b7fadcf754142dea595029b/example/V1.0_and_V2.0/Arduino/arduino_code/Arduino_7inch/V1.0_HMI-7/touch.h#L20
+  touch.flipped: https://github.com/Elecrow-RD/CrowPanel-7.0-HMI-ESP32-Display-800x480/blob/c9799dba5a382b7f6b7fadcf754142dea595029b/example/V1.0_and_V2.0/Arduino/arduino_code/Arduino_7inch/V1.0_HMI-7/touch.h#L26

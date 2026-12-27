@@ -1,0 +1,117 @@
+# @req HW-1
+# ANSWER KEY (boards/README.md, HW-40); a tester has a V1.0 [S]. Schematic-traced, nothing measured here.
+# Sources:
+#   [E] Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240 a64e25c: schematics V1.0-V2.1 (same pins), TFT_eSPI
+#       User_Setup.h, the A-2.4-TOUCH and LVGL_Arduino2.4 sketches, the MicroPython demo
+#   [W] the Elecrow wiki page for the CrowPanel 2.4 ESP32 HMI
+#   [S] the silkscreen on a tester's board, WZ2432R024 V1.0
+#   [Q] [E]'s Datasheet/QD241801_specification_v1.1.pdf, the 2.4" module; [E] does not say it is V1.0's glass
+# Sunton's ESP32-2432S024R (boards/reference), cross-check only: same display pins, XPT2046 cs 33 / irq 36.
+
+id: dis03024h
+probe: answer_key
+sku: DIS03024H
+name: Elecrow CrowPanel 2.4" HMI (WZ2432R024)
+vendor: Elecrow
+board_marking: wz2432r024      # [S] "Wizee-ESP32 WZ2432R024"
+board_revision: V1.0           # [S]
+diagonal_inch: 2.4
+diagonal_inch_source: declared
+schematic: https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240
+
+panel:
+  width: 240
+  height: 320
+  interface: spi
+  controller: ILI9341V          # [W]; [E] ILI9341_DRIVER
+  type: TN
+  unverified: true              # [E] [W] agree; not yet driven on glass by the panel
+  readback: false               # The panel FPC has an SDO pad and it is connected to
+                                # nothing: GPIO12 is the XPT2046's DOUT ([E] net
+                                # IO12_TFT_SDO/TP_OUT), so an ID read returns garbage.
+  # @req HW-11. [Q] [W]: active area 36.72 x 48.96 mm, 0.153 mm dots, 166 dpi. Stored as the 2.4 in
+  # diagonal (167 dpi): NVS keeps whole mm, and 37 x 49 mm would read 165.
+  shape: rect
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  diagonal_mm: 60.96
+  # [E] runs TFT_eSPI, whose ILI9341 rotation 0 sets MADCTL MX; the sketches use
+  # rotation 1 (landscape). Portrait with MX is read from that, unverified.
+  rotation:
+    mirror_x: true
+  rgb_order: bgr                # [E] leaves TFT_RGB_ORDER unset, and TFT_eSPI's ILI9341 default is BGR; unverified
+  pins:
+    sck: 14                     # [E] [W]; shared with the XPT2046
+    mosi: 13                    # [E] [W]; shared with the XPT2046
+    miso: none                  # see readback; the bus's MISO is touch.pins.miso
+    cs: 15                      # [E] [W]
+    dc: 2
+    rst: none                   # [E] J1.RESET follows chip EN through R5
+    backlight: 27               # [E] [W]
+    backlight_active: high      # [E] 2N7002 low-side, 10k pulldown; sketches drive it high
+  timing:
+    freq_write_hz: 40000000     # the panel's SPI clock; [E] TFT_eSPI writes at 16 MHz
+
+touch:
+  controller: XPT2046           # [S] U3 "XPT2046"; [E] [W]
+  type: resistive
+  bus: spi                      # shares SCK 14 / MOSI 13 with the panel, CS arbitrates
+  unverified: true
+  pins:
+    cs: 33                      # [E] [W]
+    irq: 36                     # [E]; input-only, unused: the panel polls
+    miso: 12                    # [E] the XPT2046's DOUT
+    sda: none                   # not an I2C part, so the probe's I2C scan never finds it
+    scl: none
+  timing:
+    freq_hz: 600000             # [E] SPI_TOUCH_FREQUENCY
+  # Resistive: raw ADC counts, no coordinates. The panel asks for three taps on
+  # first boot and keeps the fit in NVS (prefs tcx0..tcsw); [E]'s own TFT_eSPI set,
+  # {557, 3263, 369, 3493, 3} in rotation 1, is per unit and not used.
+
+mcu:
+  chip: ESP32                   # classic ESP32, NOT an S3
+  module: ESP32-WROOM-32-N4     # [E] schematic part; [S] ESP32-WROOM-32
+  flash_mb: 4                   # [E] [W]; the 4 MB esp32 class (plugin/targets.json esp32-4mb)
+  image_class: esp32-4mb
+  psram_mb: none                # N4 has none; HW-32's exception, as the round C3
+  unverified: true
+
+buses:
+  sd: {sck: 18, miso: 19, mosi: 23, cs: 5}   # [E] [W]; separate VSPI - no contention
+  i2c_crowtail: {sda: 22, scl: 21, plugins: true}   # HW-58: plugin I2C bus 0; [S] "IO21_SCL IO22_SDA"; [E] [W]; swapped vs ESP32 defaults
+  uart: {rx: 16, tx: 17, plugins: true}             # HW-58: plugin UART 0; [S] UART1 "IO16-RXD IO17-TXD"; [E] UART2 in the code
+  gpio_d: [25, 32]                           # [S] GPIO_D "IO25 IO32"
+  speaker: 26                                # [S] J8 "IO26-SPK"; [E] DAC2 into an SC8002B
+
+battery:
+  connector: J5                 # [S] "BAT"
+  adc: none                     # [E] no sense divider
+
+# 240x320 portrait lands in compact+portrait.
+lumilang_classes: [compact, portrait]
+status: pins-from-schematic
+
+console:
+  primary: uart0                # [E] CH340C (U6, [S]) with auto-download; app + ROM share it
+
+# A tester flashes over the USB-C (CH340C, /dev/ttyUSB0). No agent has flashed this
+# board. If esptool cannot connect: hold BOOT, tap RESET, release BOOT. 4 MB = 0x400000.
+flashing:
+  backup:                       # the stock demo first: all 4 MB
+    - esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 read_flash 0 0x400000 dis03024h-stock.bin
+  install:                      # panel-esp32-4mb.bin is plugc's merged image of the 4 MB esp32 class; tools/boardnvs.py writes the pins at 0x9000
+    - esptool.py --chip esp32 --port /dev/ttyUSB0 erase_flash
+    - esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 panel-esp32-4mb.bin
+    - python3 tools/boardnvs.py dis03024h -o nvs.bin
+    - esptool.py --chip esp32 --port /dev/ttyUSB0 write_flash 0x9000 nvs.bin
+  restore:
+    - esptool.py --chip esp32 --port /dev/ttyUSB0 erase_flash
+    - esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 dis03024h-stock.bin
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240/blob/a64e25c39accb7a38ea6d21d2ada228c18b36757/example/V1.0_and_V2.0/Arduino/libraries/Libraries/TFT_eSPI/User_Setup.h#L110
+  panel.rgb_order: https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240/blob/a64e25c39accb7a38ea6d21d2ada228c18b36757/example/V1.0_and_V2.0/Arduino/libraries/Libraries/TFT_eSPI/TFT_Drivers/ILI9341_Defines.h#L66
+  panel.rotation: https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240/blob/a64e25c39accb7a38ea6d21d2ada228c18b36757/example/V1.0_and_V2.0/Arduino/libraries/Libraries/TFT_eSPI/TFT_Drivers/ILI9341_Rotation.h#L12
+  panel.pins.backlight: https://github.com/Elecrow-RD/CrowPanel-2.4-ESP32-HMI-320x240/blob/a64e25c39accb7a38ea6d21d2ada228c18b36757/example/V1.0_and_V2.0/Arduino/libraries/Libraries/TFT_eSPI/User_Setup.h#L215

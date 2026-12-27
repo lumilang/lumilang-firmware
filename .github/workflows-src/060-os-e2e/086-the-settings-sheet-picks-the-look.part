@@ -1,0 +1,9 @@
+          # @req UI-194 - a pick on the settings sheet recolours the glass at once, on a 320x240 panel.
+          - name: The settings sheet picks the look and light or dark
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/The settings sheet picks the look and light or dark' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The settings sheet picks the look and light or dark' panel/main lumilang/engine plugin/host plugin/host/scenarios/settings-theme.yml -- \
+                python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-theme.yml --out artifacts/os-settings-theme
+

@@ -1,0 +1,9 @@
+          # AUD-1, AUD-3: the audio layer over esp_codec_dev's codec drivers on a recorded bus, the golden register trace, the Tab5 row against its board file. AUD-2: the wake word listener over fakes.
+          - name: Audio layer on fakes
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Audio layer on fakes' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Audio layer on fakes' --traced --check || exit 0
+              python3 components/board_audio/test/test_board_audio.py
+              python3 components/board_wakeword/test/test_board_wakeword.py

@@ -1,0 +1,42 @@
+{"_expect": "violations", "_codes": ["backlight-candidates-missed-map-pin", "flash-not-rescued", "white-not-circled-back", "carried-a-failed-backlight-to-the-end", "drove-a-pin-before-asking-what-the-panel-is"], "_note": "2.4in classic ESP32. Backlight candidates were restricted to pins measuring free - the inventory found 15 loaded and 5 free, and the list was exactly those 5. GPIO4, the backlight, reads held_low through a MOSFET gate pull-down and was never offered. Rank 4 then flashed, naming backlight 4 in its own map, and the run went on to test colour, geometry and orientation against a dark screen. The colour stage then reported white - an unwritten panel with its lamp on - and carried forward instead of going back to the maps. And it never went back: the search gave up, the colour stage then reported white on a panel nothing was lighting, and the run finished on answers taken in the dark. That last part is what carried-a-failed-backlight-to-the-end names. Recorded before board.panel_class existed, so this run drove pins without anybody having been asked what the panel was. That is what the drove-a-pin-before-asking-what-the-panel-is code records here, and like every other code in this list it is permanent in this transcript - a fix changes what a NEW run does."}
+{"t":"stage","n":1,"of":7,"name":"silicon","doing":"what the chip says about itself","stack_free":9944}
+{"t":"board","chip":"ESP32","rev":101,"cores":2,"flash_mb":4.0,"psram_kb":null,"psram_mode":"disabled","flash_src":"physical","free_heap_kb":280}
+{"t":"stage","n":2,"of":7,"name":"wiring","doing":"which pins are already spoken for","stack_free":7464}
+{"t":"note","msg":"no I2C answered. A resistive panel on SPI looks exactly like this, so it is not evidence of nothing being there."}
+{"t":"stage","n":3,"of":7,"name":"identity","doing":"narrowing against every board on file","stack_free":7464}
+{"t":"note","msg":"nothing to match on yet - identity will come from the panel instead"}
+{"t":"stage","n":4,"of":7,"name":"panel","doing":"working out which map fits","stack_free":7464}
+{"t":"answer","id":"board.marks","value":"tf"}
+{"t":"answer","id":"board.marks","value":"done"}
+{"t":"answer","id":"board.headers","value":""}
+{"t":"answer","id":"board.touch","value":"yes"}
+{"t":"answer","id":"touch.hold","value":"ready"}
+{"t":"inventory","loaded":15,"free":5,"note":"loaded means something is holding or damping the pin"}
+{"t":"note","msg":"backlight candidates, most likely first: 16,18,15,17,33. These are the only pins about to be driven."}
+{"t":"stage","name":"backlight","doing":"finding the backlight among 5 candidate pins by halving"}
+{"t":"answer","id":"bl.baseline","value":"dark"}
+{"t":"driving","pins":[16,18,15,17,33],"level":1,"why":"backlight test"}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"driving","pins":[16,18,15,17,33],"level":0,"why":"backlight test"}
+{"t":"answer","id":"bl.polarity","value":"none"}
+{"t":"released"}
+{"t":"note","msg":"neither polarity changed anything on any candidate pin"}
+{"t":"note","msg":"no candidate pin lit the panel - carrying on without this filter"}
+{"t":"stage","name":"shortlist","doing":"ranking 154 candidate pin maps"}
+{"t":"candidate","rank":1,"id":"esp32_lcdkit_spi","controller":"ILI9341","bus":"spi","score":12}
+{"t":"candidate","rank":4,"id":"tft_espi_setup22_ttgo_t4_v1_3","controller":"ILI9341","bus":"spi","score":12}
+{"t":"answer","id":"discover.go","value":"go"}
+{"t":"trying","rank":4,"of":6,"id":"tft_espi_setup22_ttgo_t4_v1_3","controller":"ILI9341"}
+{"t":"roles","bus":"spi","sck":18,"mosi":23,"miso":12,"cs":27,"dc":32,"rst":5,"backlight":4}
+{"t":"panel","board":"tft_espi_setup22_ttgo_t4_v1_3","controller":"ILI9341","bus":"spi","size":"240x240","up":true}
+{"t":"answer","id":"discover.saw","value":"flash"}
+{"t":"verdict","found":"tft_espi_setup22_ttgo_t4_v1_3","controller":"ILI9341","exact":false,"note":"a flash means this map drew successfully - the panel going dark afterwards is a backlight problem, not a bus one"}
+{"t":"stage","n":5,"of":7,"name":"colour","doing":"testing the short list of remaining faults","stack_free":6840}
+{"t":"answer","id":"refine.red","value":"white"}
+{"t":"note","msg":"white is not a colour fault - it is the data bus or the backlight, which is a question for the stage before this one"}
+{"t":"stage","n":6,"of":7,"name":"orientation","doing":"which way up","stack_free":6840}
+{"t":"answer","id":"panel.corner","value":"none"}
+{"t":"stage","n":7,"of":7,"name":"touch","doing":"deriving the tap transform","stack_free":6840}
+{"t":"done","note":"bring-up complete."}
+{"t":"boardfile","id":"tft_espi_setup22_ttgo_t4_v1_3","rotation":{"swap_xy":false,"mirror_x":false,"mirror_y":false}}

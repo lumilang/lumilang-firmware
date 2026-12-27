@@ -1,0 +1,10 @@
+          # @req UI-5 - a scroll step moves the placed boxes by the offset's change and leaves each where a layout puts it (#4438):
+          # by hand, by the animation timer, by a finger's lift, across a patch and a size-class change.
+          - name: A scroll step leaves every box where a full layout puts it
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A scroll step leaves every box where a full layout puts it' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A scroll step leaves every box where a full layout puts it' --traced --check || exit 0
+              python3 plugin/host/render/test_scroll_carry.py
+

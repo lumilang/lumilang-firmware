@@ -1,0 +1,53 @@
+{"_expect": "violations", "_codes": ["named-a-board-file-at-stage-3-and-never-tried-it"], "_recorded": "2026-09-19, NM-EPD-420, build e409059", "_constructed": "partial - see _note", "_note": "A REAL SESSION, PARTIALLY TRANSCRIBED, and the distinction is stated rather than glossed because every other fixture here is one or the other. The raw console log of this run was not captured: the project's private board logs hold the 2026-09-19 analysis (session 2026-09-19-020000000002) and the two 2026-09-18 logs, not this one. VERBATIM from that analysis: the nm-epd-420 match line, the 'closely enough to be tried first' note, the six board ids stage 4 drove and their order, the 155/156/1 counts, and the MAC. STATED THERE BUT NOT QUOTED, so reconstructed into the lines this build emits at the point it emits them: the silicon/board header, the second stage-3 match (dlc35010r, i80 - named, then cut by the declared class), the panel_class question and its epaper answer, the backlight-skip note, the settling lines the analysis records on every glass question, and the six discover.saw answers. Controllers on the trial lines are read out of probe/main/board_profiles.h, not invented. NOT reconstructed at all, because the analysis summarises them without quoting a line: the eleven-step rescue ladder that followed these six trials (ST7789, ILI9341, ILI9488 and ILI9488-IPS init tables against an SSD1683 e-paper controller), and the closing advice about 'a uniform white screen with the backlight on' - a backlight this same run had already established does not exist. Inventing firmware strings to fill those in is the error /code-review caught in an earlier draft of the sister fixture, so they are named here instead. This fixture therefore understates the run's cost: seventeen operator questions, of which eleven are absent. Sister fixtures: nm-epd-420-epaper-skips-backlight.jsonl is the constructed picture of the fixed behaviour (nm-epd-420 tried at rank 1, clean) and nm-epd-420-epaper-searched-anyway.jsonl is the constructed regression of #678. This one is the defect as it actually happened, and it stays red."}
+{"t":"stage","n":1,"of":7,"name":"silicon","doing":"what the chip says about itself"}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":16.0,"psram_kb":8192,"psram_mode":"oct","flash_src":"physical","free_heap_kb":340}
+{"t":"stage","n":3,"of":7,"name":"identity","doing":"what the board files and the touch bus say"}
+{"t":"match","source":"pin inventory","id":"nm-epd-420","panel":"400x300","controller":"SSD1683","bus":"spi","pins_known":true,"loaded":2,"of":6}
+{"t":"match","source":"pin inventory","id":"dlc35010r","panel":"320x480","controller":"ST7796","bus":"i80","pins_known":true}
+{"t":"note","msg":"2 board file(s) are possible on this chip and none of them agrees with the measured pins closely enough to be tried first. The corpus ranking decides the order.","possible":2}
+{"t":"stage","n":4,"of":7,"name":"discover","doing":"eliminate, then rank, then let the panel judge"}
+{"t":"ask","id":"board.panel_class","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"ask","id":"board.panel_class","q":"What kind of display is attached? Nothing here can measure this, and it decides whether there is a backlight to look for at all","ui":"buttons","opts":[{"v":"lcd","l":"Backlit LCD - there is a lamp behind the glass"},{"v":"epaper","l":"E-paper / e-ink - no lamp, the image stays without power"},{"v":"unsure","l":"Not sure"}],"timeout_ms":60000}
+{"t":"answer","id":"board.panel_class","value":"epaper"}
+{"t":"panel_class","declared":"epaper","source":"operator","asked":"board.panel_class"}
+{"t":"note","msg":"1 candidate(s) are on a parallel bus no e-paper panel uses, so they cannot be what you described and are not worth an operator's time. Only that positive fact excludes here - every spi map is kept, including the ones that never recorded whether they have a BUSY line","class":"epaper"}
+{"t":"note","msg":"you said this is an e-paper panel, so there is no backlight to find and the search is skipped - no pin is driven looking for a lamp this glass does not have, and nothing below asks whether the screen is glowing"}
+{"t":"stage","name":"shortlist","doing":"ranking 155 candidate pin maps by how well each agrees with the measurements"}
+{"t":"candidate","rank":1,"id":"esp32_s2_kaluga_1","controller":"ST7789","bus":"spi","score":6}
+{"t":"candidate","rank":2,"id":"ibubly","controller":"ST7789","bus":"spi","score":6}
+{"t":"candidate","rank":3,"id":"lilygo_t_display_s3_pro","controller":"ST7796","bus":"spi","score":5}
+{"t":"candidate","rank":4,"id":"tft_espi_setup210_lilygo_t_embed_s3","controller":"ST7789","bus":"spi","score":5}
+{"t":"candidate","rank":5,"id":"tft_espi_setup302_waveshare_esp32s3_gc9a01","controller":"GC9A01","bus":"spi","score":4}
+{"t":"candidate","rank":6,"id":"tft_espi_setup70_esp32_s2_ili9341","controller":"ILI9341","bus":"spi","score":4}
+{"t":"ask","id":"discover.go","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.go","value":"go"}
+{"t":"trying","rank":1,"of":6,"id":"esp32_s2_kaluga_1","controller":"ST7789","bus":"spi"}
+{"t":"panel","board":"esp32_s2_kaluga_1","up":true}
+{"t":"settling","id":"discover.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":2,"of":6,"id":"ibubly","controller":"ST7789","bus":"spi"}
+{"t":"panel","board":"ibubly","up":true}
+{"t":"settling","id":"discover.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":3,"of":6,"id":"lilygo_t_display_s3_pro","controller":"ST7796","bus":"spi"}
+{"t":"panel","board":"lilygo_t_display_s3_pro","up":true}
+{"t":"settling","id":"discover.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":4,"of":6,"id":"tft_espi_setup210_lilygo_t_embed_s3","controller":"ST7789","bus":"spi"}
+{"t":"panel","board":"tft_espi_setup210_lilygo_t_embed_s3","up":true}
+{"t":"settling","id":"discover.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":5,"of":6,"id":"tft_espi_setup302_waveshare_esp32s3_gc9a01","controller":"GC9A01","bus":"spi"}
+{"t":"panel","board":"tft_espi_setup302_waveshare_esp32s3_gc9a01","up":true}
+{"t":"settling","id":"discover.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}
+{"t":"trying","rank":6,"of":6,"id":"tft_espi_setup70_esp32_s2_ili9341","controller":"ILI9341","bus":"spi"}
+{"t":"panel","board":"tft_espi_setup70_esp32_s2_ili9341","up":true}
+{"t":"settling","id":"discover.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"discover.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"discover.saw","value":"nothing"}

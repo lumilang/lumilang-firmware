@@ -1,0 +1,9 @@
+      # A build and boots of its own, past a pull request's time budget, so the scheduled run holds it. @req PLG-136
+      - name: A failed MicroPython check stops its script on QEMU (the scheduled run)
+        timeout-minutes: 30
+        if: steps.gate.outputs.ship == 'true' && github.event_name == 'schedule' && !cancelled()
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          trap 'rm -rf panel/sets/esp32s3/pysim' EXIT
+          python3 panel/test/qemu_python.py --faults

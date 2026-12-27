@@ -1,0 +1,530 @@
+{
+ "quick": {
+  "documents": [
+   "EMPTY",
+   "lumilang/home.lumi.json",
+   "panel/main/screens/confirm.lumi.json",
+   "panel/main/screens/sys_console.lumi.json",
+   "panel/main/screens/sys_fps.lumi.json",
+   "panel/main/screens/sys_gesture.lumi.json",
+   "panel/main/screens/sys_nav.lumi.json",
+   "panel/main/screens/sys_settings.lumi.json",
+   "panel/main/screens/picker.lumi.json",
+   "panel/main/screens/wifi_password.lumi.json",
+   "lumilang/examples/torture_home_full/torture_home_full.lumi.json",
+   "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+   "lumilang/examples/voxel_house/voxel_house.lumi.json",
+   "lumilang/examples/stargazer/stargazer.lumi.json",
+   "lumilang/fixtures/line_binding_tick.lumi.json",
+   "lumilang/examples/scene3d_text/scene3d_text.lumi.json",
+   "lumilang/examples/ha_concepts/ha_concepts-glass-home-480.lumi.json",
+   "lumilang/examples/ha_widgets/ha_widgets.lumi.json",
+   "lumilang/examples/vector-path/vector-path.lumi.json",
+   "lumilang/fixtures/occlusion/occlusion_opaque.lumi.json",
+   "lumilang/examples/slanted_chart/slanted_chart.lumi.json"
+  ],
+  "reasons": {
+   "EMPTY": "always in: the empty document",
+   "lumilang/home.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/confirm.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_console.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_fps.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_gesture.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_nav.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_settings.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/picker.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/wifi_password.lumi.json": "always in: the panel's own screen",
+   "lumilang/examples/torture_home_full/torture_home_full.lumi.json": "always in: among the 1 heaviest in build",
+   "lumilang/examples/parking_gauge/parking_gauge.lumi.json": "always in: among the 1 heaviest in draw",
+   "lumilang/examples/voxel_house/voxel_house.lumi.json": "always in: among the 1 heaviest in intro",
+   "lumilang/examples/stargazer/stargazer.lumi.json": "always in: among the 1 heaviest in patch",
+   "lumilang/fixtures/line_binding_tick.lumi.json": "covers lv_draw_sw_blend_color_to_rgb565, rast_rows, rast_span_565",
+   "lumilang/examples/scene3d_text/scene3d_text.lumi.json": "covers camera, clip-mask, on-face",
+   "lumilang/examples/ha_concepts/ha_concepts-glass-home-480.lumi.json": "covers glow-node, lv_draw_sw_transform, paint_blend",
+   "lumilang/examples/ha_widgets/ha_widgets.lumi.json": "covers lv_draw_sw_transform",
+   "lumilang/examples/vector-path/vector-path.lumi.json": "covers path",
+   "lumilang/fixtures/occlusion/occlusion_opaque.lumi.json": "covers paint_pixels",
+   "lumilang/examples/slanted_chart/slanted_chart.lumi.json": "covers polyline"
+  },
+  "rule": {
+   "share": 0.02,
+   "copies": 2,
+   "heaviest": 1,
+   "features": 1,
+   "dominant": 0.0
+  },
+  "features": {
+   "gradient-linear": {
+    "corpus": 118,
+    "tier": 6
+   },
+   "gradient-radial": {
+    "corpus": 47,
+    "tier": 2
+   },
+   "gradient-conic": {
+    "corpus": 10,
+    "tier": 1
+   },
+   "fill-pattern": {
+    "corpus": 27,
+    "tier": 1
+   },
+   "fill-grain-dither": {
+    "corpus": 63,
+    "tier": 3
+   },
+   "fill-glow-blur": {
+    "corpus": 18,
+    "tier": 1
+   },
+   "shadow": {
+    "corpus": 20,
+    "tier": 3
+   },
+   "arc": {
+    "corpus": 52,
+    "tier": 2
+   },
+   "bar": {
+    "corpus": 37,
+    "tier": 1
+   },
+   "slider": {
+    "corpus": 8,
+    "tier": 2
+   },
+   "toggle": {
+    "corpus": 5,
+    "tier": 1
+   },
+   "input": {
+    "corpus": 5,
+    "tier": 2
+   },
+   "glow-node": {
+    "corpus": 12,
+    "tier": 1
+   },
+   "camera": {
+    "corpus": 4,
+    "tier": 2
+   },
+   "on-face": {
+    "corpus": 3,
+    "tier": 1
+   },
+   "tint": {
+    "corpus": 71,
+    "tier": 4
+   },
+   "image": {
+    "corpus": 101,
+    "tier": 5
+   },
+   "text": {
+    "corpus": 454,
+    "tier": 19
+   },
+   "font-numeral-display": {
+    "corpus": 157,
+    "tier": 6
+   },
+   "font-title-body": {
+    "corpus": 389,
+    "tier": 14
+   },
+   "scene-3d": {
+    "corpus": 9,
+    "tier": 3
+   },
+   "shapes-group": {
+    "corpus": 219,
+    "tier": 7
+   },
+   "polygon": {
+    "corpus": 140,
+    "tier": 5
+   },
+   "line": {
+    "corpus": 160,
+    "tier": 5
+   },
+   "polyline": {
+    "corpus": 3,
+    "tier": 1
+   },
+   "path": {
+    "corpus": 3,
+    "tier": 1
+   },
+   "repeat-each": {
+    "corpus": 220,
+    "tier": 8
+   },
+   "components": {
+    "corpus": 105,
+    "tier": 3
+   },
+   "scale-ticks": {
+    "corpus": 21,
+    "tier": 1
+   },
+   "clip-mask": {
+    "corpus": 25,
+    "tier": 3
+   },
+   "see-through": {
+    "corpus": 194,
+    "tier": 9
+   },
+   "rotate": {
+    "corpus": 99,
+    "tier": 5
+   },
+   "scroll": {
+    "corpus": 73,
+    "tier": 5
+   },
+   "drag": {
+    "corpus": 117,
+    "tier": 2
+   },
+   "transition-ease": {
+    "corpus": 127,
+    "tier": 5
+   },
+   "state-looks": {
+    "corpus": 234,
+    "tier": 12
+   },
+   "cache": {
+    "corpus": 71,
+    "tier": 2
+   },
+   "border-radius": {
+    "corpus": 403,
+    "tier": 16
+   },
+   "layout-grid-grow": {
+    "corpus": 387,
+    "tier": 15
+   },
+   "bind-expr": {
+    "corpus": 300,
+    "tier": 10
+   },
+   "flow-route": {
+    "corpus": 17,
+    "tier": 1
+   },
+   "motion-drag": {
+    "corpus": 112,
+    "tier": 2
+   },
+   "motion-scroll": {
+    "corpus": 25,
+    "tier": 2
+   },
+   "motion-ease": {
+    "corpus": 75,
+    "tier": 6
+   },
+   "motion-anim": {
+    "corpus": 33,
+    "tier": 4
+   }
+  },
+  "uncovered": [],
+  "coverage": {
+   "build": 0.7985,
+   "draw": 0.909,
+   "intro": 0.7673,
+   "patch": 0.7242,
+   "settle": 0.8483
+  }
+ },
+ "benchmark": {
+  "documents": [
+   "EMPTY",
+   "lumilang/home.lumi.json",
+   "panel/main/screens/confirm.lumi.json",
+   "panel/main/screens/sys_console.lumi.json",
+   "panel/main/screens/sys_fps.lumi.json",
+   "panel/main/screens/sys_gesture.lumi.json",
+   "panel/main/screens/sys_nav.lumi.json",
+   "panel/main/screens/sys_settings.lumi.json",
+   "panel/main/screens/picker.lumi.json",
+   "panel/main/screens/wifi_password.lumi.json",
+   "lumilang/examples/torture_home_full/torture_home_full.lumi.json",
+   "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
+   "lumilang/examples/voxel_house/voxel_house.lumi.json",
+   "lumilang/examples/stargazer/stargazer.lumi.json",
+   "lumilang/fixtures/line_binding_tick.lumi.json",
+   "lumilang/examples/scene3d_text/scene3d_text.lumi.json",
+   "lumilang/examples/ha_concepts/ha_concepts-glass-home-480.lumi.json",
+   "lumilang/examples/ha_widgets/ha_widgets.lumi.json",
+   "lumilang/examples/vector-path/vector-path.lumi.json",
+   "lumilang/fixtures/occlusion/occlusion_opaque.lumi.json",
+   "lumilang/examples/slanted_chart/slanted_chart.lumi.json",
+   "lumilang/examples/toggle-settings/toggle-settings.lumi.json",
+   "lumilang/examples/button-compare/button-compare.lumi.json",
+   "lumilang/examples/aurora/aurora.lumi.json",
+   "lumilang/examples/perspective_house/perspective_house.lumi.json",
+   "lumilang/examples/metal/metal.lumi.json",
+   "benchmarks/oneshot/known-bad/fan-alarm.always-on.lumi.json",
+   "lumilang/examples/rain/rain.lumi.json",
+   "lumilang/fixtures/expr_pool_dedup_partial.lumi.json",
+   "lumilang/fixtures/expr_pool_nodedup.lumi.json",
+   "lumilang/examples/animations/animations.lumi.json",
+   "lumilang/examples/parking_hud/parking_hud.lumi.json",
+   "lumilang/examples/composites/composites-power-c3.lumi.json",
+   "lumilang/examples/parking_chart/parking_chart.lumi.json",
+   "lumilang/examples/turntable_house_3d/turntable_house_3d.lumi.json",
+   "lumilang/examples/ha_widgets_nowplaying/ha_widgets_nowplaying.lumi.json",
+   "lumilang/examples/ha_widgets_readings/ha_widgets_readings.lumi.json",
+   "lumilang/examples/composites/composites-washer-c3.lumi.json",
+   "lumilang/examples/stone/stone.lumi.json",
+   "lumilang/examples/backdrops/backdrops-ambient_sweep.lumi.json"
+  ],
+  "reasons": {
+   "EMPTY": "always in: the empty document",
+   "lumilang/home.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/confirm.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_console.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_fps.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_gesture.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_nav.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/sys_settings.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/picker.lumi.json": "always in: the panel's own screen",
+   "panel/main/screens/wifi_password.lumi.json": "always in: the panel's own screen",
+   "lumilang/examples/torture_home_full/torture_home_full.lumi.json": "always in: among the 1 heaviest in build",
+   "lumilang/examples/parking_gauge/parking_gauge.lumi.json": "always in: among the 1 heaviest in draw",
+   "lumilang/examples/voxel_house/voxel_house.lumi.json": "always in: among the 1 heaviest in intro",
+   "lumilang/examples/stargazer/stargazer.lumi.json": "always in: among the 1 heaviest in patch",
+   "lumilang/fixtures/line_binding_tick.lumi.json": "covers lv_draw_sw_blend_color_to_rgb565, rast_rows, rast_span_565",
+   "lumilang/examples/scene3d_text/scene3d_text.lumi.json": "covers camera, clip-mask, on-face",
+   "lumilang/examples/ha_concepts/ha_concepts-glass-home-480.lumi.json": "covers glow-node, lv_draw_sw_transform, paint_blend",
+   "lumilang/examples/ha_widgets/ha_widgets.lumi.json": "covers lv_draw_sw_transform",
+   "lumilang/examples/vector-path/vector-path.lumi.json": "covers path",
+   "lumilang/fixtures/occlusion/occlusion_opaque.lumi.json": "covers paint_pixels",
+   "lumilang/examples/slanted_chart/slanted_chart.lumi.json": "covers polyline",
+   "lumilang/examples/toggle-settings/toggle-settings.lumi.json": "replays: built-in toggle changes moved this document's build, patch and settle rows and no document the cover chose runs its toggle looks",
+   "lumilang/examples/button-compare/button-compare.lumi.json": "replays: the look engine's button and slider changes moved this document's patch rows and no document the cover chose runs them",
+   "lumilang/examples/aurora/aurora.lumi.json": "replays: glow, ramp and gradient changes moved this document's draw rows through lumim_isqrt and no document the cover chose runs it",
+   "lumilang/examples/perspective_house/perspective_house.lumi.json": "always in: among the 2 heaviest in build",
+   "lumilang/examples/metal/metal.lumi.json": "always in: among the 2 heaviest in draw",
+   "benchmarks/oneshot/known-bad/fan-alarm.always-on.lumi.json": "always in: among the 2 heaviest in intro",
+   "lumilang/examples/rain/rain.lumi.json": "always in: among the 2 heaviest in patch",
+   "lumilang/fixtures/expr_pool_dedup_partial.lumi.json": "covers rast_rows, rast_span_565, tree_draw'2, value_evaluate",
+   "lumilang/fixtures/expr_pool_nodedup.lumi.json": "covers rast_rows, rast_span_565, value_evaluate",
+   "lumilang/examples/animations/animations.lumi.json": "covers lv_draw_sw_transform",
+   "lumilang/examples/parking_hud/parking_hud.lumi.json": "covers luminode_key_span, paint_draw_in, paint_pixels, paint_row",
+   "lumilang/examples/composites/composites-power-c3.lumi.json": "covers paint_blend, paint_draw_in, paint_row",
+   "lumilang/examples/parking_chart/parking_chart.lumi.json": "covers paint_blend, shadow_run",
+   "lumilang/examples/turntable_house_3d/turntable_house_3d.lumi.json": "covers __printf_buffer, shape_in",
+   "lumilang/examples/ha_widgets_nowplaying/ha_widgets_nowplaying.lumi.json": "covers transform_alpha_weights, transform_rgb565a8",
+   "lumilang/examples/ha_widgets_readings/ha_widgets_readings.lumi.json": "covers transform_rgb565a8",
+   "lumilang/examples/composites/composites-washer-c3.lumi.json": "covers paint_pixels",
+   "lumilang/examples/stone/stone.lumi.json": "covers paint_pixels, patched_node",
+   "lumilang/examples/backdrops/backdrops-ambient_sweep.lumi.json": "covers lv_memcpy"
+  },
+  "rule": {
+   "share": 0.005,
+   "copies": 4,
+   "heaviest": 2,
+   "features": 1,
+   "dominant": 0.0
+  },
+  "features": {
+   "gradient-linear": {
+    "corpus": 118,
+    "tier": 16
+   },
+   "gradient-radial": {
+    "corpus": 47,
+    "tier": 9
+   },
+   "gradient-conic": {
+    "corpus": 10,
+    "tier": 2
+   },
+   "fill-pattern": {
+    "corpus": 27,
+    "tier": 3
+   },
+   "fill-grain-dither": {
+    "corpus": 63,
+    "tier": 11
+   },
+   "fill-glow-blur": {
+    "corpus": 18,
+    "tier": 4
+   },
+   "shadow": {
+    "corpus": 20,
+    "tier": 6
+   },
+   "arc": {
+    "corpus": 52,
+    "tier": 4
+   },
+   "bar": {
+    "corpus": 37,
+    "tier": 1
+   },
+   "slider": {
+    "corpus": 8,
+    "tier": 2
+   },
+   "toggle": {
+    "corpus": 5,
+    "tier": 2
+   },
+   "input": {
+    "corpus": 5,
+    "tier": 2
+   },
+   "glow-node": {
+    "corpus": 12,
+    "tier": 1
+   },
+   "camera": {
+    "corpus": 4,
+    "tier": 3
+   },
+   "on-face": {
+    "corpus": 3,
+    "tier": 2
+   },
+   "tint": {
+    "corpus": 71,
+    "tier": 8
+   },
+   "image": {
+    "corpus": 101,
+    "tier": 10
+   },
+   "text": {
+    "corpus": 454,
+    "tier": 37
+   },
+   "font-numeral-display": {
+    "corpus": 157,
+    "tier": 13
+   },
+   "font-title-body": {
+    "corpus": 389,
+    "tier": 30
+   },
+   "scene-3d": {
+    "corpus": 9,
+    "tier": 4
+   },
+   "shapes-group": {
+    "corpus": 219,
+    "tier": 17
+   },
+   "polygon": {
+    "corpus": 140,
+    "tier": 14
+   },
+   "line": {
+    "corpus": 160,
+    "tier": 15
+   },
+   "polyline": {
+    "corpus": 3,
+    "tier": 2
+   },
+   "path": {
+    "corpus": 3,
+    "tier": 1
+   },
+   "repeat-each": {
+    "corpus": 220,
+    "tier": 19
+   },
+   "components": {
+    "corpus": 105,
+    "tier": 5
+   },
+   "scale-ticks": {
+    "corpus": 21,
+    "tier": 1
+   },
+   "clip-mask": {
+    "corpus": 25,
+    "tier": 5
+   },
+   "see-through": {
+    "corpus": 194,
+    "tier": 23
+   },
+   "rotate": {
+    "corpus": 99,
+    "tier": 11
+   },
+   "scroll": {
+    "corpus": 73,
+    "tier": 8
+   },
+   "drag": {
+    "corpus": 117,
+    "tier": 6
+   },
+   "transition-ease": {
+    "corpus": 127,
+    "tier": 10
+   },
+   "state-looks": {
+    "corpus": 234,
+    "tier": 26
+   },
+   "cache": {
+    "corpus": 71,
+    "tier": 8
+   },
+   "border-radius": {
+    "corpus": 403,
+    "tier": 32
+   },
+   "layout-grid-grow": {
+    "corpus": 387,
+    "tier": 31
+   },
+   "bind-expr": {
+    "corpus": 300,
+    "tier": 24
+   },
+   "flow-route": {
+    "corpus": 17,
+    "tier": 1
+   },
+   "motion-drag": {
+    "corpus": 112,
+    "tier": 6
+   },
+   "motion-scroll": {
+    "corpus": 25,
+    "tier": 2
+   },
+   "motion-ease": {
+    "corpus": 75,
+    "tier": 15
+   },
+   "motion-anim": {
+    "corpus": 33,
+    "tier": 11
+   }
+  },
+  "uncovered": [],
+  "coverage": {
+   "build": 0.8291,
+   "draw": 0.9468,
+   "intro": 0.8067,
+   "patch": 0.7924,
+   "settle": 0.8862
+  }
+ }
+}

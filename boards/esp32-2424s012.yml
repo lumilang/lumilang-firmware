@@ -1,0 +1,134 @@
+# @req HW-1 @req HW-32
+# Listing "ESP32-C3 1,28 Zoll rundes Display GC9A01 IPS LCD", read as the Sunton/Guition
+# ESP32-2424S012 (C = CST816 touch, N = none). Not driven yet; nothing here is measured.
+
+# Sources, each fact tagged with them:
+#   [R] rzeldent/platformio-espressif32-sunton e49cbfe, esp32-2424S012C/N.json (GPL-3.0, facts only)
+#   [C] adafruit/circuitpython 5317e6e, ports/espressif/boards/sunton_esp32_2424S012 (MIT)
+#   [G] moononournation/Arduino_GFX c2e3935, Arduino_GFX_dev_device.h ESP32_2424012 (BSD)
+#   [T] circuitdigest.com teardown of the ESP32-2424S012C (PCB photos)
+#   [V] waveshare.com/wiki/1.28inch_LCD_Module, retrieved 2026-10-22: another vendor's GC9A01A 1.28" glass,
+#       "Display size: Φ32.4mm", 0.135 mm pixels; its ESP32-S3-Touch-LCD-1.28 and RP2040-Touch-LCD-1.28 pages agree
+
+# [G] puts the backlight on GPIO 8; [R] and [C] say 3, and [C] and [T] put IO8 on
+# the S1 boot pad with a 10k pull-up. 3 is taken.
+
+# HW-32: no PSRAM and no way to add it (ESP32-C3FN4). The fleet's "every board has
+# PSRAM" does not hold here, so the LVGL pool is 24 KB (48 KB from 2026-10-21, 32 KB from 2026-10-07; HW-32 sizes it).
+
+id: esp32-2424s012
+sku: ESP32-2424S012C
+name: Guition (Sunton) ESP32-2424S012 1.28" round
+vendor: Sunton / Guition
+diagonal_inch: 1.28
+diagonal_inch_source: declared
+schematic: https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-2424S012C.json
+
+panel:
+  width: 240
+  height: 240
+  interface: spi
+  controller: GC9A01            # [R] [C] [G] [T]; COG on the glass ([T])
+  type: IPS
+  invert: true                  # IPS: [C]'s init ends in INVON, [R] sets DISPLAY_IPS, [G] ips=true
+  rgb_order: bgr                # [R] COLOR_SPACE_BGR, [C] MADCTL BGR
+  rotation:
+    mirror_x: true              # [R] DISPLAY_MIRROR_X, [C] MADCTL MX
+  unverified: true              # [R] [C] [G] agree on the bus; not driven by this project
+  readback: false               # no MISO: [C] lists GPIO 2 as "MISO" but it is DC
+  # @req HW-11. [V]: 240 px over a 32.4 mm disc is 188 dpi; Sunton publishes no size for its glass.
+  # The 1.28 in is the circle's diameter (32.5 mm), not a diagonal; read as one it gives 265.
+  shape: round
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  width_mm: 32.4                # [V]
+  height_mm: 32.4
+  pins:
+    sck: 6                      # [R] [C] [G]
+    mosi: 7
+    miso: none
+    cs: 10
+    dc: 2
+    rst: none                   # [R] RESET NC, [C] RST none, [G] RST not defined: SWRESET only
+    backlight: 3                # [R] [C]; [G] says 8 (see header)
+    backlight_active: high      # [C] backlight_on_high; [T] an AO3402 N-FET switches the LEDs
+  timing:
+    freq_write_hz: 40000000     # panel_display.c's SPI clock; [R] and [C] run 80 MHz
+
+touch:
+  controller: CST816            # [R] CST816S, [T] reads CST816D off the FPC; the N variant has none
+  flipped: [mirror_x]           # [R] mirrors the picture only (TOUCH_MIRROR_X false); inferred, not seen on glass
+  addr: "0x15"                  # [R]
+  type: capacitive
+  bus: i2c
+  unverified: true
+  pins:
+    sda: 4                      # [R] [C]
+    scl: 5
+    int: 0                      # [R] [C]; not used, the panel polls
+    rst: 1                      # [R] [C]; the panel resets it to wake it, then disables auto-sleep
+
+mcu:
+  chip: ESP32-C3
+  module: ESP32-C3FN4           # [C] MICROPY_HW_MCU_NAME
+  flash_mb: 4                   # [R] flash_size 4MB, [C] CIRCUITPY_ESP_FLASH_SIZE=4MB
+  image_class: esp32c3-4mb
+  # The ~2 MB image leaves no room for an A/B pair: the board chain-loads its updates through a
+  # loader slot (panel/partitions.chain-4mb.csv, OTA-11).
+  psram_mb: none                # the C3 has no PSRAM interface for one; HW-32's exception
+  unverified: true
+
+buses:
+  button_boot: 9                # [C] BOOT0/BUTTON0, [T] 10k pull-up
+  boot_pad_s1: 8                # [C] [T] the S1 pad, 10k pull-up; never driven
+  uart: {tx: 21, rx: 20}        # [C]; [T] the 4-pin 1.0 mm JST-SH header
+  usb: {dm: 18, dp: 19}         # [T] the USB-C port is the C3's own USB-Serial-JTAG
+
+# HW-42: touch is the interface; the BOOT key is back (held: home) and draws no ring. Whether BOOT is
+# reachable in the case is not documented.
+keys:
+  - {pin: button_boot, role: system}
+
+battery:
+  connector: JST 1.25 mm 2-pin  # [T] 3.7 V Li-ion through an IP5306 charger/booster
+  adc: none                     # no sense line in any source
+
+lumilang_classes: [round]
+status: pins-from-source
+
+console:
+  primary: usb_serial_jtag      # [R] ARDUINO_USB_CDC_ON_BOOT, [C] CIRCUITPY_ESP_USB_SERIAL_JTAG
+
+# The owner flashes over USB-C; no agent has flashed this board. If the port does
+# not show: hold BOOT (GPIO 9), tap RST, release BOOT. 4 MB = 0x400000.
+flashing:
+  backup:                       # the stock demo first: all 4 MB
+    - esptool.py --chip esp32c3 --port /dev/ttyACM0 --baud 921600 read_flash 0 0x400000 esp32-2424s012-stock.bin
+  install:                      # panel-esp32c3-4mb.bin is plugc's merged image of the 4 MB esp32c3 class; tools/boardnvs.py writes the pins at 0x9000
+    - esptool.py --chip esp32c3 --port /dev/ttyACM0 erase_flash
+    - esptool.py --chip esp32c3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 panel-esp32c3-4mb.bin
+    - python3 tools/boardnvs.py esp32-2424s012 -o nvs.bin
+    - esptool.py --chip esp32c3 --port /dev/ttyACM0 write_flash 0x9000 nvs.bin
+  restore:
+    - esptool.py --chip esp32c3 --port /dev/ttyACM0 erase_flash
+    - esptool.py --chip esp32c3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 esp32-2424s012-stock.bin
+
+# PWR-9, HW-173: an LCD board sleeps no deeper than display_off. BOOT has a 10k pull-up [T].
+wake:
+  sleep_modes:
+    display_off: {}
+  sources:
+    - {id: system, class: gpio, pin: button_boot, modes: [display_off], action: consume_press}
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L20
+  panel.rgb_order: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L42
+  panel.rotation: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L46
+  panel.offset: https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L172
+  panel.pins.backlight: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L19
+  panel.pins.rst: https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/examples/PDQgraphicstest/Arduino_GFX_dev_device.h#L172
+  touch.controller: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L52
+  touch.addr: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L53
+  touch.flipped: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L74
+  touch.pins.rst: https://github.com/rzeldent/platformio-espressif32-sunton/blob/e49cbfed45800d22e3d38c3dfd7b4a1e5a3b3e47/esp32-2424S012C.json#L70

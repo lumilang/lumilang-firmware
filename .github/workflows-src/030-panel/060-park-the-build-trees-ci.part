@@ -1,0 +1,19 @@
+      # After the uploads: they read panel/sets.
+      # always(): the take-back above moves the trees out of the park, so a run cancelled or timed out before this step
+      # left the next run a cold tree, which timed out too (main, 2026-10-07..08). A half-built tree resumes under ninja.
+      - name: Park the build trees (CI-12)
+        timeout-minutes: 10
+        if: always() && steps.gate.outputs.run == 'true'
+        shell: bash
+        run: |
+          t="$GITHUB_WORKSPACE/../../ci-trees/$PARK"
+          # A tree this job wrote records the bytes it was built from, or none after a failed build or an uncommitted edit; one it left alone keeps its record.
+          for tree in panel/sets/*/*/ panel/build.sim/; do
+            [ -d "$tree" ] || continue
+            [ ! -f "$RUNNER_TEMP/trees-taken" ] || [ -n "$(find "$tree" -newer "$RUNNER_TEMP/trees-taken" -print -quit)" ] || continue
+            if [ "${{ job.status }}" = success ] && git diff --quiet; then git ls-files -s > "${tree}ci-blobs"; else rm -f "${tree}ci-blobs"; fi
+          done
+          rm -rf "$t"; mkdir -p "$t"
+          mv panel/sets "$t/sets"; mv panel/build.sim "$t/build.sim" 2>/dev/null || true
+          mv panel/managed_components "$t/managed_components" 2>/dev/null || true
+

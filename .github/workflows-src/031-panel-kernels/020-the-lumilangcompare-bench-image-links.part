@@ -1,0 +1,12 @@
+      # @req MEA-3 - lumilangcompare's QEMU c3 bench image (lumilangcompare.py build_image) links, so a removed LVGL or LumiLang call fails here.
+      - name: The lumilangcompare bench image links (MEA-3)
+        timeout-minutes: 25
+        if: matrix.part == 'costs' && steps.gate.outputs.run == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step 'panel-kernels/The lumilangcompare bench image links (MEA-3)' \
+            tools/lumilangcompare/ tools/bench_support.h tools/bench_counter.h lumilang/include/ lumilang/engine/ lumilang/ports/esp-idf/ panel/main/CMakeLists.txt panel/main/lvhook/ \
+            panel/main/patches/ panel/sdkconfig.defaults panel/main/Kconfig.projbuild plugin/plugc.py -- bash -ec '
+              PANEL_DEBUG_MODULES=tools/lumilangcompare/compare_bench.c PLUG_DEBUG_COMPONENTS=tools/lumilangcompare/wrap \
+                python3 plugin/plugc.py --target esp32c3 build launcher --name lumilangcompare
+              rm -rf panel/sets/esp32c3/lumilangcompare'

@@ -1,0 +1,32 @@
+  # @req CI-3
+  # The tests that run without anyone asking. Everything here is seconds, which
+  # is the only reason it is allowed to be mandatory - a suite people wait for
+  # is a suite people learn to skip.
+  logic:
+    # @req CI-23 - three parts side by side (tools/ci_shard.py); `logic-result` reports them as the one required context.
+    name: "probe logic and board data: part ${{ matrix.shard }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # The ubuntu pool, for one step: `node tools/test_page.js`. The probe job
+    # above already says why that cannot be the IDF image - "NOT for `probe
+    # logic and board data`: it runs tools/test_page.js and this image has no
+    # node" - and that is still true, checked again on 2026-09-06. See the
+    # block above `jobs:`.
+    runs-on: ubuntu-24.04
+    # @req CI-9 - `changes` decides which check groups run; unset runs them all.
+    needs: [changes]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 24
+    # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
+    defaults:
+      run:
+        shell: 'bash --noprofile --norc -c "TIMEFORMAT=ci-cpu\ $(sha256sum $1 | cut -c1-12)\ %3U\ %3S; time bash -e $1" ci-cpu {0}'
+    # the findings comment (copycheck, namecheck) needs pull-requests: write. @req CI-10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    env: {CI_SHARD: '${{ matrix.shard }}/3'}
+    steps:

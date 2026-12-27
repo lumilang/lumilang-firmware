@@ -37,7 +37,7 @@ JOBS = ("validate", "os-e2e", "logic")
 MARK = "ci_shard.py"
 DEFAULT_WEIGHT = 3
 SITE_STEP = "The LumiLang documentation site"
-MAKE_LANE = ("Probe console steps", "Probe records against the golden records", "Detect my board end to end on the host probe")   # all make into probe/test/host/build
+MAKE_LANE = ("Probe console steps", "Probe records against the golden records")   # both make into probe/test/host/build
 RECORDS_LANE = ("The records build the records drivers share is compiled once", "What an expression compiles to, with LVGL faked away",
                 "A state change, a repeat and a text field behave as written on the records build",
                 "The control channel scrolls a records document to an offset or a row",
@@ -45,7 +45,7 @@ RECORDS_LANE = ("The records build the records drivers share is compiled once", 
                 "A shapes group is one widget and repaints per child")   # one lumilang_cc cache per job
 PINNED = {"os-e2e": dict.fromkeys(RECORDS_LANE, 1),
           "logic": {SITE_STEP: 1, "The lumilang-tools packages pack, and each command runs from its tarball via npx": 1,
-                    "Probe records against the golden records": 1, "Probe console steps": 2, "Detect my board end to end on the host probe": 3}}   # the make lane in three parts; the site's upload reads docs/dist
+                    "Probe records against the golden records": 1, "Probe console steps": 2}}   # the make lane in two parts; the site's upload reads docs/dist
 FIXED = {"logic": {1: 20}}   # seconds of part-1 work outside the table: the two checked-post steps, `if: matrix.shard == 1`
 EVERY_PART = {"logic": ("The derived firmware headers are written", "Install jscpd", "Node dependencies",
                         "The host tests compile through ccache when the runner has the volume (CI-12)", "The host tests' ccache hits (CI-12)",

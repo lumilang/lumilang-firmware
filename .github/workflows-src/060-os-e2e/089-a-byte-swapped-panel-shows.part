@@ -1,0 +1,10 @@
+          # @req HW-193 - a byte-swapped RGB565 panel shows the picture a plain one shows in every phase: the swapped fills, mixes and spans are drawn, not only compiled.
+          - name: A byte-swapped panel shows the picture a plain panel shows
+            timeout-minutes: 20
+            if: steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'os-e2e/A byte-swapped panel shows the picture a plain panel shows' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A byte-swapped panel shows the picture a plain panel shows' \
+                panel/main/lvhook/ panel/main/patches/ lumilang/engine/lumilang_poly_raster.inc lumilang/engine/lumilang_paint lumilang/engine/lumilang_shapes.inc \
+                lumilang/engine/lumilang_cache.inc lumilang/engine/lumilang_shadow plugin/host/render/ plugin/host/harness.py plugin/host/lvconf.py \
+                -- bash -ec 'python3 plugin/host/render/test_swapped_render.py'

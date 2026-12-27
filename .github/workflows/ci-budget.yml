@@ -1,0 +1,53 @@
+# @req CI-23 - CI time, read back: seconds per job and job-seconds per run of the last
+# finished pull-request runs of build.yml; fails when one is over its budget (tools/cibudget.py).
+# Daily, and Monday's run reports the week and names the pull request behind each step that rose; a pull-request build
+# starts none of it (about 140 runner-minutes a week for a result that never blocked).
+name: CI time budget
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-budget-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: CI time against its budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions: {actions: read, contents: read, issues: write}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEEK: ${{ github.event.schedule == '23 6 * * 1' && 'yes' || '' }}
+    steps:
+      # Full history, as every ubuntu-pool checkout: a depth-1 one re-shallows the pod's workspace for build.yml's next job (CI-4).
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, filter: blob:none}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet 'PyYAML>=6,<7'
+      # Exit 1 is a budget breach; exit 2 is GitHub not read (no gh on these runners, so a token over https).
+      - name: Seconds per job and per run against the budget
+        if: env.WEEK == ''
+        run: python3 tools/cibudget.py measure --runs 5
+      - name: The week's pull-request wall, jobs and the steps that rose
+        if: env.WEEK == 'yes'
+        run: python3 tools/ci_time.py week
+
+  # @req CI-57 - a measurement that did not finish is an issue, not a red run nobody opens.
+  report:
+    name: red run report
+    needs: measure
+    if: always() && github.event_name == 'schedule' && needs.measure.result != 'success'
+    permissions: {contents: read, issues: write}
+    uses: ./.github/workflows/red-run-report.yml
+    with: {needs: '${{ toJSON(needs) }}'}

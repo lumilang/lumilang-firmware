@@ -1,0 +1,183 @@
+Third-party inputs
+
+This repository is licensed under the GNU Affero General Public License, version 3 (LICENSE).
+
+Facts only (pin numbers, controller names, timings, flags; no text or code copied).
+Each fact is cited at its file and line in boards/reference/boards/*.yaml; the pinned
+commits and licences are the `sources:` of boards/reference/corpus.yaml.
+
+- ESP Screens, a Home Assistant add-on: a discovery lead only, to boards and repositories; no value of it is in the corpus, every fact is cited to a vendor, ESPHome or Espressif source.
+- ESPHome-based community configurations: baget/JC8048W550-ESPHome and alaltitov/Waveshare-ESP32-S3-Touch-LCD-4B.
+- Elecrow product repositories (github.com/Elecrow-RD): no licence file.
+
+Values copied: components/board_io/include/epd_uc8179.h carries the UC8179 four-grey register LUTs and init values of
+Seeed_GFX (github.com/Seeed-Studio/Seeed_GFX, TFT_Drivers/UC8179_Defines.h at 0dfdd713), read on 2026-12-21. Seeed_GFX
+is released under TFT_eSPI's licence: MIT for the Adafruit_ILI9341 origin, and for its later code:
+
+  Software License Agreement (FreeBSD License)
+
+  Copyright (c) 2023 Bodmer (https://github.com/Bodmer)
+
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+  ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+  (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+  LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+  ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Display init tables copied (register values and delays, transcribed into board_io's command type):
+
+- components/board_io/board_io_sequences.c, HX8357D: adafruit/Adafruit_HX8357_Library at 01709163bc, Adafruit_HX8357.cpp
+  lines 254-354 (`initd`). Written by Limor Fried/Ladyada for Adafruit Industries, with contributions from the open
+  source community. BSD license, all text here must be included in any redistribution. Adafruit's BSD
+  licence, as its Adafruit_GFX library states it:
+
+  Software License Agreement (BSD License)
+
+  Copyright (c) 2012 Adafruit Industries.  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  - Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+  - Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+  POSSIBILITY OF SUCH DAMAGE.
+
+- components/board_io/board_io_sequences.c, SSD1963 (800x480) and SSD1351: Bodmer/TFT_eSPI at 16e3759504,
+  TFT_Drivers/SSD1963_Init.h lines 308-395, SSD1351_Init.h lines 2-34 and SSD1351_Rotation.h lines 6-32, under
+  TFT_eSPI's license.txt:
+
+
+
+- Under the Apache License, Version 2.0 (text in LICENSES/Apache-2.0.txt; none of these repositories has a NOTICE file):
+  - components/board_io/board_io_sequences.c, GC9107: espressif/esp-iot-solution at 4962410c80,
+    components/display/lcd/esp_lcd_gc9107/esp_lcd_gc9107.c lines 94, 179-206 and 211-213; Copyright 2021-2023 Espressif
+    Systems (Shanghai) CO LTD.
+  - components/board_io/board_io_init.c, M5Stack Tab5 ILI9881C and ST7123: espressif/esp-bsp at f259a6a,
+    bsp/m5stack_tab5/priv_include/disp_init_data.h (`disp_init_data_ili9881c`) and disp_init_data_1.h
+    (`disp_init_data_st7123`); Copyright 2025-2026 Espressif Systems (Shanghai) CO LTD.
+  - components/board_io/board_io_init.c, Seeed reTerminal D1001 JD9365: Seeed-Studio/reTerminal-D1001 at 5074d3b2,
+    components/esp_lcd_jd9365_8/esp_lcd_jd9365_8.c (`vendor_specific_init_default`); Copyright 2024 Espressif Systems
+    (Shanghai) CO LTD.
+  - FastEPD, below.
+
+Code derived from: components/board_io/include/epd_waveform.h (the grey matrices and their two-nibble lookup) and
+components/board_io/epd_parallel.c (the gate start, row step and frame timing of a raw parallel e-paper) follow FastEPD
+(github.com/bitbank2/FastEPD at d0abaf078d79cfc560d1a6e550fcc17dc939a5cf), Copyright 2024 BitBank Software, Inc., under
+the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); both files were rewritten for board_io and
+state what they changed: the rows go out through board_io's i80 bus, every pin and clock is the board's data, and the
+supplies are hooks.
+
+Font bitmaps: plugin/host/render/hidpi/fonts/*_2x.c are two-times renders of lumilang-engine's faces (Figtree and
+Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
+
+---------------------------------------------------------------------------------------------------------------------
+Figtree: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+Young Serif: Copyright 2023 The Young Serif Project Authors (https://github.com/noirblancrouge/YoungSerif)
+Hanken Grotesk: Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
+Terminus Font: Copyright (C) 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font". The modified
+version here is named Terminus-DF and does not use the Reserved Font Name.
+
+Bricolage Grotesque: Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+
+These fonts are licensed under the SIL Open Font License, Version 1.1:
+
+SIL OPEN FONT LICENSE
+
+Version 1.1 - 26 February 2007
+
+PREAMBLE
+
+The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+
+"Font Software" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting, or substituting — in part or in whole — any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment.
+
+"Author" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission.
+
+5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software.
+
+TERMINATION
+
+This license becomes null and void if any of the above conditions are not met.
+
+DISCLAIMER
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+---------------------------------------------------------------------------------------------------------------------
+Phosphor Icons
+
+MIT License
+
+Copyright (c) 2020-2021 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+

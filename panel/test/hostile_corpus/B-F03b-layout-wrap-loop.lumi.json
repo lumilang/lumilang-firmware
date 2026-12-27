@@ -1,0 +1,5 @@
+{"lumilang":1,
+"root": { "type":"col", "children": [   {"type":"row",  "children": [
+{ "type": "col", "children": [
+ {"type": "row", "width": 2,"wrap": true, "children": [{"type":"box", "d": "w"},  {"type": ""}] }] }] }  ] }
+}

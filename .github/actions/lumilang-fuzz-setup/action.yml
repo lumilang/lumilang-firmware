@@ -1,0 +1,43 @@
+# @req CI-32
+name: lumilang-fuzz-setup
+description: What a lumilang fuzz job needs before it builds - a node with memory to spare, and LVGL at the panel's pin in LVGL_DIR.
+runs:
+  using: composite
+  steps:
+    # The node is shared with every lab; the pod's 2 GiB limit caps the job, and it does not start into a node
+    # already short of memory.
+    - name: Wait for the node to have memory to spare
+      shell: bash
+      run: |
+        for i in $(seq 60); do
+          avail=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+          [ "$avail" -ge 6000 ] && { echo "MemAvailable ${avail} MB"; exit 0; }
+          echo "MemAvailable ${avail} MB, under 6000: waiting"; sleep 30
+        done
+        echo "the node stayed under 6000 MB for 30 min; not fuzzing"; exit 1
+    # The ARC fuzz pool's image keeps its Node 24 in /opt/node-<version>, off PATH (its npm missing failed every leg on
+    # 2026-12-10); the StatefulSet pool put /runner/node on PATH itself.
+    - name: Node 24 on PATH
+      shell: bash
+      run: |
+        command -v npm > /dev/null && exit 0
+        for bin in /opt/node-*/bin /runner/node/bin; do
+          [ -x "$bin/npm" ] && { echo "$bin" >> "$GITHUB_PATH"; echo "npm from $bin"; exit 0; }
+        done
+        echo "::error::no npm on PATH, in /opt/node-*/bin or in /runner/node/bin"; exit 1
+    # The pin panel/main/idf_component.yml declares, cloned once onto this runner's volume (build.yml's host job
+    # does the same; a marker file names the version it holds).
+    - name: LVGL at the panel's pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        v=$(sed -n 's/.*lvgl\/lvgl: *"[~^]*\([0-9.]*\)".*/\1/p' panel/main/idf_component.yml)
+        [ -n "$v" ] || { echo "could not read the LVGL pin"; exit 1; }
+        C=/home/runner/.cache/df-host
+        if [ "$(cat "$C/.lvgl-pin" 2>/dev/null || true)" != "v$v" ]; then
+          rm -rf "$C/lvgl" && mkdir -p "$C"
+          git clone -q --depth 1 --branch "v$v" https://github.com/lvgl/lvgl.git "$C/lvgl"
+          rm -rf "$C"/lvgl/.git "$C"/lvgl/tests "$C"/lvgl/demos "$C"/lvgl/docs "$C"/lvgl/examples
+          printf %s "v$v" > "$C/.lvgl-pin"
+        fi
+        echo "LVGL_DIR=$C/lvgl" >> "$GITHUB_ENV"

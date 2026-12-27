@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Only build.yml's publishing job reads the release signing key, only for main, in the environment that holds it. @req CI-58
+"""Only build.yml's publishing job reads the signing keys, only for main, in the environment that holds them. @req CI-58
 
     python3 tools/test_release_key_scope.py           check this tree's workflows, then show each way around is caught
     python3 tools/test_release_key_scope.py --help    this text
 
-A build with no dev key stops too: the guard that opens each step signing with it is run here, with and without a key.
-Without the release key the publishing job skips every later step in the development repository and fails in any other. @req CI-66
+A build signs with a key it makes for its own run, and one that got none stops: the lines that open the step are run here,
+with an openssl that makes a key and one that fails.
 
 It reads the workflow files; the environment's branch rule and where the secret is stored are repository settings.
 """
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import ci_workflow  # noqa: E402
 
-KEY = "OTA_SIGNING_KEY"
+KEYS = {"OTA_SIGNING_KEY", "OTA_DEV_SIGNING_KEY"}   # the release key and the dev channel's
 HOLDER = ("build.yml", "pages")
 ENVIRONMENT = "release"
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
@@ -73,8 +73,8 @@ def job_problems(file_name, job_id, job):
     read = secrets_read(job)
     if None in read or "secrets" in job:
         yield f"{where} hands on the whole secrets context"
-    if KEY in read and not holder:
-        yield f"{where} reads {KEY}; only {HOLDER[0]} job {HOLDER[1]} may"
+    for key in sorted(KEYS & read) if not holder else ():
+        yield f"{where} reads {key}; only {HOLDER[0]} job {HOLDER[1]} may"
     named = str(environment_name(job) or "")
     if not holder and (named.lower() == ENVIRONMENT or "${{" in named):
         yield f"{where} names the environment `{named}`, which would hand it the release secrets"
@@ -95,8 +95,8 @@ def problems(workflows):
     """What lets something other than the publishing job at the release key; `workflows` is {file name: parsed}."""
     found = []
     for file_name, workflow in sorted(workflows.items()):
-        if secrets_read({name: value for name, value in workflow.items() if name != "jobs"}) & {KEY, None}:
-            found.append(f"{file_name}: a workflow-level value reads the release key or every secret")
+        if secrets_read({name: value for name, value in workflow.items() if name != "jobs"}) & {*KEYS, None}:
+            found.append(f"{file_name}: a workflow-level value reads a signing key or every secret")
         for job_id, job in (workflow.get("jobs") or {}).items():
             found += job_problems(file_name, job_id, job)
     return found + list(holder_problems((workflows.get(HOLDER[0], {}).get("jobs") or {}).get(HOLDER[1])))
@@ -110,6 +110,8 @@ def ways_around(workflows):
         return copied
     step = {"run": "true", "env": {"K": "${{ secrets.OTA_SIGNING_KEY }}"}}
     yield "a build step reads the key", changed(lambda jobs, _: jobs["panel"]["steps"].append(step))
+    yield "a build step reads the dev channel's key", changed(
+        lambda jobs, _: jobs["panel"]["steps"].append({"run": "true", "env": {"K": "${{ secrets.OTA_DEV_SIGNING_KEY }}"}}))
     yield "a job added later reads it", changed(lambda jobs, _: jobs.update(added={"steps": [step]}))
     yield "another workflow reads it, spelled by index", changed(
         lambda _, every: every.update({"other.yml": {"jobs": {"a": {"env": {"K": "${{ secrets['ota_signing_key'] }}"}}}}}))
@@ -121,19 +123,25 @@ def ways_around(workflows):
     yield "another job takes the environment", changed(lambda jobs, _: jobs["panel"].update(environment={"name": "release"}))
 
 
+MADE = "openssl genrsa"
+
+
 def unsigned_problems(workflow):
-    """The steps that take the dev key as PANEL_OTA_KEY and would build unsigned without it, or refuse a fork, which gets no secret."""
-    signing = [step for job in workflow["jobs"].values() for step in job.get("steps", []) if "DEV" in step.get("env", {}).get("PANEL_OTA_KEY", "")]
-    if not signing:
-        yield "no step of build.yml signs with the dev key: this check reads nothing"
-    for step in signing:
+    """The panel builds of the workflow that make no signing key, or would build unsigned when making it fails."""
+    builds = [step for job in workflow["jobs"].values() for step in job.get("steps", []) if re.search(r"plugc\.py .*--name ship\b", step.get("run", ""))]
+    if not builds:
+        yield "no step of build.yml builds the shipped set: this check reads nothing"
+    for step in builds:
         lines = step["run"].splitlines()
-        last = next((number for number, line in enumerate(lines) if '"$PANEL_OTA_KEY"' in line), 0)
-        guard = "\n".join(lines[:last + 1])
-        for key, fork, builds in (("", "false", False), ("", "true", True), ("a key", "false", True)):
-            ran = subprocess.run(["bash", "-c", guard], env={"PANEL_OTA_KEY": key, "FORK": fork, "PATH": "/usr/bin:/bin"}, capture_output=True)
-            if (ran.returncode == 0) != builds:
-                yield f"step {step['name']!r}: key {'set' if key else 'missing'}, fork {fork}: it {'stops' if builds else 'goes on unsigned'}"
+        exported = next((number for number, line in enumerate(lines) if "export PANEL_OTA_KEY" in line), None)
+        if exported is None or MADE not in "\n".join(lines[:exported]):
+            yield f"step {step['name']!r} makes and exports no signing key: its images would be unsigned"
+            continue
+        guard = "\n".join(lines[:exported + 1])
+        for made, openssl in ((True, "openssl() { echo a key; }"), (False, "openssl() { return 1; }")):
+            ran = subprocess.run(["bash", "-c", f"{openssl}\n{guard}"], env={"PATH": "/usr/bin:/bin"}, capture_output=True)
+            if (ran.returncode == 0) != made:
+                yield f"step {step['name']!r}: with {'a' if made else 'no'} key made it {'stops' if made else 'goes on unsigned'}"
 
 
 def waits_for(condition, known):
@@ -221,6 +229,12 @@ def main():
     passed += [name for name, changed in keyless_ways_around(workflows["build.yml"]["jobs"]["pages"]) if not list(keyless_problems(changed))]
     for name in passed:
         print(f"FAIL: not caught: {name}")
+    unsigned = copy.deepcopy(workflows["build.yml"])
+    for step in unsigned["jobs"]["panel"]["steps"]:
+        step["run"] = step.get("run", "").replace('[ -n "$PANEL_OTA_KEY" ] ||', "true ||")
+    if not list(unsigned_problems(unsigned)):
+        passed.append("a build whose key could not be made goes on")
+        print("FAIL: not caught: a build whose key could not be made goes on")
     print(f"release key scope: {len(workflows)} workflows, {'FAIL' if passed else 'ok'}")
     return 1 if passed else 0
 

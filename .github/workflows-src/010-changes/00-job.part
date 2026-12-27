@@ -1,0 +1,63 @@
+  # @req CI-9 - which areas a PR touches; diffs against base.sha, not base.ref.
+  changes:
+    name: what changed
+    # Runs on every event: a pull request and a push to main are narrowed by the diff they bring, a
+    # scheduled or manual run is the full one. Its outputs are read as `!= 'false'`, so an unset
+    # output (this job failed) runs the check. @req CI-9
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_probe: ${{ steps.bucket.outputs.run_probe }}
+      run_panel: ${{ steps.bucket.outputs.run_panel }}
+      run_os_e2e: ${{ steps.bucket.outputs.run_os_e2e }}
+      run_os_e2e_web: ${{ steps.bucket.outputs.run_os_e2e_web }}
+      run_panel_kernels: ${{ steps.bucket.outputs.run_panel_kernels }}
+      image_probe: ${{ steps.bucket.outputs.image_probe }}
+      image_panel: ${{ steps.bucket.outputs.image_panel }}
+      run_lvglcmp: ${{ steps.bucket.outputs.run_lvglcmp }}
+      upload_probe: ${{ steps.bucket.outputs.upload_probe }}
+      upload_firmware: ${{ steps.bucket.outputs.upload_firmware }}
+      build_p4: ${{ steps.bucket.outputs.build_p4 }}
+      build_epd: ${{ steps.bucket.outputs.build_epd }}
+      build_esp32c3_4mb: ${{ steps.bucket.outputs.build_esp32c3_4mb }}
+      build_esp32s3_4mb: ${{ steps.bucket.outputs.build_esp32s3_4mb }}
+      build_esp32_4mb: ${{ steps.bucket.outputs.build_esp32_4mb }}
+      build_experimental: ${{ steps.bucket.outputs.build_experimental }}
+      class: ${{ steps.bucket.outputs.class }}
+      reason: ${{ steps.bucket.outputs.reason }}
+      g_logic: ${{ steps.bucket.outputs.g_logic }}
+      g_validate: ${{ steps.bucket.outputs.g_validate }}
+      g_lint: ${{ steps.bucket.outputs.g_lint }}
+      g_host: ${{ steps.bucket.outputs.g_host }}
+      g_npm: ${{ steps.bucket.outputs.g_npm }}
+      g_pack: ${{ steps.bucket.outputs.g_pack }}
+      g_site: ${{ steps.bucket.outputs.g_site }}
+      g_lang: ${{ steps.bucket.outputs.g_lang }}
+      g_doc: ${{ steps.bucket.outputs.g_doc }}
+      g_theme: ${{ steps.bucket.outputs.g_theme }}
+      g_schema: ${{ steps.bucket.outputs.g_schema }}
+      g_bound: ${{ steps.bucket.outputs.g_bound }}
+      g_reg: ${{ steps.bucket.outputs.g_reg }}
+      g_ids: ${{ steps.bucket.outputs.g_ids }}
+      g_cidog: ${{ steps.bucket.outputs.g_cidog }}
+      g_sub: ${{ steps.bucket.outputs.g_sub }}
+      published: ${{ steps.bucket.outputs.published }}
+      # @req OTA-2 - one build number for every image of the run.
+      build_number: ${{ steps.bucket.outputs.build_number }}
+      # @req CAP-9 - the run whose panel figures the size report carries for this head, when Layer B skipped the panel job.
+      size_from: ${{ steps.bucket.outputs.size_from }}
+      size_from_sha: ${{ steps.bucket.outputs.size_from_sha }}
+      # @req CI-9 - the docs editor job's gate, read by that job and by the simulator step that builds render-2x.wasm only for it.
+      docs_editor: ${{ steps.bucket.outputs.docs_editor }}
+      # @req CI-9 - the OS job's shards none of whose steps would run (",2,4,"; tools/ci_shard.py idle): they skip checkout and set-up.
+      os_e2e_idle: ${{ steps.bucket.outputs.os_e2e_idle }}
+      owner_flows: ${{ steps.bucket.outputs.owner_flows }}
+      probe_matrix: ${{ steps.bucket.outputs.probe_matrix }}
+      panel_matrix: ${{ steps.bucket.outputs.panel_matrix }}
+      panel_absent: ${{ steps.bucket.outputs.panel_absent }}
+      # CI-9: false only for a prose-only push; `pages` and `chain-mutants` read it.
+      publishes: ${{ github.event_name != 'push' || steps.bucket.outputs.g_logic != 'false' || steps.bucket.outputs.g_validate != 'false' }}
+    steps:

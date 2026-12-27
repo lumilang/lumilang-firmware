@@ -1,0 +1,219 @@
+      # @req CI-9 - an image build stops once logic or validate is red: the commit is red either way. The park step below still runs, drops
+      # the record of a tree the stop cut short and parks it, so the next build resumes it under ninja with every file stamped now.
+      - if: steps.gate.outputs.run == 'true'
+        uses: ./.github/actions/stop-on-red
+        timeout-minutes: 3
+      # @req PLG-1
+      # @req PLG-5
+      #
+      # What the flashing page hands a person, and why it is each of these.
+      #
+      #   launcher        declares "home": true, so it is the home screen. An
+      #                   image without it has nowhere for the other tiles to
+      #                   be. Not optional.
+      #   plugin-manager  the store, and the only way a panel already on a
+      #                   wall is pointed at a different set. Leave it out and
+      #                   the set someone flashes is the last one that device
+      #                   can ever choose. Not optional.
+      #   calculator      four functions, composed native: no image carries
+      #                   WAMR (DEC-437), so it is linked in, as it was
+      #                   before calculator-wasm took its place 2026-09-12.
+      #   clock-faces     the same, and it is what a wall panel is for. It
+      #                   replaced clock-face here: same one capability
+      #                   (`time`), same two sentences for the two kinds of
+      #                   no-time (UI-25), four faces a tap apart instead of
+      #                   two static labels. Costed as a swap rather than an
+      #                   addition - the delta is in the pull request that
+      #                   made it and in research/neon-watchface.md.
+      #                   clock-face is still in the tree and still in the
+      #                   store; it is in no composed set.
+      #   mqtt-link       DEV-13. The way a board on a wall is reached: the
+      #                   control channel over the fleet broker, and a health
+      #                   line a minute. Composed into the shipped set because
+      #                   the shipped set is the only image a board keeps -
+      #                   panel_ota.c replaces any hand build within a minute
+      #                   of Wi-Fi coming up, so a debug transport that is not
+      #                   in this image is in no image. Inert, and the same
+      #                   set identifier, on a fork without the secrets below.
+      #   lumilang-remote    PLG-100, decided 2026-09-30: the screen a server
+      #                   drives (PLG-94) is in every published image, so a
+      #                   fresh panel takes a document without a reflash.
+      #                   plugc refuses a stamped build without it. @req PLG-100
+      #
+      # Deliberately absent, because a set list with no argument beside it is
+      # one somebody edits carelessly later:
+      #
+      #   sonos-remote    it discovers over SSDP, so on a panel that has not
+      #                   been given Wi-Fi yet - which is every panel one
+      #                   minute after it is flashed - it opens on an empty
+      #                   list. The first set should not need a network.
+      #   samsung-tv      not fit to ship (owner decision 2026-12-25); it
+      #                   returns only after a rework. Shipped 2026-09-08 to
+      #                   2026-12-25; its source and tests stay in the tree.
+      #
+      # Adding to this list is a product decision and it costs flash: the
+      # step below prints what is left in the app slot.
+      - name: Compose the shipped set
+        timeout-minutes: 23
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        env:
+          # @req OTA-2 @req CI-58 - never the release key here: this step runs third-party CMake and a pull request writes it.
+          # Nor the dev channel's: the step makes its own key, and the pages job replaces that signature.
+          PANEL_OTA_VERIFY_KEY: panel/ota_release.pub
+          BUILD_NUMBER: ${{ needs.changes.outputs.build_number }}
+          # @req HW-29 - a pull request builds the P4 image only when it touches what it reads; main and the full run always.
+          BUILD_P4: ${{ contains(matrix.sets, 'esp32p4') && (needs.changes.outputs.build_p4 != 'false' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) }}
+          # @req HW-54 - one image per 4 MB class (silicon family and flash size), on the same terms: esp32c3 (no PSRAM, 24 KB LVGL pool),
+          BUILD_ESP32C3_4MB: ${{ contains(matrix.sets, 'esp32c3-4mb') && (needs.changes.outputs.build_esp32c3_4mb != 'false' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) }}
+          # esp32s3 (octal PSRAM; its pool follows what boots, HW-55) and classic esp32 (no PSRAM, 32 KB pool).
+          # @req HW-94 - BUILD_ESP32S3_4MB also builds esp32s3-4mb-quad, the image of every quad or PSRAM-less S3.
+          BUILD_ESP32S3_4MB: ${{ contains(matrix.sets, 'esp32s3-4mb') && (needs.changes.outputs.build_esp32s3_4mb != 'false' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) }}
+          BUILD_ESP32_4MB: ${{ contains(matrix.sets, 'esp32-4mb') && (needs.changes.outputs.build_esp32_4mb != 'false' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false')) }}
+          # @req HW-274 - each class leg's experimental images: on every publishing push, and on a pull request that changes what sets them apart.
+          BUILD_EXPERIMENTAL: ${{ needs.changes.outputs.build_experimental == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.image_panel != 'false') }}
+        run: |
+          set -e
+          # A lab or a person builds unsigned with plugc.py itself; what CI builds may publish, so here a missing key stops it. @req CI-58
+          PANEL_OTA_KEY=$(openssl genrsa 3072 2>/dev/null) || true
+          [ -n "$PANEL_OTA_KEY" ] || { echo "::error::no signing key was made: this image would neither carry nor check an update signature (OTA-2)"; exit 1; }
+          export PANEL_OTA_KEY PANEL_OTA_DEV_KEY="$PANEL_OTA_KEY"
+          git config --global --add safe.directory '*'
+          # @req DEV-14 @req DEV-13 - every image CI builds may publish (the pages job, Actions artifacts of a public repository),
+          # so none carries a broker, a broker credential or the push receiver: a board takes its broker only from the install
+          # page's NVS image or the setup link. Lab builds that never publish may set them (tools/otaflash.py, a lab's profile).
+          . tools/throwaway_broker.sh   # a login of this run alone, looked for in the images below: it shows that the unset holds
+          unset PANEL_MQTT_URI PANEL_MQTT_USER PANEL_MQTT_PASS PANEL_MQTT_CA PANEL_MQTT_CN PANEL_MQTT_TLS \
+                MQTT_LINK_URI MQTT_LINK_ID MQTT_LINK_PASS MQTT_LINK_CA MQTT_LINK_CN MQTT_LINK_BUILD_WINS PANEL_MQTT_OTA PANEL_MQTT_PLUG
+          # @req OTA-5
+          #
+          # The build after the set. Thirty publishes carried one version
+          # string while panel/ changed under it, because base+set does not
+          # move when only the core does - so a fix to panel/ never reached a
+          # board over the air. plugc stamps this after the set id; the set
+          # id itself is unchanged, since the store keys on it. Anything
+          # composed without this variable is `.dev`, and a `.dev` image
+          # holds against the store instead of being replaced by it.
+          export PLUG_BUILD="${GITHUB_SHA::7}"
+          # @req OTA-2 - the build number into the signed app description, which a panel refuses below its own: the minutes since
+          # 1970, one number for every leg, so no renamed workflow or new repository starts below an image already out. plugc
+          # refuses to sign one not above the newest image the published manifest names.
+          export PLUG_BUILD_NUMBER="${BUILD_NUMBER:?the changes job gave no build number}"
+          # The published manifest of the firmware site this image follows (the PANEL_FIRMWARE_ORIGIN Actions variable), read
+          # through the in-cluster site (FIRMWARE_SITE_READ): a runner on the node serving lumilang.ai cannot reach its public address.
+          origin="${PANEL_FIRMWARE_ORIGIN:?the PANEL_FIRMWARE_ORIGIN Actions variable is not set}"
+          [ -z "$FIRMWARE_SITE_READ" ] || origin="$FIRMWARE_SITE_READ/${origin#*://*/}"
+          export PLUG_BUILD_FLOOR="${origin}firmware/firmware.json"
+          if [ "$IMAGES" = esp32s3 ]; then
+            # The budget first: a set that does not fit fails with the figure before the compile is spent.
+            python3 plugin/plugc.py --target esp32s3 budget $PANEL_SET
+            # Every ship object also writes its call graph (<obj>.ci, -fcallgraph-info=su) for the stack bound below; it goes
+            # through ccache from 4.10 on, which restores the .ci (panel/CMakeLists.txt). Code generation is unchanged. @req UI-90
+            # No CCACHE_BASEDIR: it hands the compiler relative paths, which moves __FILE__ strings and so this image's flash.
+            CCACHE_BASEDIR= PANEL_STACK_GRAPH=1 python3 plugin/plugc.py --target esp32s3 build $PANEL_SET --name ship
+            echo esp32s3 >> "$RUNNER_TEMP/built-images"   # @req CAP-7 - what the budget step measures
+            exit 0
+          fi
+          # The other chips' leg from here on. @req HW-29 - the ESP32-P4 image, unsigned (plugc SIGN_CHIPS).
+          if [ "$BUILD_P4" = true ]; then
+            # The plugins of store.json's shipped-p4 row, so the image and the row a P4 panel looks itself up in are one list.
+            p4_set=$(python3 -c 'import json; print(*next(s["plugins"] for s in json.load(open("plugin/store/store.json"))["sets"] if s["name"] == "shipped-p4"))')
+            [ -n "$p4_set" ] || { echo "::error::plugin/store/store.json has no shipped-p4 set"; exit 1; }
+            # @req WEB-4 - flashed as parts, so NVS is untouched. @req OTA-17 - and the app alone, firmware.json's chips.<target>.
+            # Both P4 images' outputs go to one directory, so one artifact holds them with their parts at its root.
+            p4_images="$PWD/panel/sets/p4-images"
+            rm -rf "$p4_images" && mkdir -p "$p4_images"
+            p4_image() {   # target, then the sdkconfig lines the image must carry
+              local target="$1"
+              python3 plugin/plugc.py --target "$target" build $p4_set --name ship
+              echo "$1" >> "$RUNNER_TEMP/built-images"
+              . "$IDF_PATH/export.sh" >/dev/null
+              cd "panel/sets/$1/ship/build"
+              for want in CONFIG_SPIRAM_SPEED_200M=y "${@:2}"; do   # @req HW-29
+                grep -qxF "$want" ../sdkconfig || { echo "::error::the $1 image lacks $want"; exit 1; }
+              done
+              esptool.py --chip esp32p4 merge_bin -o "$p4_images/panel-$1.bin" @flash_args
+              cp panel.bin "$p4_images/panel-ota-$1.bin"
+              mkdir -p "$p4_images/flash-parts/panel-$1" && cp flasher_args.json "$p4_images/flash-parts/panel-$1/"
+              python3 -c 'import json, os, shutil, sys
+          for rel in json.load(open("flasher_args.json"))["flash_files"].values():
+              dst = os.path.join(sys.argv[1], rel)
+              os.makedirs(os.path.dirname(dst), exist_ok=True)
+              shutil.copy2(rel, dst)' "$p4_images/flash-parts/panel-$1"
+              cd -
+            }
+            ( p4_image esp32p4 CONFIG_ESP32P4_REV_MAX_FULL=199 )
+            # @req HW-208 - the rev 3 silicon's image: rev 3.0 up, at 400 MHz.
+            ( p4_image esp32p4-rev3 CONFIG_ESP32P4_REV_MIN_FULL=300 CONFIG_ESP32P4_REV_MAX_FULL=399 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=400 )
+          fi
+          # A board image's flasher_args.json and the parts it names, into $1, in the shape the pages job reads (WEB-4).
+          board_parts() {
+            python3 -c 'import json, os, shutil, sys
+          d = sys.argv[1]
+          for rel in ["flasher_args.json", *json.load(open("flasher_args.json"))["flash_files"].values()]:
+              os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+              shutil.copy2(rel, os.path.join(d, rel))' "$1"
+          }
+          # @req HW-54 - a 4 MB class image: one per silicon family, published as panel-<class> and offered to every board file of that chip and flash size; no OTA image (firmware.json is the S3's).
+          class_image() {   # class, chip, then the sdkconfig lines the image must carry
+            python3 plugin/plugc.py --target "$1" build launcher lumilang-remote mqtt-link example-browser local-edit --name ship
+            echo "$1" >> "$RUNNER_TEMP/built-images"
+            . "$IDF_PATH/export.sh" >/dev/null
+            cd "panel/sets/$1/ship/build"
+            for want in 'CONFIG_ESPTOOLPY_FLASHSIZE="4MB"' "${@:3}"; do
+              grep -qxF "$want" ../sdkconfig || { echo "::error::the $1 image lacks $want"; exit 1; }
+            done
+            esptool.py --chip "$2" merge_bin -o "panel-$1.bin" @flash_args
+            rm -rf classout && mkdir -p "classout/flash-parts/panel-$1" && mv "panel-$1.bin" classout/
+            board_parts "classout/flash-parts/panel-$1"
+          }
+          # @req OTA-11 - the 4 MB classes chain-load: the loader, built for this image's flavour, into the parts the page writes.
+          chain_loader() {   # chip, class, the published name when it is not the class's own
+            python3 tools/chainload.py build "$1" -B "/tmp/chainload-$1"
+            python3 tools/chainload.py parts "panel/sets/$2/ship/build/classout/flash-parts/panel-${3:-$2}" "/tmp/chainload-$1/chainload.bin"
+          }
+          # @req HW-274 - a published image built again with panel/sdkconfig.experimental (plugc PLUG_EXPERIMENTAL=1): its parts join the
+          # class leg's upload as panel-<target>-exp, offered only to boards that need its drivers; a 16 MB one also as its update image.
+          exp_image() {   # target, chip, the class whose upload carries it, then the plugins
+            PLUG_EXPERIMENTAL=1 python3 plugin/plugc.py --target "$1" build "${@:4}" --name exp
+            . "$IDF_PATH/export.sh" >/dev/null
+            out="$GITHUB_WORKSPACE/panel/sets/$3/ship/build/classout"
+            cd "panel/sets/$1/exp/build"
+            for want in $(grep -E '^CONFIG_BOARD_IO_[A-Z0-9_]+=y$' "$GITHUB_WORKSPACE/panel/sdkconfig.experimental"); do
+              grep -qxF "$want" ../sdkconfig || { echo "::error::the $1 experimental image lacks $want"; exit 1; }
+            done
+            mkdir -p "$out/flash-parts/panel-$1-exp" && board_parts "$out/flash-parts/panel-$1-exp"
+            [ "$1" != esp32s3 ] || cp panel.bin "$out/panel-ota-$1-exp.bin"   # @req OTA-17 - chips.esp32s3-exp of firmware.json
+            slot=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["targets"][sys.argv[2]]["app_slot_bytes"])' "$GITHUB_WORKSPACE/plugin/targets.json" "$1")
+            echo "experimental image $1-exp: panel.bin $(stat -c %s panel.bin) B of the $slot B app slot" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          if [ "$BUILD_ESP32C3_4MB" = true ]; then
+            ( class_image esp32c3-4mb esp32c3 CONFIG_PANEL_LVGL_POOL_SIZE=20480 '# CONFIG_ESP_WIFI_IRAM_OPT is not set' '# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set'
+              ! grep -q 'lumilangdump\.c\.obj' panel.map || { echo "::error::the esp32c3 4 MB image links lumilangdump"; exit 1; } )
+            chain_loader esp32c3 esp32c3-4mb
+            if [ "$BUILD_EXPERIMENTAL" = true ]; then
+              ( exp_image esp32c3-4mb esp32c3 esp32c3-4mb launcher lumilang-remote mqtt-link example-browser local-edit )
+              chain_loader esp32c3 esp32c3-4mb esp32c3-4mb-exp
+            fi
+          fi
+          if [ "$BUILD_ESP32S3_4MB" = true ]; then
+            ( class_image esp32s3-4mb esp32s3 CONFIG_SPIRAM_MODE_OCT=y )
+            chain_loader esp32s3 esp32s3-4mb
+            ( class_image esp32s3-4mb-quad esp32s3 CONFIG_SPIRAM_MODE_QUAD=y '# CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set' )
+            chain_loader esp32s3 esp32s3-4mb-quad
+            if [ "$BUILD_EXPERIMENTAL" = true ]; then
+              ( exp_image esp32s3-4mb esp32s3 esp32s3-4mb launcher lumilang-remote mqtt-link example-browser local-edit )
+              chain_loader esp32s3 esp32s3-4mb esp32s3-4mb-exp
+            fi
+          fi
+          if [ "$BUILD_ESP32_4MB" = true ]; then
+            ( class_image esp32-4mb esp32 CONFIG_PANEL_LVGL_POOL_SIZE=20480
+              grep -q 'panel_xpt2046\.c\.obj' panel.map || { echo "::error::the esp32 4 MB image carries no XPT2046 driver"; exit 1; } )
+            chain_loader esp32 esp32-4mb
+            if [ "$BUILD_EXPERIMENTAL" = true ]; then
+              ( exp_image esp32-4mb esp32 esp32-4mb launcher lumilang-remote mqtt-link example-browser local-edit )
+              chain_loader esp32 esp32-4mb esp32-4mb-exp
+              ( exp_image esp32s3 esp32s3 esp32-4mb $PANEL_SET )   # the 16 MB image's experimental twin, on the leg that ends first
+            fi
+          fi
+          python3 tools/shipcheck.py check panel/sets/*/ship/build   # @req UI-118

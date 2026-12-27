@@ -1,0 +1,12 @@
+      # @req FMT-22 - every key, value and (key, value) pair of the vocabulary in an example and a test, a closed vocabulary refusing a stranger; gaps only shrink.
+      - name: Every word of the format is in an example and in a test
+        timeout-minutes: 10
+        if: needs.changes.outputs.g_doc != 'false' && !cancelled()
+        run: |
+          python3 tools/ci_shard.py --step 'validate/Every word of the format is in an example and in a test' --check || exit 0
+          python3 tools/keywordcheck.py selftest
+          python3 tools/keywordcheck.py check
+          python3 lumilang/test_vocabulary_refusal.py --selftest
+          python3 lumilang/test_vocabulary_refusal.py
+          node lumilang/test_keyword_words.mjs
+          python3 lumilang/fixtures/colour_sweep.py --check

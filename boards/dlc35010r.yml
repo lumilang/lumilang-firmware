@@ -1,0 +1,174 @@
+# @req HW-1
+id: dlc35010r
+sku: DLC35010R
+name: Elecrow CrowPanel ESP32 Terminal 3.5"
+vendor: Elecrow
+diagonal_inch: 3.5
+diagonal_inch_source: declared
+# Pins below are traced from Elecrow's published EAGLE schematics (V1.0 and
+# V2.0, which are pin-identical), cross-checked against their shipped sketches
+# and wiki. Elecrow markets this as "RGB"; the IM[2:0] straps say 16-bit 8080.
+schematic: https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display
+
+# From the probe's efuse read, not from the datasheet: psram_cap 8M, vendor
+# AP_3v3 - eight megabytes inside the package. Every probe run so far reported
+# PSRAM missing, because those builds asked in quad mode and an 8 MB in-package
+# S3 part is octal; the two modes are compile-time and invisible to each other.
+# Recorded here so the next person does not budget this board at 320 KB of RAM
+# the way this project did for weeks. Not yet confirmed on hardware - the panel
+# build now asks in octal, and the next flash settles it.
+psram:
+  size_mb: 8
+  mode: octal
+  vendor: AP_3v3
+  source: efuse PSRAM_CAP / PSRAM_VENDOR
+  confirmed_on_hardware: false
+
+panel:
+  width: 480
+  height: 320
+  interface: i80                 # IM[2:0]=010 = 16-bit 8080-I, not RGB
+  controller: ILI9488
+  unverified: false
+  readback: true                 # RD reaches GPIO48 directly - the only one of
+                                 # the three boards where reading the controller
+                                 # ID is even possible
+  # --- physics -------------------------------------------------------------
+  #
+  # @req HW-11. The resolution above is not a density, and a density is what a
+  # finger needs: lumilang/TOUCH.md states every touch target in millimetres and
+  # the layout engine converts them. A panel that never states its size lays
+  # out at the 150 dpi fallback, and this board is 165 - so every target in
+  # the fleet comes out 9% small, in the same direction, at once.
+  #
+  # Width and height in millimetres are the better statement, because a
+  # diagonal plus a resolution assumes square pixels. They are not available
+  # for this module: Elecrow publishes the enclosure size and the panel's
+  # diagonal, not the active area of the glass, and no datasheet for the
+  # glass is linked from the product page. So this board states a diagonal,
+  # and states that it is the weaker of the two.
+  shape: rect                    # rectangular TFT. Transcribed from the
+                                 # vendor's product photographs, which is
+                                 # where a shape is visible.
+  shape_source: declared
+  tech: tft
+  tech_source: spec
+  diagonal_mm: 88.9              # 3.5 in exactly (25.4 x 3.5). Transcribed
+                                 # from the vendor's own product name, the
+                                 # same source as diagonal_inch above; the
+                                 # two are checked against each other by
+                                 # tools/test_boards.py so the pair cannot
+                                 # drift. 480x320 over 88.9 mm is 165 dpi,
+                                 # which is the figure lumilang/TOUCH.md's
+                                 # table already quotes for this board.
+  pins:
+    wr: 18
+    rd: 48
+    dc: 45
+    cs: none                     # tied to GND through R1 - always selected
+    rst: none                    # tied to EN, so panel reset follows chip reset
+    backlight: 46
+    backlight_active: high       # low-side NMOS, 10k gate resistor, PWM-safe
+    data: [47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4]
+  # The ILI9488 is natively 320x480 portrait. This panel is used landscape, so
+  # the driver must swap the axes - without it every column address is past
+  # the controller's 320-wide window, commands land and pixels do not, and the
+  # screen stays white. Measured, not assumed: taps came back with y up to 441
+  # on a panel declared 320 tall.
+  # Corrected from a full bring-up run on the board: the corner test settled
+  # on top-left after one correction, and the touch transform derived
+  # independently from two taps agreed with it. The earlier mirror_x was
+  # reasoned from the datasheet rather than measured, and was the wrong axis.
+  rotation:                      # the vendor's LovyanGFX: offset_rotation 2 + setRotation(1) is entry 3, MV|MY; offset 0, 0
+    swap_xy: true
+    mirror_x: false
+    mirror_y: true
+  # Established on hardware, not from the schematic: the panel renders red as
+  # blue until the element order is BGR. Two runs agree.
+  rgb_order: bgr
+  # Also established: the corner squares do not reach the glass, so this panel
+  # needs a column/row offset. The value is not yet measured - only that one
+  # is required.
+  needs_gap: true
+  timing:
+    freq_write_hz: 80000000
+    dlen_16bit: true
+    bus_shared: true
+
+touch:
+  controller: FT6236/FT5x06
+  addr: "0x38"
+  type: capacitive
+  bus: i2c
+  unverified: false
+  poll_only: true                # INT reaches GPIO0 only through R35, which is NC
+  pins:
+    sda: 38
+    scl: 39
+    int: none
+    rst: none                    # tied to EN
+  # CORRECTION. The probe reported this controller at 0x38 on SDA 17 / SCL 18 and
+  # that was a false positive, kept here because it is the exact failure this
+  # project exists to not ship silently:
+  #   - GPIO18 is the panel WR strobe and GPIO17 is the battery divider
+  #     (100K/100K to BAT+); neither is an I2C device, and 38/39 was not in the
+  #     probe's candidate list, so it could not have found the real bus.
+  #   - Only that pass logged anything: one ACK on the first address tried, then
+  #     eight timeouts. An empty bus NACKs silently; timeouts mean a wedged bus.
+  #     GPIO17 held near VBAT/2 drags SDA to a level the first transaction
+  #     misreads as an ACK.
+  #   - The coincidence that sold it: the part answers at address 0x38 and its
+  #     real SDA pin is GPIO38.
+  # Re-probed on hardware after the fix: 38/39 answers cleanly, and 17/18 still
+  # ACKs - repeatably, twice in a row. Asking again is not enough to reject it.
+  # What does: a bus that times out is not a bus, so every hit on it is now
+  # discarded rather than reported.
+
+mcu:
+  chip: ESP32-S3                 # probed: esp_chip_info, 2 cores
+  module: ESP32-S3-WROOM-1-N16R8
+  revision: v0.2
+  cores: 2
+  flash_mb: 16                   # probed: bootloader detects 16384k, GD part
+  image_class: esp32s3
+  # @req HW-16
+  # Promoted from the trailing comment above so the fleet's flash
+  # vendor is data a build can be checked against rather than prose: it is what
+  # decides which of ESP-IDF's vendor chip drivers panel/sdkconfig.defaults
+  # keeps. From the bootloader's own detection, not a datasheet; the part number
+  # is still unknown, and the S3 efuse only reports a vendor for in-package
+  # flash, which this is not.
+  flash_vendor: gigadevice
+  psram_mb: 8                    # confirmed on hardware: efuse PSRAM_CAP reads
+  psram_vendor: AP_3v3           # 8M / AP_3v3, and a quad-mode build finds
+  psram_mode: oct                # nothing - so it is present and it is octal.
+  psram_unverified: false        # Two blind measurements, one answer.
+  unverified: false
+
+buses:
+  sd: {cs: 1, mosi: 2, miso: 41, sck: 42}   # disjoint from panel and touch
+  battery_sense: 17                          # 100K/100K divider from BAT+
+  buzzer: 20
+  # Elecrow's Crowtail connectors - their own silkscreen convention (D for
+  # digital, A for analog), not a datasheet name. Easy to misread as SPID,
+  # which IS a flash pin, but GPIO_D here is an ordinary user port.
+  #
+  # Both are broken out to headers, so by the rule in probe/PROBING.md they
+  # are certain not to be panel signals.
+  crowtail_d: 40
+  crowtail_a: 19    # note: also the S3's native USB D-. A board using both
+                    # cannot have USB-Serial-JTAG and this port at once.
+
+lumilang_classes: [compact, landscape]
+status: confirmed-mcu-and-touch
+
+console:
+  primary: uart0            # confirmed: boot log maps GPIO 44/43 to console UART
+  secondary: usb_serial_jtag  # S3 native USB, if the board exposes it
+# @req HW-199: each display and touch setting, and the vendor example line it was read from.
+provenance:
+  panel.invert: https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display/blob/8f99d3dbaaf4649319eb2f72dfe2500764a5e4f0/example/Arduino/ESP_Terminal_RGB_Arduino/ESP_Terminal_3.5inch_RGB_code/LVGL_RGB_/LVGL_RGB_.ino#L74
+  panel.rgb_order: https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display/blob/8f99d3dbaaf4649319eb2f72dfe2500764a5e4f0/example/Arduino/ESP_Terminal_RGB_Arduino/ESP_Terminal_3.5inch_RGB_code/LVGL_RGB_/LVGL_RGB_.ino#L75
+  panel.rotation: https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display/blob/8f99d3dbaaf4649319eb2f72dfe2500764a5e4f0/example/Arduino/ESP_Terminal_RGB_Arduino/ESP_Terminal_3.5inch_RGB_code/LVGL_RGB_/LVGL_RGB_.ino#L70
+  panel.offset: https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display/blob/8f99d3dbaaf4649319eb2f72dfe2500764a5e4f0/example/Arduino/ESP_Terminal_RGB_Arduino/ESP_Terminal_3.5inch_RGB_code/LVGL_RGB_/LVGL_RGB_.ino#L68
+  touch.flipped: https://github.com/Elecrow-RD/CrowPanel-ESP32-Terminal-with-3.5-inch-parallel-480x320-TFT-capacitive-touch-RGB-display/blob/8f99d3dbaaf4649319eb2f72dfe2500764a5e4f0/example/Arduino/ESP_Terminal_RGB_Arduino/ESP_Terminal_3.5inch_RGB_code/LVGL_RGB_/LVGL_RGB_.ino#L116

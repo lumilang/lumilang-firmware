@@ -1,0 +1,93 @@
+# @req SEC-2
+# @req CI-57
+name: fuzz
+
+# NOT a job in build.yml, deliberately. build.yml's jobs are the required
+# contexts a pull request waits on; a scheduled, non-PR job living in that
+# same file risks confusing machinery that has only ever seen PR-triggered
+# jobs. This is a separate file so a change here cannot make a pull request's
+# required checks disappear or hang, and so a job that runs nightly rather
+# than per-PR is not sharing a runner pool with the four checks every pull
+# request is waiting on.
+on:
+  schedule:
+    # 03:17 UTC - off the hour, so it does not queue behind everyone else's
+    # midnight/top-of-hour cron jobs on shared infrastructure. Cadence is
+    # nightly because every target is coverage-guided (see tools/fuzzcheck.py):
+    # a run resumes from what the last one found (durable corpus, below)
+    # rather than starting cold, so more frequent, shorter runs compound the
+    # same way one long run would - nightly is a starting cadence, not a
+    # measured optimum.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Per-target wall-clock budget, in seconds"
+        required: false
+        default: "1800"
+      targets:
+        description: "Space-separated tools/fuzzcheck.py targets; empty for the nightly three"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  # The report job's issue - nothing else here needs to write anything.
+  issues: write
+
+# One run at a time. A fuzz run does not need to be superseded the way
+# build.yml's PR checks are (cancel-in-progress there exists so three pushes
+# in five minutes do not each wait for a full build) - this cancels instead
+# so a slow manual workflow_dispatch and the nightly schedule never end up
+# fighting over the same single-replica runner and its one corpus volume.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz the C parsers that take untrusted bytes
+    runs-on: ubuntu-24.04
+    # 3 targets x the 1800 s default is 90 min; a longer `seconds` needs this raised.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      # The durable half of "autonomously repeated": the corpus is cached from run to run, so a discovery kept from
+      # last night is one this run does not have to re-find by mutation. tools/fuzzcheck.py creates the per-target subdirectories.
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Fuzz the chosen targets
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          # shellcheck disable=SC2086 # word-split on purpose; fuzzcheck.py refuses an unknown name
+          python3 tools/fuzzcheck.py $TARGETS \
+            --time "${{ inputs.seconds || 1800 }}" \
+            --corpus-root /home/runner/fuzz-corpus \
+            2>&1 | tee /tmp/fuzz-output.log
+        shell: bash   # pipefail: tee must not hide a red run
+
+      - name: Upload the run's output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-output-${{ github.run_id }}
+          path: /tmp/fuzz-output.log
+          retention-days: 3
+          overwrite: true
+
+  # One open issue, commented on each night, with the output's end (logs are kept a day). A dispatch reports only a
+  # failure: a newer dispatch cancels the older one.
+  report:
+    name: red run report
+    needs: fuzz
+    if: always() && (needs.fuzz.result == 'failure' || (github.event_name == 'schedule' && needs.fuzz.result != 'success'))
+    uses: ./.github/workflows/red-run-report.yml
+    with:
+      needs: ${{ toJSON(needs) }}
+      log-artifact: fuzz-output-${{ github.run_id }}
+      log-file: fuzz-output.log

@@ -1,0 +1,15 @@
+{"_expect": "violations", "_codes": ["question-set-could-not-express-what-the-operator-saw", "asked-about-the-glass-before-it-settled"], "_note": "RECONSTRUCTED from a report on live hardware, 2026-09-18, not a verbatim capture. Kept because the two defects it carries are exactly the ones HW-25 and HW-26 were written for and neither had a fixture."}
+{"t":"board","chip":"ESP32-S3","rev":2,"cores":2,"flash_mb":8.0,"psram_kb":8192,"psram_mode":"oct","free_heap_kb":8490}
+{"t":"match","source":"reference","id":"esp32_4827s043c","also_known_as":"ESP32-4827S043C","touch":"GT911"}
+{"t":"verdict","backlight":2,"active":"high"}
+{"t":"candidate","rank":1,"id":"esp32_4827s043c","controller":"ST7262","bus":"rgb","score":5,"source":"pin inventory","also_known_as":"ESP32-4827S043C","needs_init":false}
+{"t":"panel","board":"esp32_4827s043c","size":"480x272","up":true,"bus":"rgb-16","msg":"no init sequence was sent - this is the timing and the pins alone, which is the whole test only for a panel whose controller needs no init"}
+{"t":"settling","id":"rgb.saw","ms":250,"msg":"the panel is still changing - this question is held back until it has settled, because an answer given now would be about the frame before it"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"rgb.saw","value":"none_of_these"}
+{"t":"answer","id":"rgb.saw.describe","value":"colors are there in stripes but the left side has every other line in a different color, the pattern is still recognizable"}
+{"t":"unrepresented","id":"rgb.saw","said":"colors are there in stripes but the left side has every other line in a different color, the pattern is still recognizable","msg":"the options did not describe what the operator can see, so this run has no answer to this question rather than a wrong one. What they typed is the finding - it is about the question set, not about the board"}
+{"t":"panel","board":"esp32_4827s043c","size":"480x272","up":true,"bus":"rgb-16","msg":"redrawn with the clock on the other edge"}
+{"t":"ask","id":"rgb.saw","msg":"YOUR TURN - answer with the buttons below"}
+{"t":"answer","id":"rgb.saw","value":"better"}
+{"t":"note","msg":"this run ended without a verdict - the ladder was answered but one of its answers was given before the panel had changed, and one could not be given at all"}

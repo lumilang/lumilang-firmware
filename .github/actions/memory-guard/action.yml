@@ -1,0 +1,18 @@
+# Past 90% of the runner's memory (anon; page cache is reclaimable), kill the largest process and name it in
+# $RUNNER_TEMP/memguard: the kernel would kill the whole runner, log included.
+name: memory guard
+description: Kill the largest process at 90% of the runner's memory and name it in $RUNNER_TEMP/memguard.
+runs:
+  using: composite
+  steps:
+    - name: Memory guard
+      shell: bash
+      run: |
+        max=$(cat /sys/fs/cgroup/memory.max 2>/dev/null) || max=max   # a hosted VM sets no limit of its own
+        [ "$max" = max ] && exit 0
+        nohup bash -c 'while sleep 2; do
+          [ "$(awk "/^anon /{print \$2}" /sys/fs/cgroup/memory.stat)" -lt $(('"$max"' / 10 * 9)) ] && continue
+          set -- $(awk "/^Name:/{n=\$2} /^VmRSS:/{split(FILENAME, f, \"/\"); print \$2, f[3], n}" /proc/[0-9]*/status 2>/dev/null | sort -rn | head -1)
+          echo "memory limit reached: killed $3 (pid $2, $(($1 / 1024)) MiB) at 90% of $(('"$max"' >> 20)) MiB" >> "$RUNNER_TEMP/memguard"
+          kill -9 "$2"
+        done' > /dev/null 2>&1 &

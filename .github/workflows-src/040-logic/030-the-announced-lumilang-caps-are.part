@@ -1,0 +1,146 @@
+      # These run in seconds and catch the class of bug that otherwise costs a
+      # flash, a hardware session and someone else's afternoon: slot indices,
+      # search arithmetic, string escaping, and board data that disagrees with
+      # the header generated from it.
+      # @req CI-12 - host tests that read the tree and write only their own binaries run side by side; the probe's make
+      # targets and the end-to-end runs that build through them follow.
+      - parallel:
+          - name: Probe logic
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Probe logic' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Probe logic' --traced --check || exit 0
+              cd probe/test
+              cc -Wall -Wextra -Werror -o test_logic test_logic.c ../main/logic.c \
+                 ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
+              ./test_logic
+          # The decay analysis carries the one assertion the whole thing
+          # rests on - an outcome code can never reach a numeric list - plus
+          # a summary-only transcript and a two-run differential whose answer
+          # is known. Stdlib only, so it needs nothing installed. @req HW-12
+          - name: Decay replay arithmetic
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Decay replay arithmetic' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Decay replay arithmetic' --traced --check || exit 0
+              python3 probe/test/pin_decay_replay.py --selftest
+          # The fingerprint record v2 against probe/FINGERPRINT.md §1 and its 3072-byte budget, the
+          # screen proof drawn per display class and decoded back, and the panel's collector held off
+          # every pin a board file's configuration claims. @req HW-34 @req HW-37 @req HW-39
+          - name: Fingerprint record and screen proof
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Fingerprint record and screen proof' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint record and screen proof' --traced --check || exit 0
+              python3 probe/test/test_fingerprint.py && python3 panel/test/test_panel_fp.py
+          # The console parser against the firmware's own output: fingerprint.c and panel_fp.c built
+          # unchanged on the host, their consoles through the package's JavaScript parser and Python
+          # twin. Decay timings there are synthetic; the line format and field set are the firmware's.
+          # The panel's field table is held to the twins' schema too. @req HW-34 @req CLD-81 @req HW-149
+          - name: Fingerprint console against the firmware
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            env:
+              BOARD_FINGERPRINT_DIR: lumilang-tools/packages/board-fingerprint
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Fingerprint console against the firmware' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint console against the firmware' --traced --check || exit 0
+              python3 probe/test/test_fp_console.py
+              python3 tools/test_setup_fields_drift.py
+          # Gesture recognition is a pure function of a stroke, which is why it
+          # can be here at all: thresholds, direction, the claim window, commit,
+          # cancel, the fling floor and edge detection on flat and round panels,
+          # none of which is visible in a screenshot; and that a board key's press reaches the board-settings check. @req UI-3 @req PLG-20 @req HW-144
+          - name: System gestures
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/System gestures' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/System gestures' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_gesture test_gesture.c \
+                 ../main/gesture.c ../main/wake_source.c -I../main -I../../lumilang/engine -I../../lumilang/include
+              ./test_gesture
+              cc -Wall -Wextra -Werror -o test_keyscheme test_keyscheme.c \
+                 ../main/keyscheme.c ../main/gesture.c ../main/wake_source.c -I../main -I../../lumilang/engine -I../../lumilang/include
+              ./test_keyscheme
+              cc -Wall -Wextra -Werror -o test_panel_keys test_panel_keys.c \
+                 ../main/keyscheme.c ../main/gesture.c ../main/wake_source.c -I../main -Ikeys_shim -I../../components/board_io/include \
+                 -I../../plugin/host/shim -I../../lumilang/engine -I../../lumilang/include
+              ./test_panel_keys
+              cc -Wall -Wextra -Werror -o test_boot_screen test_boot_screen.c ../main/boot_screen.c -I../main
+              ./test_boot_screen
+              cc -Wall -Wextra -Werror -o test_motion_wake test_motion_wake.c ../main/gesture.c ../main/wake_source.c ../../components/board_io/board_io_motion.c \
+                 ../../components/board_io/board_io_part.c ../components/reading/reading.c -I../components/reading/include \
+                 -I../main -I../../components/board_io/include -I../../lumilang/engine -I../../lumilang/include   # @req DEV-44 @req DEV-68
+              ./test_motion_wake
+          # An injected stroke against a stuck controller and a slow LVGL; which verbs take an agent's control; the display pass gauge. @req LAB-23 @req DEV-20 @req DEV-41 @req DEV-27
+          - name: Injected strokes
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Injected strokes' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Injected strokes' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_ctrl_stroke test_ctrl_stroke.c ../main/ctrl_stroke.c -I../main
+              ./test_ctrl_stroke
+              cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main
+              ./test_control_lapse
+              cc -Wall -Wextra -Werror -pthread -DLUMILANG_TREE_DUMP=0 -o test_control_lapse_nodump test_control_lapse.c ../main/control_lapse.c -I../main
+              ./test_control_lapse_nodump
+              cc -Wall -Wextra -Werror -o test_pass_gauge test_pass_gauge.c ../main/pass_gauge.c -I../main
+              ./test_pass_gauge
+          # The touch instrument's arithmetic: gap histogram, move ring, percentiles. @req UI-90
+          - name: Touch instrument maths
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Touch instrument maths' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Touch instrument maths' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_input_stats test_input_stats.c -I../main
+              ./test_input_stats
+          # A kept object rebuilt when its source's bytes differ, whatever another job did to the mtimes. @req CI-12
+          - name: Kept objects follow their sources' bytes
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "logic/Kept objects follow their sources' bytes" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/Kept objects follow their sources' bytes" --traced --check || exit 0
+              python3 plugin/host/test_kept_objects.py && python3 plugin/host/test_kept_objects.py selftest
+          # espsim click taps what LVGL can hit, not a clipped centre. @req LAB-22
+          - name: espsim click aim
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/espsim click aim' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/espsim click aim' --traced --check || exit 0
+              python3 panel/test/test_espsim_aim.py
+          # What a panel will and will not follow. Host-testable for the same
+          # reason and never wired in.
+          - name: Store URLs
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Store URLs' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Store URLs' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -DPANEL_UPDATE_CHANNEL=1 -o test_store_url test_store_url.c \
+                 ../main/store_url.c -I../main
+              ./test_store_url
+          # The chain-load order's text form, as a release build (no broker-topic source) and a dev one. @req OTA-11 @req OTA-13
+          - name: Chain-load orders
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Chain-load orders' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Chain-load orders' --traced --check || exit 0
+              cd panel/test
+              for flavour in "" -DPANEL_MQTT_OTA; do
+                cc -Wall -Wextra -Werror $flavour -o test_chainload test_chainload.c \
+                   ../components/chainload/chainload.c ../main/store_url.c ../components/hex_text/hex_text.c -I../components/hex_text/include -I../components/chainload/include
+                ./test_chainload
+              done

@@ -1,0 +1,333 @@
+          # HW-15: where a colour transfer from PSRAM is cut so that the i80 bus
+          # never has to split it. Pure arithmetic; the property test walks every
+          # panel shape in the fleet. The failure it guards against is silent on
+          # the board, so this is the only tier that can refuse it.
+          - name: DMA chunking
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/DMA chunking' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/DMA chunking' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_dma_chunk test_dma_chunk.c \
+                 ../main/dma_chunk.c -I../main
+              ./test_dma_chunk
+          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. Fixtures: flat-colour Pillow files, no EXIF.
+          - name: JPEG decode refusals
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/JPEG decode refusals' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/JPEG decode refusals' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_image_decode test_image_decode.c ../components/image_decode/image_decode.c \
+                 ../components/image_decode/image_decode_codec.c -I../components/image_decode/include -I../components/image_decode
+              ./test_image_decode fixtures/jpeg
+          # PWR-1..PWR-4, PWR-8, PWR-9, DEV-38: sleep decision, wake keys and the record kept across sleep; the power config message, report and battery cadence; the wake-source core over fakes and its mutants, and the IDF sleep calls it makes against the ones power_sleep.c made; OTA-4's probation and tries and their mutants. Pure logic.
+          - name: Power state and record
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Power state and record' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Power state and record' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_crc32_standard test_crc32_standard.c -I../main
+              ./test_crc32_standard
+              cc -Wall -Wextra -Werror -DPANEL_MQTT_OTA -o test_mqtt_core test_mqtt_core.c ../main/panel_mqtt_core.c ../main/panel_ota_mqtt.c ../components/hex_text/hex_text.c -I../components/hex_text/include -I../main
+              ./test_mqtt_core
+              cc -Wall -Wextra -Werror -o test_power_state test_power_state.c ../main/power_state.c -I../main
+              ./test_power_state
+              cc -Wall -Wextra -Werror -o test_power_gate test_power_gate.c ../main/power_state.c -I../main
+              ./test_power_gate
+              cc -Wall -Wextra -Werror -o test_power_wire test_power_wire.c ../main/power_state.c ../main/power_config.c \
+                 ../main/power_report.c -I../main
+              ./test_power_wire
+              cc -Wall -Wextra -Werror -o test_power_store test_power_store.c ../main/power_store.c \
+                 ../main/power_config.c ../main/power_state.c -Iguard_shim -I../main -I../../plugin/host/shim
+              ./test_power_store
+              cc -Wall -Wextra -Werror -o test_power_link test_power_link.c ../main/power_link.c ../main/power_state.c -I../main
+              ./test_power_link
+              cc -Wall -Wextra -Werror -o test_power_battery test_power_battery.c ../main/power_battery.c -I../main
+              ./test_power_battery
+              P="../main/power_monitor.c ../main/power_battery.c ../main/power_report.c ../main/power_state.c -I../main -I../../components/board_io/include"
+              cc -Wall -Wextra -Werror -o test_power_monitor test_power_monitor.c ../main/power_ina226.c ../../components/board_io/board_io_part.c $P   # @req PWR-8
+              ./test_power_monitor
+              cc -Wall -Wextra -Werror -o test_power_chips test_power_chips.c ../main/power_gauge.c ../main/power_pmic.c ../main/power_charger.c $P   # @req PWR-11 @req PWR-12 @req PWR-13 @req PWR-15
+              ./test_power_chips
+              cc -Wall -Wextra -Werror -o test_power_charge test_power_charge.c ../main/power_charge.c ../main/power_report.c ../main/power_state.c -I../main   # @req PWR-14
+              ./test_power_charge
+              cc -Wall -Wextra -Werror -o test_light_sensor test_light_sensor.c ../main/light_sensor.c ../components/reading/reading.c -I../components/reading/include -I../main -I../../components/board_io/include   # @req DEV-51 @req DEV-67
+              ./test_light_sensor
+              python3 wake_vectors_tables.py wake_vectors.json wake_vectors.inc
+              cc -Wall -Wextra -Werror -o test_wake_source test_wake_source.c ../main/wake_source.c fake_wake_hardware.c \
+                 ../main/power_battery.c -I../main
+              ./test_wake_source
+              cc -Wall -Wextra -Werror -o test_wake_line test_wake_line.c ../main/wake_line.c ../../components/board_io/board_io_wake.c ../main/wake_source.c -I../main -I../../components/board_io/include
+              ./test_wake_line
+              python3 redcheck_wake_source.py
+              cc -Wall -Wextra -Werror -o test_ota_probation test_ota_probation.c ../main/ota_probation.c -I../main -I../../plugin/host/shim   # @req OTA-4 @req OTA-21
+              ./test_ota_probation
+              python3 redcheck_ota_probation.py
+              cc -Wall -Wextra -Werror -Wno-unused-parameter -DPANEL_UPDATE_CHANNEL=0 -o test_ota_receive test_ota_receive.c ../main/ota_probation.c ../main/ota_rhythm.c -I../main -I../../plugin/host/shim -I../components/plug/include -I../../components/board_io/include   # @req OTA-23 @req OTA-3
+              ./test_ota_receive
+              for chip in ESP32S3 ESP32C3 ESP32P4; do
+                cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -DCONFIG_IDF_TARGET_$chip=1 -o test_wake_golden_$chip test_wake_golden.c \
+                   ../main/panel_wake.c ../main/wake_source.c ../main/board_wake.c ../main/wake_line.c ../../components/board_io/board_io_wake.c -Iwake_shim -I../main -I../../components/board_io/include
+                ./test_wake_golden_$chip
+              done
+              cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -DCONFIG_IDF_TARGET_ESP32S3=1 -DBOARD_WAKE_PAD_SELFTEST=1 -o test_wake_selftest \
+                 test_wake_golden.c ../main/panel_wake.c ../main/wake_source.c ../main/board_wake.c ../main/wake_line.c ../../components/board_io/board_io_wake.c -Iwake_shim -I../main -I../../components/board_io/include
+              ./test_wake_selftest
+          # HW-95: the stretch and the PPA's strips at all four turns, flush and touch against a per-pixel reference; the mode a line resolves to, with and without a PPA chip.
+          - name: Row stretch for tall pixels
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Row stretch for tall pixels' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Row stretch for tall pixels' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_row_stretch test_row_stretch.c ../main/row_stretch.c ../main/pixel_fix.c \
+                 ../main/pixel_strips.c ../../components/board_io/board_io_orient.c -I../main -I../../components/board_io/include
+              ./test_row_stretch
+              cc -Wall -Wextra -Werror -DPIXEL_FIX_PPA_CHIP=0 -o test_row_stretch_no_ppa test_row_stretch.c ../main/row_stretch.c \
+                 ../main/pixel_fix.c ../main/pixel_strips.c ../../components/board_io/board_io_orient.c -I../main -I../../components/board_io/include
+              ./test_row_stretch_no_ppa
+              for opt in -Os -O2; do
+                if cc $opt -S -o - -DPIXEL_FIX_PPA_CHIP=0 ../main/pixel_fix.c -I../main -I../../components/board_io/include | grep -q pixel_strips_; then
+                  echo "pixel_fix.c keeps strip code without a PPA chip at $opt"; exit 1
+                fi
+              done
+              cc -Wall -Wextra -Werror -o test_pixel_strips test_pixel_strips.c ../main/pixel_strips.c -I../main
+              ./test_pixel_strips
+          # DEV-32 DEV-67 DEV-69 DEV-70: the AHT20 and SHT4x frame maths and the sample cycle against a fake bus; the readings up/env is
+          # written from; a presence sensor; a light sensor on an ADC pin against a fake ADC; a co-processor's reading packets into them.
+          - name: Board sensor reading
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Board sensor reading' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Board sensor reading' --traced --check || exit 0
+              cd panel/test
+              cc -Wall -Wextra -Werror -o test_aht20 test_aht20.c ../main/aht20.c ../main/climate.c ../components/reading/reading.c \
+                 -I../components/reading/include -I../main -I../../components/board_io/include -I../../plugin/host/shim
+              ./test_aht20
+              cc -Wall -Wextra -Werror -o test_sht4x test_sht4x.c ../main/sht4x.c ../main/climate.c ../components/reading/reading.c \
+                 -I../components/reading/include -I../main -I../../components/board_io/include -I../../plugin/host/shim
+              ./test_sht4x
+              cc -Wall -Wextra -Werror -o test_reading test_reading.c ../components/reading/reading.c -I../components/reading/include
+              ./test_reading
+              cc -Wall -Wextra -Werror -o test_presence test_presence.c ../main/presence.c ../components/reading/reading.c -I../components/reading/include \
+                 ../main/wake_line.c ../main/wake_source.c ../main/gesture.c ../../components/board_io/board_io_wake.c -I../main \
+                 -I../../components/board_io/include -I../../lumilang/engine -I../../lumilang/include   # @req DEV-71
+              ./test_presence
+              cc -Wall -Wextra -Werror -o test_adc_light test_adc_light.c ../main/adc_light.c ../components/reading/reading.c \
+                 -I../components/reading/include -I../main   # @req DEV-69
+              ./test_adc_light
+              cc -Wall -Wextra -Werror -o test_coprocessor_readings test_coprocessor_readings.c ../main/coprocessor_readings.c \
+                 ../components/reading/reading.c \
+                 ../../components/board_io/board_io_coprocessor.c -I../main -I../components/reading/include -I../../components/board_io/include
+              ./test_coprocessor_readings
+          # HW-48: one bus per pin pair, ports in order, a timeout resets the bus; 1 and 2 high-power ports.
+          # HW-64: the controller-to-driver table over every board file and the corpus.
+          - name: Board I2C bus layer
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Board I2C bus layer' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Board I2C bus layer' --traced --check || exit 0
+              cd components/board_io/test
+              for hp in 1 2; do
+                cc -Wall -Wextra -Werror -pthread -DESP_PLATFORM -DTEST_HP=$hp -o test_board_io_i2c test_board_io_i2c.c ../board_io_i2c.c \
+                   -Ii2c_stub -I../include -I../../../plugin/host/shim
+                ./test_board_io_i2c
+              done
+              python3 test_board_io.py
+          # PLG-43: the allocator core, against a host-memory mock block device -
+          # contiguous placement, the ping-pong+CRC manifest table, the
+          # streaming write session, dirty-flag/batched-defrag crash recovery,
+          # and a systematic torn-write sweep. Not wired to esp_partition_*, a
+          # board, or the MQTT receiver - see panel/components/pluginfs/include/
+          # pluginfs.h for what is and is not built here.
+          - name: PluginFS allocator core
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/PluginFS allocator core' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/PluginFS allocator core' --traced --check || exit 0
+              python3 panel/test/test_pluginfs.py
+          # FMT-14, SEC-21: the bundle reader against lumilangpack's Python reader on a mutation corpus, ASan+UBSan.
+          # FMT-31: the panel's own screens packed into one bundle read back as their files.
+          # PLG-126, SEC-2: a store app's bundle joins to the bytes plugc lends, and a mutated one is refused, ASan+UBSan.
+          - name: A bundle reads back as packed, and a malformed one is refused
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/A bundle reads back as packed, and a malformed one is refused' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/A bundle reads back as packed, and a malformed one is refused' --traced --check || exit 0
+              python3 tools/lumilangpack/test_lumilangpack.py && python3 panel/test/test_lumibundle.py && python3 panel/test/test_builtin_docs.py && python3 panel/test/test_plug_bundle.py
+          # PLG-47: the "requires"/multi-member-set admission decision behind
+          # panel_plug_mqtt.c's install-time dependency check, on its own - no
+          # MQTT, no real flash. See panel/main/plug_requires.h.
+          - name: Plugin install "requires" decision
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Plugin install "requires" decision' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Plugin install "requires" decision' --traced --check || exit 0
+              python3 panel/test/test_plug_requires.py
+          # PLG-77: the other direction - what state a board's own "please push me
+          # this plugin" is in, against a hand-moved clock. Also no MQTT and no
+          # flash; see panel/main/plug_request.h for why the deadline is 120 s.
+          - name: Plugin request state
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Plugin request state' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Plugin request state' --traced --check || exit 0
+              python3 panel/test/test_plug_request.py
+          # PLG-107: the store installer's guards (kind, caps, floor, size, sha256, cleanup), each broken in turn.
+          - name: Plugin install from the store
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && github.event_name == 'schedule' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Plugin install from the store' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Plugin install from the store' --traced --check || exit 0
+              python3 panel/test/test_plug_install.py
+          # DEV-18: the announce keeps `i2c` and `uart` however long the LumiLang list is; DEV-12: health is never cut.
+          - name: Control announce capabilities
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Control announce capabilities' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Control announce capabilities' --traced --check || exit 0
+              python3 panel/test/test_control_announce.py
+              python3 panel/test/test_control_health.py
+          # PLG-49: plug_open() lending a stored app's bytes to a host app in the
+          # set, and taking them back when it leaves the screen.
+          - name: Stored app open
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Stored app open' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Stored app open' --traced --check || exit 0
+              python3 panel/test/test_plug_stored.py
+          # PLG-37: a stopped plugin's I2C and UART handles and BLE scan are closed by the runtime.
+          - name: Plugin handles closed on stop
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Plugin handles closed on stop' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Plugin handles closed on stop' --traced --check || exit 0
+              python3 panel/test/test_plug_release.py
+          # DEV-28: up/device's object for every board class, bounded and escaped.
+          - name: Device information object
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Device information object' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Device information object' --traced --check || exit 0
+              python3 panel/test/test_device_info.py
+          # DEV-29, DEV-35: tools/setupline.py's refusals and verdicts, boardident's duplicate refusal; no broker.
+          - name: Setup line over MQTT, the tool
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/Setup line over MQTT, the tool' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Setup line over MQTT, the tool' --traced --check || exit 0
+              python3 tools/test_setupline.py && python3 tools/test_boardident.py && python3 tools/test_whypick.py
+          # @req SEC-60: a step of its own, since its source scan reads every firmware folder (its reads: tools/localgate_scope.py).
+          - name: No firmware prints a password
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/No firmware prints a password' --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/No firmware prints a password' --traced -- python3 panel/test/test_no_secret_printed.py
+          - name: The serial door's keep and Wi-Fi verbs
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step "logic/The serial door's keep and Wi-Fi verbs" --check || exit 0
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The serial door's keep and Wi-Fi verbs" --traced --check || exit 0
+              cd panel/test
+              H=../../plugin/host
+              F=../../components/board_fp
+              python3 ../../tools/experimental_boards.py lines > generated-lines.txt   # @req HW-74
+              # @req DEV-49: built twice, the second as a dev image compiles it, where devpy= arms the dev Python session.
+              for dev in "" 1; do
+                # @req HW-201: the mixed ST7701 init bus is on, as in the class that carries the generated line needing it.
+                cc -Wall -Wextra -Werror -pthread ${dev:+-DPANEL_DEV_PYTHON=1} -DCONFIG_BOARD_IO_ST7701_MIXED_BUS=1 -o test_setup_door$dev test_setup_door.c ../../components/board_io/board_io_st7701.c \
+                 ../main/pixel_fix.c ../main/pixel_strips.c ../main/row_stretch.c ../../components/board_io/board_io_orient.c ../../components/board_io/board_io_power.c ../main/wake_line.c ../components/hex_text/hex_text.c -I../components/hex_text/include ../../components/board_io/board_io_wake.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../main/part_attach.c \
+                 $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
+                 $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
+                 -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
+                 -I../components/plug/include -I../../plugin/caps/cap_keep/include
+                GENERATED_SETUP_LINES=generated-lines.txt ./test_setup_door$dev
+              done
+              cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
+              ./test_setup_mqtt
+              # @req PROV-1 @req SEC-2: the setup page's form, then each reader of outside text over mutated input.
+              cc -Wall -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -o test_wifi_portal test_wifi_portal.c ../main/panel_wifi.c ../../plugin/plugins/mqtt-link/mqtt_link_server_line.c ../components/hex_text/hex_text.c -I../components/hex_text/include \
+                 $H/fakes/fake_cap_keep.c -I$H/fakes -I../../plugin/caps/cap_keep/include -I../../plugin/plugins/mqtt-link/include \
+                 $H/platform/fake_httpd.c $H/platform/fake_wifi.c $H/platform/fake_nvs.c $H/core/host_shim.c $H/core/host_tasks.c \
+                 -I$H/shim -I$H/core -I$H/platform -I../main -I../../components/board_io/include -I../components/plug/include
+              ./test_wifi_portal
+              node test_wifi_portal_link.js ./test_wifi_portal
+              python3 test_hex_text.py   # @req PLG-170
+              python3 ../../plugin/test/fuzz_outside_text.py
+              cc -Wall -Wextra -Werror -o test_screen_confirm test_screen_confirm.c -I../main -I../../components/board_io/include -I../../plugin/host/shim -lm   # @req HW-73 @req HW-72 @req HW-40
+              ./test_screen_confirm
+              cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_confirm_guard test_confirm_guard.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req HW-73 @req SEC-22
+              ./test_confirm_guard
+              cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../../components/board_io/include -lm   # @req HW-40
+              ./test_xpt2046_fit
+              cc -Wall -Wextra -Werror -o test_board_keys test_board_keys.c ../main/wake_line.c ../../components/board_io/board_io_wake.c $H/platform/fake_nvs.c ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../../components/board_io/board_io_motion.c \
+                 -I../main -I../../components/board_io/include -I$H/shim -I$H/platform -lm   # @req HW-42
+              ./test_board_keys
+              cc -Wall -Wextra -Werror -o test_panel_outputs test_panel_outputs.c ../main/panel_outputs.c \
+                 ../../components/board_io/board_io_out.c -I../main -I../../components/board_io/include -I$H/shim   # @req DEV-42 @req HW-172
+              ./test_panel_outputs
+              python3 redcheck_outputs.py
+              cc -Wall -Wextra -Werror -o test_panel_brightness test_panel_brightness.c ../main/panel_brightness.c -I../main   # @req UI-120
+              ./test_panel_brightness
+              python3 redcheck_brightness.py
+              cc -Wall -Wextra -Werror -o test_theme_choice test_theme_choice.c ../main/theme_choice.c -I../main -I../../lumilang/include   # @req UI-194
+              ./test_theme_choice
+              sed 's/#define MAX_ENTRIES 96/#define MAX_ENTRIES 4096/' $H/platform/fake_nvs.c > fake_nvs_big.c
+              cc -Wall -Wextra -Werror -o test_config_blob test_config_blob.c ../main/wake_line.c ../../components/board_io/board_io_wake.c \
+                 ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c \
+                 -I. -I../main -I../../components/board_io/include -I$H/shim -I$H/platform -lm   # @req DEV-46
+              ./test_config_blob
+              for t in test_update_keeps_config test_board_unset; do
+                cc -Wall -Wextra -Werror -pthread -o $t $t.c ../main/panel_config.c ../main/panel_boot.c ../main/wake_line.c ../components/hex_text/hex_text.c -I../components/hex_text/include ../../components/board_io/board_io_wake.c \
+                   ../../components/board_io/board_io_st7701.c ../../components/board_io/board_io_orient.c ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c \
+                   ../main/pixel_fix.c ../main/pixel_strips.c ../main/row_stretch.c ../main/part_attach.c ../main/sensor_attach.c $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
+                   $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c -I. \
+                   -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
+                   -I../components/plug/include -I../../plugin/caps/cap_keep/include -lm   # @req OTA-16 @req HW-141 @req HW-1
+                ./$t
+              done
+              cd ../../components/board_io/test
+              cc -Wall -Wextra -Werror -o test_board_io_st7701 test_board_io_st7701.c ../board_io_st7701.c -I../include
+              ./test_board_io_st7701
+              cc -Wall -Wextra -Werror -o test_board_io_orient test_board_io_orient.c ../board_io_orient.c -I../include   # @req HW-70
+              ./test_board_io_orient
+              cc -Wall -Wextra -Werror -o test_board_io_flush_cost test_board_io_flush_cost.c ../board_io_flush_cost.c -I../include   # @req UI-127
+              ./test_board_io_flush_cost
+              cc -Wall -Wextra -Werror -o test_board_io_power test_board_io_power.c ../board_io_power.c -I../include   # @req HW-83
+              ./test_board_io_power
+              cc -Wall -Wextra -Werror -o test_board_io_out test_board_io_out.c ../board_io_out.c -I../include   # @req HW-172
+              ./test_board_io_out
+              cc -Wall -Wextra -Werror -o test_board_io_part test_board_io_part.c ../board_io_part.c -I../include   # @req HW-172 @req PWR-8 @req DEV-51 @req HW-237
+              ./test_board_io_part
+              cc -Wall -Wextra -Werror -o test_board_io_clock test_board_io_clock.c ../board_io_clock.c -I../include   # @req DEV-43
+              ./test_board_io_clock
+              cc -Wall -Wextra -Werror -o test_board_io_touch_bar test_board_io_touch_bar.c ../board_io_touch_bar.c -I../include   # @req HW-260
+              ./test_board_io_touch_bar
+              cc -Wall -Wextra -Werror -o test_board_io_epd_power test_board_io_epd_power.c ../board_io_epd_power.c -I../include   # @req HW-237
+              ./test_board_io_epd_power
+              cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole test_board_io_part_hole.c ../board_io_part.c -I../include -Iepd_power_only   # @req HW-237
+              ./test_board_io_part_hole
+              cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole_bar test_board_io_part_hole.c ../board_io_part.c -I../include -Itouch_bar_only   # @req HW-260
+              ./test_board_io_part_hole_bar
+              cc -Wall -Wextra -Werror -o test_board_io_backlight test_board_io_backlight.c ../board_io_backlight.c -I../include   # @req HW-180
+              ./test_board_io_backlight

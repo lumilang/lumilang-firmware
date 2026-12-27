@@ -404,7 +404,11 @@ def store_root():
     """The store's directory, or None when there is no volume to keep it on."""
     configured = os.environ.get("BENCH_CACHE_DIR")
     base = Path(configured) if configured else Path(DEFAULT_STORE)
-    if not configured and not base.parent.is_dir():
+    try:
+        mounted = base.parent.is_dir()
+    except PermissionError:   # /root of a machine this user is not root on
+        mounted = False
+    if not configured and not mounted:
         return None
     return base / f"v{VERSION}"
 

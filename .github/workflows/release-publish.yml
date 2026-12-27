@@ -1,0 +1,50 @@
+# @req CI-60
+# Main's install page as GitHub release install-<release image run>, which lumilang-web pins. It waits for the commit's whole `build` run:
+# this starts when either run ends, and tools/release_publish.py publishes only when both are green, so the later of the two does it.
+name: release publish
+
+on:
+  workflow_run:
+    workflows: [build, release image]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish the install page as a release
+    # A push to main here, never a pull request's run or a fork's: what is published was merged.
+    if: >-
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    # One at a time per commit, so two runs that end together make one release. On the job, so a run its `if:` skips never takes the place of one that waits.
+    concurrency: {group: "release-publish-${{ github.event.workflow_run.head_sha }}", cancel-in-progress: false}
+    runs-on: [self-hosted, lumilang]
+    timeout-minutes: 20
+    permissions: {contents: write, actions: read}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 8
+        with: {persist-credentials: false}
+      - name: Both runs of the commit are green
+        id: decide
+        timeout-minutes: 5
+        run: python3 -I tools/release_publish.py decide "$SHA"
+      - uses: actions/download-artifact@v4
+        if: steps.decide.outputs.ready == 'true'
+        timeout-minutes: 10
+        with: {name: lumilang-site, path: lumilang-site, run-id: "${{ steps.decide.outputs.run }}", github-token: "${{ github.token }}"}
+      # @req CI-60 - the panel images the page was built from, as built: lumilang-installer builds its page from them (R56).
+      - uses: actions/download-artifact@v4
+        if: steps.decide.outputs.ready == 'true'
+        timeout-minutes: 10
+        with: {pattern: release-page-*, path: firmware-images, merge-multiple: true, run-id: "${{ steps.decide.outputs.run }}", github-token: "${{ github.token }}"}
+      - name: The release holds the page
+        if: steps.decide.outputs.ready == 'true'
+        timeout-minutes: 10
+        run: python3 -I tools/release_publish.py publish "$SHA" lumilang-site firmware-images
