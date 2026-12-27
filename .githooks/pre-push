@@ -115,6 +115,11 @@ run() {
 # which tools/localgate.py reads and declares from; nothing is listed here twice.
 # localgate stops its own steps at its limit (DECLARED_LIMIT); this stops localgate itself a minute later.
 battery() {
+  # This repository does not carry tools/localgate.py (a lab tool kept private): CI's logic and validate jobs run those steps.
+  if [ ! -f tools/localgate.py ]; then
+    echo "pre-push: no tools/localgate.py in this tree - CI's logic and validate jobs run those steps"
+    return 0
+  fi
   bounded 360 "localgate (CI's logic and validate steps)" \
     python3 tools/localgate.py --root . --base "${GATE_BASE:-}" --declared ${GATE_VERBOSE:+--verbose} </dev/null
 }
