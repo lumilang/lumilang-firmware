@@ -1,0 +1,25 @@
+  # @req CI-9 - the one check the ruleset requires, on a pull request and in the merge queue: every job of the run ended green, or
+  # was skipped because the change cannot reach it. A job that failed, timed out or was cancelled turns it red; it checks out nothing.
+  ci:
+    name: CI
+    needs: [changes, probe, panel, panel-kernels, logic-result, validate-result, os-e2e-result, lvglcmp]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed or had nothing to do (CI-9)
+        timeout-minutes: 5
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = {job: need["result"] for job, need in json.loads(os.environ["RESULTS"]).items()}
+          bad = {job: result for job, result in results.items() if result not in ("success", "skipped")}
+          for job, result in sorted(results.items()):
+              print(f"{job}: {result}")
+          if bad:
+              print("::error::" + ", ".join(f"{job} {result}" for job, result in sorted(bad.items())))
+          sys.exit(1 if bad else 0)
+          PY

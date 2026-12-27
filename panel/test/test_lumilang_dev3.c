@@ -242,7 +242,7 @@ static void a_state_only_change_updates_the_widgets_bound_to_it(void)
     else passed();
 }
 
-/* @req UI-56 - `checked` is a value, patched like `disabled`, never a rebuild. */
+/* `checked` is a value, patched like `disabled`, never a rebuild. @req UI-56 */
 static void a_checked_flip_patches_without_rebuilding(void)
 {
     static const char *DOC_CHECKED =

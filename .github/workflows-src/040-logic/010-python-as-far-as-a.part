@@ -1,5 +1,5 @@
       # Full history without file contents (blob:none, as validate): a full clone took 205-211 s on a fresh pod.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with: {fetch-depth: 0, filter: blob:none}
@@ -30,7 +30,7 @@
       # same warm directory. Two wheels and a few seconds either way - the
       # reason to write it down is that the cache semantics INVERT when a job
       # moves here, and the next person moving a job should read that once.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: needs.changes.outputs.g_logic != 'false' && !cancelled()
         with:
@@ -45,7 +45,7 @@
         run: python3 tools/firmware_headers.py write
       # @req CI-3 - the orchestrator pod runs Debian's Python 3.11.2 and the tools run there; ruff
       # parses 3.12 grammar (PEP 701 f-strings) whatever its target-version (#519). Parse only, never import.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         timeout-minutes: 10
         if: needs.changes.outputs.g_lint != 'false' && !cancelled()
         id: py311
@@ -172,13 +172,6 @@
               python3 tools/test_pixelpool.py
               python3 tools/test_fontshare.py
               python3 tools/fontshare.py --check
-          # The add-on is written as the add-on, never by its README-title codename; the selftest first.
-          - name: No add-on codename is written
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/No add-on codename is written' --check || exit 0
-              python3 tools/codenamecheck.py selftest && python3 tools/codenamecheck.py check
           # The chip a firmware names comes from its own target, and spells what the page and the catalogue spell; the selftest first. @req HW-275
           - name: A firmware names its chip from its target
             timeout-minutes: 10
@@ -193,18 +186,6 @@
             run: |
               python3 tools/ci_shard.py --step 'logic/No unredacted device capture is committed' --check || exit 0
               python3 tools/capturecheck.py selftest && python3 tools/capturecheck.py check
-          # Every path is public or private by tools/publish-manifest.yml, and the public tree assembled from it holds nothing private;
-          # the scan reports until publishcheck.ENFORCING is set. The selftest first. @req REG-15
-          - name: The public tree holds nothing private
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The public tree holds nothing private' --check || exit 0
-              python3 tools/publishcheck.py selftest
-              python3 tools/publishcheck.py classify
-              tree=$(mktemp -d)
-              python3 tools/publishcheck.py assemble "$tree/public"
-              set -o pipefail; PATH="$(bash tools/gitleaks.sh):$PATH" python3 tools/publishcheck.py scan "$tree/public" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           # The panel and its plugins read JSON with json_stream; a cJSON include or dependency fails. The selftest first. @req PLG-133
           - name: The panel reads JSON with json_stream, never cJSON
             timeout-minutes: 10

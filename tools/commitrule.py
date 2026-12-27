@@ -7,6 +7,7 @@ Claude-Session line. A squash merge makes the pull request title and ` (#N)` the
     commitrule.py title              the pull request title in the event payload ($GITHUB_EVENT_PATH)
     commitrule.py commits            every commit a pull request adds after SINCE, read from the checkout (base..head), less EXCEPTIONS
     commitrule.py push               every commit a push to main brings, read from the checkout, no cutoff, no exemption; loud, unable to block
+    commitrule.py queue              every commit a merge queue run would bring to main (its squash message included), judged as a push is
     commitrule.py message FILE       one message file, as the commit-msg hook gets it
     commitrule.py selftest
 
@@ -185,6 +186,23 @@ def check_push():
     return report("the commits pushed to main", found)
 
 
+def queued_breaches(payload, root=None):
+    """(count, breaches) of the commits a merge_group event's entry adds to its base: the commit main would get."""
+    group = payload["merge_group"]
+    return pushed_breaches({"before": group["base_sha"], "after": group["head_sha"]}, root)
+
+
+def check_queue():
+    """What a merge queue entry would push to main, judged before it lands: a red here drops the entry instead of turning main red."""
+    try:
+        count, found = queued_breaches(event())
+    except (KeyError, subprocess.CalledProcessError) as error:
+        print(f"::error title=Commit message rule::the checkout cannot list the queued commits: {getattr(error, 'stderr', None) or repr(error)}")
+        return 1
+    print(f"commitrule: {count} commits listed")
+    return report("the commits the queue would push to main", found)
+
+
 def selftest():
     ok = True
 
@@ -283,6 +301,15 @@ def selftest_push(check):
         check("the 21st commit of a push is judged", [sha for sha, _ in push(base, long)[1]] == [long[:9]])
         check("a push after a breach already on main judges only its own commits", push(long, after_long) == (1, []))
         check("a merge commit pushed to main is judged", [sha for sha, _ in push(base, merged)[1]] == [merged[:9]])
+        run("checkout", "-q", "-b", "queued", whole)
+        run("commit", "-q", "--allow-empty", "-m", "A pull request title (#63)")
+        one_line = run("rev-parse", "HEAD")
+        run("checkout", "-q", "-b", "queued-long", whole)
+        run("commit", "-q", "--allow-empty", "-m", "A pull request title (#62)\n\nCo-authored-by: Alex <alex@example.invalid>")
+        queued = run("rev-parse", "HEAD")
+        group = lambda head: {"merge_group": {"base_sha": whole, "head_sha": head}}   # noqa: E731
+        check("a queued squash with a body and a co-author trailer fails before it reaches main, a one-line one passes",
+              [sha for sha, _ in queued_breaches(group(queued), root)[1]] == [queued[:9]] and queued_breaches(group(one_line), root) == (1, []))
         check("a list without a commit the push names fails, an empty one too",
               pushed_breaches({"before": base, "after": whole, "head_commit": {"id": long}}, root)[1] and pushed_breaches({"before": whole, "after": whole}, root)[1])
 
@@ -296,7 +323,7 @@ def main(argv):
         found = problems(text)
         print("\n".join(found))
         return 1 if found else 0
-    handlers = {"title": check_title, "commits": check_commits, "push": check_push}
+    handlers = {"title": check_title, "commits": check_commits, "push": check_push, "queue": check_queue}
     if command in handlers:
         return handlers[command]()
     print(__doc__)

@@ -29,9 +29,9 @@ jobs:
       WEEK: ${{ github.event.schedule == '23 6 * * 1' && 'yes' || '' }}
     steps:
       # Full history, as every ubuntu-pool checkout: a depth-1 one re-shallows the pod's workspace for build.yml's next job (CI-4).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with: {fetch-depth: 0, filter: blob:none}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: '3.12'
       - run: pip install --quiet 'PyYAML>=6,<7'
@@ -42,12 +42,3 @@ jobs:
       - name: The week's pull-request wall, jobs and the steps that rose
         if: env.WEEK == 'yes'
         run: python3 tools/ci_time.py week
-
-  # @req CI-57 - a measurement that did not finish is an issue, not a red run nobody opens.
-  report:
-    name: red run report
-    needs: measure
-    if: always() && github.event_name == 'schedule' && needs.measure.result != 'success'
-    permissions: {contents: read, issues: write}
-    uses: ./.github/workflows/red-run-report.yml
-    with: {needs: '${{ toJSON(needs) }}'}

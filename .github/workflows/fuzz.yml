@@ -32,8 +32,6 @@ on:
 
 permissions:
   contents: read
-  # The report job's issue - nothing else here needs to write anything.
-  issues: write
 
 # One run at a time. A fuzz run does not need to be superseded the way
 # build.yml's PR checks are (cancel-in-progress there exists so three pushes
@@ -51,11 +49,11 @@ jobs:
     # 3 targets x the 1800 s default is 90 min; a longer `seconds` needs this raised.
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # The durable half of "autonomously repeated": the corpus is cached from run to run, so a discovery kept from
       # last night is one this run does not have to re-find by mutation. tools/fuzzcheck.py creates the per-target subdirectories.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: /home/runner/fuzz-corpus
           key: fuzz-corpus-${{ github.run_id }}
@@ -73,21 +71,9 @@ jobs:
 
       - name: Upload the run's output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: fuzz-output-${{ github.run_id }}
           path: /tmp/fuzz-output.log
           retention-days: 3
           overwrite: true
-
-  # One open issue, commented on each night, with the output's end (logs are kept a day). A dispatch reports only a
-  # failure: a newer dispatch cancels the older one.
-  report:
-    name: red run report
-    needs: fuzz
-    if: always() && (needs.fuzz.result == 'failure' || (github.event_name == 'schedule' && needs.fuzz.result != 'success'))
-    uses: ./.github/workflows/red-run-report.yml
-    with:
-      needs: ${{ toJSON(needs) }}
-      log-artifact: fuzz-output-${{ github.run_id }}
-      log-file: fuzz-output.log

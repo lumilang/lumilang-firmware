@@ -417,7 +417,6 @@ dependencies:
 
 # --- toolchain ---------------------------------------------------
   toolchain esp-idf:
-    covers: [download github.com/espressif/esp-idf]
     license: Apache-2.0
     source: https://github.com/espressif/esp-idf
     why: the SDK, its CMake build and the xtensa/riscv32 GCC it pins (tools/tools.json)
@@ -656,73 +655,20 @@ dependencies:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
     why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
-  submodule https://github.com/lumilang/lumilang-boards.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/lumilang-boards.git
-    why: the board files and the reference catalogue the panel headers, the probe's I2C ranking and the install page are generated from (private)
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git
     why: the schema, language server and board packages
     covers: [import board_fingerprint, import board_rank, import board_setup]
-  submodule https://github.com/lumilang/private-devtools.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/private-devtools.git
-    why: the debug modules (touch surfaces, framebench) lab builds and tools/private_checks.sh compile in; never in a release image
-  download github.com/lumilang/private-requirements:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/private-requirements.git
-    why: tools/private_checks.sh compares this register with the private one; no workflow of this repository fetches it
-  submodule https://github.com/lumilang/private-server.git:
-    license: LicenseRef-LumiLang
-    source: https://github.com/lumilang/private-server.git
-    why: the fleet API tools/private_checks.sh runs the identify chain and the chain mutants against; never built into an image
-  submodule https://github.com/lumilang/private-specs.git:
-    license: LicenseRef-third-party-documents
-    source: https://github.com/lumilang/private-specs.git
-    why: board documents, fetched one board at a time and never published
 
 # --- npm: direct dependencies; a lockfile entry covers what its lockfile resolves ----------------------------------
-  npm-lockfile docs/package-lock.json:
-    {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
-     why: the docs site and the document editor}
   npm-lockfile package-lock.json:
     {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
      why: what the linked lumilang-tools packages depend on}
   npm-lockfile tools/package-lock.json:
     {license: LicenseRef-per-package, source: "https://registry.npmjs.org",
      why: the duplicate code check}
-  "npm @codemirror/autocomplete": {source: "https://www.npmjs.com/package/@codemirror/autocomplete", license: MIT, ships: true}
-  "npm @codemirror/commands": {source: "https://www.npmjs.com/package/@codemirror/commands", license: MIT, ships: true}
-  "npm @codemirror/lang-json": {source: "https://www.npmjs.com/package/@codemirror/lang-json", license: MIT, ships: true}
-  "npm @codemirror/lang-xml": {source: "https://www.npmjs.com/package/@codemirror/lang-xml", license: MIT, ships: true}
-  "npm @codemirror/language": {source: "https://www.npmjs.com/package/@codemirror/language", license: MIT, ships: true}
-  "npm @codemirror/lint": {source: "https://www.npmjs.com/package/@codemirror/lint", license: MIT, ships: true}
-  "npm @codemirror/lsp-client": {source: "https://www.npmjs.com/package/@codemirror/lsp-client", license: MIT, ships: true}
-  "npm @codemirror/state": {source: "https://www.npmjs.com/package/@codemirror/state", license: MIT, ships: true}
-  "npm @codemirror/view": {source: "https://www.npmjs.com/package/@codemirror/view", license: MIT, ships: true}
-  "npm @lezer/highlight": {source: "https://www.npmjs.com/package/@lezer/highlight", license: MIT, ships: true}
-  npm preact: {source: "https://www.npmjs.com/package/preact", license: MIT, ships: true}
-  "npm @mdx-js/rollup": {source: "https://www.npmjs.com/package/@mdx-js/rollup", license: MIT}
-  npm vite:
-    source: "https://www.npmjs.com/package/vite"
-    license: MIT
-    advisories:
-      GHSA-p4f5-76q4-ffq7: &vite_not_exposed {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "it runs only for builds and a local dev server, and nothing exposes it to a network"}
-      GHSA-rq7h-c2jc-7f22: *vite_not_exposed
-      GHSA-fx2h-pf6j-xcff: {verdict: fixed, version: "6.4.3", checked: 2026-11-30,
-        reason: "6.4.3 is the release that patches it"}
-      GHSA-9jrq-w75r-8gcw: {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "needs a custom server that hands request URLs to transformIndexHtml; docs/ has none"}
-      GHSA-587h-7wmj-h5pm: &vite_windows_only {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "affects Windows only; its builds and dev server run on Linux, in labs and CI"}
-      GHSA-698v-4r3x-3vcv: *vite_windows_only
-      GHSA-r825-w8mm-5pxw: {verdict: not-reached, version: "6.4.3", checked: 2026-11-30,
-        reason: "affects vite users under WSL only; its builds and dev server run on Linux, in labs and CI"}
-  npm playwright-core: {source: "https://www.npmjs.com/package/playwright-core", license: Apache-2.0}
   npm jscpd: {source: "https://www.npmjs.com/package/jscpd", license: MIT}
-  npm puppeteer-core: {source: "https://www.npmjs.com/package/puppeteer-core", license: Apache-2.0}
 
 # --- python --------------------------------------------------------------------------------------------------------
   python pyyaml: {source: "https://pypi.org/project/PyYAML", license: MIT, covers: [import yaml]}
@@ -742,9 +688,7 @@ dependencies:
   python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
   python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}
   python pymicro-features: {source: "https://pypi.org/project/pymicro-features", license: Apache-2.0}
-  python impacket: {source: "https://pypi.org/project/impacket", license: LicenseRef-Apache-1.1-modified}
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
-  python anthropic: {source: "https://pypi.org/project/anthropic", license: Apache-2.0}
 
 # --- GitHub Actions ------------------------------------------------------------------------------------------------
   action actions/cache: {source: "https://github.com/actions/cache", license: MIT}
@@ -756,17 +700,11 @@ dependencies:
   action contributor-assistant/github-action: {source: "https://github.com/contributor-assistant/github-action", license: Apache-2.0}
 
 # --- container images: the licence of the program each is there for, not of its base packages ----------------------
-  image docker/dockerfile: {source: "https://github.com/moby/buildkit", license: Apache-2.0}
-  image ubuntu: {source: "https://hub.docker.com/_/ubuntu", license: LicenseRef-Ubuntu}
 
 # --- downloads and web assets --------------------------------------------------------------------------------------
   download github.com/espressif/qemu: {source: "https://github.com/espressif/qemu", license: GPL-2.0-only, why: "tools/psramtrace.py builds it with plugins to trace cache use", ships: false}
   download github.com/DaveGamble/cJSON: {source: "https://github.com/DaveGamble/cJSON", license: MIT, why: cloned for the host builds}
   download github.com/lvgl/lvgl: {source: "https://github.com/lvgl/lvgl", license: MIT, why: cloned for the host and fuzz builds}
-  download storage.googleapis.com/chrome-for-testing-public: {source: "https://github.com/GoogleChromeLabs/chrome-for-testing", license: BSD-3-Clause, why: headless Chrome for page tests}
-  download fonts.googleapis.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the flashing page's fonts, ships: true}
-  download fonts.googleapis.com/css2: {source: "https://github.com/google/fonts", license: OFL-1.1, why: Archivo and IBM Plex on the flashing page, ships: true}
-  download fonts.gstatic.com: {source: "https://github.com/google/fonts", license: OFL-1.1, why: the font files those style sheets name, ships: true}
 
 # Names that share one source and licence; one nothing names any more fails the check.
 groups:
@@ -785,9 +723,4 @@ groups:
     source: https://packages.debian.org and https://packages.ubuntu.com
     why: build, CI and lab packages from the distribution's archive, unpinned; nothing a user runs
     names: [
-      bison, ca-certificates, ccache, clang-tidy, cmake, cppcheck, file, flex, fontconfig, fonts-dejavu-core,
-      g++-multilib, git, gperf, libasound2t64, libatk-bridge2.0-0t64, libatk1.0-0t64, libatspi2.0-0t64,
-      libcurl4-openssl-dev, libdbus-1-3, libexpat1, libgbm1, libgcrypt20-dev, libglib2.0-0t64, libglib2.0-dev,
-      libnspr4, libnss3, libpixman-1-dev, libslirp-dev, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1,
-      libxext6, libxfixes3, libxkbcommon0, libxrandr2, ninja-build, pkg-config, python3, python3-pip, python3-venv,
-      wget, xz-utils, zlib1g-dev]
+      bison, ccache, clang-tidy, cppcheck, flex, g++-multilib, gperf, libcurl4-openssl-dev, libgcrypt20-dev, libglib2.0-dev, libpixman-1-dev, libslirp-dev, pkg-config, python3-venv, zlib1g-dev]

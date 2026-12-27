@@ -1,7 +1,7 @@
       # @req CI-23 - a pull request that builds no image may still run panel-kernels; this leg awaits it with tools/ alone. Named, so
       # Layer B never reads it as the leg's real work.
       - name: Check out the await of the kernel checks (CI-23)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         if: steps.gate.outputs.run != 'true' && steps.gate.outputs.kernels == 'true' && !cancelled()
         with: {sparse-checkout: tools}
@@ -13,4 +13,6 @@
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           python3 tools/ci_stop.py await "panel kernels on QEMU: frames"
-          python3 tools/ci_stop.py await "panel kernels on QEMU: costs"
+          if [ "${{ github.event_name }}" != pull_request ] || [ "${{ needs.changes.outputs.run_kernel_costs }}" != false ]; then
+            python3 tools/ci_stop.py await "panel kernels on QEMU: costs"
+          fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The firmware's derived headers are not committed, come out byte-identical whatever the environment, and a
+"""The firmware's derived headers are not committed (but i2c_ranked.h, ranked from the catalogue lumilang-boards keeps), come out byte-identical whatever the environment, and a
 write leaves an unchanged file alone. @req CI-42
 
     python3 tools/test_firmware_headers.py
@@ -35,7 +35,10 @@ def digests(directory, **environment):
 
 def main():
     headers = {**firmware_headers.headers(["panel", "probe"]), i2c_priors.HEADER: i2c_priors.header_text(i2c_priors.load_buses())}
-    names = [str(path.relative_to(ROOT)) for path in headers]
+    names = [str(path.relative_to(ROOT)) for path in headers if path != i2c_priors.HEADER]
+    ranked = str(i2c_priors.HEADER.relative_to(ROOT))
+    committed = subprocess.run(["git", "ls-files", "--error-unmatch", "--", ranked], cwd=ROOT, capture_output=True, text=True).returncode == 0
+    check(f"{ranked} is committed", committed)
     tracked = subprocess.run(["git", "ls-files", "--", *names], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     check(f"none of the {len(names)} headers is committed {tracked}", not tracked)
     ignore = subprocess.run(["git", "check-ignore", "--", *names], cwd=ROOT, capture_output=True, text=True)
