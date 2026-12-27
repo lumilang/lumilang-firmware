@@ -4,7 +4,8 @@
     name: "panel kernels on QEMU: ${{ matrix.part }}"
     strategy:
       fail-fast: false
-      matrix: {part: [frames, costs]}
+      # @req CI-9 - a pull request starts `costs` only when its diff reaches what the cost ratchets measure (ci_changes.py kernel_costs).
+      matrix: ${{ fromJSON(needs.changes.outputs.kernel_matrix || '{"part":["frames","costs"]}') }}
     runs-on: ubuntu-24.04
     container:
       image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91

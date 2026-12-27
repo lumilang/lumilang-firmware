@@ -33,6 +33,13 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-10-04
+  - step: ci/Every job passed or had nothing to do (CI-9)
+    catches: a red, timed-out or cancelled job behind the one required check (CI-9)
+    evidence: "none yet, review by 2027-03-27"
+    cost_s: 5
+    tier: gate
+    owner: firmware owner
+    reviewed: 2026-12-27
   - step: logic-result/Every part of probe logic and board data passed
     catches: a part of the sharded probe logic and board data job that failed or was cancelled while the required context `probe logic and board data` reported success
     evidence: "none yet, review by 2027-05-01"

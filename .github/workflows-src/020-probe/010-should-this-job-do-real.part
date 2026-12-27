@@ -11,7 +11,7 @@
         shell: bash
         run: |
           # @req HW-29 - the P4 probe on a pull request only when it touches what the P4 images read.
-          run=${{ needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request') }}
+          run=${{ needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (github.event_name != 'pull_request' || matrix.target == 'esp32s3' || matrix.target == 'esp32p4' && needs.changes.outputs.build_p4 != 'false' || matrix.target == 'esp32c3' && needs.changes.outputs.build_esp32c3_4mb != 'false' || matrix.target == 'esp32' && needs.changes.outputs.build_esp32_4mb != 'false') }}
           echo "run=$run" >> "$GITHUB_OUTPUT"
           if [ "$run" != true ]; then
             echo "::notice::CI-9: this change reaches nothing the probe build reads (CI-60 on a push: no input of the published probe changed), so the real build is skipped - this job still reports success on its required-check context (issue #384)."

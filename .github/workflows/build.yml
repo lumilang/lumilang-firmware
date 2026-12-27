@@ -127,6 +127,8 @@ jobs:
       probe_matrix: ${{ steps.bucket.outputs.probe_matrix }}
       panel_matrix: ${{ steps.bucket.outputs.panel_matrix }}
       panel_absent: ${{ steps.bucket.outputs.panel_absent }}
+      kernel_matrix: ${{ steps.bucket.outputs.kernel_matrix }}
+      run_kernel_costs: ${{ steps.bucket.outputs.run_kernel_costs }}
       # CI-9: false only for a prose-only push; `pages` and `chain-mutants` read it.
       publishes: ${{ github.event_name != 'push' || steps.bucket.outputs.g_logic != 'false' || steps.bucket.outputs.g_validate != 'false' }}
     steps:
@@ -151,7 +153,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels image_probe image_panel \
+          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels run_kernel_costs image_probe image_panel \
                    g_logic g_validate g_lint g_host g_npm g_pack g_site g_lang g_doc g_theme g_schema g_bound g_reg g_ids g_cidog g_sub docs_editor; do
             echo "$k=true" >> "$GITHUB_OUTPUT"
           done
@@ -261,7 +263,7 @@ jobs:
     # image has no node.
     runs-on: ubuntu-24.04
     container:
-      image: ${{ (needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request')) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
+      image: ${{ (needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (github.event_name != 'pull_request' || matrix.target == 'esp32s3' || matrix.target == 'esp32p4' && needs.changes.outputs.build_p4 != 'false' || matrix.target == 'esp32c3' && needs.changes.outputs.build_esp32c3_4mb != 'false' || matrix.target == 'esp32' && needs.changes.outputs.build_esp32_4mb != 'false')) && 'espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91' || '' }}
       volumes: ['/usr/share/dotnet:/preinstalled/dotnet', '/opt/hostedtoolcache/CodeQL:/preinstalled/codeql', '/usr/local/.ghcup:/preinstalled/ghcup', '/usr/share/swift:/preinstalled/swift', '/usr/local/share/powershell:/preinstalled/powershell', '/usr/lib/jvm:/preinstalled/jvm']
     defaults: {run: {shell: bash}}
     timeout-minutes: 20
@@ -271,7 +273,8 @@ jobs:
     # Starts beside logic/validate: its result is its own, and theirs stays red on their own contexts. @req CI-37
     # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_probe != 'false') }}
     strategy:
       fail-fast: false
       # One image per silicon family, not per board. esp-web-tools reads the
@@ -297,7 +300,7 @@ jobs:
         shell: bash
         run: |
           # @req HW-29 - the P4 probe on a pull request only when it touches what the P4 images read.
-          run=${{ needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (matrix.target != 'esp32p4' || needs.changes.outputs.build_p4 != 'false' || github.event_name != 'pull_request') }}
+          run=${{ needs.changes.outputs.run_probe != 'false' && (github.event_name != 'push' || needs.changes.outputs.image_probe != 'false') && (github.event_name != 'pull_request' || matrix.target == 'esp32s3' || matrix.target == 'esp32p4' && needs.changes.outputs.build_p4 != 'false' || matrix.target == 'esp32c3' && needs.changes.outputs.build_esp32c3_4mb != 'false' || matrix.target == 'esp32' && needs.changes.outputs.build_esp32_4mb != 'false') }}
           echo "run=$run" >> "$GITHUB_OUTPUT"
           if [ "$run" != true ]; then
             echo "::notice::CI-9: this change reaches nothing the probe build reads (CI-60 on a push: no input of the published probe changed), so the real build is skipped - this job still reports success on its required-check context (issue #384)."
@@ -517,7 +520,8 @@ jobs:
       actions: read
     # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_panel != 'false') }}
     env:
       IDF_CCACHE_ENABLE: "1"
       IMAGES: ${{ matrix.images }}
@@ -1293,7 +1297,9 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           python3 tools/ci_stop.py await "panel kernels on QEMU: frames"
-          python3 tools/ci_stop.py await "panel kernels on QEMU: costs"
+          if [ "${{ github.event_name }}" != pull_request ] || [ "${{ needs.changes.outputs.run_kernel_costs }}" != false ]; then
+            python3 tools/ci_stop.py await "panel kernels on QEMU: costs"
+          fi
       # @req CI-49 - a panel leg's build, test or moved baseline: each red step of this job by name, once every step has run; the job is red already.
       - name: Every red step of this job is named at its end
         timeout-minutes: 10
@@ -1305,7 +1311,8 @@ jobs:
     name: "panel kernels on QEMU: ${{ matrix.part }}"
     strategy:
       fail-fast: false
-      matrix: {part: [frames, costs]}
+      # @req CI-9 - a pull request starts `costs` only when its diff reaches what the cost ratchets measure (ci_changes.py kernel_costs).
+      matrix: ${{ fromJSON(needs.changes.outputs.kernel_matrix || '{"part":["frames","costs"]}') }}
     runs-on: ubuntu-24.04
     container:
       image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
@@ -3193,7 +3200,8 @@ jobs:
     # `!cancelled()`: without it a failed `changes` would skip this job.
     # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_os_e2e != 'false') }}
     permissions: {contents: read, actions: read}
     # Linked only where tools/lumilangdump is: render-debug.wasm here, never what publishes. @req WEB-22
     env: {CI_SHARD: '${{ matrix.shard }}/5'}
@@ -4408,7 +4416,8 @@ jobs:
     timeout-minutes: 70
     # @req CI-9 - the builds start once the cheap checks pass; a scheduled or manual run builds whatever they said.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_os_e2e_web != 'false') }}
     permissions: {contents: read, actions: read, issues: read}   # issues: CI-44 fails on a closed issue's known failure
     # @req CI-24 - each step logs `ci-cpu <script sha> <user> <sys>`: a parallel member's cost is its CPU (cibudget.py measure).
     defaults:
@@ -4761,7 +4770,9 @@ jobs:
         if: ${{ always() }}
         run: |
           for result in "${{ needs['os-e2e'].result }}" "${{ needs['os-e2e-web'].result }}"; do
-            [ "$result" = success ] || { echo "::error::a shard of the OS job reported $result"; exit 1; }
+            # a pull request its diff cannot reach skips the shards (CI-9): skipped is their result then, not a failure
+            [ "$result" = success ] || { [ "$result" = skipped ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; } \
+              || { echo "::error::a shard of the OS job reported $result"; exit 1; }
           done
 
   # @req CAP-3
@@ -4814,7 +4825,8 @@ jobs:
     # the "Should this job do real work" step, as on probe (#384). on a pull request it starts only once probe logic
     # and board data and lumilang documents passed; a push, the schedule and dispatch run it whatever they report.
     needs: [changes, logic, validate]
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') }}
+    # @req CI-9 - a pull request whose diff this job cannot reach starts no runner for it; the result job `CI` stands for it.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.logic.result == 'success' && needs.validate.result == 'success') && (github.event_name != 'pull_request' || needs.changes.outputs.run_lvglcmp != 'false') }}
     steps:
       # @req CI-9 - see the probe job's identical gate step.
       - name: Should this job do real work (CI-9)
@@ -4992,3 +5004,29 @@ jobs:
         timeout-minutes: 10
         if: failure()
         uses: ./.github/actions/red-steps
+  # @req CI-9 - the one check the ruleset requires: every job of the run ended green, or was skipped because a pull request's diff
+  # cannot reach it. A job that failed, timed out or was cancelled turns it red; it checks out nothing.
+  ci:
+    name: CI
+    needs: [changes, probe, panel, panel-kernels, logic-result, validate-result, os-e2e-result, lvglcmp]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed or had nothing to do (CI-9)
+        timeout-minutes: 5
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = {job: need["result"] for job, need in json.loads(os.environ["RESULTS"]).items()}
+          pull = os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+          bad = {job: result for job, result in results.items() if result != "success" and not (pull and result == "skipped")}
+          for job, result in sorted(results.items()):
+              print(f"{job}: {result}")
+          if bad:
+              print("::error::" + ", ".join(f"{job} {result}" for job, result in sorted(bad.items())))
+          sys.exit(1 if bad else 0)
+          PY

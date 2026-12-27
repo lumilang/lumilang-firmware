@@ -19,7 +19,7 @@
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels image_probe image_panel \
+          for k in run_probe run_panel run_os_e2e run_os_e2e_web run_lvglcmp upload_probe upload_firmware build_p4 build_epd build_esp32c3_4mb build_esp32s3_4mb build_esp32_4mb build_experimental run_panel_kernels run_kernel_costs image_probe image_panel \
                    g_logic g_validate g_lint g_host g_npm g_pack g_site g_lang g_doc g_theme g_schema g_bound g_reg g_ids g_cidog g_sub docs_editor; do
             echo "$k=true" >> "$GITHUB_OUTPUT"
           done
