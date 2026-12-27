@@ -36,19 +36,6 @@
               python3 tools/ci_shard.py --step 'logic/Fingerprint record and screen proof' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint record and screen proof' --traced --check || exit 0
               python3 probe/test/test_fingerprint.py && python3 panel/test/test_panel_fp.py
-          # The console parser against the firmware's own output: fingerprint.c and panel_fp.c built
-          # unchanged on the host, their consoles through the package's JavaScript parser and Python
-          # twin. Decay timings there are synthetic; the line format and field set are the firmware's.
-          # The panel's field table is held to the twins' schema too. @req HW-34 @req CLD-81 @req HW-149
-          - name: Fingerprint console against the firmware
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            env:
-              BOARD_FINGERPRINT_DIR: lumilang-tools/packages/board-fingerprint
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Fingerprint console against the firmware' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint console against the firmware' --traced --check || exit 0
-              python3 tools/test_setup_fields_drift.py
           # Gesture recognition is a pure function of a stroke, which is why it
           # can be here at all: thresholds, direction, the claim window, commit,
           # cancel, the fling floor and edge detection on flat and round panels,

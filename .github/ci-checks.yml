@@ -26,27 +26,6 @@ tiers:               # CI-23: where a check runs, and how its failure comes back
   post-merge: a red main build, then the `red run report` job opens an issue naming the failed jobs and the merges since the last green run
   nightly: the scheduled run goes red, and the same `red run report` issue opens
 checks:
-  - step: "chain-mutants/Did the gates' reads change since the last publish (CI-9)"
-    catches: the slow chain mutants started on a main push that changed none of what their gates read since the published sha (the scheduled run always runs them)
-    evidence: "none yet, review by 2027-06-09"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-12-09
-  - step: chain-mutants/The slow chain mutants are caught
-    catches: a gate on the page, the API or the package that stays green when a mistake that happened there is put back (a decay asked for the wrong client, pins skipped, an identify refused) (WEB-41)
-    evidence: "none yet, review by 2027-04-15"
-    cost_s: 195
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-10-15
-  - step: chain-mutants/pip install --quiet -r .github/ci-requirements.txt
-    catches: mutant gates that cannot import PyYAML on a runner whose Python no other job had prepared
-    evidence: "none yet, review by 2027-05-28"
-    cost_s: 2
-    tier: gate
-    owner: CI owner
-    reviewed: 2026-11-30
   - step: changes/Bucket this change by its class
     catches: a check running that the change cannot break, or one skipped that it can (an unclassified path, a failed diff and a shared root fail closed)
     evidence: "none yet, review by 2027-01-15"
@@ -166,20 +145,6 @@ checks:
     tier: gate
     owner: probe owner
     reviewed: 2026-10-15
-  - step: logic/Every console line the page or the API reads has an emitter
-    catches: a line type the page, the board-fingerprint package or the fleet API reads that no firmware prints (touch_bus, 2026-10-14) (WEB-34)
-    evidence: "OWNER/lumilang-tools#135"
-    cost_s: 1
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-10-14
-  - step: logic/Every field the page reads off a board line has an emitter
-    catches: a field the page reads off a board line, or a stand-in panel prints, that no firmware prints (`mac` on the panel announce, which SEC-24 forbids, 2026-12-25) (WEB-34)
-    evidence: "none yet, review by 2027-06-25"
-    cost_s: 3
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-12-25
   - step: logic/Every red step of this part is named at its end
     catches: a red step of a logic part left unnamed at the part's end, read from this run attempt's jobs (CI-49)
     evidence: none yet, review by 2027-02-16
@@ -187,13 +152,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-11-16
-  - step: logic/Fingerprint console against the firmware
-    catches: a field the firmware prints that the parser does not know, a line the two parser implementations read differently, a credential in a captured console or its upload, a panel console that holds more than its record, a truncated or interleaved fp line that is accepted or breaks the next
-    evidence: "none yet, review by 2027-04-10"
-    cost_s: 8
-    tier: gate
-    owner: probe owner
-    reviewed: 2026-10-10
   - step: logic/Fingerprint record and screen proof
     catches: a fingerprint record over 3072 bytes or outside §1, a pin class that is not probe_pin_observe_ex()'s, a panel collector touching a pin its board configuration claims, a proof code that is grey, off its module grid, short of its quiet zone or unreadable
     evidence: "none yet, review by 2027-04-08"
@@ -334,13 +292,6 @@ checks:
     tier: gate
     owner: renderer owner
     reviewed: 2026-11-25
-  - step: logic/The chain gates fail on the mistakes that happened
-    catches: a gate on the probe, page and API chain that stays green when a mistake that happened there is put back (a MAC sent, a record version, a dropped field, an unknown key) (WEB-41)
-    evidence: "none yet, review by 2027-04-15"
-    cost_s: 180
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-10-15
   - step: logic/The commands of DEVELOPING.md start and follow an edit
     catches: a command of DEVELOPING.md that is renamed, does not build without ESP-IDF, serves no picture or WebAssembly, ignores a drag, or does not follow a saved file
     evidence: "none yet, review by 2027-06-26"
@@ -404,13 +355,6 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-11-27
-  - step: logic/The site check names what is missing
-    catches: tools/sitecheck.py no longer naming a removed page, part, probe chip, class image, offset change or module (WEB-36)
-    evidence: "none yet, review by 2027-04-13"
-    cost_s: 1
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-10-13
   - step: logic/Warnings and errors are short and plain
     catches: a panel log line, uicheck finding, tool or lab-script refusal over 25 words of what and why, with a fix over 15, or naming code or an id
     evidence: "none yet, review by 2027-01-15"

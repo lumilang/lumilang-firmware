@@ -23,35 +23,6 @@
               python3 tools/ci_shard.py --step 'logic/Plugin boundaries' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Plugin boundaries' --traced --check || exit 0
               python3 plugin/test/test_boundaries.py
-          # A reader without an emitter waits for a line no board sends (touch_bus, read at four API sites, never printed). @req WEB-34
-          - name: Every console line the page or the API reads has an emitter
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Every console line the page or the API reads has an emitter' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Every console line the page or the API reads has an emitter' --traced --check || exit 0
-              python3 tools/linecheck.py selftest && python3 tools/linecheck.py check --without-service
-          # The flashing page, generated and then run against a board that is not
-          # there. It belongs in this job for the same reason as everything else
-          # in it: it takes a second, and the bug it exists because of cost a
-          # hardware session to find and would have been visible here the whole
-          # time. No jsdom, no npm - see tools/pageharness.js.
-          # @req WEB-2
-          - name: Flashing page
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Flashing page' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Flashing page' --traced --check || exit 0
-              node tools/test_page.js
-          # @req WEB-36
-          - name: The site check names what is missing
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The site check names what is missing' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The site check names what is missing' --traced --check || exit 0
-              python3 tools/test_sitecheck.py
           # The store names the version it read out of the image, build included,
           # and files the image under the set alone. @req OTA-5
           - name: What the store publishes

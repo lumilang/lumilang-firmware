@@ -1051,7 +1051,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/shipcheck.py" check "$GITHUB_WORKSPACE"/panel/sets/*/ship/build
           ls -l panel-esp32s3*.bin panel-ota-esp32s3*.bin
           for f in panel-ota-esp32s3*.bin; do
-            python3 "$GITHUB_WORKSPACE/tools/mksite.py" --inspect "$f" > "$f.facts"
+            python3 "$GITHUB_WORKSPACE/tools/imagefacts.py" --inspect "$f" > "$f.facts"
             echo "$f: $(grep "^signed by" "$f.facts")"
           done
           cd "$GITHUB_WORKSPACE"
@@ -1067,7 +1067,7 @@ jobs:
           # So: read the set identifier and the plugin count back out of the
           # linked image, and fail if the set is empty. Everything printed
           # here comes from the binary itself.
-          python3 tools/mksite.py --inspect \
+          python3 tools/imagefacts.py --inspect \
             panel/sets/esp32s3/ship/build/panel-ota-esp32s3.bin \
             panel/sets/esp32s3/ship/build/panel-esp32s3.map \
             --target esp32s3
@@ -1429,7 +1429,6 @@ jobs:
             {"after": [], "step": "Probe logic"}
             {"after": [], "step": "Decay replay arithmetic"}
             {"after": [], "step": "Fingerprint record and screen proof"}
-            {"after": [], "step": "Fingerprint console against the firmware"}
             {"after": [], "step": "System gestures"}
             {"after": [], "step": "Injected strokes"}
             {"after": [], "step": "Touch instrument maths"}
@@ -1459,9 +1458,6 @@ jobs:
             {"after": [], "step": "Memory history tests and baseline agreement"}
             {"after": [], "step": "Plugin logic"}
             {"after": [], "step": "Plugin boundaries"}
-            {"after": [], "step": "Every console line the page or the API reads has an emitter"}
-            {"after": [], "step": "Flashing page"}
-            {"after": [], "step": "The site check names what is missing"}
             {"after": [], "step": "What the store publishes"}
             {"after": [], "step": "A published library version names its bytes"}
             {"after": [], "step": "A fault line decodes against the ELF that crashed"}
@@ -1878,19 +1874,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/Fingerprint record and screen proof' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint record and screen proof' --traced --check || exit 0
               python3 probe/test/test_fingerprint.py && python3 panel/test/test_panel_fp.py
-          # The console parser against the firmware's own output: fingerprint.c and panel_fp.c built
-          # unchanged on the host, their consoles through the package's JavaScript parser and Python
-          # twin. Decay timings there are synthetic; the line format and field set are the firmware's.
-          # The panel's field table is held to the twins' schema too. @req HW-34 @req CLD-81 @req HW-149
-          - name: Fingerprint console against the firmware
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            env:
-              BOARD_FINGERPRINT_DIR: lumilang-tools/packages/board-fingerprint
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Fingerprint console against the firmware' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Fingerprint console against the firmware' --traced --check || exit 0
-              python3 tools/test_setup_fields_drift.py
           # Gesture recognition is a pure function of a stroke, which is why it
           # can be here at all: thresholds, direction, the claim window, commit,
           # cancel, the fling floor and edge detection on flat and round panels,
@@ -2351,35 +2334,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/Plugin boundaries' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Plugin boundaries' --traced --check || exit 0
               python3 plugin/test/test_boundaries.py
-          # A reader without an emitter waits for a line no board sends (touch_bus, read at four API sites, never printed). @req WEB-34
-          - name: Every console line the page or the API reads has an emitter
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Every console line the page or the API reads has an emitter' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Every console line the page or the API reads has an emitter' --traced --check || exit 0
-              python3 tools/linecheck.py selftest && python3 tools/linecheck.py check --without-service
-          # The flashing page, generated and then run against a board that is not
-          # there. It belongs in this job for the same reason as everything else
-          # in it: it takes a second, and the bug it exists because of cost a
-          # hardware session to find and would have been visible here the whole
-          # time. No jsdom, no npm - see tools/pageharness.js.
-          # @req WEB-2
-          - name: Flashing page
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Flashing page' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Flashing page' --traced --check || exit 0
-              node tools/test_page.js
-          # @req WEB-36
-          - name: The site check names what is missing
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The site check names what is missing' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The site check names what is missing' --traced --check || exit 0
-              python3 tools/test_sitecheck.py
           # The store names the version it read out of the image, build included,
           # and files the image under the set alone. @req OTA-5
           - name: What the store publishes
@@ -2456,15 +2410,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/Display driver call streams' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Display driver call streams' --traced --check || exit 0
               python3 tools/lcdgolden.py check
-          # Each real past mistake of the chain put back into a copy of the tree: a gate that stays green is a missed mutant; the mutants only
-          # the setup service can catch are named and left to tools/private_checks.sh. @req WEB-41
-          - name: The chain gates fail on the mistakes that happened
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_host != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The chain gates fail on the mistakes that happened' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The chain gates fail on the mistakes that happened' --traced --check || exit 0
-              python3 tools/ci_when.py probe/ tools/fpflow.js tools/e2e_identify.py tools/e2e_identify.js tools/chain_mutants.py tools/linecheck.py lumilang-tools -- sh -c "python3 tools/chain_mutants.py selftest --without-service && python3 tools/chain_mutants.py run --set fast --without-service"
           # @req HW-41 - the importer's reserved pins against logic.c compiled; its fixtures through the board tools.
           - name: An imported board config passes the board checks and names no reserved pin
             timeout-minutes: 10
@@ -2500,16 +2445,6 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'logic/The LumiLang formatter' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang formatter" --traced -- node tools/lumilang-xml/test_format.mjs
-          # A field the page reads off a board line that no firmware prints waits for a value no board sends: the page
-          # gated its whole panel-identity path on `msg.mac`, which SEC-24 forbids any firmware to print, and the
-          # stand-in made one up. The selftests first, so a pass means both checks can still fire. @req WEB-34
-          - name: Every field the page reads off a board line has an emitter
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/Every field the page reads off a board line has an emitter' --check || exit 0
-              # The journeys runner's own selftests need the install flows' rig, which lives with the installer.
-              python3 -I tools/journeys/wirefields.py selftest && python3 -I tools/journeys/chipnames.py selftest && python3 tools/journeys.py fields
           # A Python module of this tree that cannot be imported fails nothing else here: the suites that import one are
           # run by jobs gated on their own read lists, and the one step that runs the QEMU console harness directly runs
           # only on the schedule. #199 removed two helpers plugin/test/test_qemu.py no longer used and panel's QEMU
@@ -5014,40 +4949,3 @@ jobs:
         timeout-minutes: 10
         if: failure()
         uses: ./.github/actions/red-steps
-  # @req WEB-41 - the mutants a gate over five seconds catches: they read the tree, never the published page, so nothing waits for them.
-  # @req CI-9 - a push runs them when what their gates read changed since the sha the page last published from; the scheduled run always does.
-  chain-mutants:
-    name: the slow chain mutants
-    needs: [changes]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.publishes != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    permissions: {contents: read}
-    env: {CI_PUBLISHED: "${{ needs.changes.outputs.published }}"}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-        timeout-minutes: 10
-        with: {fetch-depth: 0, filter: blob:none}
-      # The reads of the page, replay, decay, race and console gates and of the golden and backtest host builds they start from.
-      - name: Did the gates' reads change since the last publish (CI-9)
-        id: reads
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          python3 tools/ci_when.py --base "$CI_PUBLISHED" --job chain-mutants \
-            --reads .github/flashing-page-reads.txt tools/chain_mutants.py tools/test_page_ tools/e2e_identify tools/pageanswer.js \
-            tools/testdata/ --check --github-output
-      - uses: ./.github/actions/submodules
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-        with: {python-version: '3.12'}
-      - run: pip install --quiet -r .github/ci-requirements.txt
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-      - name: The slow chain mutants are caught
-        timeout-minutes: 10
-        if: steps.reads.outputs.run == 'true'
-        run: python3 tools/chain_mutants.py run --set slow --without-service

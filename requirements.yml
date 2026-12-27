@@ -16,12 +16,10 @@ meta:
 
 projects:
   probe:
-    is: board identification firmware, and the browser flashing page it feeds.
-        The flasher belongs to the probe rather than being a project of its
-        own - it exists to get the probe onto a board and to render what the
-        probe asked.
-    code: probe/, boards/, components/board_io/, tools/boardgen.py, tools/mksite.py, tools/boardsite.py, tools/imagefacts.py,
-          tools/test_boards.py, tools/test_page.js, tools/pageharness.js
+    is: board identification firmware. The browser flashing page it feeds lives in lumilang-installer, which reads
+        the probe through its pinned firmware.
+    code: probe/, boards/, components/board_io/, tools/boardgen.py, tools/boardsite.py, tools/imagefacts.py,
+          tools/test_boards.py
     ships: yes - the probe is firmware flashed onto a board, and the page it
            feeds is served to whoever is bringing that board up. The tools/
            files named above generate those two things and are not themselves

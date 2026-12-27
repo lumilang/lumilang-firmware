@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import boardident  # noqa: E402
 import otaflash  # noqa: E402
-from test_mksite import app_image  # noqa: E402
+from imagefixtures import app_image, signed  # noqa: E402
 
 failures = []
 for lab_variable in ("PANEL_MQTT_USER", "MQTT_LINK_BUILD_WINS"):   # a lab's shell sets them; a test that needs one sets its own
@@ -69,11 +69,11 @@ def refuses(what, fn, needle=""):
 
 
 def image(version="1.2.3+abc.dev", project="panel", chip=0x0005, pad=0x400, digest="", reports_build=False):
-    """An app image with a chip id, which test_mksite's fixture leaves zero.
+    """An app image with a chip id, which app_image() leaves zero.
 
     Reusing that fixture rather than writing a second one keeps one answer to
     "what does an ESP application image look like" in the tree; the chip id
-    is the field otaflash reads and mksite does not.
+    is the field otaflash reads and the page's image reader does not.
     """
     b = bytearray(app_image(version=version, project=project, pad=pad))
     struct.pack_into("<H", b, 12, chip)
@@ -738,14 +738,13 @@ def test_a_board_gets_only_its_own_keys_image():
     import tempfile
     from pathlib import Path
     sys.path.insert(0, str(ROOT / "tools"))
-    from test_mksite import signed, app_image
     app = app_image("0.1.2+aaaaaaaa.dev")
     with tempfile.TemporaryDirectory() as directory:
         release_path, dev = Path(directory) / "p.bin", Path(directory) / "p-dev.bin"
         release_path.write_bytes(signed(app, 1))
         dev.write_bytes(signed(app, 2))
-        release_digest = otaflash.mksite.image_key(release_path.read_bytes())
-        dev_digest = otaflash.mksite.image_key(dev.read_bytes())
+        release_digest = otaflash.imagefacts.image_key(release_path.read_bytes())
+        dev_digest = otaflash.imagefacts.image_key(dev.read_bytes())
         check("a board that checks nothing takes what it is given",
               otaflash.pick_variant({}, release_path) == (release_path, None))
         check("a dev board handed the release image gets its dev twin",
@@ -1076,7 +1075,6 @@ def test_the_bind_refusal_says_what_would_work():
 
 def test_a_lab_image_without_the_manifest_signer_is_refused():
     """DEV-58: only an image holding the dev manifest signer's public key verifies the manifest and confirms."""
-    from test_mksite import signed, app_image
     signer = b"\x30\x82\x01\x8a" + bytes(range(64))
     app = app_image("0.1.2+aaaaaaaa.dev")
     holding, lacking = signed(app + signer, 2), signed(app, 2)

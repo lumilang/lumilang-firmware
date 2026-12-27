@@ -1,4 +1,0 @@
-{
-  "confirm.unreached": "built at runtime by corner_list() in panel/main/screen_confirm.c, which writes \",\\\"%s\\\":[\" from a key argument; this check reads format literals and cannot see it",
-  "confirm.reached": "the same corner_list() call, the other key it is given"
-}

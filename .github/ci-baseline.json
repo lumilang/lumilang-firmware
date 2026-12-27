@@ -11,7 +11,6 @@
   "logic/Decay replay arithmetic",
   "logic/Every report line the probe can print, fits",
   "logic/Every tracked .py parses on Python 3.11",
-  "logic/Flashing page",
   "logic/Injected strokes",
   "logic/Install jscpd",
   "logic/Knob sweep on every board",

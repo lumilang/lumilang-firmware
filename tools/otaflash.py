@@ -163,7 +163,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mksite                                               # noqa: E402
+import imagefacts                                           # noqa: E402
 import ota_signature                                        # noqa: E402
 import time
 from pathlib import Path
@@ -349,7 +349,7 @@ def describe(blob):
         raw = blob[APP_DESC_AT + at:APP_DESC_AT + at + n]
         return raw.split(b"\0")[0].decode("utf8", "replace")
 
-    digest_at = APP_DESC_AT + mksite.APP_ELF_SHA_OFFSET
+    digest_at = APP_DESC_AT + imagefacts.APP_ELF_SHA_OFFSET
     return {"target": CHIPS.get(chip, "0x%04x" % chip),
             "version": txt(16, 32),
             "project": txt(48, 32),
@@ -589,7 +589,7 @@ def pick_variant(health, path):
     stem = path.stem[:-4] if path.stem.endswith("-dev") else path.stem
     seen = []
     for p in (path, path.with_name(stem + ".bin"), path.with_name(stem + "-dev.bin")):
-        key = p.is_file() and mksite.image_key(p.read_bytes())
+        key = p.is_file() and imagefacts.image_key(p.read_bytes())
         if key and (want == "?" or key == want):
             return p, None
         if p.is_file():
@@ -711,7 +711,7 @@ def board_bind_refusal(device, connection, blob, built, own, lab_dial):
 def confirm_refusal(blob, built, health, account, signer):
     """Why this lab build could not leave probation on this board, or None: a signed one without the dev manifest
     signer's public key never verifies the manifest. `signer()` is that key's DER, read from the site. @req DEV-58"""
-    if not built or not account or not mksite.image_key(blob) or (health or {}).get("ch", "dev") != "dev":
+    if not built or not account or not imagefacts.image_key(blob) or (health or {}).get("ch", "dev") != "dev":
         return None
     if signer() not in blob:
         return ("refused: this image does not embed the dev manifest's signing key, so the board could not verify "
