@@ -5,31 +5,31 @@
  "set": {
   "file": "benchmarks/ceiling-set.json",
   "tier": "baseline",
-  "id": "ed76349f6546"
+  "id": "82701179dbfd"
  },
- "frozen_at": "8a2c2c4bd72e764468efae33adfeb1a741f35a7c",
- "frozen_on": "2026-11-20",
- "reason": "the ruling of 2026-11-20: every ceiling is main's level plus 0.5 % room, and all metrics are expected to improve",
+ "frozen_at": "70623ee391dd782be1ccaa6ea425399f38a5f647",
+ "frozen_on": "2026-12-27",
+ "reason": "re-frozen on the thirteen example documents after the room fixture left the public tree (the owner's go, 2026-12-27); figures from CI run 52129899781 [wasm32, GitHub-hosted]",
  "not_capped": {
   "lvgl_pool_array_bytes": 98304,
-  "lvgl_pool_high_water_summed_bytes": 66384
+  "lvgl_pool_high_water_summed_bytes": 54420
  },
- "note": "a cap is floor(level x 1.005); only the owner changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. A changed set is frozen once again, never read as a regression",
+ "note": "a cap is floor(level x 1.005); only the owner's written yes changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. A changed set is frozen once again, never read as a regression",
  "rows": {
   "heap_after_build": {
    "unit": "B",
-   "main": 430429,
-   "cap": 432581
+   "main": 380805,
+   "cap": 382709
   },
   "heap_peak": {
    "unit": "B",
-   "main": 479370,
-   "cap": 481766
+   "main": 424961,
+   "cap": 427085
   },
   "static_data": {
    "unit": "B",
-   "main": 27304,
-   "cap": 27440
+   "main": 25936,
+   "cap": 26065
   }
  },
  "exceptions": []

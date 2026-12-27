@@ -4,7 +4,7 @@
     python3 tools/capturecheck.py check      the tracked files of this tree and its initialised submodules
     python3 tools/capturecheck.py selftest   plant each kind of leak in a scratch repository and prove it is caught
 
-1. Every directory under plugin/host/fixtures passes `.claude/skills/plugin/redact.py check`, and each image or binary
+1. Every directory under plugin/host/fixtures passes `tools/redact.py check`, and each image or binary
    file in it is listed with its sha256 under `stand_in_images` in recording.json: a cover shows what was playing.
 2. No tracked file holds a device identity that is not redacted (a RINCON UUID, <MACAddress>, <serialNum>), a streaming
    account or track id, or an album art address.
@@ -39,7 +39,7 @@ IMAGES = {".bmp", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
 
 
 def redactor():
-    module_specification = importlib.util.spec_from_file_location("redact", ROOT / ".claude/skills/plugin/redact.py")
+    module_specification = importlib.util.spec_from_file_location("redact", ROOT / "tools/redact.py")
     module = importlib.util.module_from_spec(module_specification)
     module_specification.loader.exec_module(module)
     return module

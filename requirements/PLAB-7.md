@@ -29,7 +29,7 @@ Half built 2026-09-02: the recording exists and drives a suite; the recorder
 does not. `plugin/host/fixtures/sonos-remote/` holds eleven exchanges captured
 off a real Sonos SYMFONISK Bookshelf by
 OWNER/reference-implementations at 958d3a0, redacted by
-`.claude/skills/plugin/redact.py`, with `recording.json` stating what was and
+`tools/redact.py`, with `recording.json` stating what was and
 was not recorded. `test_sonos_remote.c` is driven from it through the doubles
 (40 checks). Two accepts are met (the transcript records conclusions; a plugin
 cannot tell recording from service). Two are not: a real run writes response

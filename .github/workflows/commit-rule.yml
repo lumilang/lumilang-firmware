@@ -17,7 +17,7 @@ jobs:
       contents: read
     steps:
       # Full history, as every ubuntu-pool checkout: a depth-1 one re-shallows the pod's workspace for build.yml's next job (CI-4).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with: {fetch-depth: 0, filter: blob:none}
       - name: The pull request title is one short line with no attribution
         run: python3 tools/commitrule.py title

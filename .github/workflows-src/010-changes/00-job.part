@@ -58,6 +58,8 @@
       probe_matrix: ${{ steps.bucket.outputs.probe_matrix }}
       panel_matrix: ${{ steps.bucket.outputs.panel_matrix }}
       panel_absent: ${{ steps.bucket.outputs.panel_absent }}
+      kernel_matrix: ${{ steps.bucket.outputs.kernel_matrix }}
+      run_kernel_costs: ${{ steps.bucket.outputs.run_kernel_costs }}
       # CI-9: false only for a prose-only push; `pages` and `chain-mutants` read it.
       publishes: ${{ github.event_name != 'push' || steps.bucket.outputs.g_logic != 'false' || steps.bucket.outputs.g_validate != 'false' }}
     steps:

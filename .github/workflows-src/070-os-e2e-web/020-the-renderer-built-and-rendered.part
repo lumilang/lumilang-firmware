@@ -55,17 +55,6 @@
           export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
           python3 tools/ceilings.py check instructions
 
-      # @req CI-40 - the scheduled run on main lowers what the step above only warned of, through a pull request with auto-merge.
-      - name: The renderer's savings are recorded (the scheduled run)
-        timeout-minutes: 70
-        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
-        env:
-          BASELINE_BOT_TOKEN: ${{ secrets.BASELINE_BOT_TOKEN }}
-        run: |
-          export WAMR_HOST="$HOME/.cache/df-host/wamr-ref"
-          python3 tools/memhistory.py lower
-          python3 tools/savings_pull_request.py --name memory benchmarks/memory-baseline.json benchmarks/memory-history.csv
-
       # @req MEA-5 - what each document pattern costs per phase (wasm32 instructions, heap, pool, widgets),
       # against benchmarks/pattern-baseline.json. Warn-only, and the scheduled run only: about 70 s on a job
       # already over CI-12, and runners have no valgrind, so the x86 Ir tier is measured in labs.

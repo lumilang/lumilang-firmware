@@ -43,7 +43,7 @@ from ci_stop_watch import (GROUP, LOGIC, VALIDATE, announce, announcement, feeds
 
 # Jobs that must start the stop on a pull request: every heavy one.
 # os-e2e and os-e2e-web start it through os-host-tier.
-WATCHED = ("probe", "panel", "panel-kernels", "logic", "validate", "os-e2e", "os-e2e-web", "docs-editor", "owner-flows", "lvglcmp")
+WATCHED = ("probe", "panel", "panel-kernels", "logic", "validate", "os-e2e", "os-e2e-web", "lvglcmp")
 HOST_TIER = "./.github/actions/os-host-tier"
 OS_JOBS = ("os-e2e", "os-e2e-web")
 RUN_ALL = OS_JOBS + ("logic", "validate", "panel", "panel-kernels", "lvglcmp")

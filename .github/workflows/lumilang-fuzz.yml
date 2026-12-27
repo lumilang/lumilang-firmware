@@ -23,7 +23,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
   actions: read   # the corpus, from the last run that uploaded it
 
 # One run per branch at a time: a branch's dispatch never cancels another branch's pending run or the nightly.
@@ -64,7 +63,7 @@ jobs:
       # The triage below stops in time for the steps after it, counted from here.
       - name: When the job started
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - uses: ./.github/actions/lumilang-fuzz-setup
       # lumilangcheck, for the differential and for whether an estimate finding is one (CAP-1: the document must pass
@@ -98,7 +97,7 @@ jobs:
               output.write(f"run={artifacts[0]['workflow_run']['id'] if artifacts else ''}\n")
           print(f"{name}: from run {artifacts[0]['workflow_run']['id']}" if artifacts else f"::notice::no {name} kept yet")
           PY
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         if: steps.shared.outputs.run != ''
         with:
           name: lumilang-fuzz-corpus-${{ matrix.target }}
@@ -155,13 +154,14 @@ jobs:
         if: matrix.target == 'doc' || matrix.target == 'state'
         run: python3 lumilang/fuzz/differential.py run "$T" "$CORPUS" --out "$RUNNER_TEMP/differential/$T"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: lumilang-fuzz-corpus-${{ matrix.target }}
           path: ${{ env.CORPUS }}
+          overwrite: true
           retention-days: 3   # the next night; older than that, it merges none and says so
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:
           name: lumilang-fuzz-${{ matrix.target }}-${{ github.run_id }}
@@ -186,11 +186,12 @@ jobs:
     name: file new findings, one issue a stack or class
     needs: fuzz
     if: always()
+    permissions: {contents: read, issues: write}   # one issue per new finding
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           pattern: lumilang-fuzz-*-${{ github.run_id }}
           path: ${{ runner.temp }}/found
@@ -201,7 +202,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 lumilang/fuzz/triage.py file "$RUNNER_TEMP/found" --unfiled "$RUNNER_TEMP/unfiled"
       # @req CI-32 - what GitHub could not take after the retries: `triage.py file DIR` on the download files it.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:
           name: lumilang-fuzz-unfiled-${{ github.run_id }}
