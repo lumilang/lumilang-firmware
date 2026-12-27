@@ -753,7 +753,6 @@ requirements:
         consistent, and is also why nothing could check it. Writing SEC-1
         properly is the other half of resolving this, and it belongs to SEC-1
         rather than here.
-    text: requirements/DEV-12.md
 
   - id: DEV-13
     title: The image the fleet follows dials the fleet broker, and CI is what puts the credential in it
@@ -916,7 +915,6 @@ requirements:
     kind: constraint
     projects: [panel, plugins]
     depends_on: [DEV-35, SEC-10]
-    text: requirements/DEV-39.md
 
   - id: DEV-41
     title: A panel restarts itself when an agent that took control of it has not controlled it for five minutes
@@ -1295,7 +1293,6 @@ requirements:
       with pwr=43:1 (a tester's serial log and observation). The first run showed nothing, with no error, until the display cable
       was turned (it was inserted inverted): BUSY_N never went low and the cap never ran. Not known: whether the run needed
       pwr=43:1 or the id table's hold alone; the GDEY075T7 OTP revision; the NM-EPD-420's SSD1683 (no glass).
-    text: requirements/HW-23.md
 
   - id: HW-24
     title: A panel whose controller needs an init is not tried as though it had none

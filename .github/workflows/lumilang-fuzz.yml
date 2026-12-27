@@ -166,7 +166,6 @@ jobs:
         if: always()
         with:
           name: lumilang-fuzz-${{ matrix.target }}-${{ github.run_id }}
-          overwrite: true
           path: |
             ${{ runner.temp }}/triaged
             ${{ runner.temp }}/differential
