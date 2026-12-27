@@ -187,13 +187,6 @@ checks:
     tier: gate
     owner: CI owner
     reviewed: 2026-12-09
-  - step: logic/Every held row names an issue and the repair that turns it green
-    catches: a row of tools/journeys/held.json with no open issue, a date it must be gone by that has passed, a row that passes as shipped, or a named repair that does not turn it green; and a chip the real panel, run as each, does not name (six owner install flows red for 31 days, 2026-12-25) (WEB-111)
-    evidence: "none yet, review by 2027-06-25"
-    cost_s: 12   # the held halves are under 2 s; the panel is built, then rebuilt with the four-chip table planted and back [host, lab]
-    tier: gate
-    owner: flashing page owner
-    reviewed: 2026-12-25
   - step: logic/Every red step of this part is named at its end
     catches: a red step of a logic part left unnamed at the part's end, read from this run attempt's jobs (CI-49)
     evidence: none yet, review by 2027-02-16

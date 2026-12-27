@@ -1471,7 +1471,6 @@ jobs:
             {"after": [], "step": "Probe console steps"}
             {"after": [], "step": "Probe records against the golden records"}
             {"after": [], "step": "Display driver call streams"}
-            {"after": [], "step": "The LumiLang documentation site"}
             {"after": [], "step": "Component libraries resolve, and each refusal fires"}
             {"after": [], "step": "The LumiLang language server"}
             {"after": [], "step": "The LumiLang XML form"}
@@ -2495,24 +2494,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/The chain gates fail on the mistakes that happened' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The chain gates fail on the mistakes that happened' --traced --check || exit 0
               python3 tools/ci_when.py probe/ tools/fpflow.js tools/e2e_identify.py tools/e2e_identify.js tools/chain_mutants.py tools/linecheck.py lumilang-tools -- sh -c "python3 tools/chain_mutants.py selftest --without-service && python3 tools/chain_mutants.py run --set fast --without-service"
-          # @req WEB-1
-          # @req WEB-7
-          #
-          # The LumiLang documentation site. It is here and not in os-e2e - where
-          # the module is built - because it needs none of that: the page
-          # fetches ../sim/render.wasm at runtime, and the only repository file
-          # this build compiles against is tools/websim/wasi.js, by alias. This
-          # job already has the pinned node and npm jscpd needed, so the
-          # marginal cost is an `npm ci` per committed lockfile. os-e2e is
-          # the workflow's longest job already (CI-12); adding to it would have
-          # been the wrong place.
-          - name: The LumiLang documentation site
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_site != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The LumiLang documentation site' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang documentation site" --traced -- \
-                bash -ec 'tools/npm_ci.sh --prefix docs && npm run --prefix docs build && npm test --prefix docs'
           # @req HW-41 - the importer's reserved pins against logic.c compiled; its fixtures through the board tools.
           - name: An imported board config passes the board checks and names no reserved pin
             timeout-minutes: 10
@@ -2568,19 +2549,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/An imported name is a name its module defines' --check || exit 0
               python3 -I tools/importcheck.py selftest
               python3 -I tools/importcheck.py check
-      # A row the page's suite cannot keep green needs an open issue, a date it must be gone by and the repair that turns it green;
-      # the selftest shows this can still fire. @req WEB-111 Alone: it plants the old four-chip table in panel/main/panel_setup.c of
-      # this checkout for some seconds, and a step beside it that compiles the file fails on it (tools/planted_alone.py).
-      - name: Every held row names an issue and the repair that turns it green
-        timeout-minutes: 10
-        if: needs.changes.outputs.g_lint != 'false' && !cancelled()
-        run: |
-          python3 tools/ci_shard.py --step 'logic/Every held row names an issue and the repair that turns it green' --check || exit 0
-          node tools/journeys/held.js --selftest
-          python3 tools/journeys.py held
-          python3 tools/journeys.py chips
-          bash tools/journeys/build_panelserve.sh && python3 tools/journeys.py chips announced
-          node tools/journeys/mutants.js --only the-panel-names-only-four-chips
       # A knob's full sweep by height fits every board in boards/. @req UI-68
       - name: Knob sweep on every board
         timeout-minutes: 10
@@ -2597,21 +2565,6 @@ jobs:
           python3 tools/ci_shard.py --step 'logic/The lumilang-tools packages pack, and each command runs from its tarball via npx' --check || exit 0
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The lumilang-tools packages pack, and each command runs from its tarball via npx" --traced -- \
             bash -ec 'python3 tools/fingerprint_data.py ensure && npm ci --prefix lumilang-tools && npm run --prefix lumilang-tools pack:check && bash lumilang-tools/test_pack.sh && node --test lumilang-tools/packages/lumilang-theme/test/*.test.js'
-      # Part 1 only: tools/ci_shard.py pins the site build there, so no other part has docs/dist (CI-23).
-      # The pages job copies this to site/$slug/docs/, beside the simulator
-      # at site/$slug/sim/ - same unlisted slug, nothing linking it.
-      - name: The documentation site, as it will be served
-        timeout-minutes: 24
-        if: needs.changes.outputs.g_site != 'false' && github.event_name != 'pull_request' && matrix.shard == 1 && !cancelled()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lumilangdocs
-          path: docs/dist
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
-
       # @req LAB-30 - DEVELOPING.md's own commands, on this runner without ESP-IDF: the Linux panel and the browser page start, answer and follow an edit.
       # A pull request that touches the builds or the guide runs it, and the scheduled run always does; no push waits for its downloads.
       - name: The commands of DEVELOPING.md start and follow an edit

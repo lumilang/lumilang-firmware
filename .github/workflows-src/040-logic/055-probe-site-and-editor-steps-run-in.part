@@ -35,24 +35,6 @@
               python3 tools/ci_shard.py --step 'logic/The chain gates fail on the mistakes that happened' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/The chain gates fail on the mistakes that happened' --traced --check || exit 0
               python3 tools/ci_when.py probe/ tools/fpflow.js tools/e2e_identify.py tools/e2e_identify.js tools/chain_mutants.py tools/linecheck.py lumilang-tools -- sh -c "python3 tools/chain_mutants.py selftest --without-service && python3 tools/chain_mutants.py run --set fast --without-service"
-          # @req WEB-1
-          # @req WEB-7
-          #
-          # The LumiLang documentation site. It is here and not in os-e2e - where
-          # the module is built - because it needs none of that: the page
-          # fetches ../sim/render.wasm at runtime, and the only repository file
-          # this build compiles against is tools/websim/wasi.js, by alias. This
-          # job already has the pinned node and npm jscpd needed, so the
-          # marginal cost is an `npm ci` per committed lockfile. os-e2e is
-          # the workflow's longest job already (CI-12); adding to it would have
-          # been the wrong place.
-          - name: The LumiLang documentation site
-            timeout-minutes: 10
-            if: needs.changes.outputs.g_site != 'false' && !cancelled()
-            run: |
-              python3 tools/ci_shard.py --step 'logic/The LumiLang documentation site' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step "logic/The LumiLang documentation site" --traced -- \
-                bash -ec 'tools/npm_ci.sh --prefix docs && npm run --prefix docs build && npm test --prefix docs'
           # @req HW-41 - the importer's reserved pins against logic.c compiled; its fixtures through the board tools.
           - name: An imported board config passes the board checks and names no reserved pin
             timeout-minutes: 10

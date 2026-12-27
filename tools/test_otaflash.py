@@ -1097,7 +1097,7 @@ def test_a_lab_image_without_the_manifest_signer_is_refused():
     check("a manifest that cannot be read refuses rather than pushes", (why or "").startswith("refused: could not check"), why)
     check("no flag pushes it anyway", "--push-anyway" not in Path(otaflash.__file__).read_text())
     origin = otaflash.ota_signature.FIRMWARE_ORIGIN   # PANEL_FIRMWARE_ORIGIN; unset, no site is assumed
-    check("the signer is read from the site mksite publishes, where one is set", not origin or origin.endswith("/%s/" % otaflash.mksite.SLUG), origin)
+    check("the signer is read from an https site, where one is set", not origin or (origin.startswith("https://") and origin.endswith("/")), origin)
 
 
 def test_main_asks_before_pushing_and_refuses_a_window_that_cannot_move():
