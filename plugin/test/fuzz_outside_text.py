@@ -24,7 +24,7 @@ import firmware_headers  # noqa: E402
 
 HOST, CAPS, PLUGINS = ROOT / "plugin" / "host", ROOT / "plugin" / "caps", ROOT / "plugin" / "plugins"
 MAIN, PANEL_TEST = ROOT / "panel" / "main", ROOT / "panel" / "test"
-BOARD_IO, BOARD_FINGERPRINT = ROOT / "components" / "board_io", ROOT / "probe" / "components" / "board_fp"
+BOARD_IO, BOARD_FINGERPRINT = ROOT / "components" / "board_io", ROOT / "components" / "board_fp"
 PLUG_INCLUDE = ROOT / "panel" / "components" / "plug" / "include"
 HEX_TEXT = ROOT / "panel" / "components" / "hex_text"
 DOOR_INCLUDES = [HOST / "shim", HOST / "core", HOST / "fakes", HOST / "platform", MAIN, BOARD_IO / "include",

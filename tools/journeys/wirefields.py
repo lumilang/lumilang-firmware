@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EMITTER_DIRECTORIES = ("probe/main", "probe/components", "panel/main", "components")
+EMITTER_DIRECTORIES = ("probe/main", "panel/main", "components")
 READER_FILES = ("tools/mksite.py", "tools/fpflow.js")
 STAND_IN_FILES = ("tools/panelsim.js", "tools/pageharness.js", "tools/journeys/panel_console_serve.c")
 GAPS_FILE = Path(__file__).resolve().parent / "wire-gaps.json"

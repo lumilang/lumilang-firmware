@@ -107,7 +107,7 @@ declaration sites carry an unknown part, 29,287 of them single letters;
 2,211 distinct longer parts. Largest: `len` 690, `err` 416, `cls` 382, `cmd`
 348, `tmp` 345, `pts` 345, `args` 323, `buf` 314, `st` 298, `ctx` 280; the
 product abbreviation `bfp` has 102 (`panel/main/panel.h`,
-`probe/components/board_fp/`). Densest: `lumilang/examples` 9,034, `panel/main`
+`components/board_fp/`). Densest: `lumilang/examples` 9,034, `panel/main`
 8,246, `panel/test` 4,798, `plugin/host` 2,648.
 
 **Tree-wide ratchet, later.** `judge()` already takes a file's whole text, so
@@ -117,7 +117,7 @@ too (the shape of `commentcheck.py`), `record` naming its cause in the PR
 (CI-10). Not created now: nothing is baselined until renames start.
 
 **Rename map**, one TSV per directory PR, reviewed as the PR's first file:
-`old<TAB>new<TAB>scope<TAB>reason`, e.g. `bfp<TAB>board_fingerprint<TAB>probe/components/board_fp<TAB>product abbreviation`.
+`old<TAB>new<TAB>scope<TAB>reason`, e.g. `bfp<TAB>board_fingerprint<TAB>components/board_fp<TAB>product abbreviation`.
 A line maps one identifier part; the tool applies it to `bfp_run`,
 `BFP_RECORD_MAX` and `bfpRun` alike (snake, upper, camel), by part and never as
 a substring. Wire names, external API names and the vocabulary stay out.

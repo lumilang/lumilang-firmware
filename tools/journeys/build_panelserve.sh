@@ -8,7 +8,7 @@ set -euo pipefail
 tree=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$tree/tools/journeys/build/panelserve}
 host=$tree/plugin/host
-fingerprint=$tree/probe/components/board_fp
+fingerprint=$tree/components/board_fp
 work=$(dirname "$out")
 mkdir -p "$work"
 # board_io_backlight_slot.h and setup_fields.inc are generated from the schema, and panel_config.c includes them.

@@ -62,7 +62,7 @@ MUTANTS = [
 COMMANDS = [
     "cd panel/test && cc -Wall -Wextra -Werror -o /tmp/redcheck_screen_confirm test_screen_confirm.c -I../main -I../../components/board_io/include -I../../plugin/host/shim -lm "
     "&& /tmp/redcheck_screen_confirm",
-    "H=plugin/host; F=probe/components/board_fp; cd panel/test && cc -Wall -Wextra -Werror -pthread -o /tmp/redcheck_setup_door test_setup_door.c "
+    "H=plugin/host; F=components/board_fp; cd panel/test && cc -Wall -Wextra -Werror -pthread -o /tmp/redcheck_setup_door test_setup_door.c "
     "../../components/board_io/board_io_st7701.c ../main/pixel_fix.c ../main/pixel_strips.c ../main/row_stretch.c "
     "../../components/board_io/board_io_orient.c ../../components/board_io/board_io_power.c ../main/wake_line.c ../components/hex_text/hex_text.c -I../components/hex_text/include ../../components/board_io/board_io_wake.c "
     "../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../main/part_attach.c "

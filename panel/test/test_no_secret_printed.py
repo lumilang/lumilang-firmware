@@ -116,7 +116,7 @@ def printed_secrets(name, text):
 
 def source():
     wrong = []
-    for folder in ("panel/main", "panel/components", "plugin/plugins", "plugin/caps", "loader/main", "probe/main", "probe/components", "components"):
+    for folder in ("panel/main", "panel/components", "plugin/plugins", "plugin/caps", "loader/main", "probe/main", "components"):
         for path in sorted((ROOT / folder).rglob("*.[ch]")) + sorted((ROOT / folder).rglob("*.inc")):
             name = str(path.relative_to(ROOT))
             if not re.search(r"(^|/)(test|bench|managed_components|build)\w*(/|_)|/test_", name):

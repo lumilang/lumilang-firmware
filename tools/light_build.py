@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PAGES = HERE / "light_build"
 BUILD = PAGES / "build"
-SOURCES = ("panel/main", "panel/components", "components", "plugin/plugins", "plugin/caps", "plugin/host", "probe/components/board_fp",
+SOURCES = ("panel/main", "panel/components", "components", "plugin/plugins", "plugin/caps", "plugin/host", "components/board_fp",
            "lumilang-engine/lumilang/engine", "lumilang-engine/lumilang/include", "lumilang-engine/lumilang/ports")
 PINS = {"LVGL_DIR": "lumilang-engine/host/deps/lvgl.json", "CJSON_DIR": "plugin/plugins/samsung-proto/deps/cjson.json"}
 COMPILER_PIN = "tools/wasmsim/deps/wasi-sdk.json"

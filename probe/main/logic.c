@@ -256,7 +256,7 @@ unsigned long long pl_idle_changed(const pl_idle_t *base, const pl_idle_t *again
     return mask;
 }
 
-/* @req HW-34. One rule for the probe and the panel's fingerprint, in probe/components/board_fp. */
+/* @req HW-34. One rule for the probe and the panel's fingerprint, in components/board_fp. */
 bool pl_pin_reserved(pl_chip_t chip, unsigned pkg_ver, int gpio)
 {
     if ((pkg_ver & PL_PKG_USB_RELAXED) && pl_native_usb_relaxed(chip, true, gpio)) {

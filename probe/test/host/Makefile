@@ -10,7 +10,7 @@
 CC      ?= cc
 MAIN    := ../../main
 BOARD_IO := ../../../components/board_io
-BFP     := ../../components/board_fp
+BFP     := ../../../components/board_fp
 TARGET  ?= esp32s3
 BUILD   := build$(if $(filter esp32,$(TARGET)),/esp32)$(if $(filter esp32p4,$(TARGET)),/esp32p4)
 GOLDEN  := ../../../lumilang-tools/packages/board-fingerprint/fixtures/golden

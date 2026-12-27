@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-FP = ROOT / "probe" / "components" / "board_fp"
+FP = ROOT / "components" / "board_fp"
 RUNS = Path(__file__).resolve().parent / "fp_runs"
 # The package's Python twin (packages/board-fingerprint/python in the lumilang tools), where a lab has it.
 PACKAGE = Path(os.environ.get("BOARD_FINGERPRINT_PY", "/nonexistent"))
@@ -367,7 +367,7 @@ def reencoded(fails):
 # What would carry a pad's pull across a reset; the straps are safe to pull only while nothing does.
 PAD_HOLD = re.compile(r"\b(?:rtc_)?gpio_(?:deep_sleep_)?hold_en\s*\(|\bgpio_force_hold_all\s*\(|\brtc_gpio_force_hold_en_all\s*\("
                       r"|\b\w*PAD_HOLD\w*|\b\w*_FORCE_HOLD\b|\bhal_gpio_hold_en|\bgpio_ll_hold_en")
-HOLD_TREES = ("probe/main", "probe/components", "components/board_io")
+HOLD_TREES = ("probe/main", "components/board_fp", "components/board_io")
 
 
 def pad_holds(root):

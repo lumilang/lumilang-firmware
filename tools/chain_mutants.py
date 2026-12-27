@@ -36,7 +36,7 @@ GATES = {   # cheapest first
     "console": ["python3", "probe/test/test_fp_console.py"],
 }
 FAST_GATES = ("linecheck", "golden", "backtest")
-FINGERPRINT_CORE = "probe/components/board_fp/bfp_core.c"
+FINGERPRINT_CORE = "components/board_fp/bfp_core.c"
 FINGERPRINT_FLOW = "tools/fpflow.js"
 SCAN = "probe/main/i2cscan.c"
 ROUTES = "lumilang-fleet-api/src/setups/routes.ts"

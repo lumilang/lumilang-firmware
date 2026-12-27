@@ -23,7 +23,7 @@ import boardgen  # noqa: E402
 import firmware_headers  # noqa: E402
 import mksite  # noqa: E402
 
-FP = ROOT / "probe" / "components" / "board_fp"
+FP = ROOT / "components" / "board_fp"
 
 
 def dsi_setup(b):

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 # @req HW-64. The display buses, panel and touch drivers the panel drives too.
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components/board_io")
+list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components/board_fp")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # @req CI-59. The version is a hash of the image's inputs, not the commit: the same inputs build the same bytes.
 if(NOT DEFINED PYTHON)

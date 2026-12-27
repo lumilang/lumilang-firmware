@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 DOOR_TEST = ROOT / "panel" / "test" / "test_setup_door.c"
-DERIVATION = ROOT / "probe" / "components" / "board_fp" / "bfp_core.c"
+DERIVATION = ROOT / "components" / "board_fp" / "bfp_core.c"
 # Where a chip name may not be spelled: only board_fp derives one, so a second speller cannot drift from the first.
 NAME_FREE_TREES = ("panel/main", "panel/components", "probe/main", "components")
 
@@ -65,6 +65,8 @@ def firmware_sources():
     for tree in NAME_FREE_TREES:
         for source in sorted((ROOT / tree).rglob("*.[ch]")):
             if "/test" in str(source) or source.name.startswith("test_"):
+                continue
+            if source.is_relative_to(DERIVATION.parent):   # board_fp itself: the one speller, as when it lay under probe/
                 continue
             yield str(source.relative_to(ROOT)), source.read_text(errors="replace")
 

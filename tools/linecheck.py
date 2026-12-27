@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EMITTER_DIRECTORIES = ("probe/main", "probe/components", "panel/main", "components")
+EMITTER_DIRECTORIES = ("probe/main", "panel/main", "components")
 PRINTED = re.compile(r'\\"t\\":\\"(\w+)\\"')
 PAGE_MADE = re.compile(r"\{\s*t:\s*['\"](\w+)['\"]")
 READS = (re.compile(r"(?<!typeof )(?:\b\w+\.)t\s*===?\s*['\"](\w+)['\"]"),

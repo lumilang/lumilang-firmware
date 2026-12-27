@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 FPH = HERE / "fp_host"
 CAPTURES = FPH / "captures"
-COMP = ROOT / "probe" / "components" / "board_fp"
+COMP = ROOT / "components" / "board_fp"
 PKG = Path(os.environ["BOARD_FINGERPRINT_DIR"]).resolve()   # the package's directory, from the caller
 sys.path.insert(0, str(ROOT / "tools"))
 import fingerprint_data  # noqa: E402

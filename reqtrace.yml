@@ -1,6 +1,6 @@
 repository: lumilang-firmware
 # Where this repository's markers live; the engine and the tools are traced in their own repositories.
-scan: [panel/main, panel, plugin, components, tools, probe/main, probe/components, netscout/netscout, netscout/tests,
+scan: [panel/main, panel, plugin, components, tools, probe/main, netscout/netscout, netscout/tests,
        boards, .github/workflows, probe/test, mcp, plugin-labs, .claude/skills, benchmarks,
        docs, .githooks, .github/actions, loader]
 # Traced paths no lab compiles: only glass proves them.

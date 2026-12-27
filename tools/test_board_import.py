@@ -68,7 +68,7 @@ COMPARED = ("panel.width", "panel.height", "panel.interface", "panel.controller"
 fails = []
 
 
-FP = ROOT / "probe/components/board_fp"   # logic.c shares the fingerprint core (HW-34)
+FP = ROOT / "components/board_fp"   # logic.c shares the fingerprint core (HW-34)
 
 
 def check(ok, what):
