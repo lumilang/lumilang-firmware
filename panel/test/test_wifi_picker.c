@@ -464,7 +464,7 @@ static int join_states_write(const char *directory)
     return 0;
 }
 
-/* Forget server only for a LAN join's server, and only after its confirm. */
+/* Forget server only for a server the capability lets go, and only after its confirm. */
 static void forget_asks_first(void)
 {
     const char *of = "forget server";
@@ -472,7 +472,7 @@ static void forget_asks_first(void)
     ui_server_verb("sys.server.forget", NULL);
     ui_server_verb("sys.server.forget_go", NULL);
     CHECK(!ui_server_forgettable() && !ui_server_forget_asking() && !s_forgets,
-          "a server from the setup page, the build or the cloud is offered to forget", of);
+          "a server the capability does not let go is offered to forget", of);
     s_forgettable = true;
     CHECK(ui_server_verb("sys.server.forget", NULL) && ui_server_forget_asking() && !s_forgets,
           "a tap on Forget server erases before it asks", of);

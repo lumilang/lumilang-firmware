@@ -341,20 +341,9 @@
                 "type": "label",
                 "id": "set_forgetc",
                 "width": "fill",
-                "max-lines": 3,
+                "max-lines": 8,
                 "class": "v",
-                "text": "This panel forgets its server and restarts. It then shows a new code to join a server again."
-              },
-              {
-                "type": "button",
-                "id": "set_forget_go",
-                "class": "warn",
-                "text": "Forget server",
-                "on": {
-                  "tap": {
-                    "emit": "sys.server.forget_go"
-                  }
-                }
+                "text": "This deletes server and login and restarts with a new code. A login typed by hand or from an install link must be entered again."
               },
               {
                 "type": "button",
@@ -364,6 +353,17 @@
                 "on": {
                   "tap": {
                     "emit": "sys.server.forget_cancel"
+                  }
+                }
+              },
+              {
+                "type": "button",
+                "id": "set_forget_go",
+                "class": "warn",
+                "text": "Forget server",
+                "on": {
+                  "tap": {
+                    "emit": "sys.server.forget_go"
                   }
                 }
               }

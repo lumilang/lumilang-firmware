@@ -90,9 +90,9 @@ bool cap_mqtt_join_read(cap_mqtt_join_t *join);
 bool cap_mqtt_join_step(const char *step, const char *text);
 /* `changed` runs on the UI task whenever the state may have changed; NULL stops it. */
 void cap_mqtt_join_watch(void (*changed)(void));
-/* True when the server was kept by a LAN join, the one kind Settings may forget. */
+/* True for a server a LAN join kept and for a person's own MQTT server: the kinds Settings may forget. */
 bool cap_mqtt_forgettable(void);
-/* Settings' Forget server: a LAN join's server erased, so the next boot joins anew; false for any other server. */
+/* Settings' Forget server: that server and its login erased, so the next boot joins anew; false for any other. */
 bool cap_mqtt_forget(void);
 
 #endif

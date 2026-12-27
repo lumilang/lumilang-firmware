@@ -103,6 +103,9 @@ def layer_failures(sources):
     names = re.search(r"MODE_NAMES\[\] = \{([^}]*)\}", sources["theme_choice.c"])
     if not names or modes != re.findall(r'"(\w+)"', names.group(1)):
         yield f"sys_settings: the Light or dark field offers {modes}, not theme_choice.c's MODE_NAMES"
+    asked = [child.get("id") for child in (node(settings, "id", "set_forget_ask") or {}).get("children", [])]
+    if asked != ["set_forgetc", "set_forget_no", "set_forget_go"]:   # @req SEC-36: the question opens where its row was tapped
+        yield f"sys_settings: the forget question holds {asked}; a double tap on its row must meet Cancel, not the button that forgets"
     console = json.loads((MAIN / "screens" / "sys_console.lumi.json").read_text(encoding="utf-8"))
     if (node(console, "id", "sys_lines") or {}).get("max-lines") != int(macro(sources["net_console.c"], "LINES")):
         yield "sys_console: the strip's max-lines is not net_console.c's LINES"

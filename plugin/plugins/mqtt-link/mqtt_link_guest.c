@@ -929,7 +929,7 @@ static void window_step(void)
     }
 }
 
-/* What a join kept goes again. The address first: a cut erase leaves no server kept. */
+/* The server kept goes, and all kept for it. The address first: a cut erase leaves no server kept. */
 static bool login_erase(void)
 {
     static const char *const keys[] = {MQTT_LINK_KEEP_URI, MQTT_LINK_KEEP_ID, MQTT_LINK_KEEP_PASS, MQTT_LINK_KEEP_CN,
@@ -1150,12 +1150,16 @@ bool cap_mqtt_join_step(const char *step, const char *text)
          : !strcmp(step, "skip") && join_close();
 }
 
-/* Only a LAN join is forgotten here: a setup page's or the build's broker, and a cloud claim, come back only from there. */
+/* A LAN join's server, and a person's own MQTT server (PROV-5), whose panel had no other way back to a code. An install
+ * link's WebSocket and the build's broker come back only from there. */
 bool cap_mqtt_forgettable(void)
 {
-    char server[MQTT_LINK_ID_MAX];
-    return !cap_mqtt_join_open() &&
-           cap_keep_get(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_SERVER, server, sizeof server) == ESP_OK && server[0];
+    char kept[MQTT_LINK_URI_MAX];
+    if (cap_mqtt_join_open()) {
+        return false;
+    }
+    return (cap_keep_get(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_SERVER, kept, MQTT_LINK_ID_MAX) == ESP_OK && kept[0]) ||
+           (cap_keep_get(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, kept, sizeof kept) == ESP_OK && !strncmp(kept, "mqtt", 4));
 }
 
 bool cap_mqtt_forget(void)

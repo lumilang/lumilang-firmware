@@ -244,8 +244,27 @@ static void typed(void)
     boot("");
     until(300);
     hp_eq_int(fake_join_browses(), 0, "a broker from the setup page is never looked for");
-    hp_check(!cap_mqtt_forgettable() && !cap_mqtt_forget(), "nor forgotten from Settings");
+    hp_check(!cap_mqtt_forgettable() && !cap_mqtt_forget(), "nor an install link's WebSocket forgotten from Settings");
     hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.20:8123/p", "its address stays");
+}
+
+/* @req PROV-5 @req UI-212. A person's own MQTT server is left from Settings, the only way back to a code without a reset. */
+static void own_server(const char *uri)
+{
+    static const char *const kept[] = {"uri", "id", "pass", "cn", "claim"};
+    boot("");
+    fake_keep_seed("mqtt-link", "uri", uri);
+    fake_keep_seed("mqtt-link", "cn", PIN);
+    fake_keep_seed_secret("mqtt-link", "claim", "c1");
+    hp_check(cap_mqtt_forgettable(), uri);
+    hp_check(cap_mqtt_forget(), "a person's own MQTT server is erased by Forget server");
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        hp_check(fake_keep_peek("mqtt-link", kept[index], NULL) == NULL, kept[index]);
+    }
+    hp_check(!cap_mqtt_forgettable(), "then there is none left to forget");
+    plug_stop(plug_find("mqtt-link"));
+    hp_boot();
+    hp_check(cap_mqtt_join_open(), "and after the restart the panel joins as a new one");
 }
 
 int main(void)
@@ -258,6 +277,8 @@ int main(void)
     flapping();
     late();
     typed();
+    own_server("mqtt://192.168.1.20:1883");
+    own_server("mqtts://192.168.1.20:8883");
     secure();
     plain_to_secure();
     return hp_done("mqtt-link finds its LAN server again by its id (plugin)");
