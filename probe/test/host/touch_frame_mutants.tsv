@@ -2,6 +2,6 @@
 the picture's swap is not given to the touch	s/\.swap_xy = flip\.swap_xy,/.swap_xy = false,/
 the picture's mirror x is not given to the touch	s/\.mirror_x = flip\.mirror_x,/.mirror_x = false,/
 the picture's mirror y is not given to the touch	s/\.mirror_y = flip\.mirror_y,/.mirror_y = false,/
-the maxima ignore the swap	s/bool across = board_io_touch_across(s_picture_flip\.swap_xy, 0);/bool across = false;/
-the maxima follow the swap the wrong way	s/bool across = board_io_touch_across(s_picture_flip\.swap_xy, 0);/bool across = !board_io_touch_across(s_picture_flip.swap_xy, 0);/
+the maxima ignore the swap	s/bool across = board_io_touch_across(s_picture_flip\.swap_xy != s_touch_flips\.swap_xy, 0);/bool across = false;/
+the maxima follow the swap the wrong way	s/bool across = board_io_touch_across(s_picture_flip\.swap_xy != s_touch_flips\.swap_xy, 0);/bool across = !board_io_touch_across(s_picture_flip.swap_xy != s_touch_flips.swap_xy, 0);/
 a controller picture is said to take no flags	s/panel_now_up(board, (board_io_flip_t) {board->swap_xy, board->mirror_x, board->mirror_y});/panel_now_up(board, (board_io_flip_t) {0});/

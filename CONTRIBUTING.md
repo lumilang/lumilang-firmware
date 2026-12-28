@@ -22,7 +22,29 @@ issue to arrange it.
 - `git config core.hooksPath .githooks` runs the fast checks before a push; CI
   (`build`) runs the rest, and `main` takes only a pull request whose required
   checks pass.
+- A squash merge takes the pull request title alone, but GitHub adds a
+  `Co-authored-by` line for every commit author other than the merging account,
+  and the commit rule (CI-46) refuses that. Commit with the address GitHub
+  credits the merge to: `git config user.email` set to the same address as the
+  merge commit your account makes on `main` (`git log -1 --format=%ae origin/main`
+  after one of your merges).
+
+## Flash size until the size report is back
+
+The size report job (CAP-9), and with it the flash cap check (CI-53), is left out of this repository's CI for now: it
+reads the merge gate's private tool. The maintainer approved this on 2026-12-27. Until it is back, a change that adds
+or changes firmware code merges only with a lab size measurement in its findings comment: flash per chip, base and
+head sha, against the cap in benchmarks/flash-cap.json.
+
+## CI and secrets
+
+These two rules were decided by the maintainer on 2026-12-27.
+- Only the firmware has to be buildable by others. Anyone with a fresh clone and no secret can build and test it. A
+  workflow that needs a secret may exist for this repository's own use, and it uses the read-only one.
+- A workflow that uses a secret is skipped, not red, on a fork's pull request and for outsiders. It never runs a
+  stranger's code with a secret: no `pull_request_target` that checks out pull-request code. Setting a secret on a
+  repository is the maintainer's step.
 
 ## Agents
 
-Read [CLAUDE.md](CLAUDE.md) first.
+The rules above and in [DEVELOPING.md](DEVELOPING.md) apply to agents too.

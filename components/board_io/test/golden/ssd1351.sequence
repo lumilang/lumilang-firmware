@@ -1,4 +1,4 @@
-# ssd1351: TFT_eSPI SSD1351_Init.h (default SPI list) read by a script (reports/boards/borrowed-init/extract.py), not typed
+# ssd1351: TFT_eSPI SSD1351_Init.h (default SPI list) read by a script kept outside this repository, not typed
 # source: https://github.com/Bodmer/TFT_eSPI/blob/16e37595040eac69cd628e4bffb56fc30cad6299/TFT_Drivers/SSD1351_Init.h#L2-L34
 # the last step is the remap of rotation 0, 0x64 | 0x10, from TFT_Drivers/SSD1351_Rotation.h lines 6-32 of the same commit
 # findings, not sent: the same file writes A1 (start line) 128 for rotation 0, outside the datasheet's 0-127, so A1 is left at its reset value; B4 A0 selects the external VSL

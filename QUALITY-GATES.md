@@ -100,7 +100,7 @@ files and their `record`/`lower` commands then go. @req CAP-9 @req CI-53
 ## Renaming what exists
 
 A line a diff adds that it also removes elsewhere (moved code) is not judged, and a name recurring in a file is reported once with its count.
-`namecheck.py` gates added lines only. The owner decided (2026-10-10) that the
+`namecheck.py` gates added lines only. The maintainer decided (2026-10-10) that the
 existing code is renamed later; `python3 tools/namecheck.py report` sizes it.
 Snapshot, 2026-10-10, 1,194 tracked C/Python/JavaScript files: 51,508
 declaration sites carry an unknown part, 29,287 of them single letters;

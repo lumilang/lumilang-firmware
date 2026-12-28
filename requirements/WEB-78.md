@@ -17,4 +17,4 @@ full-screen colour and a list of colour names in English and German.
 
 ## note
 
-The owner decided this order. Nothing is seen on glass.
+The maintainer decided this order. Nothing is seen on glass.

@@ -11,7 +11,7 @@ set is refused with a re-freeze, never read as a regression. RAM: the LumiLang h
 document and board) and the module's static data (.data + .bss less the LVGL pool array, which is a fixed board setting: shown,
 never capped). Instructions: wasm32 instructions of tools/wasmsim/wasmmeter.py (one counted unit = one executed wasm instruction, structure
 and the meter's own charges not counted), summed per phase; a proto frame is INSTRUCTIONS_PER_FRAME of them. The cap of a quantity is
-floor(level x 1.005); only the owner's written yes changes it (`flash-go` label, `Cause:` line), a recorded exception adds to it, `critical-fix` with a
+floor(level x 1.005); only the maintainer's written yes changes it (`flash-go` label, `Cause:` line), a recorded exception adds to it, `critical-fix` with a
 `Critical:` line passes over it loudly. The pull request's labels and body come from the event file of the run (GITHUB_EVENT_PATH), so a label added after the push is seen only by a new push. Nothing lowers a cap by itself.
 """
 import argparse
@@ -237,7 +237,9 @@ def command_check(arguments):
     caps = read_caps(arguments.resource, arguments.cap)
     if caps["set"]["id"] != set_id():
         print(f"ceilings {arguments.resource}: the set changed (id {set_id()}, the cap file froze {caps['set']['id']}): re-freeze once on the new set "
-              "(`ceilings.py freeze`, the owner's go), a set is never read as a regression")
+              "(`ceilings.py freeze`, the maintainer's go), a set is never read as a regression")
+        _, figures, uncapped = figures_of(arguments.resource)   # the new set's level, for the freeze to be checked against
+        print(json.dumps({"figures": figures, "not_capped": uncapped, "set": set_id()}))
         return 1
     _, figures, uncapped = figures_of(arguments.resource)
     labels, body = pull_request_text()
@@ -273,7 +275,7 @@ QUANTITIES = {
     "instructions": "wasm32 instructions (tools/wasmsim/wasmmeter.py: one executed wasm instruction, structure and the meter's own charges not counted) "
                     "per phase summed over every document and board of the set: parse, build, first draw, patch, and the 30 eased frames after the patch",
 }
-NOTE = ("a cap is floor(level x 1.005); only the owner's written yes changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap "
+NOTE = ("a cap is floor(level x 1.005); only the maintainer's written yes changes it, which needs the flash-go label and a Cause: line on its pull request, and the cap "
         "never moves by itself: a saving on main becomes room. An exception is {pr, rows, amount, reason}, added by a person after a critical fix. "
         "A changed set is frozen once again, never read as a regression")
 

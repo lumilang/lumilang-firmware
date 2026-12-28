@@ -35,7 +35,7 @@ SWITCHES := $(shell python3 ../../../tools/lcdgolden.py switches probe)
 ifeq ($(SWITCHES),)
 $(error tools/lcdgolden.py switches probe printed nothing: the probe would link no display driver)
 endif
-# @req CI-42. i2c_ranked.h and board_io_backlight_slot.h are not committed: written here, before a rule reads them.
+# @req CI-42. board_io_backlight_slot.h is not committed: written here, before a rule reads it; i2c_ranked.h is committed (lumilang-boards holds it to the catalogue).
 HEADERS := $(shell python3 ../../../tools/firmware_headers.py write probe 2>&1 && python3 ../../../tools/i2c_priors.py header 2>&1 && echo written)
 ifneq ($(lastword $(HEADERS)),written)
 $(error the probe's derived headers were not written: $(HEADERS))
@@ -131,8 +131,8 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'touch refused: GPIO 17 cannot be the reset|touch refused: GPIO 27 cannot be the reset' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=17' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=27'
 	needle=$$(python3 -c 'import json; r = json.load(open("../vectors/primitives.json"))["hello"]["record"]; print(json.dumps(r, separators=(",", ":"))[1:-1])') && $(BUILD)/backtest console t_display_s3_rail_bus "$$needle" 'hello'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"touch":"held","int":16,"int_edges":|"confirmed":{"0x15":"b5"}|int is one of them' 'rail hold 15' 'i2cscan 18 17 touch=1 int=16' 'i2cscan 18 17 touch=1 int=18'
-	$(BUILD)/backtest console t_display_s3_rail_bus '"sda":19,"scl":20,"outcome":"reserved"|"sda":18,"scl":17,"outcome":"clamped","low":"clamp"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0' 'i2c'
-	$(BUILD)/backtest console t_display_s3_native_usb '"sda":19,"scl":20,"outcome":"reserved","skipped":"native_usb_console"|"sda":19,"scl":45,"outcome":"reserved","skipped":"native_usb_console"|"sda":18,"scl":17,"outcome":"clamped"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0|i2cscan refused: native_usb_console' 'i2c' 'i2cscan 20 21'
+	$(BUILD)/backtest console t_display_s3_rail_bus '"sda":19,"scl":20,"outcome":"reserved"|"sda":18,"scl":17,"outcome":"clamped","low":"clamp"|"t":"i2c_sweep","scanned":7,"refused":13,"answering":0' 'i2c'
+	$(BUILD)/backtest console t_display_s3_native_usb '"sda":19,"scl":20,"outcome":"reserved","skipped":"native_usb_console"|"sda":19,"scl":45,"outcome":"reserved","skipped":"native_usb_console"|"sda":18,"scl":17,"outcome":"clamped"|"t":"i2c_sweep","scanned":7,"refused":13,"answering":0|i2cscan refused: native_usb_console' 'i2c' 'i2cscan 20 21'
 	! $(BUILD)/backtest console t_display_s3_uart_bridge '"skipped"' 'i2c' 'i2cscan 20 21' >/dev/null
 	$(BUILD)/backtest console t_display_s3_uart_bridge '"t":"i2cscan","sda":19,"scl":20,"outcome":"ok"|"t":"i2cscan","sda":19,"scl":45,"outcome":"ok"' 'i2c'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"pattern":"bars","map":"lilygo_t_display_s3","drawn":true,"answer":"rgbw"|"pattern":"corner","map":"lilygo_t_display_s3","drawn":true,"answer":"tl"|"pattern":"corners","map":"lilygo_t_display_s3","drawn":true,"answer":"both"|"pattern":"stripes","map":"lilygo_t_display_s3","drawn":true,"answer":"ok"|"pattern":"bars","map":"lilygo_t_display_s3","drawn":true,"answer":"bgrw"|"pattern":"corner","map":"lilygo_t_display_s3","drawn":true,"answer":"tr"|usage: draw' 'draw bars' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,38,-1 data=39,40,41,42,45,46,47,48' 'draw bars hold=1000' 'draw corner hold=1000' 'draw corners hold=1000' 'draw stripes hold=1000' 'lamp map bgr=1' 'draw bars hold=1000' 'lamp map bgr=0 mirror_x=1' 'draw corner hold=1000' 'draw wave'
@@ -170,10 +170,10 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 	$(BUILD)/backtest console i2c_gt911 'usage: i2cscan|hal_drives=0' 'i2cscan 8 9 addrs=zz' 'i2cscan 8 9 addrs=07' 'i2cscan 8 9 addrs=78' 'i2cscan 8 9 addrs=5d full=1' 'i2cscan 8 9 addrs=08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18'
 	! $(BUILD)/backtest console i2c_eeprom '"phase":"full"' 'i2cscan 18 17' >/dev/null
 # HW-148: the boot sweep asks the list of every candidate pair and sweeps the silent ones only when none answered.
-	$(BUILD)/backtest console i2c_gt911 '"sda":8,"scl":9,"outcome":"ok"|"phase":"short_full"|"t":"i2c_sweep","scanned":10,"refused":9,"answering":1,"addresses":1,"second":0' 'i2c'
-	$(BUILD)/backtest console i2c_eeprom '"sda":18,"scl":17,"outcome":"ok"|"phase":"short"|"probes":114|"t":"i2c_sweep","scanned":10,"refused":9,"answering":1,"addresses":1,"second":10' 'i2c'
+	$(BUILD)/backtest console i2c_gt911 '"sda":8,"scl":9,"outcome":"ok"|"phase":"short_full"|"t":"i2c_sweep","scanned":11,"refused":9,"answering":1,"addresses":1,"second":0' 'i2c'
+	$(BUILD)/backtest console i2c_eeprom '"sda":18,"scl":17,"outcome":"ok"|"phase":"short"|"probes":114|"t":"i2c_sweep","scanned":11,"refused":9,"answering":1,"addresses":1,"second":11' 'i2c'
 # The Tab5's ES7210 at 0x40 is on the ranked list (i2c_ranked.h, from the board data), so its bus is not swept again.
-	$(BUILD)/backtest console i2c_dense '"sda":18,"scl":17,"outcome":"implausible"|"seen":["0x10"|"phase":"short_full"|"answering":0,"addresses":0,"second":9' 'i2c'
+	$(BUILD)/backtest console i2c_dense '"sda":18,"scl":17,"outcome":"implausible"|"seen":["0x10"|"phase":"short_full"|"answering":0,"addresses":0,"second":10' 'i2c'
 
 # HW-123: the touch cases fail on each planted slip in the probe's touch.c (touch_mutants.tsv) and in board_io's touch open (touch_io_mutants.tsv).
 touch-mutants: $(BUILD)/backtest

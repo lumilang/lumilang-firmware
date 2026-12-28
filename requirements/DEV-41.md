@@ -21,4 +21,4 @@ A panel in plain operation has no such agent and is never restarted by this: it 
 
 ## note
 
-2026-10-20: the owner decided that the liveness reset belongs to agent control only. DEV-27 had made it fire on broker silence in every dev build and kept the task watchdog at 300 s (display-fleet#2618, display-fleet#2676). A restart rather than a return to the launcher is the clean state: it also covers a wedged panel. Decided the same day: a lumilang-remote publish never counts, since Home Assistant pushes documents and is not an agent.
+2026-10-20: the maintainer decided that the liveness reset belongs to agent control only. DEV-27 had made it fire on broker silence in every dev build and kept the task watchdog at 300 s (display-fleet#2618, display-fleet#2676). A restart rather than a return to the launcher is the clean state: it also covers a wedged panel. Decided the same day: a lumilang-remote publish never counts, since Home Assistant pushes documents and is not an agent.

@@ -227,7 +227,7 @@ static void a_stopped_plugins_job_delivers_nothing(void)
  * plugin/host/fixtures/sonos-remote/ - the redacted copy of the captures
  * OWNER/reference-implementations took off a SYMFONISK Bookshelf at
  * 958d3a0, with the five devices, their addresses and the room names mapped
- * consistently by .claude/skills/plugin/redact.py.
+ * consistently by tools/redact.py.
  *
  * Not one expected value is written in this file. Each is read back out of the
  * recording that produced it, so the assertion is "the panel concluded what

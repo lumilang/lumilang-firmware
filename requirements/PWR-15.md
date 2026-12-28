@@ -15,7 +15,7 @@ others) to two free pins to see the battery level. Without a driver the panel re
 - a gauge that does not answer leaves the board as it was without one: no battery reported (host test of the start; code review of `power_monitor_esp.c`)
 - `up/power`'s `batt` carries `mv` from VCELL and `pct` from SOC; a reading no cell can give is no battery (PWR-10) (code review)
 - the driver and the name are in an image only with `CONFIG_PANEL_POWER_MAX17048`; images that do not set it keep their size (CI's size report)
-- on glass, `mv` is within 50 mV of a meter at the cell and `pct` follows a charge and a discharge (owner test; the tolerance is a hypothesis)
+- on glass, `mv` is within 50 mV of a meter at the cell and `pct` follows a charge and a discharge (tester test; the tolerance is a hypothesis)
 
 ## note
 

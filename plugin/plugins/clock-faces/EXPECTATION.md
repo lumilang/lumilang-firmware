@@ -6,7 +6,7 @@ faces has been looked at on.
 
 **Status: written from the approved design record, awaiting the user's
 approval as a description of the screen.** The faces' design record is the
-design work and the owner approved it; the sentences below are this plugin's
+design work and the maintainer approved it; the sentences below are this plugin's
 restatement of it, and under the `plugin` skill's step 3 they are not signed
 off until the owner has read them here. Nothing was changed about how any face looks
 in writing them.

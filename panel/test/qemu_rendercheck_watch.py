@@ -3,7 +3,7 @@
 
     python3 panel/test/qemu_rendercheck_watch.py --module PATH [--no-build]     (a full lab: the OpenCores NIC)
 
-The image (launcher, lumilang-remote, mqtt-link, 480x480 direct buffers) links display-fleet-private's render-check module (--module, its
+The image (launcher, lumilang-remote, mqtt-link, 480x480 direct buffers) links a private repository's render-check module (--module, its
 debug/framebench/rendercheck.c). This process is the broker (10.0.2.2 from the guest) and the server: it sends a theme, the document and its
 state on dn/lumilang/, then runs the watch with --doc/--state files and a client that sees only up/ topics. Proves: the watch turns the stream
 on, so the bands of a state patch reach it; a theme of token colours and a seeded theme, given with --theme (the board's report on
@@ -126,7 +126,7 @@ def prove(panel, recorder, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--module", required=True, help="display-fleet-private's debug/framebench/rendercheck.c")
+    parser.add_argument("--module", required=True, help="a private repository's debug/framebench/rendercheck.c")
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     arguments = parser.parse_args()
     if not Path(arguments.module).is_file():

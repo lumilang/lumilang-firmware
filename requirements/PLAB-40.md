@@ -16,5 +16,5 @@ seeds or CI-checks this repository may fetch them unless somebody asks for one b
 
 ## note
 
-The owner decided on 2026-10-19 that the specs repository is a private submodule that labs and CI do not pull by
+The maintainer decided on 2026-10-19 that the specs repository is a private submodule that labs and CI do not pull by
 default. `GIT_LFS_SKIP_SMUDGE=1` also keeps a clone free of LFS objects.

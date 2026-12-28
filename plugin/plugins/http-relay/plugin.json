@@ -27,7 +27,7 @@
   "provides": [],
   "provenance": {
     "origin": "generated",
-    "request": "The owner asked on 2026-10-20 for the MCP server to ask a panel for an HTTP(S) request from where the panel stands (display-fleet#71), with the answer streamed back in numbered frames and no size limit on the panel (NET-5).",
+    "request": "Asked on 2026-10-20: the MCP server asks a panel for an HTTP(S) request from where the panel stands (display-fleet#71), with the answer streamed back in numbered frames and no size limit on the panel (NET-5).",
     "source": "plugin/plugins/http-relay",
     "tested_against": [
       "plugin/test/test_http_relay.c",

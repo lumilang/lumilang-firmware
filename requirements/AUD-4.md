@@ -6,5 +6,5 @@ A device that answers aloud hears itself. With the speaker on, the word spoken f
 
 ## accepts
 
-- with speech playing at the owner's volume, the word from 1 m is detected within 10 points of the quiet rate, and the playback alone never triggers it in an hour (owner test; figures set by it)
+- with speech playing at the owner's volume, the word from 1 m is detected within 10 points of the quiet rate, and the playback alone never triggers it in an hour (tester test; figures set by it)
 - the chime is played with the engine reset, or cancelled from the loopback channel, and a detection inside the chime's own time is dropped (the first half: the listener resets the detector after every detection, a host test in AUD-2)

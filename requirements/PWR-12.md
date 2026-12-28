@@ -24,7 +24,7 @@ id carries an AXP192 (v1.0) or an AXP2101 (v1.1), so the chip must be named by w
 - while awake, USB plugged or pulled is news at once, as any charger fact (PWR-14; host test over a fake clock)
 - the probe names a part at 0x34 or 0x35 by the same IC type values, 0x4A, 0x03 and 0x41 (probe host case per chip)
 - the reader and its three part names are in an image only with `CONFIG_PANEL_POWER_PMIC`, off in `panel/sdkconfig.defaults` and on only in a class that carries a board whose file declares one (tools/test_boards.py); images of other classes keep their size (CI's size report)
-- on glass, `mv` is within 50 mV of a meter at the cell, `ma` changes sign when USB is plugged in, `ext` follows the cable, the AXP202 answers at 0x35, and a V2 PhotoPainter's TG28 answers 0x4A (owner test; the tolerance is a hypothesis)
+- on glass, `mv` is within 50 mV of a meter at the cell, `ma` changes sign when USB is plugged in, `ext` follows the cable, the AXP202 answers at 0x35, and a V2 PhotoPainter's TG28 answers 0x4A (tester test; the tolerance is a hypothesis)
 
 ## note
 

@@ -14,7 +14,7 @@ A panel that loses power, or boots where Wi-Fi is down, shows no time until a se
 - a clock set from the chip reads as a time but not as synced; the three-state answer of the `time` capability and its import surface do not change (host test, PLG-35's tests)
 - each register map is tested with bytes computed apart from the driver, covering a leap day, a century rollover and a 24 hour wrap: PCF8563 and BM8563 share one map, the PCF85063A is the same layout two registers later without the century bit, RX8130 has its own (host test, `components/board_io/test/test_board_io_clock.c`)
 - the chip holds UTC and the zone stays the panel's (host test)
-- on glass, after ten minutes with power and Wi-Fi off, the boot shows the right time within two seconds per day of drift (owner test; the figure is a hypothesis)
+- on glass, after ten minutes with power and Wi-Fi off, the boot shows the right time within two seconds per day of drift (tester test; the figure is a hypothesis)
 
 ## note
 

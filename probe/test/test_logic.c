@@ -365,7 +365,7 @@ static void test_rgb_timing(void)
  * reach it), but the decision this function makes given that fact is
  * pure, and this is the part that must never get the boundary wrong -
  * relaxing the wrong pins, or relaxing before real evidence exists,
- * defeats PR #653's entire fix. */
+ * defeats an earlier fix's whole point. */
 static void test_native_usb_relax(void)
 {
     check(!pl_native_usb_relaxed(PL_CHIP_S3, false, 19),

@@ -21,8 +21,8 @@ while the panel sleeps unless it is told to power down.
 - after that, never twice within 10 s: at once when the reading appears or is lost, the band changes (PWR-4's 3 points of hysteresis), or the sign of `ma` has held a new value for 10 s (host test over a fake clock)
 - otherwise at most every 60 s, and only when `ma` moved by 20 % and at least 10 mA, or `pct` by 3 points; both current figures are assumptions (host test over a fake clock)
 - the power-down is written after the report that reads the part and after the wake sources are armed, so a sleep that cannot be armed leaves the part converting; a failed write is logged and the panel still sleeps (code review)
-- on glass, plugging and unplugging the charger changes the sign of `ma`, and `mv` is within 50 mV of a meter (owner test; the tolerance is a hypothesis)
-- hypothesis: the Tab5's INA226 stays powered and keeps its mode through the chip's deep sleep, so the write takes its share of the sleep current from 330 uA typical (420 maximum) to 0.5 uA typical (2 maximum) at 3.3 V (SBOS547C 5.5); measured with and without the write (owner test)
+- on glass, plugging and unplugging the charger changes the sign of `ma`, and `mv` is within 50 mV of a meter (tester test; the tolerance is a hypothesis)
+- hypothesis: the Tab5's INA226 stays powered and keeps its mode through the chip's deep sleep, so the write takes its share of the sleep current from 330 uA typical (420 maximum) to 0.5 uA typical (2 maximum) at 3.3 V (SBOS547C 5.5); measured with and without the write (tester test)
 
 ## note
 

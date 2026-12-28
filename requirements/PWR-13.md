@@ -20,7 +20,7 @@ for status and ADC, so the BQ25896 (PN 000, 0x6B) can join the same file rather 
 - `fault` is REG0C's charge or battery fault (input, thermal, safety timer, battery overvoltage), not its watchdog, boost or thermistor bits (AN_SY6970 REG0C; host test)
 - a reading no cell can give is no battery (PWR-10), and `batt` then says only what the charger does; an awake panel reports at once when `ext` changes, within PWR-8's spacing (host test over a fake clock)
 - the driver and the part's name are in an image only with `CONFIG_PANEL_POWER_SY6970`, off in `panel/sdkconfig.defaults` and on only in a class that carries a board whose file declares the charger (tools/test_boards.py); images of other classes keep their size (CI's size report)
-- on glass, `mv` is within 40 mV of a meter at the cell (two BATV steps; a hypothesis), `ext` follows plugging and unplugging USB, and `chg` turns false at termination (owner test)
+- on glass, `mv` is within 40 mV of a meter at the cell (two BATV steps; a hypothesis), `ext` follows plugging and unplugging USB, and `chg` turns false at termination (tester test)
 
 ## note
 

@@ -10,6 +10,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # @req CI-9 - the merge queue: each queued group runs every leg and every check, and `CI` reports for it as for its pull request.
+  merge_group:
   workflow_dispatch:
     # @req CI-9 - a proof without a PR: `gh workflow run build.yml --ref <branch> -f base=<main sha>` narrows like a PR on that base.
     inputs:
@@ -17,6 +19,13 @@ on:
         description: 'Base commit: the run checks only what a PR from it would reach; empty runs everything'
         required: false
         default: ''
+      # @req CI-60 - a release: a full run of main (empty base) whose images, once every check is green, become a GitHub
+      # release with build provenance. Nothing here signs: the installer verifies the provenance and signs.
+      release:
+        description: 'Publish this full run of main as a release (unsigned images, SHA256SUMS, provenance)'
+        type: boolean
+        required: false
+        default: false
   # @req CI-9 - the full run: every check group, every example. Fires on the default branch only.
   schedule:
     - cron: '37 2 * * *'
@@ -37,8 +46,8 @@ env:
   PANEL_STORE_ORIGIN: ${{ vars.PANEL_STORE_ORIGIN || 'https://lumilang.ai/store/' }}
   PANEL_FIRMWARE_ORIGIN: ${{ vars.PANEL_FIRMWARE_ORIGIN || 'https://lumilang.ai/install/' }}
   PANEL_SET: launcher plugin-manager calculator clock-faces mqtt-link lumilang-remote example-browser local-edit
-  # @req CI-12 - what this run changes: a PR's base, a dispatch's `base` input, else this commit on a scheduled run (it changes nothing, so it samples the examples like a pull request). Empty on a push, or unreadable: every check runs in full, as the push before may be red (CI-60).
-  CI_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || (github.event_name != 'push' && github.sha) || '' }}
+  # @req CI-12 - what this run changes: a PR's base, a dispatch's `base` input, else this commit on a scheduled run (it changes nothing, so it samples the examples like a pull request). Empty on a push, a merge queue run, a dispatch without `base`, or unreadable: every check runs in full, as the push before may be red (CI-60), and the queue and a dispatch run what the push after them runs.
+  CI_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base || (github.event_name == 'schedule' && github.sha) || '' }}
   # @req CI-9 - a pull request's base, empty on a push or a scheduled run: `tools/ci_when.py --base "$CI_PR_BASE"` skips a step on a pull request only.
   # base.sha lags the main the merge commit was built on once main moves; ci_when.merged_onto corrects it, a raw diff from either carries main's changes too.
   CI_PR_BASE: ${{ github.event.pull_request.base.sha }}

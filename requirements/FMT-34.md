@@ -2,7 +2,7 @@
 
 ## need
 
-The owner decided on 2026-12-23 that a document's size is its compressed size. A screen's minified JSON deflates to
+The maintainer decided on 2026-12-23 that a document's size is its compressed size. A screen's minified JSON deflates to
 a fifth to a quarter (35,341 B to 7,636 B for one example), and the panel's ROM already holds the decoder FMT-14's
 bundles use. A document sent compressed must not break a sender or a panel in the field, must not need the
 compressed, inflated and parsed document in memory at once, and must not let a small message expand without bound.
