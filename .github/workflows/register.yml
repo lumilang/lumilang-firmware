@@ -1,8 +1,6 @@
-# Nothing of the private register reaches this one: its register, its markers and every commit a change adds, read against the
-# private register with the read-only secret LUMILANG_READ_TOKEN. That secret is held by the `private-read` environment, which
-# only main may use: the leak check runs on a push to main, on schedule and by hand on main, never for a pull request, and a
-# pull request's run never names the environment (CONTRIBUTING.md, "CI and secrets"). This repository is public, so its log
-# is too: leakcheck prints only ids and file:line, never the private text it matched.
+# Nothing of the private register reaches this one: register, markers and each added commit are read against the private register
+# with the read-only LUMILANG_READ_TOKEN of the `private-read` environment, which only main may use: main's own runs (push,
+# nightly, by hand) fail without it; a pull request or an outside copy without the secret is skipped, not red (CONTRIBUTING.md).
 # The trace and the id check run in build.yml's validate job, through the shared tools this repository pins.
 name: register
 on:
@@ -17,21 +15,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   register:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: The leak check runs on main, after the merge
-        timeout-minutes: 1
-        run: echo "::notice::The leak check against the private register runs on main after the merge (environment private-read); a pull request has no secret"
-
-  leakcheck:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    environment: private-read
+    environment: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'private-read' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       LUMILANG_READ_TOKEN: ${{ secrets.LUMILANG_READ_TOKEN }}
+      MUST_CHECK: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'lumilang/lumilang-firmware' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 5
@@ -42,8 +31,12 @@ jobs:
         run: |
           git submodule update --init --force lumilang-interfaces
           if [ -z "$LUMILANG_READ_TOKEN" ]; then
-            echo "::error::No LUMILANG_READ_TOKEN in the private-read environment: the leak check cannot read the private register"
-            exit 1
+            if [ "$MUST_CHECK" = true ]; then
+              echo "::error::No LUMILANG_READ_TOKEN in the private-read environment: the leak check cannot run"
+              exit 1
+            fi
+            echo "::notice::No LUMILANG_READ_TOKEN here (a fork or an outside copy): the leak check against the private register is skipped"
+            exit 0
           fi
           helper='!f() { echo username=x-access-token; echo "password=$LUMILANG_READ_TOKEN"; }; f'
           rm -rf "$RUNNER_TEMP/private"
@@ -55,7 +48,7 @@ jobs:
       - name: Nothing private is in the register, a marker, or a commit this change adds
         if: steps.private.outputs.read == 'true'
         timeout-minutes: 3
-        env: {BASE: "${{ github.event.before }}"}
+        env: {BASE: "${{ github.event.pull_request.base.sha || github.event.before }}"}
         run: |
           span=
           if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
