@@ -323,6 +323,7 @@ typedef struct {
     int signals[8], data[16], init_spi[3];   /* signals: the setup line's sig */
     int power[LAMP_POWER_MAX][2], power_count;   /* gpio, level */
     bool invert, backlight_active_low, swap_xy, mirror_x, mirror_y, bgr, swap_bytes, rgb_set;
+    bool touch_swap_xy, touch_mirror_x, touch_mirror_y;   /* tswap_xy, tmirror_x, tmirror_y: the touch part's own, over the picture's */
     bool borrow;   /* @req HW-164. borrow=1: a fallthrough controller may be sent the ILI9341 init, said in the driver line */
     int gap[2];   /* the controller window's x, y offset */
     int width_millimetres, diagonal_millimetres;   /* @req HW-107. wmm, dmm: the glass's size, 0 unstated */
