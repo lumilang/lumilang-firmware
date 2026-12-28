@@ -177,12 +177,13 @@ static void orientation_found(const probe_hit_t hits[MARK_COUNT])
                                            known.mirror_y != !!(fitted & 4)};
 }
 
-/* Each mark in turn, until a tap lands within its reach or MARK_WAIT_MS run out, on the part just opened; the part and the screen are closed on the way out. */
+/* Each mark in turn, until a tap lands within its reach, MARK_WAIT_MS run out or the host sends a line, on the part just opened; the part and the screen are closed on the way out. */
 static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
 {
     s_reach_pixels = probe_touch_reach_pixels();
     probe_hit_t first[MARK_COUNT] = {0};   /* each mark's first tap: aimed at the square, before the person hunted for a spot that answers */
-    for (int mark = 0; mark < MARK_COUNT; mark++) {
+    bool stopped = false;
+    for (int mark = 0; mark < MARK_COUNT && !stopped; mark++) {
         probe_fill(0x0000);
         probe_mark_corner(mark, 0x07E0);
         probe_emitf("{\"t\":\"note\",\"msg\":\"touch the GREEN square (%s) until it goes\"}", MARK_IDS[mark]);
@@ -197,6 +198,7 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
                 first[mark] = hits[mark];
             }
         }
+        stopped = silent && probe_console_line_waiting();
         if (silent && !hits[mark].tapped) {
             break;   /* nobody is tapping: the rest would only wait */
         }
@@ -208,7 +210,7 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
     }
     probe_fill(0x0000);
     probe_touch_close();
-    return NULL;
+    return stopped ? "stopped" : NULL;
 }
 
 /* An STMPE610 on the display's own SPI bus, opened through board_io and tapped as an I2C part is. */
