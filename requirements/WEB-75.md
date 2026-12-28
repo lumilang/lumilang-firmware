@@ -2,7 +2,7 @@
 
 ## need
 
-A board's touch that the probe could not test was closed as a verdict, the settings sent to a panel that never answered left the page at "sent, waiting", and the AI source's refusal showed nowhere. The owner decided that errors on the identify and setup page are clearly visible, and the person is never forwarded past a failed, unsupported or untestable required step.
+A board's touch that the probe could not test was closed as a verdict, the settings sent to a panel that never answered left the page at "sent, waiting", and the AI source's refusal showed nowhere. The maintainer decided that errors on the identify and setup page are clearly visible, and the person is never forwarded past a failed, unsupported or untestable required step.
 
 ## accepts
 

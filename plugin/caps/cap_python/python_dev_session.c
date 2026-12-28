@@ -1779,7 +1779,7 @@ static void on_ack(char *arguments, const char *unused)
     else pump();
 }
 
-/* PYARM <0..60>: the owner's arming from dn/ctrl, as devpy= is on the setup line (owner, 2026-10-22). */
+/* PYARM <0..60>: the owner's arming from dn/ctrl, as devpy= is on the setup line (2026-10-22). */
 static void on_arm(char *unused, const char *minutes)
 {
     (void) unused;

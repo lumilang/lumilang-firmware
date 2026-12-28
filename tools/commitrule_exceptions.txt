@@ -1,2 +1,2 @@
-# Commits the commit rule (CI-46, tools/commitrule.py) lets pass: full hash, date, decision, reason. A further entry needs the owner's go.
+# Commits the commit rule (CI-46, tools/commitrule.py) lets pass: full hash, date, decision, reason. A further entry needs the maintainer's go.
 # An entry whose commit the pull request does not add fails the rule, so once its commit is on main every other pull request is red until one deletes the entry.

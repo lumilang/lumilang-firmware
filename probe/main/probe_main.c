@@ -91,7 +91,7 @@ void probe_report_efuse(void)
  * the flash/PSRAM pins are higher (26-37) and vary by package.
  * probe_pin_is_dangerous() rejects them at runtime, whatever the chip. */
 static const struct { int sda, scl; } I2C_CANDIDATES[] = {
-    /* Traced from the vendor schematics of boards we own - these come first
+    /* Traced from the vendor schematics of boards in boards/ - these come first
      * because a hit here is a hit on a bus we can name. */
     {38, 39},   /* DLC35010R 3.5" - FT6236 */
     {19, 20},   /* DIS08070H 7.0"  - GT911, and the PCA9557 on V3.0 */

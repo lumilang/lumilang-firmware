@@ -10,8 +10,8 @@ The Tab5's DSI scan-out, the CPU and the PPA share the PSRAM bus, and the cyan f
 - built with the I2S interrupt kept in IRAM (`CONFIG_I2S_ISR_IRAM_SAFE`, what a cache-safe DSI interrupt needs of capture) the wake word bench links and its I2S handler sits in IRAM; the IRAM it costs is stated (lab link; figure in the PR)
 - the model's weights are read from flash-mapped rodata and the arena and tensors from internal RAM, so the engine adds no steady PSRAM traffic (lab link: symbol addresses; the bench logs the heap)
 - capture stops before an OTA's first flash write and starts after its last (a panel slice)
-- with capture and inference running, ten minutes of full-screen updates show no cyan flash and the longest frame interval stays at or under its value with capture off (owner test on a development panel build with the voice components and the frame-interval diagnostic)
-- the listener task's stack and the arena are the sizes a boot measured, with the high-water mark in the log (owner test display-fleet#2790)
+- with capture and inference running, ten minutes of full-screen updates show no cyan flash and the longest frame interval stays at or under its value with capture off (tester test on a development panel build with the voice components and the frame-interval diagnostic)
+- the listener task's stack and the arena are the sizes a boot measured, with the high-water mark in the log (tester test display-fleet#2790)
 
 ## note
 

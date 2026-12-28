@@ -2,7 +2,7 @@
 
 ## need
 
-E-paper is supported, and its board draws through LVGL's L8 blenders (UI-96). The owner ruled that L8 may be off only in the
+E-paper is supported, and its board draws through LVGL's L8 blenders (UI-96). The maintainer ruled that L8 may be off only in the
 small test image (the smallest working build, display-fleet#4389); display-fleet#4414 tried to switch it off in the 4 MB
 classes and the P4 and was closed on that ruling. Nothing in CI said so, and the flash ceiling (CI-53) pays for the code the
 whole time, so a cleanup could drop it unseen. Three checks fail when a shipped image loses it, each saying e-paper is supported.

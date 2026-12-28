@@ -13,4 +13,4 @@ A person who has confirmed the glass has shown that the image works.
 
 ## note
 
-Decided 2026-11-24 by the owner. A skipped check (`screen skip`) is nobody's witness and leaves probation as it was. A confirmation that needs no person is OTA-20's.
+Decided 2026-11-24 by the maintainer. A skipped check (`screen skip`) is nobody's witness and leaves probation as it was. A confirmation that needs no person is OTA-20's.

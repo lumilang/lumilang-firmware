@@ -2,7 +2,7 @@
 
 ## need
 
-The owner decided on 2026-09-11 that all plugins run in WAMR, not most. In the
+The maintainer decided on 2026-09-11 that all plugins run in WAMR, not most. In the
 way: no capability is reachable from a hosted module. The import table has two
 entries, and 42 distinct capability call sites in the plugin tree cannot be
 reached.

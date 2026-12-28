@@ -2,7 +2,7 @@
 
 ## need
 
-The owner decided that the detect card carries warnings, not instructions, and that the start button is its central element. After the press the question of the run stands alone.
+The maintainer decided that the detect card carries warnings, not instructions, and that the start button is its central element. After the press the question of the run stands alone.
 
 ## accepts
 

@@ -3,7 +3,7 @@ name: lumilang-fuzz-measure
 
 # One measured campaign per entry, each from the seeds alone with a fixed budget (lumilang/fuzz/measure.py): speed,
 # how far inputs get into the renderer, and lumilang/engine's coverage. By hand, to compare two ways of fuzzing a
-# target (TARGET against TARGET-bytes, libFuzzer's mutator alone); research/lumilang-fuzz-ast-2026-10/BASELINE.md
+# target (TARGET against TARGET-bytes, libFuzzer's mutator alone); a baseline kept outside this repository
 # is the first comparison. Never on a schedule: the nightly's corpus and budget are lumilang-fuzz.yml's.
 on:
   workflow_dispatch:

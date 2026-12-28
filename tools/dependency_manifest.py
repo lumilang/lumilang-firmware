@@ -249,14 +249,14 @@ def advisory_findings(manifest, found):
         for identifier, record in (entry.get("advisories") or {}).items():
             if record.get("verdict") not in PUBLIC_VERDICTS:
                 yield (f"{key}: {identifier}: only {' or '.join(PUBLIC_VERDICTS)} is published; take it out, an open "
-                       "weakness is recorded in display-fleet-private")
+                       "weakness is recorded in the private register")
                 continue
             if not record.get("reason") or not isinstance(record.get("checked"), datetime.date):
                 yield f"{key}: {identifier}: a verdict needs `reason` and `checked` (a date)"
             version = declared_version(key, entries, found)
             if never_stale(split(key)[0], version, found.get(key, {}).get("versions", ())):
                 yield (f"{key}: {identifier}: the declared version `{version}` can move to other bytes unchanged, so "
-                       "the verdict would never expire: record it in display-fleet-private")
+                       "the verdict would never expire: record it in the private register")
             elif str(record.get("version")) != version:
                 yield (f"{key}: {identifier}: judged for version {record.get('version')}, the tree declares {version}: "
                        "judge it again")

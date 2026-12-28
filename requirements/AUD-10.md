@@ -10,7 +10,7 @@ Many display boards wire an I2S amplifier (NS4168, MAX98357) straight to the chi
 - the rows of jc3248w535, jc8048w550c, esp32_8048s070c and wt32_sc01_plus parse from the `audio` entry of their `boards/reference/boards/<id>.yaml`, in every mutant's run (same test)
 - over the fake port, a plain I2S open writes no register and leaves the enable line off; a play switches it on before the first sample and off after the lines stop; volume 40 is 30 dB under 100; capture is refused (same test)
 - the bench app links for esp32s3, esp32c3 and esp32p4 (lab; sizes in the PR); no panel, probe or loader build names the component (AUD-1)
-- on each board the bench's tone and chime are audible and the enable line is off outside a play (owner test)
+- on each board the bench's tone and chime are audible and the enable line is off outside a play (tester test)
 
 ## note
 

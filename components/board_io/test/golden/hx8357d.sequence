@@ -1,4 +1,4 @@
-# hx8357d: the Adafruit_HX8357_Library `initd` list read by a script (reports/boards/borrowed-init/extract.py), not typed
+# hx8357d: the Adafruit_HX8357_Library `initd` list read by a script kept outside this repository, not typed
 # source: https://github.com/adafruit/Adafruit_HX8357_Library/blob/01709163bcb5cbde5e81362d988842cc2f1ac915/Adafruit_HX8357.cpp#L254-L354
 # a command-less 0xFF step in the source is a wait that the line before it carries
 # deviation from the source: B0 sends OSC_EN = 1 as its second parameter (HX8357-D00/D01 datasheet section 6.2.73); the library sends only 68

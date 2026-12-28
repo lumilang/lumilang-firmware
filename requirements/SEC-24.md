@@ -2,7 +2,7 @@
 
 ## need
 
-A MAC is identity, and the owner decided on 2026-10-14 that the fingerprint never
+A MAC is identity, and the maintainer decided on 2026-10-14 that the fingerprint never
 tracks: the device id is the identifier. A line a firmware prints is captured by the
 page, uploaded for support and kept, and a log line reaches the broker, so a MAC, an
 IP address or a Wi-Fi password in one is a leak by design. The probe's `board`
