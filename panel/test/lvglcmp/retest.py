@@ -9,9 +9,10 @@ Stages, each a failure of the whole run when it fails:
   lists     lists.py: long lists, scrolled by a finger
   siblings  siblings.py: what K instances of one component cost
   rate      rate.py: what a LumiLang document costs a second (against rate_baseline.json; no LVGL side)
+  drawing   versus/drawing/drawing.py measure: clips, repeats, components, gradients, arcs, shadows
   versus    with --versus, versus/versus.py all: the comparison page's figures (ESP-IDF and QEMU too)
 
-Writes <outdir>/results.json, lists.json, siblings.json, report.md and a log a stage. `--update` writes baseline.json and
+Writes <outdir>/results.json, lists.json, siblings.json, drawing/drawing.json, report.md and a log a stage. `--update` writes baseline.json and
 rate_baseline.json from this run; without it a figure past its baseline fails the run. No figure is read from an earlier run.
 @req MEA-25
 """
@@ -33,6 +34,7 @@ def stages(out, update, versus):
     yield "lists", ["lists.py", bins, "--json", out / "lists.json"]
     yield "siblings", ["siblings.py", bins, "--json", out / "siblings.json"]
     yield "rate", ["rate.py", "--update" if update else "--check"]
+    yield "drawing", ["versus/drawing/drawing.py", "measure", "--out", out / "drawing"]
     if versus:
         yield "versus", ["versus/versus.py", "all", "--out", out / "versus"]
 
