@@ -59,6 +59,7 @@ void vTaskDelete(TaskHandle_t t);
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t);
 QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t item);
 BaseType_t xQueueReceive(QueueHandle_t q, void *out, TickType_t wait);
+BaseType_t xQueuePeek(QueueHandle_t q, void *out, TickType_t wait);
 BaseType_t xQueueSend(QueueHandle_t q, const void *in, TickType_t wait);
 SemaphoreHandle_t xSemaphoreCreateCounting(UBaseType_t max, UBaseType_t init);
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait);
