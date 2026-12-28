@@ -1,0 +1,43 @@
+# @req WEB-39
+# The first flash on QEMU: the probe hands over to the panel, a power cycle keeps it, and the Wi-Fi sent as the install page
+# sends it survives the restart (panel/test/qemu_first_flash.py). A file of its own, not a job of build.yml: it is not a
+# required check, and it broke unseen for as long as nothing ran it.
+name: first flash
+
+on:
+  pull_request:
+    paths: ['panel/**', 'probe/**', 'components/**', 'tools/firstflash.py', '.github/workflows/first-flash.yml']
+  push:
+    branches: [main]
+    paths: ['panel/**', 'probe/**', 'components/**', 'tools/firstflash.py', '.github/workflows/first-flash.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-flash-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  first-flash:
+    name: first flash on QEMU
+    runs-on: ubuntu-24.04
+    container:
+      image: espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        timeout-minutes: 10
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 10
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
+      - name: First flash, power cycle and the page's Wi-Fi line on esp32c3, esp32s3 and esp32
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python3 panel/test/qemu_first_flash.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: failure()
+        with: {name: first-flash-consoles, path: /tmp/qemu_first_flash/*.log, retention-days: 3}
