@@ -654,7 +654,7 @@ dependencies:
   submodule https://github.com/lumilang/lumilang-interfaces.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
-    why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
+    why: the shared requirements register and the register tools (reqtrace, the id check) every LumiLang repository runs
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git
