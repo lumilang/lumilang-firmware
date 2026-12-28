@@ -101,14 +101,20 @@ def power_cycle(chip, board, restart, loaded_line):
     return board
 
 
+def type_line(chip, board, line):
+    """A console line to the panel. QEMU's classic ESP32 raises no receive timeout, so its driver hands bytes on only once
+    enough are waiting: blank lines behind the line get it there."""
+    board.send(line + ("\n" * 128 if chip == "esp32" else ""))
+
+
 def send_wifi(chip, board, restart, probe_line):
     """The Wi-Fi as the page sends it (WEB-57): its own `setup` line after the panel is up, never in an image. The panel stores it,
     confirms itself and restarts; the run goes on with the board that comes back, which names the network it holds."""
     probes = sum(probe_line in line for line in board.log)
-    board.send(f"setup ssid=Fake%20Net pass={FAKE_PASS}")
+    type_line(chip, board, f"setup ssid=Fake%20Net pass={FAKE_PASS}")
     stored = board.wait(r'"t":"setup","stored":true', 60)
     if chip == "esp32":                             # nothing drawn has confirmed it: the line itself must, or the restart rolls back
-        check(stored is not None and board.seen(CONFIRMED), "a stored Wi-Fi line confirms the image before it restarts")
+        check(stored is not None and board.wait(CONFIRMED, 30) is not None, "a stored Wi-Fi line confirms the image before it restarts")
     else:                                           # kept since its first frame: no second confirmation is printed
         check(stored is not None, "the panel stores the Wi-Fi line")
     if chip == "esp32c3":                           # -no-reboot: the restart ends QEMU, and the run goes on cold
@@ -116,7 +122,7 @@ def send_wifi(chip, board, restart, probe_line):
         board, probes = restart(), 0
     check(board.wait(PANEL_UP.get(chip, r"@@READY"), 300) is not None and sum(probe_line in line for line in board.log) == probes,
           "and the panel comes back, not the probe")
-    board.send("id")
+    type_line(chip, board, "id")
     check(board.wait(r'"t":"panel".*"wifi":true', 60) is not None and not board.seen(FAKE_PASS),
           "holding the Wi-Fi, and never printing the password")
     return board
