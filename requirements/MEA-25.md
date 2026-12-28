@@ -15,4 +15,6 @@ the figure shows it.
 - RAM held and its peak are the system heap, LumiLang's included, and LVGL's pool together, counted the same way for every arm
 - where an arm's frame differs from LumiLang's, the number of differing pixels is a figure; where a scenario asserts one picture, a difference fails the run
 - a list LumiLang cuts to 64 rows is marked as a limit beside its figures
+- a list LVGL's pool cannot hold is refused, never counted as a short list
+- the drawing cases (`versus/drawing/`) run in the same command, with the same fonts
 - what stays unmeasured or unequal: host figures only (8-byte pointers make LVGL's objects larger than on a chip), no time, no static RAM or flash comparison (`versus/` has those from chip builds), and `tools/flashcompare.py` still builds the older `arm_raw.c`: NOT HELD

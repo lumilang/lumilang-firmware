@@ -29,9 +29,9 @@ static int on(void)
 
 static void held_now(cmp_both_t *out)
 {
-    lv_mem_monitor_t monitor;
+    lv_mem_monitor_t monitor = {0};
     cmp_heap_t heap;
-    lv_mem_monitor(&monitor);
+    if (lv_is_initialized()) lv_mem_monitor(&monitor);   /* before lv_init() there is no pool to walk */
     cmp_heap_read(&heap);
     out->heap = heap.live;
     out->pool = monitor.total_size - monitor.free_size;
@@ -56,7 +56,7 @@ void cmp_peak_mark(void)
 {
     cmp_both_t now;
     s_peak = 0;
-    if (lv_is_initialized() && on()) held_now(&now);
+    if (on()) held_now(&now);
 }
 
 void *lv_malloc_core(size_t size)

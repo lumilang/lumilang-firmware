@@ -68,7 +68,7 @@ def build(out):
         objects = bindir / f"obj.{arm}"
         objects.mkdir(exist_ok=True)
         built = []
-        for source in B.COMMON + [HERE / "arm_draw.c"] + B.LUMILANG_FONTS:
+        for source in B.COMMON + [HERE / "arm_draw.c"] + B.FONT_TABLES:
             target = objects / (source.stem + ".o")
             V.run([harness.CC, V.OPT, "-std=gnu17", "-w", f"-DOWN={own}", *[f"-I{p}" for p in B.includes(cjson)], *flags,
                    "-c", source, "-o", target])

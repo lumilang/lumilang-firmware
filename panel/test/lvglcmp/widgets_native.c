@@ -396,6 +396,10 @@ static void build_list(lv_obj_t *screen, bool rich)
         if (index % 2) lv_obj_add_state(toggle, LV_STATE_CHECKED);
         s_nodes += 5;
     }
+    /* A full pool hands out no more objects and, built as a product, says nothing: the list is then short, not small. */
+    uint32_t made = lv_obj_get_child_count(s_list);
+    if ((int) made < s_count || (rich && made && lv_obj_get_child_count(lv_obj_get_child(s_list, -1)) < 4))
+        printf("@@REFUSED {\"why\":\"LVGL's pool is full\",\"rows\":%u}\n", (unsigned) made);
 }
 
 /* The text rows as LVGL's table, which draws its cells without an object each; its row height is the font's plus padding. */

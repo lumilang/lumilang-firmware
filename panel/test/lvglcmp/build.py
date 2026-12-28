@@ -90,6 +90,7 @@ LUMILANG_FONTS = [THEME / "lumilang_fonts.c"] + [
         "mono_d_display_64", "mono_d_numeral_32", "mono_d_title_22", "mono_d_body_18",
         "mono_d_label_14", "mono_d_caption_12")
 ]
+FONT_TABLES = LUMILANG_FONTS[1:]   # the faces alone: lumilang_fonts.c is the engine's choice among them
 RAW_FONTS = [THEME / f"{n}.c" for n in
              ("hearth_title_22", "hearth_body_17", "hearth_label_14")]
 
@@ -126,7 +127,7 @@ SCREENS = HERE / "versus" / "screens"   # the clock, keypad and list in C, one c
 
 def _lvgl_screens(screens):
     # the long lists' rich row shows the icon LumiLang's does, from the same table
-    return [HERE / "arm_lvgl.c", SCREENS / screens, HERE / "widgets_native.c", MAIN / "images" / "icons_compiled.c"] + LUMILANG_FONTS
+    return [HERE / "arm_lvgl.c", SCREENS / screens, HERE / "widgets_native.c", MAIN / "images" / "icons_compiled.c"] + FONT_TABLES
 
 
 ARMS = {
@@ -166,7 +167,7 @@ def same_fonts(outdir, variant, arms):
     """Every binary holds the same faces with the same glyph tables, read from the binaries; the run stops where they differ.
     @req MEA-25"""
     names = set()
-    for source in LUMILANG_FONTS:
+    for source in FONT_TABLES:
         listed = subprocess.run(["nm", "--defined-only", str(outdir / f"obj.{arms[0]}.{variant}" / f"{source.stem}.o")],
                                 capture_output=True, text=True, check=True).stdout
         names |= {line.split()[-1].split(".")[0] for line in listed.splitlines()}

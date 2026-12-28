@@ -221,7 +221,7 @@ def argv_for(sc, binary, tmp, fb=None):
         argv += ["--eased"]
     if sc.get("bands"):
         argv += ["--bands"]
-    if "doc" in sc or sc["screen"] in SCALE_SCREENS:
+    if "doc" in sc or (sc["screen"] in SCALE_SCREENS and Path(binary).name.startswith("cmp.lumilang")):   # the LVGL arm builds its dial
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
         doc = ROOT / sc["doc"] if "doc" in sc else generated_document(sc, binary, tmp)
@@ -440,6 +440,8 @@ def record_identity(scenario, arms, measured, results):
 def record_pixels(scenario, results, scratch):
     """How many pixels each LVGL arm's frame differs from the lumilang arm's."""
     row = results["scenarios"][scenario["id"]]
+    if scenario["op"] == "cycle":   # the last frame is the torn-down screen: nothing a user sees
+        return
     for arm in RIVALS:
         if {"lumilang", arm} <= set(row["arms"]) and "error" not in row["arms"][arm] and "error" not in row["arms"]["lumilang"]:
             row.setdefault("diff_px", {})[arm] = pixel_difference(
