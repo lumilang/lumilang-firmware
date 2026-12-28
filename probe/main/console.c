@@ -305,6 +305,21 @@ static bool pop_answer(char *line, TickType_t wait)
     return pop_line(line, wait) && take_answer(line);
 }
 
+/* @req HW-107. Whether the host has sent a line while a step waits on the glass. The line stays queued and runs after the
+ * step; !sync is answered and waited past. */
+bool probe_console_line_waiting(void)
+{
+    static char line[PROBE_LINE_MAX];   /* only the console task asks */
+    while (s_lines && xQueuePeek(s_lines, line, 0) == pdTRUE) {
+        if (!is_resync(line)) {
+            return bfp_line_looks_typed(line);
+        }
+        xQueueReceive(s_lines, line, 0);
+        probe_state_report();
+    }
+    return false;
+}
+
 static int console_ask(const char *id, const char *question, probe_ui_t ui,
                        const probe_option_t *opts, size_t n, int timeout_ms)
 {
