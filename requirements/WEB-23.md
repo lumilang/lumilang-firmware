@@ -22,6 +22,7 @@ panels share an engine the same way.
 - the same test: this holds while contexts change size and are freed and opened again, and one whose canvas lost its picture is drawn whole in one frame
 - a module names the statics a context owns in its own section `lumilang.contexts`, from the link map; a static added to any app source is per-context unless it is the theme's, cJSON's, the PNG writer's, the heap counter's or named `g_*`
 - `<lumilang-widget>` (tools/websim/lumilang-widget.js) draws every widget on a page through one instance per theme, takes its document by `src` or property and its state by attribute, property or a Home Assistant `hass` object, emits `lumilang-action` events, and gives up its canvas pixels while out of view
+- the panels of a page that take their frames by `onFrame` (`tools/websim/panel.js`) share one instance and show and report what each does alone; one that stops the instance goes on in its own, and the others start again in one new instance with their newest state (`node tools/websim/test_panel.js`)
 - a transition, a timer and the time of day go on after a frame that changed nothing (test: a transition with a still frame in it, and a minute that turns)
 - a widget out of view, in a hidden tab or under a covered view is not drawn and asks for no frame while its values change, and with none in sight the loop stops; the first picture on return shows the newest values (test: 0 calls, picture equal to a fresh one)
 - the pointer over a widget says what a press there does, by the renderer's own hit rule, as on the website (planned; browser test)
@@ -33,8 +34,7 @@ panels share an engine the same way.
 A widget-scale study has the measurements and the
 architectures compared; tools/websim/bench/ reproduces them. Not covered here:
 no real old tablet, Safari or 32-bit Android has run it. The Home
-Assistant card is being moved to it (HA-110 of its register); until
-that is released it runs an instance per card. The point on a faulty widget was added on 2026-12-26 and has no test yet.
+Assistant card uses it through panel.js (HA-110 of its register). The point on a faulty widget was added on 2026-12-26 and has no test yet.
 
 Not met on 2026-12-26: a frame that changes nothing ends a widget's loop, so a transition can stand still and the time stays that of its first frame.
 After a fault in the renderer every widget starts anew and loses what a person had set on it. No test covers the time out of view or the pointer.

@@ -132,7 +132,7 @@ def check_browser(environment):
         answer = document()
         assert first == own.name and answer["document"] and answer["state"] and not answer["error"], answer
         assert page.get("render.wasm")[1].startswith(b"\0asm"), "render.wasm is no WebAssembly module"
-        for name in ("", "render.ctx.json", "lumilang-widget.js", "wasi.js"):
+        for name in ("", "render.ctx.json", "lumilang-widget.js", "contexts.js", "wasi.js"):
             assert page.get(name)[1], f"/{name} is empty"
         own.write_text(own.read_text() + "}")
         assert document()["error"], "broken JSON is not reported"
