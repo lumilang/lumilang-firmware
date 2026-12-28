@@ -107,7 +107,10 @@ def send_wifi(chip, board, restart, probe_line):
     probes = sum(probe_line in line for line in board.log)
     board.send(f"setup ssid=Fake%20Net pass={FAKE_PASS}")
     stored = board.wait(r'"t":"setup","stored":true', 60)
-    check(stored is not None and board.seen(CONFIRMED), "a stored Wi-Fi line confirms the image before it restarts")
+    if chip == "esp32":                             # nothing drawn has confirmed it: the line itself must, or the restart rolls back
+        check(stored is not None and board.seen(CONFIRMED), "a stored Wi-Fi line confirms the image before it restarts")
+    else:                                           # kept since its first frame: no second confirmation is printed
+        check(stored is not None, "the panel stores the Wi-Fi line")
     if chip == "esp32c3":                           # -no-reboot: the restart ends QEMU, and the run goes on cold
         board.process.wait(timeout=60)
         board, probes = restart(), 0
