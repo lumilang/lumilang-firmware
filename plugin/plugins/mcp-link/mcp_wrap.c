@@ -59,11 +59,12 @@ static size_t value_end(const char *json, size_t length, size_t at)
 }
 
 /* One member of the document from its name at `at`: where its value begins and ends. False for a name with an escape, which could be a
- * second spelling of `root`. */
+ * second spelling of `root` or `script`, and for `script` itself: the renderer runs it, and showing a screen is no permission to. @req SEC-44 */
 static bool member_read(const char *json, size_t length, size_t at, bool *is_root, size_t *value, size_t *end)
 {
     size_t name_end = string_end(json, length, at), colon = blank_end(json, length, name_end);
-    if (memchr(json + at, '\\', name_end - at) || colon == length || json[colon] != ':') {
+    bool is_script = name_end - at == 8 && !memcmp(json + at, "\"script\"", 8);
+    if (memchr(json + at, '\\', name_end - at) || is_script || colon == length || json[colon] != ':') {
         return false;
     }
     *is_root = name_end - at == 6 && !memcmp(json + at, "\"root\"", 6);

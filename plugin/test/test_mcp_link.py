@@ -938,7 +938,8 @@ def the_mark_is_over_every_agent_screen(binary):
             box = given["root"]["children"]
             assert box[0] == root and box[1]["on"]["tap"]["emit"] == "mcp.open" and len(box) == 2
             assert {**given, "root": root} == document
-    for text in ('{"lumilang":1}', '{"root":{},"root":{}}', '{"\\u0072oot":{},"root":{}}', '{"root":[]}', '{"root":"x"}', "[]", "", "{", '{"root"', '{"root":',
+    for text in ('{"root":{},"script":"x=1"}', '{"script":"x=1","root":{}}', '{"root":{},"\\u0073cript":"x=1"}',
+                 '{"lumilang":1}', '{"root":{},"root":{}}', '{"\\u0072oot":{},"root":{}}', '{"root":[]}', '{"root":"x"}', "[]", "", "{", '{"root"', '{"root":',
                  '{"root":{}', '{"root":{}} {"root":{}}', '{"a":{"root":{}}}', "PK\x03\x04"):
         assert wrap(text).endswith("null"), text
 
