@@ -256,7 +256,6 @@ TABLE = (
     ("tools/invalscan.py", {"os_e2e"}),          # `invalscan.py check` is an os-e2e step (UI-92)
     ("tools/enginecheck.py", {"os_e2e"}),        # gates A and B, an os-e2e step (FMT-12)
     ("panel/test/lvglcmp/baseline.json", {"lvglcmp", "os_e2e"}),   # os-e2e's `wasmsim.py ram` checks against it
-    ("benchmarks/lvglcmp-native.json", FIRMWARE),   # the raw arm's figures: lvglcmp's suite reads them, the baseline names them
     ("components/", FIRMWARE | {"probe"}),   # board_io: both firmwares link it, @req HW-64
     ("panel/main/panel_fp.c", FIRMWARE | {"probe"}), ("panel/main/panel.h", FIRMWARE | {"probe"}),   # test_fp_console.py builds them on the host
     ("panel/main/panel_ota_mqtt.c", FIRMWARE | {"probe"}),   # the probe's broker scan names the receivers' objects (releasecheck)

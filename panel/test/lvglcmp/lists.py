@@ -4,8 +4,8 @@
     python3 panel/test/lvglcmp/lists.py <bindir> [--rows 50,200,500,1000] [--kinds text,rich] [--speed 16] [--json OUT]
 
 Arms, each the same rows drawn the same (widget_screens.h):
-  lumilang  an `each` over the state's items: only the rows on screen are built
-  list      LVGL's lv_list, every row an object (lv_list_add_button, its icon, labels and an lv_switch)
+  lumilang  an `each` over the state's items: only the rows on screen are built; it keeps 64 rows and drops the rest
+  lvgl      every row an object: one lv_label for a text row, for a rich row an image, two labels and an lv_switch
   table     LVGL's lv_table, which draws its cells without an object each: text rows only, it holds no icon or switch
 
 Per arm and length: build Ir (callgrind, bench_build), RAM after the build (the arm's own heap plus LVGL's pool), and a
@@ -20,16 +20,19 @@ Xtensa instructions, and 64-bit pointers make LVGL's objects larger than on a ch
 import argparse, glob, json, os, re, subprocess, tempfile
 from pathlib import Path
 
+import suite
+
 HEIGHT = {"text": 48, "rich": 64}
+LUMILANG_ROWS = 64   # LUMILANG_EACH_LIMIT_MAX: a longer list is cut, so its figures are a limit, not a cost
 GAP = 2
 SCREEN_HEIGHT = 320
 FRAMES = 14
-SCREENS = {("lumilang", "text"): "list-text", ("lumilang", "rich"): "list-rich", ("list", "text"): "list-text",
-           ("list", "rich"): "list-rich", ("table", "text"): "table-text"}
+SCREENS = {("lumilang", "text"): "list-text", ("lumilang", "rich"): "list-rich", ("lvgl", "text"): "list-text",
+           ("lvgl", "rich"): "list-rich", ("table", "text"): "table-text"}
 
 
 def binary(bindir, arm):
-    return str(Path(bindir) / ("cmp.lumilang.os" if arm == "lumilang" else "cmp.stock.os"))
+    return str(Path(bindir) / ("cmp.lumilang.os" if arm == "lumilang" else "cmp.lvgl.os"))
 
 
 def tagged(out, tag, name):
@@ -63,7 +66,8 @@ def total_ir(profile):
 
 
 def build_figures(bindir, arm, kind, rows, scratch):
-    run = subprocess.run(argv(bindir, arm, kind, rows, "build"), capture_output=True, text=True)
+    run = subprocess.run(argv(bindir, arm, kind, rows, "build"), capture_output=True, text=True,
+                         env=dict(os.environ, LVGLCMP_PEAK="1"))
     if run.returncode or "@@REFUSED" in run.stdout:
         tail = (run.stderr.strip().splitlines() or [f"exit {run.returncode}"])[-1]
         return {"failed": "refused" if "@@REFUSED" in run.stdout else f"exit {run.returncode}: {tail[:120]}"}
@@ -72,7 +76,8 @@ def build_figures(bindir, arm, kind, rows, scratch):
     subprocess.run(["valgrind", "--tool=callgrind", "--toggle-collect=bench_build", f"--callgrind-out-file={profile}", "--quiet"]
                    + argv(bindir, arm, kind, rows, "build"), capture_output=True, check=True)
     nodes = re.search(r'@@NODES \{"nodes":(\d+)', run.stdout)
-    return {"build_ir": total_ir(profile), "heap": ram["live"], "pool": pool["used"], "ram": ram["live"] + pool["used"],
+    both = suite.together(suite.at(run.stdout, "BOTH")[:])
+    return {"build_ir": total_ir(profile), "held": both.get("held"), "peak": both.get("peak"), "heap": ram["live"], "pool": pool["used"], "ram": ram["live"] + pool["used"],
             "pool_max": max(p["max_used"] for p in tagged(run.stdout, "POOL", None)), "nodes": int(nodes.group(1)) if nodes else None}
 
 
@@ -120,7 +125,7 @@ def main():
     parser.add_argument("bindir")
     parser.add_argument("--rows", default="50,200,500,1000")
     parser.add_argument("--kinds", default="text,rich")
-    parser.add_argument("--arms", default="lumilang,list,table")
+    parser.add_argument("--arms", default="lumilang,lvgl,table")
     parser.add_argument("--speed", type=int, default=16, help="px a 33 ms frame (16 = 485 px/s)")
     parser.add_argument("--json")
     options = parser.parse_args()
@@ -133,6 +138,8 @@ def main():
                     if (arm, kind) not in SCREENS:
                         continue
                     row = {"kind": kind, "rows": rows, "arm": arm}
+                    if arm == "lumilang" and rows > LUMILANG_ROWS:
+                        row["note"] = f"cut to {LUMILANG_ROWS} rows"
                     row.update(build_figures(options.bindir, arm, kind, rows, scratch))
                     if "failed" not in row:
                         row.update(fling_figures(options.bindir, arm, kind, rows, options.speed, scratch))

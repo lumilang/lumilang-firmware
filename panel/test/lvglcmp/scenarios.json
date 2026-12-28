@@ -33,8 +33,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl"
       ],
       "why": "first build of the state-render case - a label and a changing value"
     },
@@ -46,7 +45,7 @@
       "hoist": true,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "why": "the clock screen with `gap` and `w` hoisted into its classes. Before UI-19 a class could not carry shape: lumilangcheck refused this document outright (`styles/page: Additional properties are not allowed ('gap' was unexpected)`) and the renderer, if you bypassed the validator, silently dropped the properties and laid the screen out differently. It now draws the flat screen's framebuffer exactly, which is what the identity assertion says."
     },
@@ -57,8 +56,7 @@
       "op": "update",
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl"
       ],
       "why": "the clock's twice-a-second state change, which is where main rebuilds a whole tree to move six characters"
     },
@@ -69,8 +67,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
       "why": "the build case at the shipped keypad's order of magnitude"
     },
@@ -82,7 +80,8 @@
       "hoist": true,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
       "why": "24 keys with `w`/`h` hoisted off every key and into the `key` class - the shape UI-19's document saving was measured on, taken here against the flat document as this suite actually renders it rather than against a fixture."
     },
@@ -93,8 +92,8 @@
       "op": "update",
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
       "why": "one key pressed: a readout moves and nothing else does"
     },
@@ -105,11 +104,10 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
-      "why": "a virtualised each against a hand-written recycler - the same algorithm, interpreted against compiled. The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
-      "expect_identical": false
+      "why": "a virtualised each against LVGL: every row an lv_label (lvgl) or one lv_table (own); LVGL has no list that reuses rows."
     },
     {
       "id": "list-hoisted",
@@ -119,10 +117,10 @@
       "hoist": true,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
-      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item. The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
-      "expect_identical": false
+      "why": "the row template's `w`/`h` hoisted into the `row` class. A list is the case where hoisting removes the most repetition per document byte, because the template is written once but the class is read once per realised item."
     },
     {
       "id": "list-scroll",
@@ -132,10 +130,9 @@
       "scroll": 120,
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
-      "expect_identical": false,
       "why": "one scroll step. The arms do NOT agree here and that is a known lumilang bug, not a harness fault: virt_resync() lays its realised window out from the container's content origin, so a list longer than its window scrolls one prefetch margin wrong. The scenario is kept, and kept red, so the day it starts matching is visible."
     },
     {
@@ -146,7 +143,7 @@
       "scroll": 120,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "why": "one frame of a scroll on a full-screen opaque sheet sitting on lv_layer_top(), with a 50-row app screen underneath it - which is the settings sheet's shape and the shipped panel's fault. LVGL asks lv_refr_get_top_obj() about the ACTIVE SCREEN only and then draws the top layer unconditionally (v9.4.0 src/core/lv_refr.c), so the app is rendered again for every invalid area however opaque the sheet is, and a scroll makes the whole viewport invalid. This is the before figure; sheet-scroll-app-hidden is the after, and the difference between the two IS the second render. list-scroll cannot stand in for either: it toggles on the arm moving a container, and a scroll never re-enters tree building, so all of this happens outside its region. The arms differ only in the scroller: LumiLang's sheet keeps a 2.5 mm lane (15 px) for its own scrollbar and draws it (rows end at x 459, the bar at x 465-473), the hand-written sheet has neither (rows end at x 473); 4,407 of 153,600 px.",
       "expect_identical": false
@@ -159,7 +156,7 @@
       "scroll": 120,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "why": "the same frame with the app's widgets hidden, which is what UI-22 does while the sheet is up. THE SCREEN'S CHILDREN, not the screen: un-hiding a screen was a NULL dereference in LVGL v9.4.0, fixed upstream in v9.6.0 (lvgl/lvgl#10104, commit 75d166f - a bare create/hide/un-hide on a parentless object no longer segfaults, checked directly against this tree's own v9.6.0 pull). ui_settings.c still hides children rather than the screen; that is a kept design choice now, not a forced one, and revisiting it is separate from this pair. A pair that hid the screen would still measure a saving the panel did not choose to take. lv_obj_refr() returns on the flag before it draws, so the app's tree is skipped and what is left of it is the screen's own background - one rectangle, which lv_refr_get_top_obj() still finds opaque and covering. Held here rather than only in the panel because the mechanism is LVGL's, not ours: an LVGL upgrade that changed the occlusion rule would close this gap or reopen it, and this pair is what would say so - re-run at v9.6.0 (lvgl-9.6-bump), the gap is unchanged (~12% of this arm's ir). Note what it does NOT guard - ui_settings.c is not linked into either arm, so reverting the panel's own fix leaves these two figures exactly where they are, and it did not catch the segfault that shipping this taught us about. The arms differ only in the scroller: LumiLang's sheet keeps a 2.5 mm lane (15 px) for its own scrollbar and draws it (rows end at x 459, the bar at x 465-473), the hand-written sheet has neither (rows end at x 473); 4,407 of 153,600 px.",
       "expect_identical": false
@@ -173,8 +170,8 @@
       "swap_n": 39,
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
       "why": "one document replacing another. The case retained memory bites in: the outgoing document is still held while the incoming one is parsed, so the PEAK is what has to fit, not the endpoint."
     },
@@ -186,10 +183,10 @@
       "cycles": 3,
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
-      "why": "open, close, open. Does the pool come back, and does anything creep across three of them. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
+      "why": "open, close, open. Does the pool come back, and does anything creep across three of them. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the LVGL arm shows LVGL's default screen colour.",
       "expect_identical": false
     },
     {
@@ -199,10 +196,10 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw",
-        "fastpath"
+        "lvgl",
+        "own"
       ],
-      "why": "the worst-case pool screen this panel can still put up - 63,544 of 96 KB. The next step up is refused by lumilang and a segfault in the raw arm."
+      "why": "the worst-case pool screen this panel can still put up - 63,544 of 96 KB. The next step up is refused by lumilang and a segfault in the LVGL arm."
     },
     {
       "id": "each-below-crossover",
@@ -233,8 +230,7 @@
       "n": 1,
       "op": "build",
       "arms": [
-        "lumilang",
-        "fastpath"
+        "lumilang"
       ],
       "doc": "plugin/plugins/clock-face/clock.lumi.json",
       "state": "{\"time\":\"10:20\",\"note\":\"Tuesday\"}",
@@ -246,8 +242,7 @@
       "n": 1,
       "op": "build",
       "arms": [
-        "lumilang",
-        "fastpath"
+        "lumilang"
       ],
       "doc": "plugin/plugins/calculator/calculator.lumi.json",
       "state": "{\"readout\":\"0\"}",
@@ -259,8 +254,7 @@
       "n": 1,
       "op": "update",
       "arms": [
-        "lumilang",
-        "fastpath"
+        "lumilang"
       ],
       "doc": "plugin/plugins/calculator/calculator.lumi.json",
       "state": "{\"readout\":\"0\"}",
@@ -272,8 +266,7 @@
       "n": 1,
       "op": "build",
       "arms": [
-        "lumilang",
-        "fastpath"
+        "lumilang"
       ],
       "doc": "plugin/plugins/samsung-tv/samsung_tv_keys.lumi.json",
       "state": "{\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1,\"a6\":1,\"a7\":1,\"a8\":1,\"a9\":1,\"app1\":\"Netflix\",\"app2\":\"YouTube\",\"app3\":\"Prime Video\",\"app4\":\"Disney+\",\"app5\":\"Plex\",\"app6\":\"Spotify\",\"app7\":\"iPlayer\",\"app8\":\"ARD Mediathek\",\"app9\":\"ZDF Mediathek\",\"pw\":\"Power\",\"sw\":\"Source\",\"status\":\"Living room TV - on\"}",
@@ -285,8 +278,7 @@
       "n": 1,
       "op": "update",
       "arms": [
-        "lumilang",
-        "fastpath"
+        "lumilang"
       ],
       "doc": "plugin/plugins/samsung-tv/samsung_tv_keys.lumi.json",
       "state": "{\"a1\":1,\"a2\":1,\"a3\":1,\"a4\":1,\"a5\":1,\"a6\":1,\"a7\":1,\"a8\":1,\"a9\":1,\"app1\":\"Netflix\",\"app2\":\"YouTube\",\"app3\":\"Prime Video\",\"app4\":\"Disney+\",\"app5\":\"Plex\",\"app6\":\"Spotify\",\"app7\":\"iPlayer\",\"app8\":\"ARD Mediathek\",\"app9\":\"ZDF Mediathek\",\"pw\":\"Power\",\"sw\":\"Source\",\"status\":\"Living room TV - on\"}",
@@ -848,7 +840,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -864,7 +856,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -880,7 +872,7 @@
       "op": "redraw",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -896,7 +888,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -913,7 +905,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -929,7 +921,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -945,7 +937,7 @@
       "op": "redraw",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -961,7 +953,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
       "expect_identical": false,
       "gap": {
@@ -1022,7 +1014,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
       "why": "the keypad's grid at 1 key: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
     },
@@ -1033,7 +1026,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
       "why": "the keypad's grid at 4 keys: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
     },
@@ -1044,7 +1038,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
       "why": "the keypad's grid at 12 keys: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
     },
@@ -1055,7 +1050,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
       "why": "the keypad's grid at 39 keys: how build cost and pool grow with the key count (keypad-build is 24, pool-worst 60)"
     },
@@ -1066,10 +1062,10 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
-      "why": "the list at 10 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
-      "expect_identical": false
+      "why": "the list at 10 rows: how build cost and pool grow with the row count (list-build is 50)."
     },
     {
       "id": "list-20-build",
@@ -1078,10 +1074,10 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
-      "why": "the list at 20 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
-      "expect_identical": false
+      "why": "the list at 20 rows: how build cost and pool grow with the row count (list-build is 50)."
     },
     {
       "id": "list-100-build",
@@ -1090,10 +1086,11 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
-      "why": "the list at 100 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
-      "expect_identical": false
+      "why": "the list at 100 rows: how build cost and pool grow with the row count (list-build is 50).",
+      "note": "LumiLang keeps 64 rows of a list and drops the rest (LUMILANG_EACH_LIMIT_MAX): its figures here are a limit, not the cost of this list."
     },
     {
       "id": "list-200-build",
@@ -1102,10 +1099,12 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
-      "why": "the list at 200 rows: how build cost and pool grow with the row count (list-build is 50). The arms differ only in the scrollbar's column (x 465-479): the raw arm is stock LVGL's scrollbar, LumiLang draws its own, and LumiLang's frame is the one main draws.",
-      "expect_identical": false
+      "why": "the list at 200 rows: how build cost and pool grow with the row count (list-build is 50).",
+      "expect_identical": false,
+      "note": "LumiLang keeps 64 rows of a list and drops the rest (LUMILANG_EACH_LIMIT_MAX): its figures here are a limit, not the cost of this list."
     },
     {
       "id": "clock-cycles",
@@ -1115,9 +1114,9 @@
       "cycles": 10,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl"
       ],
-      "why": "ten build/teardown cycles of the one-value screen: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
+      "why": "ten build/teardown cycles of the one-value screen: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the LVGL arm shows LVGL's default screen colour.",
       "expect_identical": false
     },
     {
@@ -1128,9 +1127,10 @@
       "cycles": 10,
       "arms": [
         "lumilang",
-        "raw"
+        "lvgl",
+        "own"
       ],
-      "why": "ten build/teardown cycles of the 50-row list: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the raw arm shows LVGL's default screen colour.",
+      "why": "ten build/teardown cycles of the 50-row list: the pool comes back and its free space stays whole. The arms end on different frames: once LumiLang's document is unloaded the screen shows LumiLang's own ground, where the LVGL arm shows LVGL's default screen colour.",
       "expect_identical": false
     },
     {
@@ -1140,7 +1140,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1153,7 +1153,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1166,7 +1166,7 @@
       "op": "change",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1179,7 +1179,7 @@
       "op": "sweep",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1193,7 +1193,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1206,7 +1206,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1219,7 +1219,7 @@
       "op": "change",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1232,7 +1232,7 @@
       "op": "sweep",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1246,7 +1246,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1259,7 +1259,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1272,7 +1272,7 @@
       "op": "change",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1285,7 +1285,7 @@
       "op": "sweep",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1299,7 +1299,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1312,7 +1312,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1325,7 +1325,7 @@
       "op": "change",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1338,7 +1338,7 @@
       "op": "sweep",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1352,7 +1352,7 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1365,7 +1365,7 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1378,11 +1378,11 @@
       "op": "touch",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl"
       ],
       "expect_identical": false,
       "pixels": true,
-      "why": "a finger presses the knob and drags it along the track in 12 frames: LVGL's pointer indev on the stock arm, lumilang_input on the lumilang arm, with every redraw the move causes",
+      "why": "a finger presses the knob and drags it along the track in 12 frames: LVGL's pointer indev on the LVGL arm, lumilang_input on the lumilang arm, with every redraw the move causes",
       "touch": "down 200 181;move 380 181 12;up"
     },
     {
@@ -1392,7 +1392,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1405,7 +1406,8 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1418,7 +1420,8 @@
       "op": "touch",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1432,7 +1435,8 @@
       "op": "touch",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1447,7 +1451,8 @@
       "op": "touch",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1461,7 +1466,8 @@
       "op": "redraw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1474,7 +1480,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1487,7 +1494,8 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1500,7 +1508,8 @@
       "op": "touch",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1514,7 +1523,8 @@
       "op": "touch",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1529,7 +1539,8 @@
       "op": "build",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1542,7 +1553,8 @@
       "op": "draw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,
@@ -1555,7 +1567,8 @@
       "op": "redraw",
       "arms": [
         "lumilang",
-        "stock"
+        "lvgl",
+        "own"
       ],
       "expect_identical": false,
       "pixels": true,

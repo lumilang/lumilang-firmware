@@ -3,14 +3,23 @@
 
     python3 panel/test/lvglcmp/suite.py run   <bindir> [--json OUT] [--no-ir]
     python3 panel/test/lvglcmp/suite.py check <bindir> [--baseline F] [--update [--raise-only | --lower-only]] [--no-ir]
-    python3 panel/test/lvglcmp/suite.py record <results.json>
+
+retest.py builds and runs this and the suite's other comparisons in one command.
 
 `run` measures every scenario in scenarios.json for every arm that scenario
 names and prints one JSON document. `check` does the same and then holds the
 result against the committed baseline, exiting non-zero when a figure has got
 worse by more than its threshold - which is what makes this a suite rather
-than a report. `record` renders a benchmarks/*.yml in the shape MEASURING.md
-asks for.
+than a report.
+
+THE ARMS (@req MEA-25)
+
+  lumilang  a document, rendered by the engine
+  lvgl      the same screen in C as an LVGL developer writes it: a key or a row is one lv_label with a shared style
+  own       the same with LVGL's widgets that draw many parts as one object (lv_buttonmatrix, lv_table), where one exists
+  Every arm is built -Os, on LVGL as a product builds it (no asserts), with the same font tables (build.py reads them out of
+  each binary), and every figure is measured on each run: none is read from an earlier one. Ahead means ahead of the cheaper
+  of `lvgl` and `own`.
 
 `--no-ir` skips the one metric that needs valgrind. Everything CAP-3 actually
 bounds - the framebuffer digest identity and ram_peak/ram_live/pool_used/
@@ -27,9 +36,17 @@ included, still needs a lab - valgrind is just on `PATH` there.
 WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
 
   ir          instructions for the one operation, from callgrind with
-              --toggle-collect on a named noinline wrapper. Exact,
-              deterministic, and NOT a time: an x86-64 instruction is not an
-              esp32 instruction and neither is a cycle. Host tier.
+              --toggle-collect on a named noinline wrapper, less the harness's
+              own copy of the flushed pixels. Exact, deterministic, and NOT a
+              time: an x86-64 instruction is not an esp32 instruction and
+              neither is a cycle. Host tier.
+  held        what the screen holds when the operation is over: the system
+              heap (LumiLang's included) and LVGL's pool together, less the
+              same before the first screen. The comparison's RAM figure.
+  peak        the most the two held together at any allocation during the run,
+              less the same. Host pointers are 8 bytes: LVGL's objects are
+              larger here than on a chip.
+  init_ram    per arm: what starting holds before any screen (theme, styles).
   ram_live    bytes this arm's own code holds when the operation is over.
               cmp_heap.c wraps the allocator, so this is counted rather than
               sampled. EXCLUDES LVGL's pool (a shared object, unwrapped) and
@@ -50,28 +67,25 @@ WHAT IS MEASURED, AND THE BOUNDARY OF EACH FIGURE
 
 THE WIDGET SCENARIOS (CAP-3)
 
-  A scenario with `"arms": ["lumilang", "stock"]` and `pixels` draws one screen of arcs, bars, a slider, buttons or a mixed
-  page twice: the lumilang arm as a document, the stock arm in C with LVGL's own lv_arc, lv_bar, lv_slider, lv_button and
-  lv_label (the panel's LVGL links no widget class; the host's reference LVGL, plugin/host/harness.py SCALE_REFERENCE, does).
-  The stock arm runs live here, unlike `raw`, which is read from NATIVE. Their ops: build, draw, redraw (a full invalidate),
-  change (one value change and its frame), sweep (`iters` of them) and touch (`touch`, optionally after `touch_before`: a
-  gesture of one pointer sample a 33 ms frame, then clock jumps past any transition until one frame flushes nothing; cmp_main.c has
-  the grammar). Transitions are skipped, as the comparison prices a change from its arrival to its final picture: the lumilang
-  arm's arcs opt out of the value ease (`motion` none), its pressed look snaps (`duration` 0), and the settle frames jump the clock
-  (`eased` keeps 33 ms frames, for the flick, whose throw is motion and not a transition). Touch
-  reaches the stock arm through an LVGL pointer indev and the lumilang arm through lumilang_input() in the same indev's read, as
-  panel_input.c does. The arms draw different pixels: `diff_px` counts them, pictures.py draws them side by side.
-  `check` prints each scenario's lumilang/stock figures, the ratio and every figure where lumilang is the larger.
+  Screens of arcs, bars, a slider, buttons or a mixed page, the lumilang arm as a document and the LVGL arms with lv_arc,
+  lv_bar, lv_slider and the keys above; the panel's LVGL links no widget class, the host's reference LVGL
+  (plugin/host/harness.py SCALE_REFERENCE) does. Their ops: build, draw, redraw (a full invalidate), change (one value change
+  and its frame), sweep (`iters` of them) and touch (`touch`, optionally after `touch_before`: a gesture of one pointer sample
+  a 33 ms frame, then clock jumps past any transition until one frame flushes nothing; cmp_main.c has the grammar). A change,
+  a sweep and a touch are drawn in eighths and only where something changed, as on a board without a frame buffer.
+  Transitions are skipped, as the comparison prices a change from its arrival to its final picture: the lumilang arm's arcs
+  opt out of the value ease (`motion` none), its pressed look snaps (`duration` 0), and the settle frames jump the clock
+  (`eased` keeps 33 ms frames, for the flick, whose throw is motion and not a transition). Touch reaches the LVGL arms through
+  an LVGL pointer indev and the lumilang arm through lumilang_input() in the same indev's read, as panel_input.c does. Where
+  the arms draw different pixels, `diff_px` counts them and pictures.py draws them side by side.
 
 THE SCALE GAPS (UI-124)
 
-  A scenario with a `gap` block (scale41-*, knurl121-*) runs the lumilang arm's `scale` node against the raw arm's lv_scale,
-  which the firmware no longer links: build.py gives both arms a reference LVGL with lv_scale on and patch 0015 over it.
-  The arms draw different pixels, so `diff_px` (how many) is a figure of its own. Per figure the run prints the lumilang
-  arm over lv_scale: the difference, the ratio, and for instructions the frames it is (one frame is 2.5 M, a C3 at 30
-  fps; host instructions, so a proxy), with the reason and the PR the gap was accepted in. baseline.json's `gaps` hold
-  each difference and `check` fails when one widens; `target_gaps` hold the QEMU esp32c3 and esp32s3 figures against
-  the lv_scale that tree drew, which benchmarks/arc-scale/gaps.py checks in a lab.
+  A scenario with a `gap` block (scale41-*, knurl121-*) runs the lumilang arm's `scale` node against the LVGL arm's lv_scale,
+  which the firmware no longer links: build.py gives the arms a reference LVGL with lv_scale on and patch 0015 over it.
+  Per figure the run prints the lumilang arm over lv_scale: the difference, the ratio, and for instructions the frames it is
+  (one frame is 2.5 M, a C3 at 30 fps; host instructions, so a proxy), with the reason and the PR the gap was accepted in.
+  baseline.json's `gaps` hold each difference and `check` fails when one widens.
 
 WHAT IS NOT MEASURED HERE
 
@@ -91,7 +105,6 @@ DETERMINISM
   it has not been observed to here.
 """
 import argparse
-import gzip
 import hashlib
 import json
 import os
@@ -106,10 +119,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 SCENARIOS = HERE / "scenarios.json"
 BASELINE = HERE / "baseline.json"
-# The raw arm, measured once on the last tree whose LVGL linked its objects with their patches (#4145), and never run again:
-# its figures, and the frame buffers of the `gap` scenarios gzipped by digest.
-NATIVE = ROOT / "benchmarks" / "lvglcmp-native.json"
-
 # How much worse a figure may get before `check` fails, per metric.
 #
 # Instructions are exact, so 2% is not noise - it is a real regression that is
@@ -124,17 +133,28 @@ THRESHOLDS = {
     "ram_doc_peak": {"rel": 0.02, "abs": 64},
     "pool_used": {"rel": 0.02, "abs": 128},
     "pool_max":  {"rel": 0.02, "abs": 128},
+    "held":      {"rel": 0.02, "abs": 128},
+    "peak":      {"rel": 0.02, "abs": 128},
+    "init_ram":  {"rel": 0.02, "abs": 128},
     "diff_px":   {"rel": 0.02, "abs": 50},
     "bss":       {"rel": 0.01, "abs": 16},
     "data":      {"rel": 0.01, "abs": 16},
 }
 
 
+# LVGL is a shared library here: bound at its first call, each function would add a symbol lookup no board makes.
+os.environ.setdefault("LD_BIND_NOW", "1")
+ARMS = ("lumilang", "lvgl", "own")
+RIVALS = ARMS[1:]
+FIGURES = ("ir", "held", "peak")   # what an arm is compared on
+# The ops drawn in eighths and only where something changed, as on a board without a frame buffer.
+BANDED = ("change", "sweep", "touch")
+
 # The scale scenarios (UI-124) hold two arms that draw different pixels: a `gap` block in scenarios.json says why, and
 # the figures below are what the repeat-built scale costs against the lv_scale the firmware drew until it left.
-GAP_METRICS = ("ir", "ram_live", "ram_peak", "pool_used", "pool_max")
+GAP_METRICS = FIGURES
 FRAME_INSTRUCTIONS = 2_500_000   # one frame at 30 fps on a C3 at 160 MHz
-INSTRUCTION_FIGURES = ("ir", "build", "first", "redraw", "sweep", "step")
+INSTRUCTION_FIGURES = ("ir",)
 
 
 def sh(argv):
@@ -199,6 +219,8 @@ def argv_for(sc, binary, tmp, fb=None):
         argv += ["--hoist"]
     if sc.get("eased"):
         argv += ["--eased"]
+    if sc.get("bands"):
+        argv += ["--bands"]
     if "doc" in sc or sc["screen"] in SCALE_SCREENS:
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
@@ -259,7 +281,8 @@ def need_valgrind():
         "this pod is actually running.")
 
 
-def instructions(sc, binary, tmp):
+def instructions(sc, binary, tmp, net=False):
+    """callgrind's Ir of the measured region; with `net`, less the harness's copy of the flushed pixels (flush_cb)."""
     outf = f"{tmp}/cg.out"
     argv = (["valgrind", "--tool=callgrind",
              f"--toggle-collect={TOGGLE[sc['op']]}",
@@ -275,8 +298,25 @@ def instructions(sc, binary, tmp):
         if "PROGRAM TOTALS" in ln:
             m = CG.match(ln)
             if m:
-                return int(m.group(1).replace(",", ""))
+                return int(m.group(1).replace(",", "")) - (flush_instructions(outf) if net else 0)
     return None
+
+
+def flush_instructions(profile):
+    ann, _, _ = sh(["callgrind_annotate", "--inclusive=yes", "--threshold=100", profile])
+    found = re.search(r"^\s*([\d,]+) .*:flush_cb \[", ann, re.M)
+    return int(found.group(1).replace(",", "")) if found else 0
+
+
+def together(rows):
+    """held, peak and init_ram from a run's @@BOTH samples: heap and pool together, over what was held before the first screen."""
+    at_tag = {row["tag"]: row for row in rows}
+    if "prepared" not in at_tag:
+        return {}
+    base = at_tag["prepared"]["heap"] + at_tag["prepared"]["pool"]
+    last = rows[-1]
+    return {"held": last["heap"] + last["pool"] - base, "peak": last["peak"] - base,
+            "init_ram": sum(at_tag["init"][k] - at_tag["boot"][k] for k in ("heap", "pool"))}
 
 
 def doc_cost(ram):
@@ -288,10 +328,12 @@ def doc_cost(ram):
             "ram_doc_peak": max(r["peak"] for r in ram) - prep}
 
 
-def measure(sc, arm, bindir, tmp, no_ir=False):
+def measure(sc, arm, bindir, tmp, no_ir=False, net=False):
     binary = bindir / f"cmp.{arm}.os"
     fb = f"{tmp}/{sc['id']}.{arm}.fb"
-    out, err, rc = sh(argv_for(sc, binary, tmp, fb))
+    memory = subprocess.run(argv_for(sc, binary, tmp, fb), capture_output=True, text=True,
+                            env=dict(os.environ, LVGLCMP_PEAK="1"))
+    out, err, rc = memory.stdout, memory.stderr, memory.returncode
     if rc:
         return {"error": (err.strip()[-300:] or f"exit {rc}")}
     ram = at(out, "RAM")
@@ -308,12 +350,13 @@ def measure(sc, arm, bindir, tmp, no_ir=False):
         "refused": bool(at(out, "REFUSED")),
     }
     row.update(doc_cost(ram))
+    row.update(together(at(out, "BOTH")))
     # None, not omitted: flatten() only keeps int values, so a skipped ir
     # simply does not appear in this run's figures. check() is what has to
     # know why - see its own no_ir argument - because a key baseline has and
     # this run does not is normally "no longer measured", the real regression
     # #269's own diagnosis is about, and --no-ir must not be misread as that.
-    row["ir"] = None if no_ir else instructions(sc, binary, tmp)
+    row["ir"] = None if no_ir else instructions(sc, binary, tmp, net)
     return row
 
 
@@ -327,7 +370,7 @@ def sections(bindir, arm):
     objdir = bindir / f"obj.{arm}.os"
     own = {"bss": 0, "data": 0, "text": 0}
     # The widget screens' arm code is fixture, not renderer: its document text and statics grow with the scenario set (CAP-3).
-    shared = {"cmp_main", "cmp_stub", "cmp_tree", "cmp_heap", "touch_pointer", "png_write", "widgets_lumilang", "widgets_native"}
+    shared = {"cmp_main", "cmp_stub", "cmp_tree", "cmp_heap", "cmp_peak", "touch_pointer", "png_write", "widgets_lumilang", "widgets_native"}
     for o in sorted(objdir.glob("*.o")):
         if o.stem in shared or o.stem.startswith("hearth_") \
                 or o.stem.startswith("icons_"):
@@ -365,8 +408,10 @@ def need_valgrind_unless_no_ir(no_ir):
 
 
 def record_identity(scenario, arms, measured, results):
-    """The premise. Two or more arms drawing one screen must produce one
-    framebuffer; a scenario that says otherwise says why, in data."""
+    """The premise. The document and the hand-written screen must draw one
+    framebuffer; a scenario that says otherwise says why, in data. LVGL's own
+    widgets (`own`) differ by design; their difference is counted, not asserted."""
+    arms = [arm for arm in arms if arm != "own"]
     if len(arms) < 2 or not scenario.get("expect_identical", True):
         return
     seen = {}
@@ -393,16 +438,12 @@ def record_identity(scenario, arms, measured, results):
 
 
 def record_pixels(scenario, results, scratch):
-    """How many pixels a `gap` scenario's two arms differ in: they draw different screens, and by how much is a figure."""
-    arms = results["scenarios"][scenario["id"]]["arms"]
-    if scenario.get("pixels") and {"lumilang", "stock"} <= set(arms):
-        results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
-            f"{scratch}/{scenario['id']}.lumilang.fb", f"{scratch}/{scenario['id']}.stock.fb")
-    elif scenario.get("gap") and len(arms) > 1:
-        native = NATIVE.with_name(NATIVE.stem) / f"{arms['raw'].get('fb')}.fb.gz"
-        Path(f"{scratch}/{scenario['id']}.raw.fb").write_bytes(gzip.decompress(native.read_bytes()))
-        results["scenarios"][scenario["id"]]["diff_px"] = pixel_difference(
-            f"{scratch}/{scenario['id']}.lumilang.fb", f"{scratch}/{scenario['id']}.raw.fb")
+    """How many pixels each LVGL arm's frame differs from the lumilang arm's."""
+    row = results["scenarios"][scenario["id"]]
+    for arm in RIVALS:
+        if {"lumilang", arm} <= set(row["arms"]) and "error" not in row["arms"][arm] and "error" not in row["arms"]["lumilang"]:
+            row.setdefault("diff_px", {})[arm] = pixel_difference(
+                f"{scratch}/{scenario['id']}.lumilang.fb", f"{scratch}/{scenario['id']}.{arm}.fb")
 
 
 def ladder(binary, plan):
@@ -425,10 +466,23 @@ def ceiling(rows):
             for screen, screen_rows in rows.items()}
 
 
-def native_arm():
-    """NATIVE's record: the raw arm's row per scenario, and its sections."""
-    record = json.loads(NATIVE.read_text())
-    return record["scenarios"], record["sections"], f"; the raw arm from {NATIVE.relative_to(ROOT)} ({record['commit'][:12]}, not re-run)"
+def measure_scenario(sc, bindir, tmp, no_ir, res):
+    """One scenario on every arm it names, added to `res`."""
+    arms = [a for a in sc["arms"] if a in res["arms"]]
+    if not arms:
+        return
+    if sc["op"] in BANDED:
+        sc = dict(sc, bands=True)
+    row = {a: measure(sc, a, bindir, tmp, no_ir, net=True) for a in arms}
+    for arm in arms:
+        if row[arm].get("init_ram") is not None:
+            res["sections"][arm].setdefault("init_ram", row[arm]["init_ram"])
+    res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
+    if sc.get("note"):
+        res["scenarios"][sc["id"]]["note"] = sc["note"]
+    record_identity(sc, arms, row, res)
+    record_pixels(sc, res, tmp)
+    print(f"  {sc['id']}", file=sys.stderr)
 
 
 def run(bindir, quick=False, no_ir=False):
@@ -439,37 +493,27 @@ def run(bindir, quick=False, no_ir=False):
         plan = plan[:4]
 
     need_valgrind_unless_no_ir(no_ir)
-    have = [arm for arm in ("lumilang", "fastpath", "stock")
-            if (bindir / f"cmp.{arm}.os").exists()]
+    have = [arm for arm in ARMS if (bindir / f"cmp.{arm}.os").exists()]
     for arm in have:
         refuse_the_mock(bindir / f"cmp.{arm}.os")
-    native, native_sections, native_note = native_arm()
 
     res = {
         "taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block "
-                "(96 KB pool, LV_COLOR_DEPTH 16), -Os; lv_scale, lv_line and the widget classes on, with patch 0015, for the raw scale screens and the stock arm" + native_note,
-        "arms": have + ["raw"],
-        "sections": {**{arm: sections(bindir, arm) for arm in have}, "raw": native_sections},
+        "tier": "host x86-64, real LVGL at the target's CONFIG_LV_* block as a product builds it (LV_COLOR_DEPTH 16, 4x the "
+                "board's 96 KB pool), every arm -Os; lv_scale, lv_line and the widget classes on, with patch 0015",
+        "arms": have,
+        "sections": {arm: sections(bindir, arm) for arm in have},
         "scenarios": {},
         "identity": [],
         "pending_diff": [],
         "pending_done": [],
     }
     for sc in plan:
-        arms = [a for a in sc["arms"] if a in res["arms"]]
-        if not arms:
-            continue
-        row = {a: native.get(sc["id"], {"error": "not in the native record"}) if a == "raw" else measure(sc, a, bindir, tmp, no_ir)
-               for a in arms}
-        res["scenarios"][sc["id"]] = {"why": sc["why"], "arms": row}
-        record_identity(sc, arms, row, res)
-        record_pixels(sc, res, tmp)
-        print(f"  {sc['id']}", file=sys.stderr)
+        measure_scenario(sc, bindir, tmp, no_ir, res)
     res["gaps"] = gap_rows(res, plan)
     steps = {screen: counts for screen, counts in json.loads(SCENARIOS.read_text())["ladder"].items() if screen != "why"}
-    res["ladder"] = {"lumilang": ladder(bindir / "cmp.lumilang.os", steps), "raw": json.loads(NATIVE.read_text())["ladder"]}
-    print(f"  ladder ceiling: lumilang {ceiling(res['ladder']['lumilang'])}, raw {ceiling(res['ladder']['raw'])}", file=sys.stderr)
+    res["ladder"] = {arm: ladder(bindir / f"cmp.{arm}.os", steps) for arm in ("lumilang", "lvgl") if arm in have}
+    print("  ladder ceiling: " + ", ".join(f"{arm} {ceiling(rows)}" for arm, rows in res["ladder"].items()), file=sys.stderr)
     return res
 
 
@@ -481,12 +525,12 @@ def flatten(res):
             flat[f"section/{arm}/{k}"] = v
     for sid, sc in res["scenarios"].items():
         for arm, row in sc["arms"].items():
-            for k in ("ir", "ram_live", "ram_peak", "ram_doc_live", "ram_doc_peak", "pool_used", "pool_max"):
+            for k in ("ir", "held", "peak", "ram_live", "ram_peak", "ram_doc_live", "ram_doc_peak", "pool_used", "pool_max"):
                 v = row.get(k)
                 if isinstance(v, int):
                     flat[f"{sid}/{arm}/{k}"] = v
-        if isinstance(sc.get("diff_px"), int):
-            flat[f"{sid}/lumilang/diff_px"] = sc["diff_px"]
+        for arm, pixels in sc.get("diff_px", {}).items():
+            flat[f"{sid}/{'lumilang' if arm == 'lvgl' else arm}/diff_px"] = pixels
     return flat
 
 
@@ -509,16 +553,16 @@ def gap_rows(results, plan):
     rows = {}
     for scenario in plan:
         arms = results["scenarios"].get(scenario["id"], {}).get("arms", {})
-        if not scenario.get("gap") or not {"lumilang", "raw"} <= set(arms):
+        if not scenario.get("gap") or not {"lumilang", "lvgl"} <= set(arms):
             continue
         for metric in GAP_METRICS:
-            lumilang, native = arms["lumilang"].get(metric), arms["raw"].get(metric)
+            lumilang, native = arms["lumilang"].get(metric), arms["lvgl"].get(metric)
             if isinstance(lumilang, int) and isinstance(native, int):
                 rows[f"{scenario['id']}/{metric}"] = gap_row(lumilang, native, scenario["gap"])
         first = results["scenarios"].get(scenario.get("extra_dial_of"), {}).get("arms")
-        for metric in ("ram_live", "pool_used") if first else ():
+        for metric in ("held",) if first else ():
             more = scenario["n"] - next(other["n"] for other in plan if other["id"] == scenario["extra_dial_of"])
-            figures = [(arms[arm][metric] - first[arm][metric]) / more for arm in ("lumilang", "raw")]
+            figures = [(arms[arm][metric] - first[arm][metric]) / more for arm in ("lumilang", "lvgl")]
             rows[f"{scenario['id']}/per_extra_dial/{metric}"] = gap_row(round(figures[0]), round(figures[1]), scenario["gap"])
     return rows
 
@@ -558,27 +602,37 @@ def gap_lines(gaps):
     return lines
 
 
-WIDGET_FIGURES = ("ir", "ram_live", "ram_peak", "pool_used", "pool_max")
+def standing(ours, theirs):
+    """LumiLang against one figure of LVGL's: ahead or behind past 5 %, else equal."""
+    if ours < theirs * 0.95:
+        return "ahead"
+    return "behind" if ours > theirs * 1.05 else "equal"
+
+
+def comparison(results):
+    """One row a scenario and figure with both sides: (scenario, figure, lumilang, the cheaper LVGL form, its arm, standing). @req MEA-25"""
+    rows = []
+    for scenario_id, scenario in results["scenarios"].items():
+        arms = scenario["arms"]
+        if "lumilang" not in arms or not set(RIVALS) & set(arms):
+            continue
+        for figure in FIGURES:
+            theirs = [(arms[arm][figure], arm) for arm in RIVALS if isinstance(arms.get(arm, {}).get(figure), int)]
+            ours = arms["lumilang"].get(figure)
+            if theirs and isinstance(ours, int):
+                best, arm = min(theirs)
+                rows.append((scenario_id, figure, ours, best, arm, standing(ours, best)))
+    return rows
 
 
 def widget_lines(results):
-    """One line a widget scenario (arms lumilang and stock, drawn by hand in C with LVGL's widgets): each figure lumilang then stock,
-    the ratio, and where the lumilang arm is the larger, its excess and the share of the stock arm's figure. @req CAP-3"""
-    lines = []
-    for scenario_id, scenario in results["scenarios"].items():
-        if not {"lumilang", "stock"} <= set(scenario["arms"]):
-            continue
-        lumilang, stock = scenario["arms"]["lumilang"], scenario["arms"]["stock"]
-        cells = []
-        for figure in WIDGET_FIGURES:
-            ours, theirs = lumilang.get(figure), stock.get(figure)
-            if not (isinstance(ours, int) and isinstance(theirs, int)):
-                continue
-            ratio = f"x{ours / theirs:.2f}" if theirs else "n/a"
-            larger = f" LARGER {ours - theirs:+,} ({100 * (ours - theirs) / theirs:+.1f}% of stock)" if ours > theirs and theirs else ""
-            cells.append(f"{figure} {ours:,}/{theirs:,} {ratio}{larger}")
-        lines.append(f"{scenario_id}: " + "; ".join(cells) + f"; diff_px {scenario.get('diff_px')}")
-    return lines
+    """One line a compared scenario: each figure lumilang then the cheaper LVGL form, and the ratio. @req CAP-3"""
+    lines = {}
+    for scenario_id, figure, ours, theirs, arm, where in comparison(results):
+        ratio = f"x{ours / theirs:.2f}" if theirs else "n/a"
+        lines.setdefault(scenario_id, []).append(f"{figure} {ours:,}/{theirs:,} {arm} {ratio} {where}")
+    return [f"{scenario_id}: " + "; ".join(cells) + (f"; diff_px {results['scenarios'][scenario_id].get('diff_px')}")
+            for scenario_id, cells in lines.items()]
 
 
 def check(res, baseline, no_ir=False):
@@ -676,8 +730,7 @@ def update_baseline(a, res):
     elif a.raise_only:
         document = dict(base, figures=raised_figures(res, base, a.no_ir), gaps=raised_gaps(res["gaps"], base.get("gaps", {}), a.no_ir))
     else:
-        document = {"taken": res["taken"], "tier": res["tier"], "figures": flatten(res), "gaps": res["gaps"],
-                    "target_gaps": base.get("target_gaps", {})}
+        document = {"taken": res["taken"], "tier": res["tier"], "figures": flatten(res), "gaps": res["gaps"]}
     Path(a.baseline).write_text(json.dumps(document, indent=1, sort_keys=True) + "\n")
     print(f"baseline written: {a.baseline}")
     return 0
@@ -719,8 +772,8 @@ def build_argparser():
     line count main() has to spend against tools/complexity-baseline.json."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("run", "check", "record", "markdown"))
-    ap.add_argument("arg", help="the build directory, or for `record` a "
+    ap.add_argument("mode", choices=("run", "check", "markdown"))
+    ap.add_argument("arg", help="the build directory, or for `markdown` a "
                                 "results JSON")
     ap.add_argument("--json", help="write the results here as well as stdout")
     ap.add_argument("--baseline", default=str(BASELINE))
@@ -807,12 +860,10 @@ def _check_against_baseline(arguments, results):
     gap_regressed, gap_gone = check_gaps(results["gaps"], base.get("gaps", {}), arguments.no_ir)
     regressed, gone = regressed + gap_regressed, gone + gap_gone
     _print_check_report(results, regressed, improved, gone, new)
-    print("\nWidget scenarios, lumilang/stock per figure (host x86-64; the arms draw different pixels):")
+    print("\nLumiLang/the cheaper LVGL form per figure (host x86-64):")
     print("\n".join(f"  {line}" for line in widget_lines(results)))
     print("\nKnown gaps against lv_scale, measured this run (host x86-64):")
     print("\n".join(f"  {line}" for line in gap_lines(results["gaps"])))
-    print("\nKnown gaps against lv_scale, recorded (QEMU -icount, not re-measured here):")
-    print("\n".join(f"  {line}" for line in gap_lines(base.get("target_gaps", {}))))
     bad = bool(regressed or gone or results["identity"] or results.get("pending_done"))
     publish_failure(regressed, gone, results["identity"], "python3 panel/test/lvglcmp/suite.py check <build dir> --update --raise-only")
     print(f"\n{len(flatten(results))} figures, {len(regressed)} regressed, "
@@ -823,10 +874,6 @@ def _check_against_baseline(arguments, results):
 
 def main():
     a = build_argparser().parse_args()
-
-    if a.mode == "record":
-        print(record(json.loads(Path(a.arg).read_text())))
-        return 0
 
     if a.mode == "markdown":
         _print_markdown(a)
@@ -845,24 +892,6 @@ def main():
         return update_baseline(a, res)
 
     return _check_against_baseline(a, res)
-
-
-def record(res):
-    """The results, in the shape MEASURING.md asks a committed record to take.
-
-    Rendered rather than hand-written so that the figures in the record and
-    the figures in the run cannot drift apart - which is the failure that file
-    spends its first case on.
-    """
-    f = flatten(res)
-    return RECORD.format(
-        taken=res["taken"][:10],
-        keypad_ir=f.get("keypad-build/lumilang/ir", 0),
-        keypad_raw=f.get("keypad-build/raw/ir", 0),
-        swap_peak=f.get("screen-swap/lumilang/ram_peak", 0),
-        swap_live=f.get("screen-swap/lumilang/ram_live", 0),
-        bss=f.get("section/lumilang/bss", 0),
-        n=len(f))
 
 
 def _markdown_header(results, note):
@@ -918,7 +947,11 @@ def _markdown_static(results):
 # (metric, heading, what the figure is): one table of each, a row per scenario.
 MARKDOWN_METRICS = (
     ("ir", "Instructions per operation",
-     "callgrind `Ir`, host tier. Not a time."),
+     "callgrind `Ir`, host tier, less the harness's pixel copy. Not a time."),
+    ("held", "RAM held, system heap and LVGL pool together (bytes)",
+     "over what was held before the first screen; 8-byte pointers."),
+    ("peak", "RAM peak, system heap and LVGL pool together (bytes)",
+     "the most held at any allocation of either, over the same."),
     ("ram_live", "Internal DRAM held after the operation (bytes)",
      "counted by a wrapped allocator; excludes LVGL's pool and the "
      "harness's own scratch."),
@@ -1014,13 +1047,13 @@ def gap_markdown(results):
     if not results.get("gaps"):
         return []
     return ["## LumiLang's scale against lv_scale", "",
-            "Host instructions and bytes, the lumilang arm over the raw arm's lv_scale; the arms draw different pixels, "
+            "Host instructions and bytes, the lumilang arm over the LVGL arm's lv_scale; the arms draw different pixels, "
             "`diff_px` says how many.", ""] + [f"- {line}" for line in gap_lines(results["gaps"])] + [""]
 
 
 def _markdown_widgets(results):
     lines = widget_lines(results)
-    return ["## Widget scenarios, lumilang against stock LVGL", ""] + [f"- {line}" for line in lines] + [""] if lines else []
+    return ["## LumiLang against the cheaper LVGL form", ""] + [f"- {line}" for line in lines] + [""] if lines else []
 
 
 def markdown(results, note=None):
@@ -1035,139 +1068,6 @@ def markdown(results, note=None):
     parts += [_markdown_table(results, *metric) for metric in MARKDOWN_METRICS]
     parts += [_markdown_identity(results), gap_markdown(results), _markdown_widgets(results), _markdown_scenarios(results)]
     return "\n".join(line for part in parts for line in part)
-
-
-RECORD = """# GENERATED by `python3 panel/test/lvglcmp/suite.py record <results.json>`.
-# Edit the template in suite.py, not this file: a hand edit here is reverted,
-# silently, by the next person who regenerates it - which nearly happened to
-# the CAP-3 header and citation below.
-#
-# The figures CAP-3 bounds. The suite that took them is the check that
-# keeps them true: `suite.py check` is CAP-3's ratchet, and this record is
-# the committed statement of what it measured and under what premise.
-#
-# @req CAP-3
-
-id: lvglcmp-suite
-title: What a LumiLang document costs against the same screen written by hand
-taken: {taken}
-by: the lvglcmp suite (panel/test/lvglcmp/suite.py), for the lumilang cost question
-
-why: >
-  Whether a screen should be sent as a document or compiled in is a per-screen
-  decision nobody could make with a number, because no number existed. This is
-  that number, per screen and per operation, on the two scarce resources -
-  internal DRAM and the LVGL pool - plus instructions as the deterministic
-  backbone. The decision waiting on it is which screens stay hand-written.
-
-measured: >
-  Per scenario and per arm: instructions for one operation; bytes of system
-  heap held and peak during it; LVGL pool used and high-water. And per arm,
-  once rather than per scenario: static .bss and .data, which are internal
-  DRAM on the target, and .text, which is flash. All three are recorded and
-  all three are in the figure count. {n} figures.
-unit: instructions, and bytes
-
-boundary: >
-  Instructions are callgrind Ir for the named operation only, via
-  --toggle-collect on a noinline wrapper - not a process. Heap is counted, not
-  sampled: cmp_heap.c wraps malloc/free/realloc/calloc/strdup, so it is every
-  allocation in the objects the binary links - lumilang.c, luminode.c and its
-  generated tables, the theme, the arm - and it EXCLUDES LVGL, which is a
-  shared object and unwrapped, and the harness's own scratch, which is
-  allocated outside the account. LVGL's 96 KB
-  pool is reported separately from lv_mem_monitor(). .data excludes
-  .data.rel.ro, which exists only because the host build is
-  position-independent and is const, flash-resident, on the target. No time
-  and no frame rate is measured: host instructions are not cycles.
-
-outcome: measured
-value: >
-  keypad build {keypad_ir} Ir against {keypad_raw} hand-written; a screen swap
-  peaks at {swap_peak} bytes of heap against {swap_live} resting; {bss} bytes
-  of static .bss for the renderer. The full table is in the artifacts.
-unmeasurable_because: n/a
-
-baseline: >
-  Each figure's other end is the `raw` arm in the same scenario - the same
-  screen written by hand, drawing a byte-identical framebuffer. That identity
-  is asserted by the suite, not assumed: a scenario whose arms disagree fails
-  the run.
-
-where:
-  host: a tinylab (esp32-lab-*), host tier - no QEMU, no board
-  target: host x86-64, standing in for the panel; see doubt.error_sources
-  toolchain: cc (Ubuntu 13.3.0), LVGL 9.6.0 from panel/managed_components
-  tree: see artifacts; the suite records its own commit in the results JSON
-  config: plugin/host/lv_target_config.h - the target's own CONFIG_LV_* block,
-    96 KB pool, LV_COLOR_DEPTH 16 - compiled -Os; with lv_scale, lv_line, lv_flex and the
-    arc, bar, slider, button and label classes on, and LVGL patch 0015 over them (harness.SCALE_REFERENCE), which the firmware no
-    longer links, so the raw arm can draw the scale it drew until UI-124
-  asserted: the LVGL configuration is read out of the generated header the
-    firmware's sdkconfig produced, not from flags, and differs from it by those
-    options alone; the binary is checked for lvmock symbols before any
-    figure is taken
-
-how: |
-  python3 panel/test/lvglcmp/build.py /prof/bin os
-  python3 panel/test/lvglcmp/suite.py run /prof/bin
-
-negative_control: >
-  Three, and each was run in both directions. Pointing -I at panel/test/lvmock
-  produces a compile error rather than a plausible number; a binary carrying
-  lvmock symbols is refused before measurement; and a scenario whose arms draw
-  different pixels fails the run - which it did, catching a real virt_resync()
-  bug rather than reporting a ratio off two different screens. The suite has
-  been seen red.
-
-doubt:
-  confidence: medium — exact and bit-reproducible, but host figures informing a decision about a 32-bit target
-  assumed: >
-    That instruction counts and byte counts carry between tiers where times do
-    not; and that the raw arm is what a competent person would write, which is
-    one person's judgement and the softest thing here.
-  not_controlled: >
-    Allocator placement, which can move byte figures by tens of bytes on a
-    relink - measured at zero movement across four runs including a full
-    rebuild, but not guaranteed on another machine or libc. And the host's
-    64-bit pointers, which inflate every heap figure against the target.
-  error_sources: >
-    The heap figures are 64-bit, and the direction of the error is known but
-    its size is not re-measured. When the renderer parsed with cJSON the same
-    documents measured 7.9-8.1 bytes of heap per document byte on the target
-    against 12-14 here, because sizeof(cJSON) is 40 rather than 64. That
-    ratio does not carry over: an luminode value is 8 bytes on BOTH, since it
-    holds 16-bit indices and a 4-byte payload rather than pointers, so
-    the host figure is expected to be much closer to the target's than it was
-    - and no board has been asked, so this stays an argument from the struct
-    and not a measurement.
-
-    A measured region that stops in a different place in
-    two arms silently biases every ratio - that happened once already, with
-    LVGL's layout pass inside one arm's region and outside the other's, and it
-    is why the region now carries a postcondition. And the raw arm is one
-    person's idea of hand-written code; a better one would narrow every gap.
-
-invalidated_by: >
-  Any change to lumilang/engine/lumilang.c, to LVGL, to CONFIG_LV_MEM_SIZE,
-  or to the optimisation level. The suite is the re-derivation, so the answer
-  to all of these is to run it.
-
-rederived_by: >
-  python3 panel/test/lvglcmp/suite.py check /prof/bin - which also fails when
-  a figure has got worse by more than its stated threshold.
-
-committed_because: >
-  The per-screen hand-write-or-send decision rests on these numbers and will
-  be argued about later; and the ratchet needs a committed baseline to be a
-  ratchet at all.
-
-cites: [DEV-3, CAP-1, UI-15, CAP-3]
-
-artifacts: >
-  the bench suite report and the results JSON beside it;
-  panel/test/lvglcmp/baseline.json is the committed baseline the ratchet reads.
-"""
 
 
 if __name__ == "__main__":
