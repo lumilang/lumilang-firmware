@@ -13,3 +13,4 @@ the swap is not undone behind a tap	s#int before_x = flip.swap_xy ? y : x, befor
 the mirror is not undone behind a tap	s#\*raw_x = flip.mirror_x ? x_max - before_x : before_x;#*raw_x = before_x;#
 no flips at all count as the fix	s#fits == 1 \&\& fitted != 0#fits == 1#
 a tap needs no reach to fit	s#!touch_within(x - centre_x, y - centre_y, s_reach_pixels)#0#
+a line from the host does not end the run	s#mark < MARK_COUNT \&\& !stopped; mark++#mark < MARK_COUNT; mark++#;s#return stopped ? "stopped" : NULL;#return NULL;#
