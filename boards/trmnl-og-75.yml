@@ -3,7 +3,7 @@
 # Sources: "sch" Seeed's Monitor Kit v1.0 schematic (sha256 288a9b93), "xiao" Seeed wiki @1eadc658, "gd" GDEY075T7 spec and UC8179c C0.6,
 # "trmnl" usetrmnl/trmnl-firmware @07c41308 (facts only).
 # Glass 2026-10-16 (HW-23 glass:): a tester's board, silkscreen V1.4 (last glyph ambiguous in the photo), line with pwr=43:1; whether pwr= was needed is unknown.
-# A photo, same date: boxes EE01 and EN01 (which is marked is unread), pads 24 PIN / GND / 50 PIN; Seeed's wiki names neither.
+# Photo, same date: boxes EE01 and EN01 (which is marked is unread), pads 24 PIN / GND / 50 PIN; Seeed's wiki names neither.
 id: trmnl-og-75
 sku: TRMNL-7.5-OG-DIY
 name: TRMNL 7.5" (OG) DIY Kit
