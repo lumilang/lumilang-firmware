@@ -11,6 +11,9 @@
 #include "../../../../../tools/bench_counter.h"
 #include "lvgl.h"
 #include "cmp_arm.h"
+#ifdef LVGLCMP_PEAK
+#include "ram_peak.h"
+#endif
 #if LVGLCMP_ARM_lumilang
 #include "lumilang.h"
 #else
@@ -65,6 +68,7 @@ static const shot_t SHOTS[] = {
 #ifdef LVGLCMP_ONLY   /* versus/versus.py: how a list grows */
     {SCREEN_LIST, 10, "list10"},
     {SCREEN_LIST, 200, "list200"},
+    {SCREEN_BUTTONS, 12, "buttons"},
 #endif
 #endif
 };
@@ -76,6 +80,9 @@ void raw_tier_screen(void);
 void app_main(void)
 {
     size_t boot = internal_used();
+#ifdef LVGLCMP_PEAK
+    heap_caps_monitor_local_minimum_free_size_start();
+#endif
     lv_init();
     lv_tick_set_cb(tick_ms);
     lv_display_t *display = lv_display_create(WIDTH, HEIGHT);
@@ -97,6 +104,12 @@ void app_main(void)
            arm_name(), LVGLCMP_TIER, (unsigned) boot, (unsigned) ready,
            (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) pool_at_init.total_size,
            (unsigned) (pool_at_init.total_size - pool_at_init.free_size));
+#ifdef LVGLCMP_PEAK   /* the most that starting took: the heap's and the pool's own high-water marks */
+    printf("@@INIT {\"heap_peak\":%u,\"pool_peak\":%u}\n",
+           (unsigned) (heap_caps_get_total_size(MALLOC_CAP_INTERNAL) - heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+           (unsigned) pool_at_init.max_used);
+    heap_caps_monitor_local_minimum_free_size_stop();
+#endif
     for (size_t shot = 0; shot < sizeof SHOTS / sizeof SHOTS[0]; shot++) {
 #ifdef LVGLCMP_ONLY
         if (strcmp(SHOTS[shot].name, LVGLCMP_ONLY)) continue;
@@ -105,6 +118,9 @@ void app_main(void)
         lv_mem_monitor_t pool_before, pool_after;
         pool(&pool_before);
         size_t before = internal_used();
+#ifdef LVGLCMP_PEAK
+        const size_t both_before = peak_start();
+#endif
         uint32_t start = region_open();
         arm_build();
         const uint32_t built = region_close(start, "SCREEN", SHOTS[shot].name);
@@ -115,6 +131,9 @@ void app_main(void)
         arm_frame();
         const uint32_t drawn = region_close(start, "SCREEN", SHOTS[shot].name);
         pool(&pool_after);
+#ifdef LVGLCMP_PEAK
+        printf("@@PEAK {\"name\":\"%s\",\"peak\":%u}\n", SHOTS[shot].name, (unsigned) peak_stop(both_before));
+#endif
         printf("@@SCREEN {\"name\":\"%s\",\"hash\":\"%08lx\",\"odd_bands\":%d,\"build_instructions\":%lu,\"draw_instructions\":%lu,"
                "\"heap\":%d,\"pool\":%d,\"pool_peak\":%u,\"nodes\":%d}\n",
                SHOTS[shot].name, (unsigned long) s_hash, s_odd, (unsigned long) built, (unsigned long) drawn,

@@ -1,0 +1,2 @@
+# The RAM runs watch their peak through the heap's hook (ram_peak.h).
+CONFIG_HEAP_USE_HOOKS=y
