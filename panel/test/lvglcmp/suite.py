@@ -202,6 +202,11 @@ def generated_document(scenario, binary, scratch):
     return path
 
 
+def reads_document(sc, binary):
+    """A scenario's own document, and for the lumilang arm the dial's: the LVGL arm builds its dial in C."""
+    return "doc" in sc or (sc["screen"] in SCALE_SCREENS and Path(binary).name.startswith("cmp.lumilang"))
+
+
 def argv_for(sc, binary, tmp, fb=None):
     argv = [str(binary), "--screen", sc["screen"], "--n", str(sc.get("n", 1)),
          "--op", sc["op"]]
@@ -221,7 +226,7 @@ def argv_for(sc, binary, tmp, fb=None):
         argv += ["--eased"]
     if sc.get("bands"):
         argv += ["--bands"]
-    if "doc" in sc or (sc["screen"] in SCALE_SCREENS and Path(binary).name.startswith("cmp.lumilang")):   # the LVGL arm builds its dial
+    if reads_document(sc, binary):
         sys.path[:0] = [str(ROOT / "lumilang")]    # libdoc: a document's `use` inlined (FMT-5)
         import libdoc
         doc = ROOT / sc["doc"] if "doc" in sc else generated_document(sc, binary, tmp)

@@ -301,33 +301,39 @@ void arm_build(void)
 }
 
 /* A new set of values: only what differs from what is shown is set, as an application keeps it. */
+/* Only the cells that changed are told. */
+static void meter_update(const values_t *next, const values_t *was)
+{
+    for (int c = 0; c < 16; c++) {
+#if OWN
+        int first = -1, last = -1;   /* one invalid area a column: LVGL keeps 32, past them it redraws the screen */
+#endif
+        for (int i = 0; i < 10; i++) {
+            int kind = cell_kind(next, c, i), before = cell_kind(was, c, i);
+            if (kind == before) continue;
+#if OWN
+            if (first < 0) first = i;
+            last = i;
+#else
+            lv_obj_t *o = s_cell[c * 10 + i];
+            lv_obj_remove_state(o, LV_STATE_USER_1 | LV_STATE_USER_2);
+            if (kind) lv_obj_add_state(o, kind == 2 ? LV_STATE_USER_2 : LV_STATE_USER_1);
+#endif
+        }
+#if OWN
+        if (first < 0) continue;
+        lv_area_t a = {2 + c * 30, 12 + first * 30, 27 + c * 30, 37 + last * 30};
+        lv_obj_invalidate_area(s_meter, &a);
+#endif
+    }
+}
+
 void arm_update(int step)
 {
     values_t next = s_value[step % 2], was = s_now;
     s_now = next;
     if (!strcmp(s_case, "meter")) {
-        for (int c = 0; c < 16; c++) {
-#if OWN
-            int first = -1, last = -1;   /* one invalid area a column: LVGL keeps 32, past them it redraws the screen */
-#endif
-            for (int i = 0; i < 10; i++) {
-                int kind = cell_kind(&next, c, i), before = cell_kind(&was, c, i);
-                if (kind == before) continue;
-#if OWN
-                if (first < 0) first = i;
-                last = i;
-#else
-                lv_obj_t *o = s_cell[c * 10 + i];
-                lv_obj_remove_state(o, LV_STATE_USER_1 | LV_STATE_USER_2);
-                if (kind) lv_obj_add_state(o, kind == 2 ? LV_STATE_USER_2 : LV_STATE_USER_1);
-#endif
-            }
-#if OWN
-            if (first < 0) continue;
-            lv_area_t a = {2 + c * 30, 12 + first * 30, 27 + c * 30, 37 + last * 30};
-            lv_obj_invalidate_area(s_meter, &a);
-#endif
-        }
+        meter_update(&next, &was);
         return;
     }
     for (int i = 0; i < 8; i++) {
