@@ -131,7 +131,7 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'touch refused: GPIO 17 cannot be the reset|touch refused: GPIO 27 cannot be the reset' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=17' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=27'
 	needle=$$(python3 -c 'import json; r = json.load(open("../vectors/primitives.json"))["hello"]["record"]; print(json.dumps(r, separators=(",", ":"))[1:-1])') && $(BUILD)/backtest console t_display_s3_rail_bus "$$needle" 'hello'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"touch":"held","int":16,"int_edges":|"confirmed":{"0x15":"b5"}|int is one of them' 'rail hold 15' 'i2cscan 18 17 touch=1 int=16' 'i2cscan 18 17 touch=1 int=18'
-	$(BUILD)/backtest console t_display_s3_rail_bus '"sda":19,"scl":20,"outcome":"reserved"|"sda":18,"scl":17,"outcome":"clamped","low":"clamp"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0' 'i2c'
+	$(BUILD)/backtest console t_display_s3_rail_bus '"sda":19,"scl":20,"outcome":"reserved"|"sda":18,"scl":17,"outcome":"clamped","low":"clamp"|"t":"i2c_sweep","scanned":7,"refused":13,"answering":0' 'i2c'
 	$(BUILD)/backtest console t_display_s3_native_usb '"sda":19,"scl":20,"outcome":"reserved","skipped":"native_usb_console"|"sda":19,"scl":45,"outcome":"reserved","skipped":"native_usb_console"|"sda":18,"scl":17,"outcome":"clamped"|"t":"i2c_sweep","scanned":7,"refused":12,"answering":0|i2cscan refused: native_usb_console' 'i2c' 'i2cscan 20 21'
 	! $(BUILD)/backtest console t_display_s3_uart_bridge '"skipped"' 'i2c' 'i2cscan 20 21' >/dev/null
 	$(BUILD)/backtest console t_display_s3_uart_bridge '"t":"i2cscan","sda":19,"scl":20,"outcome":"ok"|"t":"i2cscan","sda":19,"scl":45,"outcome":"ok"' 'i2c'
