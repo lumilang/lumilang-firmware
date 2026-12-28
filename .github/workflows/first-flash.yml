@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# The checkout in the container belongs to another user; git refuses it otherwise, as in build.yml.
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: '*'
+
 concurrency:
   group: first-flash-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
