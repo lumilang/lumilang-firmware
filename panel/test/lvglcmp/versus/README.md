@@ -60,7 +60,8 @@ built until it has been drawn once. Both are the internal heap and LVGL's pool t
 allocation of either; a block moved inside one realloc is counted once). The programs that watch the peak are built for RAM
 alone. A screen's text is not counted on either side: XML's file is in flash, and LumiLang's document and state are in flash or
 in a buffer of the harness taken before the region; what each library copies out of them is counted. A device that receives the
-text holds it in RAM besides. What is taken once has its peak from the two allocators' own high-water marks, added.
+text holds it in RAM besides. What is taken once is the internal heap's and the pool's share together (`engine` + `enginePool`, `xmlEngine` +
+`xmlEnginePool`, static RAM with them); its peak adds what starting took above that, from the two allocators' own high-water marks.
 
 ## The same fonts
 

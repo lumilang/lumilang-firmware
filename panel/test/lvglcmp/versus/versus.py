@@ -594,7 +594,7 @@ def chip_row(text, shot, what):
     if peak < row["heap"] + row["pool"]:
         raise Fault(f"{what}: a peak of {peak} bytes under the {row['heap'] + row['pool']} held")
     return dict(row, free=chip["internal_free"], poolInit=chip["pool_used_after_init"], peak=peak,
-                initPeak=start["heap_peak"] + start["pool_peak"])
+                initOver=start["heap_peak"] + start["pool_peak"] - chip["internal_after_init"] - chip["pool_used_after_init"])
 
 
 def chip_shot(out, arm, name, shot, log, document=None):
@@ -695,9 +695,10 @@ def stage_ram(out, figures, tmp):
     ram["xmlEnginePool"] = once("xml94")["pool"] - once("c94")["pool"]
     ram["peak"] = {name: {keys[arm]: row if "failed" in row else row["peak"] for (arm, shown), row in shots.items() if shown == name}
                    for name in RAM_SHOTS}
-    start = lambda arm: shots[arm, "clock"]["initPeak"]
-    ram["peak"]["engine"] = start("lumilang") - start("raw")
-    ram["peak"]["xmlEngine"] = start("xml94") - start("c94")
+    # taken once, at its peak: what is held once, and what starting took above that on the one side less on the other
+    over = lambda arm: shots[arm, "clock"]["initOver"]
+    ram["peak"]["engine"] = ram["engine"] + ram["enginePool"] + over("lumilang") - over("raw")
+    ram["peak"]["xmlEngine"] = ram["xmlEngine"] + ram["xmlEnginePool"] + over("xml94") - over("c94")
     ram["faces"] = same_faces(linked, "ram")
     ram["what"] = ("bytes a screen takes, heap + LVGL pool, each screen the first after start; lumilang, lvgl, own on LVGL 9.6; lvgl94, own94, "
                    "xml, xmlown on 9.4; C and XML keys and rows share one style; own = lv_buttonmatrix and lv_table; an XML screen's figure "
