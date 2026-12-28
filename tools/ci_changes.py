@@ -474,7 +474,7 @@ def jobs_for(paths):
 def image_plugins(root):
     """(the P4 image's plugins, a 4 MB class image's), from where the panel job reads them: store.json's shipped-p4 row and class_image."""
     stored = json.loads((root / "plugin/store/store.json").read_text())["sets"]
-    classes = re.search(r'plugc\.py --target "\$1" build (.+) --name ship', (root / WORKFLOW).read_text())
+    classes = re.search(r'plugc\.py --target "\$1" build \$\(apps (.+)\) --name ship', (root / WORKFLOW).read_text())
     return next(row["plugins"] for row in stored if row["name"] == "shipped-p4"), classes.group(1).split()
 
 

@@ -118,9 +118,11 @@ def cmd_build(a):
     key = (env.get("PANEL_OTA_KEY") or "").strip() if a.chip in SIGN_CHIPS else ""
     frags = ["sdkconfig.defaults"] + (["sdkconfig.qemu"] if a.qemu else []) \
         + ([str(ROOT / "panel" / "sdkconfig.signed")] if key else [])
+    app = out / "chainload.bin"
+    for stale in (app, out / ".bin_timestamp"):   # signing appends, and only a missing stamp makes IDF write the bin again
+        stale.unlink(missing_ok=True)
     idf(f'idf.py -C "{LOADER}" -B "{out}" -DSDKCONFIG="{out}/sdkconfig" -DIDF_TARGET={a.chip} '
         f'-DSDKCONFIG_DEFAULTS="{";".join(frags)}" build', env)
-    app = out / "chainload.bin"
     if key:
         sign(app, key)
     size = gates(a, app, out / "chainload.elf", env)

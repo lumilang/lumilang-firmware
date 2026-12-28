@@ -1,0 +1,37 @@
+  # @req CI-60 - a release is built once, by this run, from main: its images as built, the parts the first flash makes
+  # from them, and SHA256SUMS, each with a build-provenance attestation that names this workflow, commit and ref. Only
+  # this job may mint an OIDC token, write attestations and create a release; it runs no code a pull request wrote.
+  # The installer downloads the release, verifies the provenance of SHA256SUMS and every file's hash, and only then signs.
+  release:
+    name: release with build provenance
+    needs: [ci, probe, panel]
+    # `ci` is green only when every job is, and a status function keeps a job it lets be skipped from skipping this one.
+    if: >-
+      !cancelled() && needs.ci.result == 'success' && needs.probe.result == 'success' && needs.panel.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && inputs.release && inputs.base == '' &&
+      github.ref == 'refs/heads/main' && github.repository == 'lumilang/lumilang-firmware'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: write, id-token: write, attestations: write}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        timeout-minutes: 10
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        timeout-minutes: 10
+        with: {pattern: "{panel,probe}-*", path: release-artifacts}
+      - name: Lay out the release and its SHA256SUMS
+        timeout-minutes: 10
+        run: python3 tools/release_parts.py release-artifacts release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        timeout-minutes: 10
+        with: {subject-path: "release/**/*"}
+      - name: The GitHub release (immutable once published)
+        timeout-minutes: 10
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          set -euo pipefail
+          tag="firmware-$(date -u +%Y%m%d)-${GITHUB_SHA::12}"
+          (cd release && tar -cf ../release.tar .)
+          gh release create "$tag" release.tar release/SHA256SUMS --target "$GITHUB_SHA" --title "$tag" \
+            --notes "Unsigned firmware images built by run $GITHUB_RUN_ID of build.yml from $GITHUB_SHA. Verify a file: gh attestation verify FILE --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/build.yml --source-ref refs/heads/main"
