@@ -1,4 +1,4 @@
-# gc9107: the default list of espressif/esp-iot-solution's esp_lcd_gc9107 read by a script (reports/boards/borrowed-init/extract.py), not typed
+# gc9107: the default list of espressif/esp-iot-solution's esp_lcd_gc9107 read by a script kept outside this repository, not typed
 # source: https://github.com/espressif/esp-iot-solution/blob/4962410c80a51cd5822da1d8d2041eb4285265f1/components/display/lcd/esp_lcd_gc9107/esp_lcd_gc9107.c#L179-L206
 # the first step is the driver's own SLPOUT + 120 ms (esp_lcd_gc9107.c panel_gc9107_init, lines 211-213); COLMOD 55 (16 bit, line 94) is the driver's too and follows FE and EF
 # deviation from the source: FE then EF (inter register enable 1 and 2) come before the first inter register, as GC9107 Datasheet V1.2 sections 6.3.1 and 6.3.2 require; the driver never sends them

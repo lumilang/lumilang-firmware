@@ -24,7 +24,7 @@ authenticity - see OTA-2 - which is why this is a gap and not done.
 
 ## note
 
-2026-11-05: the owner decided to raise the P4 image's room, which a 3 MB slot no longer gave (its image was 3,021,280 bytes
+2026-11-05: the maintainer decided to raise the P4 image's room, which a 3 MB slot no longer gave (its image was 3,021,280 bytes
 of 3,145,728 in a lab build). The P4 board on the S3's table keeps 3 MB slots and cannot change its table over the air: one
 USB first flash writes the table, otadata, panel and probe. nvs keeps its offset and size, so settings survive; storage
 moves from 0x620000 to 0xC20000, so PluginFS formats it. Until then it refuses the P4 manifest (OTA-11).

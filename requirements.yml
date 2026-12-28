@@ -599,7 +599,7 @@ requirements:
     text: requirements/CI-52.md
 
   - id: CI-53
-    title: LumiLang plus LVGL code stays under a frozen ceiling per chip, and a raise needs the owner's go inside room freed first
+    title: LumiLang plus LVGL code stays under a frozen ceiling per chip, and a raise needs the maintainer's go inside room freed first
     status: next
     kind: constraint
     projects: all

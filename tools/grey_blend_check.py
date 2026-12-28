@@ -6,7 +6,7 @@
     grey_blend_check.py selftest             break each rule on a made-up class and map and expect a refusal
 
 Only the small test image (display-fleet#4389, the smallest working build) may leave L8 out. No chip image of it exists, so
-EXCEPTIONS names the classes that do, each with a reason; adding one needs a reason the owner's ruling allows. @req CAP-12
+EXCEPTIONS names the classes that do, each with a reason; adding one needs a reason the maintainer's ruling allows. @req CAP-12
 """
 import argparse
 import re
@@ -24,7 +24,7 @@ OPTION = "CONFIG_LV_DRAW_SW_SUPPORT_L8"
 BLENDERS = ("lv_draw_sw_blend_color_to_l8", "lv_draw_sw_blend_image_to_l8")
 EXCEPTIONS = {"esp32c3-4mb": "no PSRAM, and panel_display.c allocates the e-paper frame there, so this class never draws L8"}
 WHY = ("e-paper is supported: a shipped image keeps the L8 blend path and only the small test image (display-fleet#4389) "
-       "may drop it (CAP-12; the owner's ruling, display-fleet PR 4414 closed on it)")
+       "may drop it (CAP-12; the maintainer's ruling, display-fleet PR 4414 closed on it)")
 
 
 def shipped_classes():

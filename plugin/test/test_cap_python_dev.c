@@ -334,7 +334,7 @@ static void case_unarmed(void)
     ok(cap_python_dev_arm(5) && cap_python_dev_armed(), "devpy=5 arms it");
 }
 
-/* PYARM over dn/ctrl arms as devpy= does (owner, 2026-10-22), unarmed or not; it is the one PY* line an unarmed panel takes. */
+/* PYARM over dn/ctrl arms as devpy= does (2026-10-22), unarmed or not; it is the one PY* line an unarmed panel takes. */
 static void case_remote_arm(void)
 {
     cap_python_dev_arm(0);

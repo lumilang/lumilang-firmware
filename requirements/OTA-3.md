@@ -45,9 +45,9 @@ by itself mid-afternoon otherwise looks broken.
 the minute would soon meet GitHub Pages' 100 GB soft limit; Pages answers
 `If-None-Match` with 304 (checked 2026-10-21). A failed download is retried at the next hourly check.
 
-2026-12-24: the owner decided that a panel its server manages takes updates only from that server (OTA-24); a panel no
+2026-12-24: the maintainer decided that a panel its server manages takes updates only from that server (OTA-24); a panel no
 server manages checks the store.
 
-2026-12-25: the owner decided that a panel has one configured update source: lumilang.ai (the default for now), its
+2026-12-25: the maintainer decided that a panel has one configured update source: lumilang.ai (the default for now), its
 server (the Home Assistant integration will ship firmware in step with its own version) or off, in Settings and on the
 setup line; the release or development channel stays a separate choice that applies to lumilang.ai only.

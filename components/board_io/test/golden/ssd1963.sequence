@@ -1,4 +1,4 @@
-# ssd1963: TFT_eSPI SSD1963_Init.h SSD1963_800BD_DRIVER read by a script (reports/boards/borrowed-init/extract.py), not typed
+# ssd1963: TFT_eSPI SSD1963_Init.h SSD1963_800BD_DRIVER read by a script kept outside this repository, not typed
 # source: https://github.com/Bodmer/TFT_eSPI/blob/16e37595040eac69cd628e4bffb56fc30cad6299/TFT_Drivers/SSD1963_Init.h#L308-L395
 # deviation from the source: E0 01 waits 100 ms (SSD1963 Rev 1.1 section 7.2: wait 100 ms for the PLL to lock); the source waits 10 ms
 tx E2 23 02 54

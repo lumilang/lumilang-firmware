@@ -2,7 +2,7 @@
 
 ## need
 
-A microphone in a living room is the most sensitive thing this project can ship. The owner decided on 2026-10-20 that audio stays on the device by default: no streaming and no recording unless the user switches it on, a visible sign while a microphone is live, and a mute. Published images carry no debug capability that dumps audio or levels.
+A microphone in a living room is the most sensitive thing this project can ship. The maintainer decided on 2026-10-20 that audio stays on the device by default: no streaming and no recording unless the user switches it on, a visible sign while a microphone is live, and a mute. Published images carry no debug capability that dumps audio or levels.
 
 ## accepts
 

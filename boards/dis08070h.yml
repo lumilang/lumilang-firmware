@@ -4,7 +4,7 @@
 #
 # `probe: answer_key` (boards/README.md, HW-40) means the ranker scores this board like any
 # other candidate (lumilang-tools#164, lumilang-tools#162) and a test run leaves it out with
-# `exclude`. A real owner's session still counts as its evidence; origin marks glass vs test.
+# `exclude`. A real glass session still counts as its evidence; origin marks glass vs test.
 #
 # Brought back on 2026-10-08 on request: a WZ8048C070 V1.1 was
 # at hand (photo of the back, silkscreen cited below as [S]).

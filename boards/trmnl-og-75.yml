@@ -2,8 +2,8 @@
 # Seeed x TRMNL 7.5" (OG) DIY Kit: XIAO ePaper Display Board + XIAO ESP32-S3 Plus, 7.5" B/W e-paper.
 # Sources: "sch" Seeed's Monitor Kit v1.0 schematic (sha256 288a9b93), "xiao" Seeed wiki @1eadc658, "gd" GDEY075T7 spec and UC8179c C0.6,
 # "trmnl" usetrmnl/trmnl-firmware @07c41308 (facts only).
-# Glass 2026-10-16 (HW-23 glass:): owner's board, silkscreen V1.4 (last glyph ambiguous in the photo), line with pwr=43:1; whether pwr= was needed is unknown.
-# Owner's photo, same date: boxes EE01 and EN01 (which is marked is unread), pads 24 PIN / GND / 50 PIN; Seeed's wiki names neither.
+# Glass 2026-10-16 (HW-23 glass:): a tester's board, silkscreen V1.4 (last glyph ambiguous in the photo), line with pwr=43:1; whether pwr= was needed is unknown.
+# Photo, same date: boxes EE01 and EN01 (which is marked is unread), pads 24 PIN / GND / 50 PIN; Seeed's wiki names neither.
 id: trmnl-og-75
 sku: TRMNL-7.5-OG-DIY
 name: TRMNL 7.5" (OG) DIY Kit
@@ -49,7 +49,7 @@ mcu:
   flash_mb: 16                    # xiao: 16 MB on the Plus
   image_class: esp32s3
   psram_mb: 8                     # xiao: 8 MB (octal, in package)
-  unverified: false               # the probe read 16 MB flash, 8 MB octal PSRAM on the owner's board, 2026-10-16; the module name is the wiki's
+  unverified: false               # the probe read 16 MB flash, 8 MB octal PSRAM on a tester's board, 2026-10-16; the module name is the wiki's
 
 buses:
   button_1: 2                     # D1, sch K2 BUTON1: 10k pull-up, low when pressed
@@ -81,7 +81,7 @@ battery:
 hold:
   panel_power: {gpio: 43, level: high}
 
-# The setup line the page sends carries it (`pwr=43:1`), as the owner's glass run did, so the line alone powers the display; the hold above
+# The setup line the page sends carries it (`pwr=43:1`), as the glass run did, so the line alone powers the display; the hold above
 # stays for boards stored without it until a run without either shows which is needed.
 power_enable:
   - {gpio: 43, level: high}

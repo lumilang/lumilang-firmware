@@ -33,7 +33,7 @@ is made after Wi-Fi connects and is not the MAC. `cap_ident_make()` refuses
 without a link, as true randomness needs RF or SAR ADC entropy. The id is
 SHA-256 of the key truncated to 128 bits (32 hex), derived on every read, so a
 copied id fails mTLS without the key. At rest the key is plain NVS; HMAC-eFuse
-NVS encryption is the cheapest real step (the owner's decision, with flash
+NVS encryption is the cheapest real step (the maintainer's decision, with flash
 encryption). 2026-10-10: MQTT topics use the device id, the friendly name is
 announced in `up/announce`, and a skipped cloud enrolment still leaves the key
 and id.
