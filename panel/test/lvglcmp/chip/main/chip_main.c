@@ -20,6 +20,16 @@
 #include "lumilang_fonts.h"
 static const lv_font_t *const FACES[] = {&hearth_display_62, &hearth_numeral_44, &hearth_title_22, &hearth_body_17,
                                          &hearth_label_14, &hearth_caption_12, &icons_regular_24, &icons_fill_24};
+#ifdef LVGLCMP_PEAK   /* versus.py: the faces the LumiLang program links beside those, so both link the same (same_faces) */
+LV_FONT_DECLARE(mono_d_title_22)
+LV_FONT_DECLARE(mono_d_body_18)
+LV_FONT_DECLARE(mono_d_label_14)
+LV_FONT_DECLARE(mono_d_caption_12)
+LV_FONT_DECLARE(mono_d_numeral_32)
+LV_FONT_DECLARE(mono_d_display_64)
+static const lv_font_t *const MORE_FACES[] = {&lv_font_montserrat_14, &mono_d_title_22, &mono_d_body_18, &mono_d_label_14,
+                                              &mono_d_caption_12, &mono_d_numeral_32, &mono_d_display_64};
+#endif
 #endif
 
 #define WIDTH 480
@@ -95,6 +105,9 @@ void app_main(void)
     arm_init();
 #if !LVGLCMP_ARM_lumilang
     for (size_t index = 0; index < sizeof FACES / sizeof FACES[0]; index++) s_odd += FACES[index]->line_height < 0;   /* links each face */
+#ifdef LVGLCMP_PEAK
+    for (size_t index = 0; index < sizeof MORE_FACES / sizeof MORE_FACES[0]; index++) s_odd += MORE_FACES[index]->line_height < 0;
+#endif
 #endif
     size_t ready = internal_used();
     lv_mem_monitor_t pool_at_init;

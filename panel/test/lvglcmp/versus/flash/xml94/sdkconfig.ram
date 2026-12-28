@@ -1,3 +1,5 @@
 # One screen's RAM (versus.py stage ram): the button of the tap, and a stack that parses the XML of a long list.
 CONFIG_LV_USE_BUTTON=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# The LumiLang program of the RAM rows links LVGL's Montserrat 14; so do these (same_faces).
+CONFIG_LV_FONT_MONTSERRAT_14=y
