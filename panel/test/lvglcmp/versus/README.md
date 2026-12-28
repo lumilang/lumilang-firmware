@@ -12,6 +12,8 @@ Copy `figures.json` to lumilang-web `src/versus/figures.json`. Its `provenance` 
 CI runs `check` when the comparison's inputs change; instruction counts, RAM and flash need a lab run (the runners have
 no valgrind, ESP-IDF and QEMU together).
 
+The drawing paths (clip, repeat, component, gradient, arc, shadow) are measured apart: `drawing/README.md`.
+
 ## What is compared
 
 | Figure | Tier | Arms |
