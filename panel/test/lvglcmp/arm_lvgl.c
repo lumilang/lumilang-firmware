@@ -1,9 +1,6 @@
 /*
- * The LVGL arm: the suite's screens as an LVGL developer writes them. The clock, the keypad and the list are the comparison
- * page's own (versus/screens/screens.c), one copy for both: a key and a row are one lv_label with a shared style, every row is
- * an object, and LVGL is built without a theme, so no setter undoes one. Built with screens_own.c and CMP_OWN=1 it is the `own`
- * arm: the keys are one lv_buttonmatrix and the rows one lv_table, LVGL's widgets that draw many parts as one object. The dials
- * and the sheet are here; the widget screens are in widgets_native.c. @req CAP-3 MEA-25
+ * The LVGL arm: the suite's screens as an LVGL developer writes them; CMP_OWN=1 is the `own` arm (button matrix, table).
+ * One copy of the clock, keypad and list with versus/screens. @req CAP-3 MEA-25
  */
 #include <stdio.h>
 #include <stdlib.h>

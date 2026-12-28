@@ -1,13 +1,6 @@
 /*
- * The peak of the system heap and LVGL's pool TOGETHER. Two separate high-water marks cannot be added: they need not happen at
- * the same moment. LumiLang holds its document in the system heap and its widgets in the pool; a hand-written screen holds
- * nearly everything in the pool, so either figure alone favours one side.
- *
- * The system heap's allocations arrive through cmp_heap.c. LVGL is a shared object, so its two allocating entry points are
- * interposed: the program's lv_malloc_core() and lv_realloc_core() are the ones lv_mem.c calls, and each calls LVGL's own.
- *
- * Sampling walks the pool, which costs instructions, so it happens only with LVGLCMP_PEAK=1 (the suite's memory run, never its
- * instruction run). A block moved inside one realloc is counted once.
+ * Peak of system heap and LVGL pool together: two high-water marks cannot be added. Sampled only with LVGLCMP_PEAK=1,
+ * never in the instruction run, by interposing LVGL's two allocating entry points. @req MEA-25
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>

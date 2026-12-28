@@ -1,10 +1,6 @@
 /*
- * The LVGL arm's widget screens (widget_screens.h): the same screens as widgets_lumilang.c, written as an LVGL developer writes
- * them, with LVGL's own widgets (which the panel's LVGL does not link and the host's reference LVGL does). LVGL is built without
- * a theme, so no setter undoes one; a look is one shared style, never a local style per object; a key and a row are one lv_label
- * that carries its own background. Built again with CMP_OWN=1 (the `own` arm), keys that stand in a grid or a row are one
- * lv_buttonmatrix. A value change is the widget's setter, and touch is the pointer indev (touch_pointer.c) reaching the widgets
- * through LVGL's own input path. @req CAP-3 MEA-25
+ * The LVGL arm's widget screens (widget_screens.h), with shared styles and no theme; CMP_OWN=1 uses a button matrix
+ * for keys in a grid or row. @req CAP-3 MEA-25
  */
 #include <stdio.h>
 #include <stdlib.h>

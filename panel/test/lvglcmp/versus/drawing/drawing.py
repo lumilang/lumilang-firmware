@@ -9,7 +9,6 @@ What is compared and what is not: README.md beside this file. @req MEA-24
 import argparse
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import zlib
