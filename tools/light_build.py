@@ -302,6 +302,7 @@ def command_browser(arguments):
         "/render.ctx.json": file_route(table, "application/json"),
         "/lumilang-widget.js": file_route(HERE / "websim" / "lumilang-widget.js", script),
         "/wasi.js": file_route(HERE / "websim" / "wasi.js", script),
+        "/contexts.js": file_route(HERE / "websim" / "contexts.js", script),
     })
     return 0
 
