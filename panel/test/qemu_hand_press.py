@@ -13,6 +13,7 @@ tap changes it. A row that changes nothing (the FPS graph's) keeps answering eit
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -37,6 +38,16 @@ def say(line, wait_for, timeout=10.0):
     off = espsim.log_size()
     espsim.send(line)
     return espsim.wait_for(wait_for, off, timeout) or ""
+
+
+def stored_wifi():
+    """NVS `wifi` from the stopped emulator's flash, as {key: value}."""
+    nvs = Path("/tmp/qemu_hand_press.nvs")
+    nvs.write_bytes(espsim.FLASH_IMG.read_bytes()[espsim.NVS_OFF:espsim.NVS_OFF + espsim.NVS_LEN])
+    tool = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_tool/nvs_tool.py"
+    out = subprocess.run([sys.executable, str(tool), "-d", "minimal", str(nvs)], check=True, capture_output=True).stdout.decode()
+    nvs.unlink()
+    return {m[1]: m[2].rstrip("\0") for m in re.finditer(r"^\s*wifi:(\w+) = (.*)$", out, re.M)}
 
 
 def click(widget, wait_for, timeout=10.0, finger=False):
@@ -75,23 +86,35 @@ def main():
     said = click("set_source", r'@@VERBHAND|@@VERB \{"v":"sys.source"\}')
     check('@@VERB {"v":"sys.source"}' in said and "@@VERBHAND" not in said, "with the gate off the emulator's tap changes the row, as every emulator test relies on")
 
-    # The Wi-Fi form, last (a join restarts the panel): the name goes through a tap of the channel, it joins nothing; the password's
-    # submit joins a network and is a step by hand. The keyboard's keys are read as taps, so the keys are pressed at their places.
+    # The Wi-Fi form, last (a join restarts the panel). The field of a hidden network opens only to a finger, its name goes on only to a
+    # finger, and the password's submit joins only for a finger; the network joined is the one the finger confirmed. The keyboard's keys
+    # are read as taps, so they are pressed at their places.
     say("HANDGATE 1", r"@@OK HANDGATE|@@ERR")
     key = lambda x, y, finger: (say(f"FINGER {x} {y}", r"@@FINGEREND") if finger else
                                 subprocess.run([*ESPSIM, "tap", str(x), str(y)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     JOIN = r'@@VERBHAND \{"v":"sys.wifi.join"|@@READY'
-    click("set_wifi", r"@@W"); click("picker_row_0", r"@@W")
+    click("set_wifi", r"@@W")
+    said = click("picker_row_0", r'@@VERBHAND|@@VERB \{"v":"sys.wifi.other"\}')
+    check('@@VERBHAND {"v":"sys.wifi.other"' in said, "a tap over the control channel does not open the field of a hidden network")
+    click("picker_row_0", r"@@W", finger=True)
     click("wifi_name", r"@@W", finger=True); time.sleep(1)
-    key(119, 78, True); time.sleep(1); key(279, 170, False); time.sleep(2)
+    key(119, 78, True); time.sleep(1)
+    off = espsim.log_size(); key(279, 170, False)
+    said = espsim.wait_for(r'@@VERBHAND \{"v":"sys.wifi.name"|@@FEV \{"verb":"sys.wifi.name"', off, 8) or ""
+    check("@@VERBHAND" in said, "a tap over the control channel does not send the name on")
+    click("wifi_name", r"@@W", finger=True); time.sleep(1)
+    key(279, 170, True); time.sleep(2)
     click("wifi_password", r"@@W", finger=True); time.sleep(1)
     off = espsim.log_size(); key(279, 170, False)
     said = espsim.wait_for(JOIN, off, 10.0) or ""
-    check("@@VERBHAND" in said, f"a tap over the control channel on the Wi-Fi password's submit is refused and said ({said.strip()[:60]!r})")
+    check("@@VERBHAND" in said, f"a tap over the control channel on the password's submit is refused and said ({said.strip()[:60]!r})")
     click("wifi_password", r"@@W", finger=True); time.sleep(1)
     off = espsim.log_size(); key(279, 170, True)
     said = espsim.wait_for(JOIN, off, 30.0) or ""   # a join restarts the panel
-    check("@@READY" in said and "@@VERBHAND" not in said, f"the emulator's finger on the same submit joins, and the panel restarts ({said.strip()[-40:]!r})")
+    check("@@READY" in said and "@@VERBHAND" not in said, f"the finger on the same submit joins, and the panel restarts ({said.strip()[-40:]!r})")
+    subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    stored = stored_wifi()
+    check(stored.get("ssid") == "a", f"and the network stored is the one the finger confirmed ({stored.get('ssid')!r})")
     print(f"qemu_hand_press: {len(fails)} failed")
     return 1 if fails else 0
 

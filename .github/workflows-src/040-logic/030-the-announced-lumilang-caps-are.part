@@ -75,8 +75,12 @@
               ./test_ctrl_stroke
               cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main   # @req SEC-63
               ./test_control_hand
+              cc -Wall -Wextra -Werror -o test_control_hand_app test_control_hand.c ../main/control_hand.c -I../main   # the phone app builds panel/main with neither macro: the gate is on there
+              ./test_control_hand_app
               cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
               ./test_control_hand_sim
+              cc -Wall -Wextra -Werror -DHAND_GATE_OFF=1 -o test_control_hand_off test_control_hand.c ../main/control_hand.c -I../main
+              ./test_control_hand_off
               python3 test_hand_verbs.py
               cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main
               ./test_control_lapse
