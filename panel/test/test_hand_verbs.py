@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every verb the panel's own screens and their plugins send is decided: it needs a press by hand (panel/main/ctrl_hand.c) or it is
+"""Every verb the panel's own screens and their plugins send is decided: it needs a press by hand (panel/main/control_hand.c) or it is
 listed here with the reason it stays open to the control channel. A new verb nobody decided, or an entry whose verb no source
 names any more, fails.
 
@@ -65,7 +65,7 @@ def named():
 
 
 def table():
-    text = (ROOT / "panel" / "main" / "ctrl_hand.c").read_text()
+    text = (ROOT / "panel" / "main" / "control_hand.c").read_text()
     body = text[text.index("NEEDS_HAND[] = {"):text.index("};", text.index("NEEDS_HAND[] = {"))]
     return re.findall(r'^\s*"([a-z_.]+)",', body, re.M)
 
@@ -79,12 +79,12 @@ def main():
             if verb in OPEN and not OPEN[verb]:
                 fails.append(f"{verb}: an open verb names no reason")
             continue
-        fails.append(f"{verb} ({', '.join(sorted(verbs[verb]))}): decide it, in ctrl_hand.c or in OPEN with its reason")
+        fails.append(f"{verb} ({', '.join(sorted(verbs[verb]))}): decide it, in control_hand.c or in OPEN with its reason")
     for verb in needs:
-        if not any(name != "ctrl_hand.c" for name in verbs.get(verb, ())):
-            fails.append(f"{verb}: in ctrl_hand.c, but no screen or plugin names it")
+        if not any(name != "control_hand.c" for name in verbs.get(verb, ())):
+            fails.append(f"{verb}: in control_hand.c, but no screen or plugin names it")
         if verb in OPEN:
-            fails.append(f"{verb}: both open and in ctrl_hand.c")
+            fails.append(f"{verb}: both open and in control_hand.c")
     for verb in OPEN:
         if verb not in verbs:
             fails.append(f"{verb}: listed open, but no source names it")

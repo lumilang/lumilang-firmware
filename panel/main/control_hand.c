@@ -1,5 +1,5 @@
 /* @req SEC-63 */
-#include "ctrl_hand.h"
+#include "control_hand.h"
 
 #include <string.h>
 
@@ -44,9 +44,9 @@ bool hand_press_by_hand(void)
 bool hand_verb_needs_hand(const char *verb)
 {
     if (!verb) return false;
-    for (unsigned i = 0; i < sizeof NEEDS_HAND / sizeof NEEDS_HAND[0]; i++) {
-        size_t n = strlen(NEEDS_HAND[i]);
-        if (NEEDS_HAND[i][n - 1] == '.' ? !strncmp(verb, NEEDS_HAND[i], n) : !strcmp(verb, NEEDS_HAND[i])) return true;
+    for (unsigned index = 0; index < sizeof NEEDS_HAND / sizeof NEEDS_HAND[0]; index++) {
+        size_t n = strlen(NEEDS_HAND[index]);
+        if (NEEDS_HAND[index][n - 1] == '.' ? !strncmp(verb, NEEDS_HAND[index], n) : !strcmp(verb, NEEDS_HAND[index])) return true;
     }
     return false;
 }

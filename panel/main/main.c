@@ -64,7 +64,7 @@
 #include "doc_guard.h"
 #include "panel_wdog.h"
 #include "ctrl_channel.h"
-#include "ctrl_hand.h"
+#include "control_hand.h"
 #include "power_sleep.h"
 
 #include "app.h"

@@ -1980,10 +1980,10 @@ jobs:
               cd panel/test
               cc -Wall -Wextra -Werror -o test_ctrl_stroke test_ctrl_stroke.c ../main/ctrl_stroke.c -I../main
               ./test_ctrl_stroke
-              cc -Wall -Wextra -Werror -DPANEL_SIM=0 -o test_ctrl_hand test_ctrl_hand.c ../main/ctrl_hand.c -I../main   # @req SEC-63
-              ./test_ctrl_hand
-              cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_ctrl_hand_sim test_ctrl_hand.c ../main/ctrl_hand.c -I../main
-              ./test_ctrl_hand_sim
+              cc -Wall -Wextra -Werror -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main   # @req SEC-63
+              ./test_control_hand
+              cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
+              ./test_control_hand_sim
               python3 test_hand_verbs.py
               cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main
               ./test_control_lapse

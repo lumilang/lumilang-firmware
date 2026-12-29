@@ -76,7 +76,7 @@ set(PANEL_SRCS
     "net_console.c"
     "panel_mqtt_log.c" "panel_ota_mqtt.c" "panel_mqtt_core.c" "panel_plug_mqtt.c" "panel_setup_mqtt.c" "plug_requires.c"
     "plug_request.c" "panel_plug_req.c" "panel_plugfs.c" "plug_bundle.c" "panel_plug_install.c" "plug_verify.c"
-    "ctrl_channel.c" "ctrl_stroke.c" "ctrl_hand.c" "crash_report.c" "doc_guard.c" "panel_wdog.c" "control_lapse.c" "pass_gauge.c" "device_info.c" "nvs_usage.c" "panel_rotation.c" "row_stretch.c" "pixel_fix.c" "pixel_strips.c"
+    "ctrl_channel.c" "ctrl_stroke.c" "control_hand.c" "crash_report.c" "doc_guard.c" "panel_wdog.c" "control_lapse.c" "pass_gauge.c" "device_info.c" "nvs_usage.c" "panel_rotation.c" "row_stretch.c" "pixel_fix.c" "pixel_strips.c"
     "gesture.c" "keyscheme.c" "panel_gesture.c" "panel_keys.c"
     "boot_screen.c" "ui_boot.c" "ui_wifi.c" "ui_server.c" "ui_settings.c" "panel_theme.c"
     "navbar.c" "display_test.c" "display_options.c" "fps_overlay.c" "panel_fp.c" "screen_confirm.c" "confirm_pattern.c" "panel_confirm.c" "builtin_doc.c"

@@ -7,6 +7,7 @@
  * pointer through this line protocol too. @req LAB-13 @req DEV-10
  */
 #include "sim_control.h"
+#include "control_hand.h"
 #include "ctrl_channel.h"
 #include "display_test.h"
 #include "doc_guard.h"
@@ -203,6 +204,11 @@ bool sim_control_verb(const char *line)
             }
         }
         printf("@@ERR DTEST align|motion|colour|burst|ghost|light|off\n");
+        return true;
+    }
+    if (strncmp(line, "HANDGATE", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {   /* @req SEC-63 */
+        if (line[8] == ' ') hand_gate_set(line[9] == '1');
+        printf("@@OK HANDGATE %d\n", hand_gate_on());
         return true;
     }
     if (strncmp(line, "OTASIM ", 7) == 0) {

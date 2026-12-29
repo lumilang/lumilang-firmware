@@ -12,7 +12,7 @@
 #include "lvgl.h"
 
 #include "board.h"
-#include "ctrl_hand.h"
+#include "control_hand.h"
 #include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"

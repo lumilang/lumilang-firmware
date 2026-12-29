@@ -3,12 +3,12 @@
  * Who made a press, and which steps need a person. The published build asks always; the emulator build (-DPANEL_SIM=1)
  * counts the bench's taps as a hand until the gate is switched on.
  *
- *     cc -Wall -Wextra -Werror -DPANEL_SIM=0 -o test_ctrl_hand test_ctrl_hand.c ../main/ctrl_hand.c -I../main
- *     cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_ctrl_hand_sim test_ctrl_hand.c ../main/ctrl_hand.c -I../main
+ *     cc -Wall -Wextra -Werror -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main
+ *     cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
  */
 #include <stdio.h>
 
-#include "ctrl_hand.h"
+#include "control_hand.h"
 
 static int fails, checks;
 
@@ -50,16 +50,16 @@ static void a_remote_tap(void)
 static void each_step(int expect_taken, const char *who)
 {
     char said[128];
-    for (unsigned i = 0; i < sizeof STEPS / sizeof STEPS[0]; i++) {
-        snprintf(said, sizeof said, "%s: %s %s", who, STEPS[i], expect_taken ? "is taken" : "is refused");
-        ok(hand_verb_admitted(STEPS[i]) == (bool) expect_taken, said);
+    for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) {
+        snprintf(said, sizeof said, "%s: %s %s", who, STEPS[index], expect_taken ? "is taken" : "is refused");
+        ok(hand_verb_admitted(STEPS[index]) == (bool) expect_taken, said);
     }
 }
 
 int main(void)
 {
-    for (unsigned i = 0; i < sizeof STEPS / sizeof STEPS[0]; i++) ok(hand_verb_needs_hand(STEPS[i]), STEPS[i]);
-    for (unsigned i = 0; i < sizeof OPEN / sizeof OPEN[0]; i++) ok(!hand_verb_needs_hand(OPEN[i]), OPEN[i]);
+    for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) ok(hand_verb_needs_hand(STEPS[index]), STEPS[index]);
+    for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) ok(!hand_verb_needs_hand(OPEN[index]), OPEN[index]);
     ok(!hand_verb_needs_hand(NULL), "no verb needs a hand");
 
 #if PANEL_SIM
@@ -74,7 +74,7 @@ int main(void)
     each_step(1, "a finger");
     a_remote_tap();
     each_step(0, "a remote tap");
-    for (unsigned i = 0; i < sizeof OPEN / sizeof OPEN[0]; i++) ok(hand_verb_admitted(OPEN[i]), OPEN[i]);
+    for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) ok(hand_verb_admitted(OPEN[index]), OPEN[index]);
     a_finger();
     each_step(1, "a finger after a remote tap");
 

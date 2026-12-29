@@ -9,7 +9,7 @@ the panel's own web page (joining and the browser still need the code shown on t
 
 ## accepts
 
-- every step that deletes a login, changes the server or the network, changes where updates come from or grants access takes only a press by hand; the list is `NEEDS_HAND` in `panel/main/ctrl_hand.c`, and a press that came over the control topic in whole or in part is refused, counted and said (`@@VERBHAND`), in every published image (`panel/test/test_ctrl_hand.c` with `-DPANEL_SIM=0`: each listed step, one remote tap each, nothing taken)
+- every step that deletes a login, changes the server or the network, changes where updates come from or grants access takes only a press by hand; the list is `NEEDS_HAND` in `panel/main/control_hand.c`, and a press that came over the control topic in whole or in part is refused, counted and said (`@@VERBHAND`), in every published image (`panel/test/test_control_hand.c` with `-DPANEL_SIM=0`: each listed step, one remote tap each, nothing taken)
 - a finger or a key on the panel still completes each of these steps (the same test, a finger and a key after a remote tap)
 - a press counts as remote when any part of it, its start, a move or its end, came over the control topic (the same test: a finger that a stroke takes over, a read of the hardware inside a stroke)
 - one rule decides this for every such step: the verbs of the panel's own screens and their plugins are each either in the list or open with a reason, and one nobody decided fails (`panel/test/test_hand_verbs.py`)

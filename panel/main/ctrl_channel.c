@@ -22,7 +22,7 @@
  */
 /* @req LAB-1 */
 #include "ctrl_channel.h"
-#include "ctrl_hand.h"
+#include "control_hand.h"
 #include "crash_report.h"
 #include "panel_wdog.h"
 #include "device_info.h"
@@ -2274,12 +2274,6 @@ static void handle_line(char *line)
         printf("@@BEGIN %s\n", s_tag);
     }
 
-#if PANEL_SIM
-    if (!strncmp(line, "HANDGATE", 8)) {   /* @req SEC-63: the bench's taps are a hand until a test asks otherwise; a board image has no such verb */
-        if (line[8] == ' ') hand_gate_set(line[9] == '1');
-        printf("@@OK HANDGATE %d\n", hand_gate_on());
-    } else
-#endif
     if (strncmp(line, "ALIVE", 5) == 0) {
         answer_alive();
     } else if (sscanf(line, "TAP %d %d", &x, &y) == 2) {
