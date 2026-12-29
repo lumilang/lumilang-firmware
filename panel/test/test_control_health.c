@@ -95,6 +95,7 @@ static void display_pass_longest_ms(uint32_t *boot, uint32_t *recent) { *boot = 
 static const char *wake_present_name(int present) { (void) present; return "active"; }
 static int panel_present(void) { return 0; }
 static uint32_t panel_present_since_seconds(void) { return wide(61); }
+static void panel_screen_state(uint32_t *dim, uint32_t *off, uint32_t *held) { *dim = *off = wide(86400); *held = wide(1800); }
 static esp_err_t panel_nvs_erased(bool *kept) { *kept = s_wide; return s_wide ? ESP_FAIL : ESP_OK; }
 static const char *esp_err_to_name(esp_err_t error) { (void) error; return "ESP_ERR_NVS_NEW_VERSION_FOUND"; }
 static esp_err_t panel_nvs_error(void) { return s_wide ? ESP_FAIL : ESP_OK; }

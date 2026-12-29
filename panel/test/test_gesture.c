@@ -933,6 +933,54 @@ static void presence_is_reported_with_its_age_and_woken_only_when_off(void)
     ok(wake_since_seconds(&idle_timer, 0xFFFFF000u + 5000u) == 5, "the age is right across the 49-day wrap");
 }
 
+/* @req UI-13: the server's DISPLAY verb. */
+static void the_server_sets_and_holds_the_display(void)
+{
+    wake_t w;
+    wake_init(&w, 60000, 180000, 0);
+    wake_set_timers(&w, 10000, 20000);
+    ok(wake_tick(&w, 11000) == PANEL_PRESENT_DIM && wake_tick(&w, 21000) == PANEL_PRESENT_OFF, "new timers count at once");
+    ok(wake_light(&w, 30000, 22000) && wake_state(&w) == PANEL_PRESENT_ACTIVE && !wake_eating(&w),
+       "ON wakes an off panel, no touch eaten");
+    ok(wake_tick(&w, 51000) == PANEL_PRESENT_ACTIVE && wake_held_ms(&w, 51000) == 1000, "held: no dim, no off for 30 s");
+    ok(wake_light(&w, 30000, 51000) && wake_tick(&w, 80000) == PANEL_PRESENT_ACTIVE, "a renewal before the end extends it");
+    ok(wake_tick(&w, 80999) == PANEL_PRESENT_ACTIVE && wake_held_ms(&w, 80999) == 1, "held to its last ms");
+    ok(wake_tick(&w, 90999) == PANEL_PRESENT_ACTIVE && wake_held_ms(&w, 90999) == 0, "the hold ended at 81 s");
+    ok(wake_tick(&w, 91000) == PANEL_PRESENT_DIM && wake_tick(&w, 101000) == PANEL_PRESENT_OFF,
+       "then the timers count from the end of the hold, not from the last tick");
+    wake_init(&w, 10000, 20000, 0);
+    ok(wake_light(&w, 30000, 0) && wake_tick(&w, 31000) == PANEL_PRESENT_ACTIVE,
+       "a sparse tick after the hold still counts from its end");
+    wake_init(&w, 0, 0, 0xFFFFF000u);
+    ok(wake_light(&w, 10000, 0xFFFFF000u) && wake_held_ms(&w, 0xFFFFF000u + 4000u) == 6000, "the hold is right across the wrap");
+}
+
+/* @req UI-13: DISPLAY OFF, and what wakes the panel from it. */
+static void the_server_darkens_the_display_until_a_wake_source(void)
+{
+    wake_t w;
+    wake_init(&w, 60000, 180000, 0);
+    ok(wake_tick(&w, 70000) == PANEL_PRESENT_DIM && wake_light(&w, 0, 70000) && wake_state(&w) == PANEL_PRESENT_ACTIVE,
+       "ON lights a dim panel, which WAKE leaves alone");
+    ok(wake_light(&w, 600000, 71000), "a long hold");
+    wake_dark(&w, 72000);
+    ok(wake_tick(&w, 72000) == PANEL_PRESENT_OFF && wake_held_ms(&w, 72000) == 0, "OFF darkens at once and lets the hold go");
+    ok(wake_tick(&w, 72500) == PANEL_PRESENT_OFF, "and it stays off");
+    ok(!wake_input(&w, true, 73000) && wake_state(&w) == PANEL_PRESENT_ACTIVE, "a touch wakes it and is eaten");
+    wake_input(&w, false, 73100);
+    ok(wake_tick(&w, 80000) == PANEL_PRESENT_ACTIVE, "then it counts on its timers again");
+    wake_init(&w, 0, 0, 0);
+    wake_dark(&w, 1000);
+    ok(wake_tick(&w, 900000) == PANEL_PRESENT_OFF, "OFF holds on a panel whose timers are never");
+    ok(!wake_key(&w, 900000) && wake_state(&w) == PANEL_PRESENT_ACTIVE, "a key wakes it");
+    wake_init(&w, 60000, 180000, 0);
+    ok(wake_input(&w, true, 1000), "a finger is down on a lit panel");
+    wake_dark(&w, 1100);
+    ok(!wake_input(&w, true, 1200) && !wake_input(&w, false, 1300), "OFF under a finger: the rest of its stroke is eaten");
+    ok(wake_state(&w) == PANEL_PRESENT_OFF && wake_input(&w, true, 2000) == false, "the next touch wakes it, eaten");
+    wake_input(&w, false, 2100);
+}
+
 static void a_key_wakes_the_panel_and_does_nothing_else(void)
 {
     wake_t w;
@@ -1042,6 +1090,8 @@ int main(void)
     a_key_wakes_the_panel_and_does_nothing_else();
     a_wake_source_follows_the_action_table();
     presence_is_reported_with_its_age_and_woken_only_when_off();
+    the_server_sets_and_holds_the_display();
+    the_server_darkens_the_display_until_a_wake_source();
     the_page_drag();
     printf("system gestures: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

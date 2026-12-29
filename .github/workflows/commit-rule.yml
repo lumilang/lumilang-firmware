@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older runs; main, merge queue, schedule and dispatch runs each get their own group and are never cancelled.
+concurrency:
+  group: commit-rule-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   commit-rule:
     runs-on: ubuntu-24.04

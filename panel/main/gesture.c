@@ -454,6 +454,7 @@ wake_action_t wake_source_event(wake_t *machine, wake_class_t source_class, wake
     wake_event_t event = { .source_index = WAKE_SOURCE_NONE, .wake_class = source_class, .pin = -1, .action = declared };
     wake_action_t action = wake_action_for(&event, off ? SLEEP_MODE_DISPLAY_OFF : SLEEP_MODE_ACTIVE);
     if (action == WAKE_ACTION_IGNORE && (off || source_class == WAKE_CLASS_CONTROL)) return action;
+    machine->dark = false;
     wake_enter(machine, PANEL_PRESENT_ACTIVE, ms);
     machine->seen_ms = ms;
     return action;
@@ -467,6 +468,22 @@ panel_present_t wake_tick(wake_t *w, uint32_t ms)
      * measuring the wrong thing entirely. */
     if (w->down) {
         w->seen_ms = ms;
+    }
+    /* The server's hold is a person at the panel until it ends (signed: right across the clock's wrap); its dark is
+     * off until a wake source clears it. @req UI-13 */
+    if (w->held) {
+        if ((int32_t) (w->hold_until_ms - ms) > 0) {
+            w->seen_ms = ms;
+        } else {
+            w->held = false;
+            if ((int32_t) (w->hold_until_ms - w->seen_ms) > 0) {
+                w->seen_ms = w->hold_until_ms;   /* the timers count from the hold's end, however sparse the ticks */
+            }
+        }
+    }
+    if (w->dark) {
+        wake_enter(w, PANEL_PRESENT_OFF, ms);
+        return w->state;
     }
 
     /* Unsigned, so this is still the elapsed time across the 49-day wrap of a
@@ -682,4 +699,39 @@ gest_phase_t gest_pan_feed(gest_pan_t *p, int32_t x, int32_t y, bool pressed,
 int gest_pan_step(const gest_pan_t *p)
 {
     return p->phase == GEST_PHASE_COMMIT ? (p->dx < 0 ? 1 : -1) : 0;
+}
+
+/* ------------------------------------------------ the server's DISPLAY verb */
+
+void wake_set_timers(wake_t *machine, uint32_t dim_ms, uint32_t off_ms)
+{
+    machine->dim_ms = dim_ms;
+    machine->off_ms = off_ms;
+}
+
+bool wake_light(wake_t *machine, uint32_t hold_ms, uint32_t ms)
+{
+    if (machine->state == PANEL_PRESENT_OFF && !wake_remote(machine, ms)) {
+        return false;
+    }
+    machine->dark = false;
+    machine->seen_ms = ms;
+    wake_enter(machine, PANEL_PRESENT_ACTIVE, ms);
+    machine->held = hold_ms > 0;
+    machine->hold_until_ms = ms + hold_ms;
+    return true;
+}
+
+void wake_dark(wake_t *machine, uint32_t ms)
+{
+    machine->held = false;
+    machine->dark = true;
+    machine->eating = machine->down;   /* a finger on the glass now is eaten to its release: nothing fires on black */
+    wake_enter(machine, PANEL_PRESENT_OFF, ms);
+}
+
+uint32_t wake_held_ms(const wake_t *machine, uint32_t ms)
+{
+    int32_t left = (int32_t) (machine->hold_until_ms - ms);
+    return machine->held && left > 0 ? (uint32_t) left : 0;
 }

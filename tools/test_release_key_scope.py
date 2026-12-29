@@ -24,7 +24,7 @@ KEYS = {"OTA_SIGNING_KEY", "OTA_DEV_SIGNING_KEY"}   # the release key and the de
 HOLDER = ("build.yml", "pages")
 ENVIRONMENT = "release"
 MAIN_ONLY = "github.ref == 'refs/heads/main'"
-DEVELOPMENT = "lumilang/lumilang-firmware-next"
+DEVELOPMENT = "lumilang/lumilang-firmware"
 KEY_STEP = "release_key"
 KEY_PRESENT = "${{ secrets.OTA_SIGNING_KEY != '' }}"
 MAY_FAIL = ("libpub", "examplespub")    # publishes beside the page, which is out already

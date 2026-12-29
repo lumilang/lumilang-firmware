@@ -38,6 +38,7 @@ owns it, not its wire format.
 | `RESTART` | reboot; the whole word only, never a prefix; refused on an image on probation, and the refusal names CONFIRM |
 | `confirm` (serial door), `dn/confirm` (broker) | not verbs of this channel: the person at the cable, or the owner's account on a topic only it may write (never `dn/ctrl`, which a lab or the dev MCP may), confirms an image on probation; `{"t":"image","note":"confirmed <version>"}` or `already confirmed`, on `up/confirm` over the broker (`OTA-20`) |
 | `POWER [json]` | bare, the stored sleep config; with a `dn/config/power` message (`{"sleep":"deep","interval_s":900}`), apply it to the stored config for the next wake, by origin and counter; `@@POWER {result, config}` or `@@ERR POWER ...`. A deep-sleeping panel wakes on the timer and on its keys (`PWR-1`, `PWR-3`) |
+| `DISPLAY [ON [s]\|OFF\|TIMEOUT dim off]` | the screen from a server, never a touch: `ON` wakes an off panel and lights a dim one, then holds it lit `s` seconds (30 minutes at most, renewed by a later `ON`); `OFF` darkens it now until a touch, key or sensor wakes it; `TIMEOUT` sets the dim and off timers in seconds (0 never, a day at most), stored only when they change; bare, the state. `@@DISPLAY {state, dim_s, off_s, held_s, result}`; `up/health` says `timeouts` `[dim, off, held]` (`UI-13`) |
 | `WAKE` | bring an off panel back as a board key does, never as a touch, so nothing under it is pressed; `@@WAKE {was, woke}`, and nothing changes on a panel that is active or dim (`UI-13`). `up/health` says `present` and `present_s` (`DEV-18`) |
 | `INFO`/`HEALTH`/`MEM` | device identity, heap/LVGL-pool health, and an `lv_mem_monitor()` dump (`DEV-12`) |
 | `HEAPTASKS` | per-task heap usage (`CONFIG_HEAP_TASK_TRACKING` builds only) |
@@ -47,7 +48,7 @@ owns it, not its wire format.
 
 Control (`DEV-41`): the first of `TAP`, `DOWN`, `MOVE`, `UP`, `SWIPE`, `NEXTAPP`, `TREE`, `SCROLL`, `SCROLLTO`, `PLUGSTART`, `PLUGSTOP`, `FOLLOW HOLD` or a `dn/ota` message starts a five-minute period that each further one restarts; the panel restarts when it lapses (cause `agent control lapsed`), and `FOLLOW RELEASE` ends it. Queries, plugin verbs and a `TREE` the image refuses for want of the tree dump never count (`panel/main/control_lapse.c`).
 
-Console (`NET-3`): a line from the broker writes one line on the panel's console strip unless it only reads: `ALIVE`, `INFO`, `HEALTH`, `MEM`, `TREE`, `PLUGLIST`, `HEAPTASKS`, and a bare `FOLLOW`, `ROTATE`, `CHAIN`, `EPDVARIANT`, `POWER` or `PPADEV`, or only shows on the glass: `WAKE` and `ROTATE` with any argument (`cap_control_reads_only()` in the same file). A plugin's verb always writes one.
+Console (`NET-3`): a line from the broker writes one line on the panel's console strip unless it only reads: `ALIVE`, `INFO`, `HEALTH`, `MEM`, `TREE`, `PLUGLIST`, `HEAPTASKS`, and a bare `FOLLOW`, `ROTATE`, `CHAIN`, `EPDVARIANT`, `POWER` or `PPADEV`, or only shows on the glass: `WAKE`, `ROTATE` with any argument, `DISPLAY` bare, `ON` or `OFF` (`DISPLAY TIMEOUT` stores a setting and writes its line) (`cap_control_reads_only()` in the same file). A plugin's verb always writes one.
 
 ## Bench only (`panel/main/sim_control.c`, `PANEL_SIM` builds)
 

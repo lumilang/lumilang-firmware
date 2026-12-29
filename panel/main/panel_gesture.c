@@ -613,6 +613,43 @@ bool panel_wake_remote(void)
     return wake_remote(&s_w, now_ms());
 }
 
+bool panel_screen_on(uint32_t hold_s)
+{
+    return wake_light(&s_w, (hold_s > PANEL_SCREEN_HOLD_MAX_S ? PANEL_SCREEN_HOLD_MAX_S : hold_s) * 1000u, now_ms());
+}
+
+void panel_screen_off(void)
+{
+    wake_dark(&s_w, now_ms());
+}
+
+bool panel_screen_timeouts(uint32_t dim_s, uint32_t off_s)
+{
+    dim_s = dim_s > PANEL_SCREEN_TIMEOUT_MAX_S ? PANEL_SCREEN_TIMEOUT_MAX_S : dim_s;
+    off_s = off_s > PANEL_SCREEN_TIMEOUT_MAX_S ? PANEL_SCREEN_TIMEOUT_MAX_S : off_s;
+    if (off_s && dim_s >= off_s) {
+        dim_s = 0;   /* off wins where they overlap: the rule panel_pref_timeout_load() applies at boot */
+    }
+    if (dim_s * 1000u == s_w.dim_ms && off_s * 1000u == s_w.off_ms) {
+        return true;   /* flash only on a change */
+    }
+    bool stored = panel_pref_timeout_store((int) dim_s, (int) off_s) == ESP_OK;
+    if (stored) {   /* applied only once stored, so a repeat after a failed write tries again */
+        wake_set_timers(&s_w, dim_s * 1000u, off_s * 1000u);
+        if (s_presence_watcher) {
+            s_presence_watcher();   /* health carries the timers: say them now @req DEV-18 */
+        }
+    }
+    return stored;
+}
+
+void panel_screen_state(uint32_t *dim_s, uint32_t *off_s, uint32_t *held_s)
+{
+    *dim_s = s_w.dim_ms / 1000u;
+    *off_s = s_w.off_ms / 1000u;
+    *held_s = (wake_held_ms(&s_w, now_ms()) + 999u) / 1000u;
+}
+
 bool panel_idle_key(void)
 {
     return wake_key(&s_w, now_ms());
