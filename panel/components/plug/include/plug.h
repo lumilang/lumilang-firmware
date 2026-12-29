@@ -119,6 +119,11 @@ typedef struct {
     /* Data, not an entry point: the verb prefixes of this plugin's own screen that delete, install or change what the panel follows
      * (a NULL-terminated list, or NULL). The core completes them only for a press by hand (control_hand.h). @req SEC-63 */
     const char *const *hand_verbs;
+
+    /* Data too: true while the view this plugin shows is its own, shipped with the firmware (a question or a page of its own), and
+     * false while it shows a document that arrived (an app's, the server's, one on loan). Only a view that is its own may
+     * complete a verb of `hand_verbs`; NULL: never. @req SEC-63 */
+    const bool *own_view;
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;

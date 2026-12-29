@@ -1410,8 +1410,11 @@ static void stop(void)
 /* Install, remove, and follow a firmware channel: a press by hand only (SEC-63). */
 static const char *const hand_verbs[] = { "get.", "del.", "rm.", "follow.", NULL };
 
+static const bool own_view = true;   /* every view of this plugin is its own */
+
 const plug_api_t plugin_manager_api = {
     .hand_verbs = hand_verbs,
+    .own_view = &own_view,
     .init  = init,
     .view  = view,
     .event = event,

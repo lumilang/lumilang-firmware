@@ -1276,6 +1276,16 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           trap 'rm -rf panel/sets/esp32c3/launcher-mqtt-link' EXIT
           python3 panel/test/qemu_no_secret_printed.py
+      # The emulator image of the launcher, built here (about a minute with a warm compiler cache) and booted once, about five seconds. @req SEC-63
+      - name: A tap over the control channel does not complete a step, on QEMU
+        timeout-minutes: 15
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A tap over the control channel does not complete a step, on QEMU" \
+            panel/main panel/components/plug panel/test/qemu_hand_press panel/tools/espsim plugin/plugins/plugin-manager \
+            plugin/plugins/python-host plugin/plugins/local-edit panel/sdkconfig.defaults \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; SIM_DISPLAY=none python3 panel/test/qemu_hand_press.py'
       # After the uploads: they read panel/sets.
       # always(): the take-back above moves the trees out of the park, so a run cancelled or timed out before this step
       # left the next run a cold tree, which timed out too (main, 2026-10-07..08). A half-built tree resumes under ninja.

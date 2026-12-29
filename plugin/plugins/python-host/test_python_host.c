@@ -116,6 +116,7 @@ static void asked_before_the_network(void)
 
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
+    hp_check(*python_host_api.own_view, "the question is the host's own view, so a press by hand may answer it (SEC-63)");
     hp_check(has("any device on your home network and any server on the internet"), "which says what it may reach");
     hp_check(nothing_lent(), "and is lent no network");
     hp_emit("network");
@@ -134,6 +135,7 @@ static void asked_before_the_network(void)
     hp_check(asks(), "a refused app asks again at its next open");
     hp_emit("network.allow");
     hp_check(app_shown() && lent(), "Allow lends the script's sha256 as plugc wrote it and shows the app");
+    hp_check(!*python_host_api.own_view, "the app's document is not the host's own view: nothing it carries answers the question (SEC-63)");
     hp_check(s_allowed, "and the store keeps it");
     hp_emit("network.deny");
     hp_check(app_shown() && lent(), "the app's own emit of the answer changes nothing");

@@ -12,6 +12,7 @@ tap changes it. A row that changes nothing (the FPS graph's) keeps answering eit
 @req SEC-63
 """
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -22,6 +23,8 @@ sys.path.insert(0, str(ROOT / "panel" / "tools"))
 import espsim  # noqa: E402  - the emulator's own console helpers
 
 fails = []
+ESPSIM = [sys.executable, str(ROOT / "panel" / "tools" / "espsim.py")]   # the emulator's own tool, run as a program: no shell function needed
+os.environ.setdefault("SIM_DISPLAY", "none")
 
 
 def check(ok, what):
@@ -38,7 +41,7 @@ def say(line, wait_for, timeout=10.0):
 
 def click(widget, wait_for, timeout=10.0):
     off = espsim.log_size()
-    subprocess.run(["espsim", "click", widget], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([*ESPSIM, "click", widget], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return espsim.wait_for(wait_for, off, timeout) or ""
 
 
@@ -47,13 +50,13 @@ def main():
     ap.add_argument("--no-build", action="store_true", help="boot the last build")
     a = ap.parse_args()
     if not a.no_build:
-        subprocess.run(["espsim", "build", "launcher"], check=True)
-    subprocess.run(["espsim", "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["espsim", "start"], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["espsim", "wait-boot", "--timeout", "180"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([*ESPSIM, "build", "launcher"], check=True)
+    subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([*ESPSIM, "start"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([*ESPSIM, "wait-boot", "--timeout", "180"], check=True, stdout=subprocess.DEVNULL)
     time.sleep(1)
-    w, h = espsim.panel_size()
-    say(f"SWIPE {w // 2} 1 {w // 2} {h * 3 // 4} 300", r"@@TAPEND|@@SWIPE|settings")   # the settings sheet
+    width, height = espsim.panel_size()
+    say(f"SWIPE {width // 2} 1 {width // 2} {height * 3 // 4} 300", r"@@TAPEND|@@SWIPE|settings")   # the settings sheet
     say("SCROLLTO set_source", r"@@OK|@@ERR")
 
     said = say("HANDGATE 1", r"@@OK HANDGATE|@@ERR")

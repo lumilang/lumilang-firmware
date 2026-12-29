@@ -39,6 +39,13 @@ static const char *const OPEN[] = {
 static const char *const MANAGER[] = { "get.clock", "del.clock", "rm.clock", "follow.stable" };
 static const char *const MANAGER_LIST[] = { "get.", "del.", "rm.", "follow.", NULL };   /* plugin_manager.c's hand_verbs */
 static const char *const OTHER_LIST[] = { "other.", NULL };
+static const bool OWN = true, NOT_OWN = false;
+static const hand_app_t MANAGER_APP = { MANAGER_LIST, &OWN }, OTHER_APP = { OTHER_LIST, &NOT_OWN };
+/* The apps that own the two verbs that are no sys. verb: the Python host's question and the local-edit page. */
+static const char *const HOST_LIST[] = { "network.allow", NULL }, *const EDIT_LIST[] = { "local.toggle", NULL };
+static const hand_app_t HOST_QUESTION = { HOST_LIST, &OWN }, HOST_APP_DOC = { HOST_LIST, &NOT_OWN },
+                        EDIT_PAGE = { EDIT_LIST, &OWN }, EDIT_LENT = { EDIT_LIST, &NOT_OWN },
+                        MANAGER_LENT = { MANAGER_LIST, &NOT_OWN }, SERVER_DOC = { NULL, NULL };
 
 static void a_finger(void)
 {
@@ -61,12 +68,34 @@ static void each_step(int expect_taken, const char *who)
     char said[128];
     for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) {
         snprintf(said, sizeof said, "%s: %s %s", who, STEPS[index], expect_taken ? "is taken" : "is refused");
-        ok(hand_verb_admitted(STEPS[index], NULL, "x", now) == (bool) expect_taken, said);
+        ok(hand_verb_admitted(STEPS[index], NULL, true, "x", now) == (bool) expect_taken, said);
     }
     for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
         snprintf(said, sizeof said, "%s: the manager's %s %s", who, MANAGER[index], expect_taken ? "is taken" : "is refused");
-        ok(hand_verb_admitted(MANAGER[index], MANAGER_LIST, "x", now) == (bool) expect_taken, said);
+        ok(hand_verb_admitted(MANAGER[index], &MANAGER_APP, false, "x", now) == (bool) expect_taken, said);
     }
+}
+
+/* A control on a document that is not the panel's own cannot complete a step, finger or not. */
+static void documents_that_are_not_ours(void)
+{
+    a_finger();
+    each_step(1, "a finger on the panel's own screens");
+    ok(hand_verb_admitted("network.allow", &HOST_QUESTION, false, "allow", now), "the Python host's own question is answered by finger");
+    ok(hand_verb_admitted("local.toggle", &EDIT_PAGE, false, "local_toggle", now), "the local-edit page's own switch is turned by finger");
+    ok(!hand_verb_admitted("network.allow", &HOST_APP_DOC, false, "allow", now), "an installed app's control: network.allow refused");
+    ok(!hand_verb_admitted("network.allow", &SERVER_DOC, false, "allow", now), "the server's document: network.allow refused");
+    ok(!hand_verb_admitted("network.allow", &EDIT_PAGE, false, "allow", now), "network.allow from a front app that does not list it");
+    ok(!hand_verb_admitted("local.toggle", &EDIT_LENT, false, "local_toggle", now), "a stored document on loan: local.toggle refused");
+    ok(!hand_verb_admitted("local.toggle", &HOST_APP_DOC, false, "local_toggle", now), "an installed app's control: local.toggle refused");
+    ok(!hand_verb_admitted("local.toggle", &SERVER_DOC, false, "local_toggle", now), "the server's document: local.toggle refused");
+    for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
+        ok(!hand_verb_admitted(MANAGER[index], &MANAGER_LENT, false, "x", now), MANAGER[index]);
+    }
+    for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) {
+        ok(!hand_verb_admitted(STEPS[index], &SERVER_DOC, false, "x", now), "a sys., network. or local. step from a document that is not local");
+    }
+    now += HAND_PRESS_MS + 1;
 }
 
 int main(void)
@@ -74,11 +103,11 @@ int main(void)
     for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) ok(hand_verb_needs_hand(STEPS[index], NULL), STEPS[index]);
     for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) {
         ok(!hand_verb_needs_hand(OPEN[index], NULL), OPEN[index]);
-        ok(!hand_verb_needs_hand(OPEN[index], OTHER_LIST), "another app's verbs of those names stay open");
+        ok(!hand_verb_needs_hand(OPEN[index], &OTHER_APP), "another app's verbs of those names stay open");
     }
     for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
-        ok(hand_verb_needs_hand(MANAGER[index], MANAGER_LIST), MANAGER[index]);
-        ok(!hand_verb_needs_hand(MANAGER[index], OTHER_LIST), "the same verb in another app stays open");
+        ok(hand_verb_needs_hand(MANAGER[index], &MANAGER_APP), MANAGER[index]);
+        ok(!hand_verb_needs_hand(MANAGER[index], &OTHER_APP), "the same verb in another app stays open");
     }
     ok(!hand_verb_needs_hand(NULL, NULL), "no verb needs a hand");
 
@@ -97,7 +126,7 @@ int main(void)
     each_step(0, "an event long after the last press (a script's emit)");
     a_remote_tap();
     each_step(0, "a remote tap");
-    for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) ok(hand_verb_admitted(OPEN[index], NULL, "x", now), OPEN[index]);
+    for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) ok(hand_verb_admitted(OPEN[index], NULL, true, "x", now), OPEN[index]);
     a_finger();
     each_step(1, "a finger after a remote tap");
 
@@ -130,17 +159,19 @@ int main(void)
     a_remote_tap();
     each_step(0, "a remote tap after a key");
 
+    documents_that_are_not_ours();
+
     /* A script's emit is never a person's, even in the middle of a finger's press. */
     a_finger();
     each_step(1, "a finger, before a script emits");
     for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) {
-        ok(!hand_verb_admitted(STEPS[index], NULL, HAND_SCRIPT_FROM, now), STEPS[index]);
+        ok(!hand_verb_admitted(STEPS[index], NULL, true, HAND_SCRIPT_FROM, now), STEPS[index]);
     }
     for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
-        ok(!hand_verb_admitted(MANAGER[index], MANAGER_LIST, HAND_SCRIPT_FROM, now), MANAGER[index]);
+        ok(!hand_verb_admitted(MANAGER[index], &MANAGER_APP, false, HAND_SCRIPT_FROM, now), MANAGER[index]);
     }
-    ok(hand_verb_admitted("light.on", NULL, HAND_SCRIPT_FROM, now), "a script's other verbs stay open");
-    ok(hand_verb_admitted("network.allow", NULL, NULL, now), "an event with no source is judged by the press alone");
+    ok(hand_verb_admitted("light.on", NULL, false, HAND_SCRIPT_FROM, now), "a script's other verbs stay open");
+    ok(hand_verb_admitted("network.allow", NULL, true, NULL, now), "an event with no source is judged by the press alone");
 
     now += HAND_PRESS_MS + 1;
     hand_gate_set(false);

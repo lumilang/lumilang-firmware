@@ -49,12 +49,18 @@ static bool starts(const char *verb, const char *prefix)
     return !strncmp(verb, prefix, strlen(prefix));
 }
 
-bool hand_verb_needs_hand(const char *verb, const char *const *app_verbs)
+static bool app_lists(const char *verb, const hand_app_t *app)
+{
+    for (unsigned index = 0; app && app->verbs && app->verbs[index]; index++) {
+        if (starts(verb, app->verbs[index])) return true;
+    }
+    return false;
+}
+
+bool hand_verb_needs_hand(const char *verb, const hand_app_t *app)
 {
     if (!verb) return false;
-    for (unsigned index = 0; app_verbs && app_verbs[index]; index++) {
-        if (starts(verb, app_verbs[index])) return true;
-    }
+    if (app_lists(verb, app)) return true;
     for (unsigned index = 0; index < sizeof NEEDS_HAND / sizeof NEEDS_HAND[0]; index++) {
         size_t length = strlen(NEEDS_HAND[index]);
         if (NEEDS_HAND[index][length - 1] == '.' ? starts(verb, NEEDS_HAND[index]) : !strcmp(verb, NEEDS_HAND[index])) return true;
@@ -62,10 +68,11 @@ bool hand_verb_needs_hand(const char *verb, const char *const *app_verbs)
     return false;
 }
 
-bool hand_verb_admitted(const char *verb, const char *const *app_verbs, const char *from, uint32_t now_ms)
+bool hand_verb_admitted(const char *verb, const hand_app_t *app, bool local, const char *from, uint32_t now_ms)
 {
-    if (!s_gate || !hand_verb_needs_hand(verb, app_verbs)) return true;
-    return hand_press_by_hand(now_ms) && !(from && !strcmp(from, HAND_SCRIPT_FROM));
+    if (!s_gate || !hand_verb_needs_hand(verb, app)) return true;
+    bool own = app_lists(verb, app) && app->own_view && *app->own_view;
+    return (local || own) && hand_press_by_hand(now_ms) && !(from && !strcmp(from, HAND_SCRIPT_FROM));
 }
 
 void hand_gate_set(bool on) { s_gate = on; }

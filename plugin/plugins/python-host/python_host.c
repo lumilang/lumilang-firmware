@@ -44,10 +44,14 @@ typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED } panel_view_t;
 static panel_view_t s_panel;
 static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, or when it could not be read */
 
+/* True while the question on the glass is this plugin's own, not an app's document (plug.h own_view). */
+static bool s_own_view;
+
 static void show_panel(panel_view_t shown)
 {
     free(s_panel_doc);
     s_panel = shown;
+    s_own_view = shown != PANEL_NONE;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
 }
 
@@ -184,7 +188,12 @@ static void event(const char *verb)
     plug_refresh(NULL);
 }
 
+/* The question's answer: only while the question is up, and only a press by hand completes it. */
+static const char *const hand_verbs[] = { "network.allow", NULL };
+
 const plug_api_t python_host_api = {
+    .hand_verbs = hand_verbs,
+    .own_view = &s_own_view,
     .init   = init,
     .view   = view,
     .event  = event,

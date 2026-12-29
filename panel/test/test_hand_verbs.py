@@ -90,6 +90,16 @@ def script_failures():
     return []
 
 
+def own_view_failures():
+    """A plugin that lists hand-only verbs says when its view is its own, or its verbs could never be completed."""
+    fails = []
+    for path in sorted((ROOT / "plugin" / "plugins").glob("*/*.c")):
+        text = path.read_text()
+        if ".hand_verbs" in text and ".own_view" not in text:
+            fails.append(f"{path.name}: lists hand_verbs but no own_view")
+    return fails
+
+
 def manager_failures():
     found, listed = manager_verbs()
     fails = [f"plugin-manager takes '{verb}': decide it, in hand_verbs (plugin_manager.c) or MANAGER_OPEN with its reason"
@@ -116,7 +126,7 @@ def stale(verbs, needs):
 
 def main():
     verbs, needs = named(), table()
-    fails = script_failures() + manager_failures() + undecided(verbs, needs) + stale(verbs, needs)
+    fails = own_view_failures() + script_failures() + manager_failures() + undecided(verbs, needs) + stale(verbs, needs)
     for fail in fails:
         print("FAIL", fail)
     print(f"test_hand_verbs: {len(verbs)} verbs, {len(needs)} need a hand, {len(fails)} failures")

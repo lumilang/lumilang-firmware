@@ -20,14 +20,22 @@ void hand_key_note(uint32_t now_ms);
 /* Whether the last press or key was a person's and is down or ended not longer than HAND_PRESS_MS ago. */
 bool hand_press_by_hand(uint32_t now_ms);
 
-/* Whether `verb` is a step that needs a person at the panel; `app_verbs` is the front app's own list (plug_api_t.hand_verbs, or NULL). */
-bool hand_verb_needs_hand(const char *verb, const char *const *app_verbs);
+/* The app in front, as plug.h says it: its own list of hand-only verbs and whether the view up is its own. NULL: none. */
+typedef struct {
+    const char *const *verbs;   /* plug_api_t.hand_verbs: NULL-terminated, or NULL */
+    const bool *own_view;       /* plug_api_t.own_view: true while the view is the plugin's own, or NULL */
+} hand_app_t;
+
+/* Whether `verb` is a step that needs a person at the panel. */
+bool hand_verb_needs_hand(const char *verb, const hand_app_t *app);
 /* `from` of an event an app's script emitted (lumilang_python.inc python_emit): a script is never a person's press, whatever
  * touched the screen a moment before. test_hand_verbs.py holds this name to the engine's. */
 #define HAND_SCRIPT_FROM "script"
 
-/* The one decision: false when `verb` needs a person and no press by hand stands behind it. A published image always asks;
+/* The one decision: false when `verb` needs a person and no press by hand stands behind it, and also when the document it came
+ * from is not the panel's own: `local` (a document shipped with the host, as a sys. verb needs) or the front app's own view
+ * for a verb that app lists. An app's, the server's or a store document that carries such a control is not. A published image always asks;
  * the emulator's own taps count as a hand until `hand_gate_set(true)` (the bench verb HANDGATE). */
-bool hand_verb_admitted(const char *verb, const char *const *app_verbs, const char *from, uint32_t now_ms);
+bool hand_verb_admitted(const char *verb, const hand_app_t *app, bool local, const char *from, uint32_t now_ms);
 void hand_gate_set(bool on);
 bool hand_gate_on(void);
