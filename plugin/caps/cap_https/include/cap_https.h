@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "esp_err.h"
 
@@ -154,7 +155,23 @@ typedef struct {
     size_t                    header_count;  /* at most CAP_HTTPS_REQUEST_HEADERS_MAX */
     const void               *body;          /* NULL when none; any bytes; POST, PUT and DELETE only */
     size_t                    body_length;
+    char                     *answer_headers;   /* the answer's header lines, "name: value\n" each, NUL-ended; NULL: not wanted */
+    size_t                    answer_room;      /* its bytes; a line that does not fit is left out whole */
 } cap_https_request_t;
+
+/* One header of the answer into `answer_headers`: for the capability's two halves. @req PLG-187 */
+static inline void cap_https_answer_header(const cap_https_request_t *request, const char *name, size_t name_length,
+                                           const char *value, size_t value_length)
+{
+    if (!request || !request->answer_headers) return;
+    size_t used = strlen(request->answer_headers);
+    if (used + name_length + value_length + 4 > request->answer_room) return;
+    char *at = request->answer_headers + used;
+    memcpy(at, name, name_length);
+    memcpy(at + name_length, ": ", 2);
+    memcpy(at + name_length + 2, value, value_length);
+    memcpy(at + name_length + 2 + value_length, "\n", 2);
+}
 
 typedef struct {
     int      status;           /* the HTTP status, set before the first piece; 0 until the headers arrive */

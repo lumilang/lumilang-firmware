@@ -140,6 +140,7 @@ typedef struct {
     unsigned             heap_block;   /* ...and the largest run of it */
     cap_https_meta_t    *meta;         /* a conditional GET's, or NULL */
     cap_https_reply_t   *reply;        /* cap_https_request_stream()'s, or NULL */
+    const cap_https_request_t *request;   /* its request, for the headers it asked for, or NULL */
     bool                 head;         /* HEAD: the answer has no body to read */
 } diag_t;
 
@@ -167,6 +168,7 @@ static void on_header(diag_t *diagnostics, const char *key, const char *value)
     if (reply && !strcasecmp(key, "Content-Type") && strlen(value) < sizeof(reply->content_type)) {
         strcpy(reply->content_type, value);
     }
+    cap_https_answer_header(diagnostics->request, key, strlen(key), value, strlen(value));
 }
 
 /* esp_http_client hands HTTP_EVENT_ERROR the transport's esp-tls error handle
@@ -962,7 +964,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
     if (result != ESP_OK) {
         return result;
     }
-    diag_t diagnostics = { .reply = reply, .head = method == HTTP_METHOD_HEAD };
+    diag_t diagnostics = { .reply = reply, .request = request, .head = method == HTTP_METHOD_HEAD };
     esp_http_client_handle_t cli = client_for(request, method, &diagnostics);
     if (!cli) {
         return ESP_ERR_NO_MEM;
@@ -1063,7 +1065,7 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
     if (result != ESP_OK) {
         return result;
     }
-    diag_t diagnostics = { .reply = reply };
+    diag_t diagnostics = { .reply = reply, .request = request };
     esp_http_client_handle_t cli = client_for(request, method, &diagnostics);
     if (!cli) {
         return ESP_ERR_NO_MEM;

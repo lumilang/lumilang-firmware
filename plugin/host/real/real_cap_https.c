@@ -512,12 +512,21 @@ typedef struct {
     bool               stopped;
     CURL              *cli;
     cap_https_reply_t *reply;
+    const cap_https_request_t *request;
 } request_sink_t;
 
 static size_t on_header_reply(char *line, size_t item_size, size_t item_count, void *user)
 {
-    cap_https_reply_t *reply = user;
+    request_sink_t *state = user;
+    cap_https_reply_t *reply = state->reply;
     size_t total = item_size * item_count, key = sizeof("Content-Type:") - 1;
+    const char *colon = memchr(line, ':', total);
+    if (colon) {
+        const char *value = colon + 1, *end = line + total;
+        while (value < end && (*value == ' ' || *value == '\t')) value++;
+        while (end > value && strchr("\r\n ", end[-1])) end--;
+        cap_https_answer_header(state->request, line, (size_t) (colon - line), value, (size_t) (end - value));
+    }
     if (total > key && !strncasecmp(line, "Content-Type:", key)) {
         const char *value = line + key;
         size_t length = total - key;
@@ -613,7 +622,7 @@ static void answer_to(CURL *cli, request_sink_t *stream, cap_https_reply_t *repl
     curl_easy_setopt(cli, CURLOPT_WRITEDATA, stream);
     if (reply) {
         curl_easy_setopt(cli, CURLOPT_HEADERFUNCTION, on_header_reply);
-        curl_easy_setopt(cli, CURLOPT_HEADERDATA, reply);
+        curl_easy_setopt(cli, CURLOPT_HEADERDATA, stream);
     }
 }
 
@@ -645,7 +654,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
         return result;
     }
     struct curl_slist *headers = request_headers(request, NULL);
-    request_sink_t stream = { .sink = sink, .context = context, .cli = cli, .reply = reply };
+    request_sink_t stream = { .sink = sink, .context = context, .cli = cli, .reply = reply, .request = request };
     answer_to(cli, &stream, reply);
     /* build_easy() frees `headers` and `cli` itself when it fails, as it does for every other caller. */
     result = build_easy(cli, "GET", request->url, headers, NULL);
@@ -719,7 +728,7 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
         return result;
     }
     struct curl_slist *headers = request_headers(request, "Transfer-Encoding: chunked");
-    request_sink_t stream = { .sink = sink, .context = sink_context, .cli = cli, .reply = reply };
+    request_sink_t stream = { .sink = sink, .context = sink_context, .cli = cli, .reply = reply, .request = request };
     body_source_t body = { .source = source, .context = source_context };
     answer_to(cli, &stream, reply);
     result = build_easy(cli, "GET", request->url, headers, NULL);

@@ -608,7 +608,7 @@ static void case_http(void)
              "print(r.status, r.length, r.content_type)\n"
              "size = 0\ntotal = 0\n"
              "while True:\n    b = r.read(1024)\n    if not b:\n        break\n    size += len(b)\n    total = (total + sum(b)) %% 65521\n"
-             "r.close()\nprint('got', size, total)\n"
+             "print('header', r.header('CONTENT-type'), r.header('X-None'), r.header('Content'), r.header(''))\nr.close()\nprint('closed', r.header('Content-Type'))\nprint('got', size, total)\n"
              "r = lumilang.http.request('GET', 'http://user:pw-SECRET-2@127.0.0.1:%d/basic')\nprint('basic', r.status, r.read())\n"
              "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'})\nprint('noauth', r.status)\nr.close()\n"
              "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/latin')\nprint('kind', r.content_type)\nr.close()\n",
@@ -620,6 +620,7 @@ static void case_http(void)
     snprintf(expected, sizeof expected, "got %u %u\n", 5u * 1024u * 1024u, total);
     ok(!strcmp(c.done, "ok"), "the http script ran (%s: %s)", c.done, c.done_detail);
     ok(out_has("200 5242880 application/octet-stream\n"), "status, length and type of the 5 MB answer");
+    ok(out_has("header application/octet-stream None None None\n") && out_has("closed None\n"), "Response.header() finds one by its whole name in any case");
     ok(out_has(expected), "5 MB streamed through Response.read(1024) whole (%s)", expected);
     ok(out_has("basic 200 b'basic ok'"), "a URL's userinfo became Basic credentials");
     ok(out_has("noauth 401"), "without the bearer the server refuses: it checked the header");

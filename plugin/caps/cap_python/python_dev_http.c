@@ -20,6 +20,7 @@
 #define URL_MAX 1024u
 #define HEADER_TEXT_MAX 2048u
 #define JOBS_MAX 4u
+#define ANSWER_HEADERS_MAX 4096u   /* api.github.com sends 1.4 to 2.6 KB of them */
 
 typedef struct {
     /* the request, owned by the job */
@@ -38,6 +39,7 @@ typedef struct {
     uint8_t ring[PYTHON_DEV_HTTP_RING];
     size_t w, r;
     cap_https_reply_t reply;
+    char answer_headers[ANSWER_HEADERS_MAX];
     bool headers_known, finished, cancel, cut_short;   /* cut_short: a later request() ended the transfer */
     esp_err_t result;
     char why[96];
@@ -107,6 +109,7 @@ static void job_body(void *context)
         .method = job->method, .url = job->url,
         .headers = job->header_count ? job->headers : NULL, .header_count = job->header_count,
         .body = job->body_length ? job->body : NULL, .body_length = job->body_length,
+        .answer_headers = job->answer_headers, .answer_room = sizeof job->answer_headers,
     };
 #if PANEL_DEV_PYTHON
     esp_err_t result = job->streamed ? cap_https_request_stream_from(&request, on_body, job, &job->reply, on_piece, job)
@@ -183,6 +186,21 @@ static mp_obj_t response_close(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(response_close_obj, response_close);
 
+/* Response.header(name): that header's value as a str, None when the answer has none. Any case of the name. @req PLG-187 */
+static mp_obj_t response_header(mp_obj_t self_in, mp_obj_t name_in)
+{
+    response_t *self = MP_OBJ_TO_PTR(self_in);
+    size_t length;
+    const char *name = mp_obj_str_get_data(name_in, &length);
+    for (const char *line = self->job ? self->job->answer_headers : ""; *line; line = strchr(line, '\n') + 1) {
+        const char *value = line + length + 2;
+        if (!strncasecmp(line, name, length) && line[length] == ':')
+            return python_device_text(value, (size_t) (strchr(value, '\n') - value), false);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(response_header_obj, response_header);
+
 static void response_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destination)
 {
     response_t *self = MP_OBJ_TO_PTR(self_in);
@@ -192,6 +210,9 @@ static void response_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destinatio
         destination[1] = self_in;
     } else if (attribute == MP_QSTR_close || attribute == MP_QSTR___del__) {
         destination[0] = MP_OBJ_FROM_PTR(&response_close_obj);
+        destination[1] = self_in;
+    } else if (attribute == MP_QSTR_header) {
+        destination[0] = MP_OBJ_FROM_PTR(&response_header_obj);
         destination[1] = self_in;
     } else if (self->job && attribute == MP_QSTR_status) {
         destination[0] = mp_obj_new_int(self->job->reply.status);
