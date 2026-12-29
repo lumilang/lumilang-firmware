@@ -686,7 +686,7 @@ requirements:
     text: requirements/CI-66.md
 
   - id: CI-70
-    title: A merge through the queue is tested once, and the browser-simulator job does not wait on one slow step
+    title: A merge through the queue is tested once
     status: gap
     kind: constraint
     projects: all
