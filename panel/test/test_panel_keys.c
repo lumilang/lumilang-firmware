@@ -25,6 +25,7 @@ static uint32_t s_now;
 static bool s_down[KS_MAX_KEYS], s_awake;
 static lumilang_keys_read_t s_read;
 static int s_answers;   /* presses panel_confirm_key() was handed */
+static int s_hand;   /* presses hand_key_note() was handed */
 
 const char *esp_err_to_name(esp_err_t code) { (void) code; return "error"; }
 uint32_t lv_tick_get(void) { return s_now; }
@@ -44,6 +45,7 @@ bool ui_settings_visible(void) { return false; }
 void navbar_hold_hint(bool on) { (void) on; }
 bool display_test_key(ks_role_t role, bool can_back) { (void) role; (void) can_back; return false; }
 void panel_confirm_key(void) { s_answers++; }
+void hand_key_note(void) { s_hand++; }
 
 /* The two keys of a board, GPIO 0 and 1 (a step scheme: next and act, each with a hold), read every 5 ms from `s_now`. */
 static void start_board(int key_count)
@@ -84,6 +86,7 @@ int main(void)
     int before_awake = s_answers;
     press(1, 200);
     check(s_answers == before_awake + 1, "and the next press, the panel awake, does");
+    check(s_hand == s_answers, "every press that reaches the check is also marked as made by hand (SEC-63)");
 
     start_board(0);
     check(s_read == NULL, "no key makes no scheme, so no press can reach the check");
