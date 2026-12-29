@@ -2,6 +2,7 @@
  * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
 import { Contexts } from "./contexts.js";
 import { resident, iconsOf, timeGlobals } from "./wasi.js";
+import { picturesOf, wantsOf, putsOf } from "./pictures.js";
 
 const LUMILANG_CAPS = ["drag","drag_zones","fill_pattern","fill_ramp","image","inline_values","mdi","python","scene3d","setup_bsense","setup_chg","setup_colink","setup_light","setup_out","setup_part","setup_wake","shadow","swipe_set","text_input","theme","tint_state","while"];  // tools/lumilangcaps.py write
 
@@ -88,10 +89,13 @@ async function placeIn(module, env, like) {
  * instance, or that a server themes, goes on in one of its own; the others start again from their newest document and
  * state. @req WEB-23
  * `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22
- * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js); the page's fetch when left out.
+ * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js) and for the frames of its `image` links
+ * (pictures.js); the page's fetch when left out.
+ * `onPictures(list)`: the state of the link images on the glass when it changes, [{slot, state: "ok"|"waiting"|"failed",
+ * reason}], the reason of a failed one in words; `pictures()` is the same list now. @req WEB-133
  * `clock`: the time g.time.* is fed from, the browser's own when left out. */
 export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, onFrame = null, fetcher,
-    clock = () => new Date() }) {
+    onPictures = null, clock = () => new Date() }) {
     const { w, h, dpi, shape } = display;
     const format = colourFormat(display.color);
     const announce = JSON.stringify({ v: 1, id, account: id, model: "wasm32", fw, lumilang: 1, remote: true,
@@ -109,6 +113,16 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     /* Each document's provider's icon store, and whether an icon arrived after the tree on the glass was built. @req UI-85 */
     const iconsFor = new WeakMap();
     let stale = false;
+    /* Each link image on the glass: the frames the shared store fetched, and which this panel's instance was handed. @req WEB-133 */
+    const pics = picturesOf(fetcher), owner = {};
+    let picturesSaid = "";
+    const sayPictures = () => {
+        const list = pics.status(owner), key = JSON.stringify(list);
+        if (key === picturesSaid) return;
+        picturesSaid = key;
+        onPictures?.(list);
+    };
+    const unwatch = pics.watch(sayPictures);
     const sources = new Map();   // name -> its values as state keys, `<name>.<key>`. @req PLG-151
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
 
@@ -251,7 +265,10 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
         at.files.set("doc.lumi.json", doc);   // each time: another panel's may lie there
         icons?.lend(at.files);
-        at.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).join("\0")));
+        if (fresh || isNew) owner.given = new Map();   // another tree: its slots are other nodes
+        const frames = pics.deliver(owner);
+        for (const [name, bytes] of frames.files) at.files.set(name, bytes);
+        at.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).concat(frames.args).join("\0")));
         stale = false;
         const sentTheme = nextTheme;
         let out;
@@ -267,6 +284,10 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         cold = false;
         drewIn = closed ? null : at;   // closed by a callback during the call: it holds no instance
         icons?.want(out.stdout)?.then((any) => { stale ||= any; });
+        for (const [name] of frames.files) at.files.delete?.(name);   // held by the store, not by the instance
+        for (const { slot, ok } of putsOf(out.stdout)) if (!ok) pics.refused(owner, slot);
+        pics.seen(owner, wantsOf(out.stdout));   // what the glass names now is fetched, what it no longer names is let go
+        sayPictures();
         onOutput?.(out.stdout);
         if (sentTheme) themed(out, sentTheme);
         if (isNew) report(out);   // a put-back document leaves the refusal standing
@@ -369,8 +390,12 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             touches.push({ x, y, down, move });
         },
         /* A clean close cancels the will, so a deliberate stop says it itself (DEV-18). */
+        /* The link images on the glass now: [{slot, state, reason}]. */
+        pictures() { return pics.status(owner); },
         close() {
             closed = true;
+            unwatch();
+            pics.leave(owner);
             leave();
             transport.publish(WILL.leaf, WILL.payload, RETAINED);
             transport.close();
