@@ -244,6 +244,59 @@ def main():
     return run()
 
 
+def wrong_clocks(server):
+    note("4. a good certificate, the clock answered wrongly")
+    for label, when, expect in (("a century ahead", dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc), "expired"),
+                                ("a year behind, after the floor", dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc), "not valid y"),
+                                ("before the floor", dt.datetime(2024, 6, 1, tzinfo=dt.timezone.utc), None)):
+        door("CLOCKSET %d" % unix(when), r"@@OK CLOCKSET|@@ERR")
+        mark = time.time()
+        server.drop()
+        got = until(server, "connect", mark, 40)
+        words, _ = glass()
+        if expect:
+            check(got is None and words and expect in words, f"{label}: refused, and the glass says {expect!r} ({words!r})")
+            door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
+            mark = time.time()
+            check(until(server, "connect", mark, 60) is not None, f"{label}: the right time comes and the panel connects by itself")
+        else:
+            check(got is not None, f"{label}: dates are not judged, the panel connects")
+        door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
+
+
+def way_out(server, expired):
+    note("5. the way out: the certificate lapsed and nobody renews it")
+    server.use(expired)
+    server.drop()
+    time.sleep(30)
+    words, forget = glass()
+    note(f"the glass says {words!r}; Forget server offered: {forget}")
+    if forget:
+        door("HANDGATE 1", r"@@OK HANDGATE")
+        sim("drag", "160", "1", "160", "200")
+        time.sleep(1)
+        off = espsim.log_size()
+        sim("click", "set_forget")
+        check("@@VERBHAND" in (espsim.wait_for(r"@@VERBHAND|@@VERB \{", off, 8) or ""), "a tap over the control channel does not open the question")
+        sim("click", "--finger", "set_forget")
+        time.sleep(1)
+        off = espsim.log_size()
+        sim("click", "set_forget_go")
+        refused = espsim.wait_for(r"@@VERBHAND|@@READY", off, 8) or ""
+        check("@@VERBHAND" in refused, "nor take it")
+        off = espsim.log_size()
+        sim("click", "--finger", "set_forget_go")
+        came = espsim.wait_for(r"@@READY", off, 90) or ""
+        check("@@READY" in came, "a finger opens the question and takes it, and the panel restarts")
+        gone = door("keep get mqtt-link uri", r'"t":"keep"')
+        check("ESP_ERR" in gone, "afterwards it keeps no server")
+        wifi = door("id", r'"t":"panel".*\}')
+        check('"wifi":true' in wifi, "and keeps its Wi-Fi")
+        time.sleep(15)
+        words, _ = glass()
+        note(f"the glass then says: {words!r}")
+
+
 def run():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--no-build", action="store_true")
@@ -299,54 +352,8 @@ def run():
     words, _ = glass()
     note(f"the glass then says: {words!r}")
 
-    note("4. a good certificate, the clock answered wrongly")
-    for label, when, expect in (("a century ahead", dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc), "expired"),
-                                ("a year behind, after the floor", dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc), "not valid y"),
-                                ("before the floor", dt.datetime(2024, 6, 1, tzinfo=dt.timezone.utc), None)):
-        door("CLOCKSET %d" % unix(when), r"@@OK CLOCKSET|@@ERR")
-        mark = time.time()
-        server.drop()
-        got = until(server, "connect", mark, 40)
-        words, _ = glass()
-        if expect:
-            check(got is None and words and expect in words, f"{label}: refused, and the glass says {expect!r} ({words!r})")
-            door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
-            mark = time.time()
-            check(until(server, "connect", mark, 60) is not None, f"{label}: the right time comes and the panel connects by itself")
-        else:
-            check(got is not None, f"{label}: dates are not judged, the panel connects")
-        door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
-
-    note("5. the way out: the certificate lapsed and nobody renews it")
-    server.use(expired)
-    server.drop()
-    time.sleep(30)
-    words, forget = glass()
-    note(f"the glass says {words!r}; Forget server offered: {forget}")
-    if forget:
-        door("HANDGATE 1", r"@@OK HANDGATE")
-        sim("drag", "160", "1", "160", "200")
-        time.sleep(1)
-        off = espsim.log_size()
-        sim("click", "set_forget")
-        check("@@VERBHAND" in (espsim.wait_for(r"@@VERBHAND|@@VERB \{", off, 8) or ""), "a tap over the control channel does not open the question")
-        sim("click", "--finger", "set_forget")
-        time.sleep(1)
-        off = espsim.log_size()
-        sim("click", "set_forget_go")
-        refused = espsim.wait_for(r"@@VERBHAND|@@READY", off, 8) or ""
-        check("@@VERBHAND" in refused, "nor take it")
-        off = espsim.log_size()
-        sim("click", "--finger", "set_forget_go")
-        came = espsim.wait_for(r"@@READY", off, 90) or ""
-        check("@@READY" in came, "a finger opens the question and takes it, and the panel restarts")
-        gone = door("keep get mqtt-link uri", r'"t":"keep"')
-        check("ESP_ERR" in gone, "afterwards it keeps no server")
-        wifi = door("id", r'"t":"panel".*\}')
-        check('"wifi":true' in wifi, "and keeps its Wi-Fi")
-        time.sleep(15)
-        words, _ = glass()
-        note(f"the glass then says: {words!r}")
+    wrong_clocks(server)
+    way_out(server, expired)
     server.close()
     print(f"qemu_cert_dates: {len(fails)} failed")
     return 1 if fails else 0
