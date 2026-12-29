@@ -712,7 +712,7 @@ def test_apps_json_is_bounded_and_matches_the_bundle_bytes():
         refused("a url leaving the store is refused", "inside the store")
         listing_with(bundle={key: value for key, value in packed.items() if key != "sha256"})
         refused("a bundle without its sha256 is refused (PLG-126)", "no bundle")
-        other_former = former.replace(b"scarf-hare", b"scarf-hard", 1)
+        other_former = former.replace(b"scarf_hare", b"scarf_hard", 1)
         former_path.write_bytes(other_former)
         listing_with(bytes=len(other_former), sha256=hashlib.sha256(other_former).hexdigest())
         refused("a former file that is not the app is refused (PLG-126)", "not the app's document")
