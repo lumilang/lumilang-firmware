@@ -15,7 +15,6 @@
 #include <time.h>
 
 #include "esp_app_desc.h"
-#include "esp_crt_bundle.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -428,8 +427,9 @@ void host_error_check_failed(esp_err_t rc, const char *expr,
     abort();
 }
 
-/* panel/main/tls_dates.c: the bundle's attach with no date judged, which is all this tier's attach does. */
+/* panel/main/tls_dates.c: the bundle's attach with no date judged; this tier's own attach (fake_ota.c) verifies nothing either. */
 esp_err_t tls_dates_undated(void *config)
 {
-    return esp_crt_bundle_attach(config);
+    (void) config;
+    return ESP_OK;
 }
