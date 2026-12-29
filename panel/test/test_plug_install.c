@@ -83,7 +83,7 @@ static void done(void) { pluginfs_mock_free(&mock); }
 
 static plug_install_request_t request(void)
 {
-    plug_install_request_t r = { .id = "flappy", .kind = "python", .url = "https://store.invalid/flappy.json",
+    plug_install_request_t r = { .id = "scarf-hare", .kind = "python", .url = "https://store.invalid/scarf-hare.json",
                                  .version = "3", .caps = "python", .bytes = sizeof body_a };
     uint8_t state[PLUGINFS_DIGEST_STATE_LEN];
     pluginfs_mock_digest.init(state);
@@ -116,12 +116,12 @@ static void test_installs_and_reads_back(void)
     plug_install_request_t r = request();
     char reason[160];
     CHECK(run(&r, reason, sizeof reason), "install refused: %s", reason);
-    const struct plugstore_entry *e = pluginfs_find(&fs, "flappy");
+    const struct plugstore_entry *e = pluginfs_find(&fs, "scarf-hare");
     CHECK(e != NULL && e->length == sizeof body_a, "the entry is missing or the wrong length");
-    CHECK(e != NULL && !strcmp(e->filename, "flappy.json"), "a python app is stored as a document");
+    CHECK(e != NULL && !strcmp(e->filename, "scarf-hare.json"), "a python app is stored as a document");
     CHECK(e != NULL && !strcmp(e->version, "3"), "version not kept");
     static uint8_t back[sizeof body_a];
-    CHECK(pluginfs_read(&fs, "flappy", back, sizeof back) == PLUGINFS_OK && !memcmp(back, body_a, sizeof back), "bytes differ");
+    CHECK(pluginfs_read(&fs, "scarf-hare", back, sizeof back) == PLUGINFS_OK && !memcmp(back, body_a, sizeof back), "bytes differ");
     CHECK(script.held_during_fetch, "the writer was not held while fetching");
     CHECK(script.holds == 1 && script.releases == 1, "hold/release %d/%d", script.holds, script.releases);
     CHECK(!fs.busy, "session left open");
@@ -136,7 +136,7 @@ static void test_sha256_mismatch(void)
     char reason[160];
     CHECK(!run(&r, reason, sizeof reason), "a wrong sha256 installed");
     CHECK(strstr(reason, "sha256") != NULL, "reason does not name the sha256: %s", reason);
-    check_clean("flappy", 0, "sha256");
+    check_clean("scarf-hare", 0, "sha256");
     done();
 }
 
@@ -152,7 +152,7 @@ static void test_byte_count_mismatch(void)
     pluginfs_mock_digest.final(state, r.sha256);
     CHECK(!run(&r, reason, sizeof reason), "a body longer than declared installed");
     CHECK(strstr(reason, "longer") != NULL, "reason: %s", reason);
-    check_clean("flappy", 0, "longer");
+    check_clean("scarf-hare", 0, "longer");
     done();
 
     fresh();
@@ -160,7 +160,7 @@ static void test_byte_count_mismatch(void)
     script.body_size = sizeof body_a - 100;      /* the store declares more than it serves */
     CHECK(!run(&r, reason, sizeof reason), "a short body installed");
     CHECK(strstr(reason, "shorter") != NULL, "reason: %s", reason);
-    check_clean("flappy", 0, "shorter");
+    check_clean("scarf-hare", 0, "shorter");
     done();
 }
 
@@ -265,7 +265,7 @@ static void test_cleanup_on_failure(void)
     script.result = -7;                           /* the link broke after most of the body */
     script.stop_after_half = true;
     CHECK(!run(&r, reason, sizeof reason), "a broken fetch installed");
-    check_clean("flappy", 0, "fetch failure");
+    check_clean("scarf-hare", 0, "fetch failure");
     script.result = 0;
     script.stop_after_half = false;
     CHECK(run(&r, reason, sizeof reason), "storage not reusable after a failure: %s", reason);
@@ -276,7 +276,7 @@ static void test_cleanup_on_failure(void)
     mock.fail_after = (int32_t) mock.op_count + 3;   /* the flash dies mid-stream */
     CHECK(!run(&r, reason, sizeof reason), "installed on a dead device");
     CHECK(!fs.busy && script.holds == script.releases, "a storage failure left the writer held");
-    CHECK(pluginfs_find(&fs, "flappy") == NULL, "entry visible after a storage failure");
+    CHECK(pluginfs_find(&fs, "scarf-hare") == NULL, "entry visible after a storage failure");
     done();
 }
 
@@ -292,7 +292,7 @@ static void test_bundle_follows_the_build_flag(void)
         CHECK(installed, "a bundle was refused where bundles open: %s", reason);
     } else {
         CHECK(!installed && !strcmp(reason, PLUG_BUNDLE_OFF), "a bundle was not refused by name: %s", reason);
-        check_clean("flappy", 0, "bundle off");
+        check_clean("scarf-hare", 0, "bundle off");
         CHECK(script.fetches == 1, "the refusal came from the bytes, not before the fetch");
     }
     body_a[0] = 7;

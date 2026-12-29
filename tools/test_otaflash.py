@@ -527,7 +527,7 @@ def test_parse_pluglist_needs_a_whole_answer():
     check("a complete PLUGLIST answer yields its plugins and its set",
           ids == ADMIN and sid == ADMIN_SET, "%s %s" % (ids, sid))
 
-    pushed = ['@@PLUGLIST {"id":"flappy","version":"0.1.0","title":"","kind":"module","state":"installed",'
+    pushed = ['@@PLUGLIST {"id":"scarf-hare","version":"0.1.0","title":"","kind":"module","state":"installed",'
               '"origin":"pushed","home":false,"active":false,"stoppable":false,"length":15836}']
     lines = pluglist_lines(ADMIN, ADMIN_SET)
     check("a module PluginFS holds beyond the set is not counted, as the board does not count it",

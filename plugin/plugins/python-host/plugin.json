@@ -25,7 +25,7 @@
   ],
   "provenance": {
     "origin": "generated",
-    "request": "make Flappy a Python app plugin delivered through the plugin store without reflashing, using only the python capability",
+    "request": "make Scarf Hare a Python app plugin delivered through the plugin store without reflashing, using only the python capability",
     "source": "plugin/plugins/python-host",
     "tested_against": [
       "plugin/plugins/python-host/test_python_host.c",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_cap_python - the `python` capability on the host: MicroPython's embed package (genembed.py),
 cap_python.c and python_vm.c compiled with cc, run against test_cap_python.c's fake renderer;
-then Flappy's script (plugin/plugins/flappy) played for 600 frames; then each failed check in a process of
+then Scarf Hare's script (plugin/plugins/scarf-hare) played for 600 frames; then each failed check in a process of
 its own (PLG-136): stopped in compile, top level or handler; aborting on a second, in a held region, with no
 run, outside MicroPython and on another task; then a call no budget reaches, from each entry (PLG-140). The linked binary and
 CMakeLists.txt are read for the link-time redirects: every sequence repetition goes through the size check (PLG-139).
@@ -177,9 +177,9 @@ def main() -> int:
             print(f"  FAIL  {gap}")
         if gaps or subprocess.run([str(binary)], timeout=120).returncode:
             return 1
-        flappy = Path(out) / "flappy.py"
-        flappy.write_text((ROOT / "plugin/plugins/flappy/flappy.py").read_text())
-        if subprocess.run([str(binary), str(flappy)], timeout=120).returncode:
+        scarf = Path(out) / "scarf-hare.py"
+        scarf.write_text((ROOT / "plugin/plugins/scarf-hare/scarf-hare.py").read_text())
+        if subprocess.run([str(binary), str(scarf)], timeout=120).returncode:
             return 1
         return 0 if faults_hold(binary) and stalls_hold(binary) else 1
 
