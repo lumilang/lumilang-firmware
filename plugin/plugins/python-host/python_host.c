@@ -74,28 +74,22 @@ static void show_panel(panel_view_t shown)
     if (shown == PANEL_ASK) name_the_title();
 }
 
+static bool name_char(uint8_t c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-';
+}
+
 /* The app's own `"id"` just after the grant, as a name for the question: letters, digits and . _ - only, else none. */
 static void name_the_app(const uint8_t *bytes, size_t len, size_t from)
 {
     static const char KEY[] = "\"id\":\"";
-    size_t end = len < from + 160 ? len : from + 160, out = 0;
+    size_t end = len < from + 160 ? len : from + 160, out = 0, at = from;
     snprintf(s_name, sizeof s_name, "this app");
-    for (size_t probe = from; probe + sizeof KEY - 1 < end; probe++) {
-        if (memcmp(bytes + probe, KEY, sizeof KEY - 1)) continue;
-        for (size_t at = probe + sizeof KEY - 1; at < end && out < sizeof s_name - 1; at++) {
-            uint8_t c = bytes[at];
-            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-')) break;
-            s_name[out++] = (char) c;
-        }
-        if (out) s_name[out] = '\0';
-        return;
-    }
+    while (at + sizeof KEY - 1 < end && memcmp(bytes + at, KEY, sizeof KEY - 1)) at++;
+    if (at + sizeof KEY - 1 >= end) return;
+    for (at += sizeof KEY - 1; at < end && out < sizeof s_name - 1 && name_char(bytes[at]); at++) s_name[out++] = (char) bytes[at];
+    if (out) s_name[out] = '\0';
 }
-
-static const char NONE_VIEW[] =
-    "{\"lumilang\":1,\"id\":\"python_host\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
-    "\"padding\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"python_host_none\",\"text\":\"No Python app is open\"}]}}";
 
 /* A Python app is a JSON object with a top-level "script"; anything else is some other host's. */
 static bool is_python_app(const uint8_t *bytes, size_t len)
