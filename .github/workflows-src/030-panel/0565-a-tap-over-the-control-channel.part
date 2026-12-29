@@ -5,6 +5,8 @@
         shell: bash
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A tap over the control channel does not complete a step, on QEMU" \
-            panel/main panel/components/plug panel/test/qemu_hand_press panel/tools/espsim plugin/plugins/plugin-manager \
+            panel/main panel/components/plug panel/test/qemu_hand_press panel/test/test_bench_press_out panel/tools/espsim plugin/plugins/plugin-manager \
             plugin/plugins/python-host plugin/plugins/local-edit panel/sdkconfig.defaults \
-            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; SIM_DISPLAY=none python3 panel/test/qemu_hand_press.py'
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; SIM_DISPLAY=none python3 panel/test/qemu_hand_press.py
+              boards=(); for e in panel/sets/*/*/build/panel.elf; do [ -f "$e" ] && [ "$e" != panel/sets/esp32c3/launcher/build/panel.elf ] && boards+=(--board "$e"); done
+              python3 panel/test/test_bench_press_out.py "${boards[@]}" --bench panel/sets/esp32c3/launcher/build/panel.elf'
