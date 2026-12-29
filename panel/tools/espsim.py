@@ -405,7 +405,8 @@ def cmd_start(a):
         "-machine", MACHINE,
         "-drive", f"file={FLASH_IMG},if=mtd,format=raw",
         "-display", "sdl",
-        "-chardev", f"socket,id=ser0,path={SER_SOCK},server=on,wait=off,"
+        # wait=on: the UART model drops what the guest prints while no client is connected, @@READY included. @req LAB-31
+        "-chardev", f"socket,id=ser0,path={SER_SOCK},server=on,wait=on,"
                     f"logfile={SER_LOG},logappend=off",
         "-serial", "chardev:ser0",
         "-qmp", f"unix:{QMP_SOCK},server,nowait",
@@ -422,23 +423,25 @@ def cmd_start(a):
                                 env=env)
     QEMU_PID.write_text(str(proc.pid))
 
-    for _ in range(100):
-        if SER_SOCK.exists() and QMP_SOCK.exists():
-            break
-        if proc.poll() is not None:
-            die(f"qemu exited immediately:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
-        time.sleep(0.05)
-    else:
-        die(f"qemu did not create its sockets:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
+    def await_socket(path):
+        for _ in range(100):
+            if path.exists():
+                return
+            if proc.poll() is not None:
+                die(f"qemu exited immediately:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
+            time.sleep(0.05)
+        die(f"qemu did not create {path.name}:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
 
-    time.sleep(0.2)
-    if proc.poll() is not None:
-        die(f"qemu exited during startup:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
-
+    await_socket(SER_SOCK)
     pump = subprocess.Popen([sys.executable, __file__, "_pump"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     PUMP_PID.write_text(str(pump.pid))
+    await_socket(QMP_SOCK)   # made once the pump has connected
+
+    time.sleep(0.2)
+    if proc.poll() is not None:
+        die(f"qemu exited during startup:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
 
     if not HEADLESS:
         start_bridge()
