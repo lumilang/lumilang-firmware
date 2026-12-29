@@ -11,7 +11,8 @@
  *   - nothing is fetched for a link no frame has named in the last STALE_MS (a glass that is not drawn, a hidden tab),
  *     and its frame is freed after FREE_MS;
  *   - a link that is not served says why (`reason`), and the node keeps its placeholder or its last frame;
- *   - a link to the host's own machine or the cloud metadata address is never fetched (lumilang_remote.c's v4_barred).
+ *   - the page's own fetch is never asked for a link to this machine or the cloud metadata address (lumilang_remote.c's
+ *     v4_barred); a fetcher an embedder passes is its own judge.
  *
  * @req WEB-133 */
 const LINK = /^https?:\/\/[^\s]+$/;
@@ -70,15 +71,18 @@ export function urlFor(src, w, h) {
     return `${src}${src.includes("?") ? "&" : "?"}${box}fmt=raw`;
 }
 
-const stores = new Map();
+const stores = new Map(), PAGE = Symbol("the page's fetch");
 
-/** The store panels share for `fetcher` (asked for the link and its init; the page's fetch when left out). */
-export function picturesOf(fetcher = (...a) => fetch(...a), { clock = () => Date.now(), visible = () => !globalThis.document?.hidden } = {}) {
-    if (!stores.has(fetcher)) stores.set(fetcher, pictureStore(fetcher, clock, visible));
-    return stores.get(fetcher);
+/** The store panels share for `fetcher`: asked for the link and its init, and the page's own to reach an address
+ * it chooses. The page's fetch, when left out, is not given a link to this machine or the metadata address (a
+ * fetcher is its page's own judge of what it reaches). */
+export function picturesOf(fetcher, { clock = () => Date.now(), visible = () => !globalThis.document?.hidden } = {}) {
+    const key = fetcher ?? PAGE;
+    if (!stores.has(key)) stores.set(key, pictureStore(fetcher ?? ((...a) => fetch(...a)), clock, visible, !fetcher));
+    return stores.get(key);
 }
 
-function pictureStore(fetcher, clock, visible) {
+function pictureStore(fetcher, clock, visible, guarded) {
     const views = new Map();   // url -> {url, family, etag, bytes, version, error, due, wait, inflight, seen}
     const families = new Map();   // the url without its token and query, at the box -> the newest view of it
     const watchers = new Set();
@@ -133,7 +137,7 @@ function pictureStore(fetcher, clock, visible) {
         const url = urlFor(src, w, h);
         let view = views.get(url);
         if (view) return view;
-        const reason = !LINK.test(src) ? "address" : barred(src);
+        const reason = !LINK.test(src) ? "address" : guarded ? barred(src) : "";
         if (views.size >= ENTRIES_MAX) {
             const old = [...views.values()].filter((v) => !v.inflight).sort((a, b) => a.seen - b.seen)[0];
             if (!old || now - old.seen < STALE_MS) return null;

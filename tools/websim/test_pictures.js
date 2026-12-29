@@ -140,14 +140,19 @@ check(st?.state === "failed" && /source timed out/.test(st.reason) && g2.lists.s
 served.get("/api/off").mode = "frame";
 served.get("/api/off").colour = RED;
 
-/* Addresses a panel would not fetch are not fetched here either. */
-const n1 = asked.length;
-const g3 = await glass(server(), door, { pic: "http://169.254.169.254/latest/tok" });
+/* Addresses a panel would not fetch are not fetched by the page's own fetch either (an embedder's fetcher is its own judge). */
+const n1 = asked.length, page = globalThis.fetch, byPage = [];
+globalThis.fetch = async (url) => { byPage.push(url); return new Response("no", { status: 404 }); };
+const g3 = await glass(undefined, door, { pic: "http://169.254.169.254/latest/tok" });
 await until(g3, () => false, 200);
-const g3b = await glass(server(), door, { pic: "http://localhost:8123/api/cam/tok" });
+const g3b = await glass(undefined, door, { pic: "http://localhost:8123/api/cam/tok" });
 await until(g3b, () => false, 200);
-check(asked.length === n1 && g3.panel.pictures()[0]?.state === "failed" && g3b.panel.pictures()[0]?.state === "failed",
-    "a link to the metadata address or to localhost is never asked for");
+const g3c = await glass(undefined, door, { pic: "http://cam.test/api/cam/tok" });
+await until(g3c, () => false, 200);
+globalThis.fetch = page;
+check(asked.length === n1 && byPage.length === 1 && byPage[0].startsWith("http://cam.test/")
+    && g3.panel.pictures()[0]?.state === "failed" && g3b.panel.pictures()[0]?.state === "failed",
+    `the page's fetch is asked for a named host but never for the metadata address or localhost (${byPage.length} asked)`);
 
 /* A layer that is not up has no slot: its link is not fetched until it opens. */
 served.set("/api/big", { colour: RED, mode: "frame" });
@@ -193,6 +198,6 @@ check(store.size === 0, "and freed once nothing names it any more");
 check(urlFor("https://h/x", 3000, 2000) === "https://h/x?w=1024&h=1000&fmt=raw" && urlFor("https://h/x?a=1", 0, 0) === "https://h/x?a=1&fmt=raw",
     "the box is the panel's: halved once over a million pixels, left out when the node has none");
 
-for (const g of [g1, g2, g3, g3b, g4, g5, g6, g7]) g.panel.close();
+for (const g of [g1, g2, g3, g3b, g3c, g4, g5, g6, g7]) g.panel.close();
 console.log(fail.length ? `\n${fail.length} FAILED` : "\nlink images are fetched at their box, drawn, kept, freed, and say why when they fail");
 process.exit(fail.length ? 1 : 0);
