@@ -239,6 +239,11 @@ static volatile bool s_info_requested;
 static volatile bool s_health_requested;
 static volatile bool s_mem_requested;
 static volatile bool s_wake_requested;
+/* @req UI-13. DISPLAY, parsed on the feeding task (display_verb) and applied on this one: 0 the state, 'n' on, 'f' off,
+ * 't' the timers. */
+static volatile bool s_display_requested;
+static char s_display_op;
+static uint32_t s_display_a, s_display_b;
 
 /* PLUGSTART/PLUGSTOP, deferred the way TREE and SCROLLTO are. @req PLG-37
  *
@@ -538,6 +543,28 @@ static void run_wake(void)
     deferred_reply("@@WAKE {\"was\":\"%s\",\"woke\":%s}\n", was, awakened ? "true" : "false");
 }
 
+/* @req UI-13. DISPLAY: on, off or the timers, then what the panel now does. */
+static void run_display(void)
+{
+    portENTER_CRITICAL(&s_deferred_lock);
+    char op = s_display_op;
+    uint32_t a = s_display_a, b = s_display_b;
+    portEXIT_CRITICAL(&s_deferred_lock);
+    const char *result = "ok";
+    if (op == 'n' && !panel_screen_on(a)) {
+        result = "refused";   /* the remote wake was not taken */
+    } else if (op == 'f') {
+        panel_screen_off();
+    } else if (op == 't' && !panel_screen_timeouts(a, b)) {
+        result = "not stored";   /* the timers are unchanged */
+    }
+    uint32_t dim_s, off_s, held_s;
+    panel_screen_state(&dim_s, &off_s, &held_s);
+    const char *state = wake_present_name(panel_present());   /* the machine moved already; the light follows this pass */
+    deferred_reply("@@DISPLAY {\"state\":\"%s\",\"dim_s\":%u,\"off_s\":%u,\"held_s\":%u,\"result\":\"%s\"}\n", state,
+                   (unsigned) dim_s, (unsigned) off_s, (unsigned) held_s, result);
+}
+
 static void run_mem(void)
 {
     /* The LVGL pool, not the ESP heap INFO already reports: CAP-1 and UI-15
@@ -613,7 +640,7 @@ static bool deferred_work_pending(void)
 {
     return s_next_app || s_scroll_pending || s_tree_requested || s_plug_op ||
            s_info_requested || s_health_requested ||
-           s_mem_requested || s_wake_requested || s_orient_pending;
+           s_mem_requested || s_wake_requested || s_orient_pending || s_display_requested;
 }
 
 /* @req HW-70. Applied, then stored: the confirm hook (board-confirm) takes the commit over once it lands. */
@@ -648,6 +675,7 @@ static const struct {
     { &s_health_requested, run_health },
     { &s_mem_requested,    run_mem    },
     { &s_wake_requested,   run_wake   },
+    { &s_display_requested, run_display },
 };
 
 void ctrl_service(void)
@@ -1085,6 +1113,9 @@ static bool health_build(char *out, size_t size, bool published)
     health_system(out, room, &at, published);
     health_append_presence(out, room, &at);
     health_nvs(out, room, &at);
+    uint32_t dim_s, off_s, held_s;
+    panel_screen_state(&dim_s, &off_s, &held_s);   /* @req UI-13: a server offers DISPLAY where this is; after NVS's figures */
+    health_append(out, room, &at, ",\"timeouts\":[%u,%u,%u]", (unsigned) dim_s, (unsigned) off_s, (unsigned) held_s);
     health_touch(out, room, &at);   /* only after a touch: the NVS figures stay ahead of it when the buffer is short */
 
     out[at++] = '}';
@@ -2096,6 +2127,66 @@ static void hold_verb(const char *arguments)
     reply("@@HOLD {\"seconds\":%lu%s}\n", granted, granted < seconds ? ",\"capped\":true" : "");
 }
 
+/* @req UI-13. DISPLAY [ON [seconds] | OFF | TIMEOUT <dim_s> <off_s>]: the screen from the server, never a touch. */
+static bool display_number(const char **at, unsigned long *value)
+{
+    while (**at == ' ') (*at)++;
+    if (**at < '0' || **at > '9') return false;
+    char *end = NULL;
+    *value = strtoul(*at, &end, 10);
+    if (*end && *end != ' ') return false;
+    *at = end;
+    return true;
+}
+
+/* The word as an op (0 bare, 'n' ON, 'f' OFF, 't' TIMEOUT, '?' anything else) and how many numbers follow it. */
+static char display_word(const char *word, size_t length, int *numbers)
+{
+    static const struct { const char *word; char op; int numbers; } WORDS[] = {
+        {"ON", 'n', 1}, {"OFF", 'f', 0}, {"TIMEOUT", 't', 2},
+    };
+    *numbers = 0;
+    for (size_t i = 0; length && i < sizeof WORDS / sizeof WORDS[0]; i++) {
+        if (strlen(WORDS[i].word) == length && !strncasecmp(word, WORDS[i].word, length)) {
+            *numbers = WORDS[i].numbers;
+            return WORDS[i].op;
+        }
+    }
+    return length ? '?' : 0;
+}
+
+/* The op, and up to its numbers into a and b ('?' for a bad word, a bad number, or anything left over). ON's is optional. */
+static char display_parse(const char *arguments, unsigned long *a, unsigned long *b)
+{
+    while (*arguments == ' ') arguments++;
+    size_t length = strcspn(arguments, " ");
+    int numbers;
+    char op = display_word(arguments, length, &numbers);
+    const char *rest = arguments + length;
+    unsigned long *slots[2] = {a, b};
+    for (int i = 0; i < numbers && op != '?'; i++) {
+        while (*rest == ' ') rest++;
+        if (!(op == 'n' && !*rest) && !display_number(&rest, slots[i])) op = '?';
+    }
+    while (*rest == ' ') rest++;
+    return *rest ? '?' : op;
+}
+
+static void display_verb(const char *arguments)
+{
+    unsigned long a = 0, b = 0;
+    char op = display_parse(arguments, &a, &b);
+    if (op == '?') {
+        reply("@@ERR DISPLAY takes nothing, ON [seconds], OFF or TIMEOUT <dim seconds> <off seconds>\n");
+        return;
+    }
+    s_display_op = op;
+    s_display_a = (uint32_t) (a > UINT32_MAX / 1000u ? UINT32_MAX / 1000u : a);
+    s_display_b = (uint32_t) (b > UINT32_MAX / 1000u ? UINT32_MAX / 1000u : b);
+    defer();
+    s_display_requested = true;   /* armed last: see defer() */
+}
+
 #if CONFIG_IDF_TARGET_ESP32P4
 /* @req HW-93. WORKAROUND(esp-idf#19096): PPADEV [guard=0|1] [timeout=0|1] [pace=0|1] [lose=N]: dev switches of the PPA copy for the next boot (lose: this boot), approved boards only -- remove when a Tab5 soak on ESP-IDF >= v6.1.1 shows no lost end; tracking: display-fleet#2662 */
 static void ppadev_verb(const char *arguments)
@@ -2125,6 +2216,7 @@ static const struct {
     {"LOADER", loader_verb},
     {"POWER", power_verb},
     {"HOLD", hold_verb},
+    {"DISPLAY", display_verb},
 #if CONFIG_IDF_TARGET_ESP32P4
     {"PPADEV", ppadev_verb},
 #endif
