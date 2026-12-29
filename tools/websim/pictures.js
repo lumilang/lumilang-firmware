@@ -47,19 +47,20 @@ export function putsOf(stdout) {
     return out;
 }
 
-/* An IPv4 host the link may not name: this network, loopback, link-local (the cloud metadata address), multicast and
- * reserved. A private LAN address is allowed: Home Assistant's links are on one. A name is the browser's to resolve. */
+/* An IPv4 address the link may not name: this network, loopback, link-local (the cloud metadata address), multicast and reserved. */
+const barredV4 = ([a, b]) => a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224;
+const barredV6 = (host) => host === "::" || host === "::1" || /^fe[89ab]/.test(host) || host.startsWith("ff") || /^::ffff:/.test(host);
+
+/* "address" when `url` names a host the page's fetch is not asked for. A private LAN address is allowed (a server's
+ * links are on one); a name is the browser's to resolve. */
 function barred(url) {
     let u;
     try { u = new URL(url); } catch { return "address"; }
     if (u.username || u.password) return "address";
     const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
     const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (v4) {
-        const [a, b] = [+v4[1], +v4[2]];
-        return a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224 ? "address" : "";
-    }
-    if (host.includes(":")) return host === "::" || host === "::1" || /^fe[89ab]/.test(host) || host.startsWith("ff") || /^::ffff:/.test(host) ? "address" : "";
+    if (v4) return barredV4([+v4[1], +v4[2]]) ? "address" : "";
+    if (host.includes(":")) return barredV6(host) ? "address" : "";
     return host === "localhost" || host.endsWith(".localhost") ? "address" : "";
 }
 
@@ -96,33 +97,36 @@ function pictureStore(fetcher, clock, visible, guarded) {
     };
     const tell = () => { for (const does of watchers) does(); };
 
+    /* A 200: the next frame, asked for at once - the server holds it, or says when. */
+    async function accepted(view, r) {
+        const body = new Uint8Array(await r.arrayBuffer());
+        if (body.length <= 12 || body.length > FRAME_MAX || body[0] !== HEADER_MAGIC) return failed(view, "format", "the link did not serve a picture", null);
+        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, wait: RETRY_MS, due: clock(), version: view.version + 1 });
+    }
+
+    /* Anything else: a reason, in the server's words where it gave some. */
+    async function refused(view, r, after) {
+        const text = (await r.text().catch(() => "")).slice(0, 80).trim();
+        const gone = r.status === 404 || r.status === 410;
+        failed(view, gone ? "ended" : r.status >= 500 ? "source" : "refused",
+            gone ? "the picture's link has ended" : text || `the server answered ${r.status}`, after);
+    }
+
+    /* What the server answered: a 304 is the frame held. */
+    async function took(view, r) {
+        const retry = Number(r.headers?.get("retry-after"));
+        const after = Number.isFinite(retry) ? Math.min(retry * 1000, RETRY_MAX_MS) : null;
+        if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, due: clock() + (after ?? RETRY_MS) });
+        else if (r.ok) await accepted(view, r);
+        else await refused(view, r, after);
+    }
+
     async function load(view) {
         view.inflight = true;
         const was = view.error;
         try {
             const headers = view.etag ? { "If-None-Match": view.etag } : {};
-            const r = await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", headers });
-            const retry = Number(r.headers?.get("retry-after"));
-            const after = Number.isFinite(retry) ? Math.min(retry * 1000, RETRY_MAX_MS) : null;
-            if (r.status === 304) {
-                view.error = null;
-                view.wait = RETRY_MS;
-                view.due = clock() + (after ?? RETRY_MS);
-            } else if (r.ok) {
-                const body = new Uint8Array(await r.arrayBuffer());
-                if (body.length <= 12 || body.length > FRAME_MAX || body[0] !== HEADER_MAGIC) return failed(view, "format", "the link did not serve a picture", null);
-                view.bytes = body;
-                view.version++;
-                view.etag = r.headers?.get("etag") ?? "";
-                view.error = null;
-                view.wait = RETRY_MS;
-                view.due = clock();   // the next frame is asked for at once: the server holds it, or says when
-            } else {
-                const text = (await r.text().catch(() => "")).slice(0, 80).trim();
-                const gone = r.status === 404 || r.status === 410;
-                failed(view, gone ? "ended" : r.status >= 500 ? "source" : "refused",
-                    gone ? "the picture's link has ended" : text || `the server answered ${r.status}`, after);
-            }
+            await took(view, await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", headers }));
         } catch {
             const insecure = globalThis.location?.protocol === "https:" && view.url.startsWith("http:");
             failed(view, insecure ? "insecure" : "unreachable",
