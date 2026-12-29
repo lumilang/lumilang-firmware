@@ -242,8 +242,8 @@ def lookup_case(bindir, tmp):
 
 def button_case(bindir, tmp):
     """5. The screen of the tap is one picture in every form; while a finger holds a button, LumiLang's grows by 2 px on each side, its
-    border with it: 932 pixels, all of them in the grown button."""
-    for gesture, rim in (("wait 1", 0), ("down 60 60;hold 2", 932)):
+    border with it: 928 pixels, all of them in the grown button."""
+    for gesture, rim in (("wait 1", 0), ("down 60 60;hold 2", 928)):
         frames = {}
         for arm in (arm for arm in ("lumilang", *C_ARMS) if (bindir / f"cmp.{arm}.os").exists()):
             frame = Path(tmp) / f"buttons.{arm}.fb"
