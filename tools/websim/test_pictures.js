@@ -104,7 +104,7 @@ const isRed = (c) => !!c && c[0] > 3000 && c[1] < 100, isGreen = (c) => !!c && c
 served.set("/api/cam", { colour: RED, mode: "frame" });
 const f1 = server();
 const door = lumi([{ type: "label", id: "t", text: "Door" }, image]);
-const g1 = await glass(f1, door, { pic: "https://ha.test/api/cam/tok1" });
+const g1 = await glass(f1, door, { pic: "https://server.test/api/cam/tok1" });
 const c0 = await g1.centre(1000);
 const named = wantsOf("@@IMAGE {\"slot\":3,\"src\":\"https://x/a\",\"w\":160,\"h\":90,\"full\":false}\n");
 check(named.length === 1 && named[0].slot === 3 && named[0].w === 160, "@@IMAGE lines name the slot, its link and the box");
@@ -112,17 +112,17 @@ const red = await until(g1, isRed);
 check(c0 && !isRed(c0) && red && isRed(red), `the node draws its placeholder first, then the frame the link served (red pixels ${c0}, then ${red})`);
 const url1 = asked[0]?.url ?? "";
 const box = /[?&]w=(\d+)&h=(\d+)&fmt=raw$/.exec(url1);
-check(asked.filter((a) => !a.init.headers["If-None-Match"]).length === 1 && url1.startsWith("https://ha.test/api/cam/tok1?") && box && +box[1] > 100 && +box[2] > 50
+check(asked.filter((a) => !a.init.headers["If-None-Match"]).length === 1 && url1.startsWith("https://server.test/api/cam/tok1?") && box && +box[1] > 100 && +box[2] > 50
     && asked[0].init.credentials === "omit" && asked[0].init.redirect === "error",
     `it was fetched once, at the node's box as raw, with no credentials and no redirect (${url1})`);
 check(g1.lists.at(-1)?.[0]?.state === "ok" && g1.panel.pictures()[0]?.state === "ok", "onPictures and pictures() say it is ok");
 
 /* A link that rotates keeps the frame: the same picture is revalidated by its ETag and answered 304. */
 asked.length = 0;
-g1.transport.on.onMessage("lumilang/patch", JSON.stringify({ pic: "https://ha.test/api/cam/tok2" }));
+g1.transport.on.onMessage("lumilang/patch", JSON.stringify({ pic: "https://server.test/api/cam/tok2" }));
 await until(g1, () => false, 300);
 const after = await g1.centre();
-check(asked.some((a) => a.url.startsWith("https://ha.test/api/cam/tok2?") && a.init.headers["If-None-Match"])
+check(asked.some((a) => a.url.startsWith("https://server.test/api/cam/tok2?") && a.init.headers["If-None-Match"])
     && (!after || isRed(after)), `a rotated link asks with the last ETag and the frame stays (${asked.filter((a) => a.url.includes("tok2")).length} asked)`);
 
 /* A new picture replaces it. */
@@ -132,7 +132,7 @@ check(green && isGreen(green), "a frame that changed is drawn");
 
 /* A source that cannot make a picture says why, and the node keeps its placeholder. */
 served.set("/api/off", { mode: "unavailable", text: "source timed out" });
-const g2 = await glass(server(), door, { pic: "https://ha.test/api/off/tok1" });
+const g2 = await glass(server(), door, { pic: "https://server.test/api/off/tok1" });
 await until(g2, () => false, 400);
 const st = g2.panel.pictures()[0];
 check(st?.state === "failed" && /source timed out/.test(st.reason) && g2.lists.some((l) => l[0]?.state === "failed"),
@@ -160,12 +160,12 @@ const sheet = lumi([{ type: "label", id: "t", text: "Door" }], [{ id: "s", ancho
     root: { type: "col", width: "fill", height: "fill", children: [{ ...image, src: "{big}" }] } }]);
 const f4 = server();
 const n2 = asked.length;
-const g4 = await glass(f4, sheet, { big: "https://ha.test/api/big/tok1", open: 0 });
+const g4 = await glass(f4, sheet, { big: "https://server.test/api/big/tok1", open: 0 });
 await until(g4, () => false, 300);
 check(asked.length === n2 && g4.panel.pictures().length === 0, "a node in a layer that is not up is not fetched");
 g4.transport.on.onMessage("lumilang/patch", JSON.stringify({ open: 1 }));
 const opened = await until(g4, isRed);
-check(asked.slice(n2).some((a) => a.url.startsWith("https://ha.test/api/big/tok1?")) && isRed(opened), "and is fetched, and drawn, once the layer opens");
+check(asked.slice(n2).some((a) => a.url.startsWith("https://server.test/api/big/tok1?")) && isRed(opened), "and is fetched, and drawn, once the layer opens");
 
 /* A hidden tab fetches nothing; two panels of one page share one fetch. */
 let hidden = true;
@@ -173,14 +173,14 @@ const f5 = server();
 picturesOf(f5, { visible: () => !hidden });
 served.set("/api/two", { colour: RED, mode: "frame" });
 const n3 = asked.length;
-const g5 = await glass(f5, door, { pic: "https://ha.test/api/two/tok1" });
+const g5 = await glass(f5, door, { pic: "https://server.test/api/two/tok1" });
 await until(g5, () => false, 300);
 check(asked.length === n3, "nothing is fetched while the page is hidden");
 hidden = false;
-const g6 = await glass(f5, door, { pic: "https://ha.test/api/two/tok1" });
+const g6 = await glass(f5, door, { pic: "https://server.test/api/two/tok1" });
 const red5 = await until(g5, isRed);
 const red6 = await until(g6, isRed);
-const gets = asked.slice(n3).filter((a) => a.url.startsWith("https://ha.test/api/two/tok1") && !a.init.headers["If-None-Match"]);
+const gets = asked.slice(n3).filter((a) => a.url.startsWith("https://server.test/api/two/tok1") && !a.init.headers["If-None-Match"]);
 check(gets.length === 1 && isRed(red5) && isRed(red6), `two panels with one link fetched the frame once (${gets.length}) and both drew it (${red6})`);
 
 /* Freed once nobody names it: a clock the test moves. */
@@ -188,7 +188,7 @@ let now = 1000;
 const f7 = server();
 const store = picturesOf(f7, { clock: () => now });
 served.set("/api/gone", { colour: RED, mode: "frame" });
-const g7 = await glass(f7, door, { pic: "https://ha.test/api/gone/tok1" });
+const g7 = await glass(f7, door, { pic: "https://server.test/api/gone/tok1" });
 await until(g7, isRed);
 check(store.size === 1, "a frame is held while its node is on the glass");
 now += 20000;
