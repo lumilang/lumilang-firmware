@@ -1,6 +1,6 @@
 /* @req DEV-13 - what the redial tests share: the paired server, and the wait until the next dial. */
-#ifndef TEST_MQTT_LINK_REDIAL_H
-#define TEST_MQTT_LINK_REDIAL_H
+#ifndef TEST_MQTT_LINK_REDIAL_HEADER
+#define TEST_MQTT_LINK_REDIAL_HEADER
 
 #include "fakes.h"
 #include "hostplug.h"

@@ -245,7 +245,8 @@ static uint32_t seconds_now(void)
 
 /* The server counts a CONNECT it refused or never got (five in a minute from one address shut it for ten minutes,
  * SEC-36) and nothing before the WebSocket is up: a dial nobody answered is asked again fast, a refused login after
- * 20 s. The wait grows with the time the server has been away, with +-25 % spread so panels do not dial together. @req DEV-13 */
+ * 20 s. A dial that ran out its time may have been upgraded just as the panel gave up: at most four of those in a minute.
+ * The wait grows with the time the server has been away, with +-25 % spread so panels do not dial together. @req DEV-13 */
 #define MQTT_LINK_PAIRED_RETRY_MS 20000
 #define MQTT_LINK_DIAL_MS 4000   /* a dial to a paired server gives up after this; esp-mqtt's 10 s is a wait for nothing */
 typedef struct { uint32_t until_ms, wait_ms; } redial_step_t;   /* since the first failure: the wait before the next dial */
@@ -256,6 +257,9 @@ static uint32_t s_redial_since_ms;     /* when the first of them failed */
 static bool s_redial_paced;            /* this client leaves its redials to redial_step() */
 static bool s_redial_armed;            /* a wait is running; this and its end under the critical */
 static uint32_t s_redial_at_ms;        /* when it ends, esp_timer ms (wraps in 49 days; read as a difference) */
+static uint32_t s_dial_ms;             /* when the dial now running began; 0: none */
+static uint32_t s_slow_ms[4];          /* when the last dials that ran out their time began, a ring; under the critical */
+static uint32_t s_slow_count;          /* dials that ran out their time, ever */
 
 static uint32_t millis_now(void)
 {
@@ -278,6 +282,7 @@ static void redial_reset(bool paced)
     s_redial_paced = paced;
     s_redial_failed = false;
     s_redial_armed = false;
+    s_dial_ms = millis_now() | 1;
 }
 
 /* Client task, after a dial ended or a session was lost: when the next dial may begin. */
@@ -292,13 +297,21 @@ static void redial_arm(void)
         s_redial_since_ms = now;
     }
     const redial_step_t *step = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE ? MQTT_LINK_REDIAL_SLEEPER : MQTT_LINK_REDIAL;
-    while (now - s_redial_since_ms >= step->until_ms) {
+    while (step->until_ms != UINT32_MAX && now - s_redial_since_ms >= step->until_ms) {
         step++;
     }
     uint32_t wait = s_refused ? MQTT_LINK_PAIRED_RETRY_MS : step->wait_ms;
     wait += s_refused ? esp_random() % (wait / 4 + 1) : esp_random() % (wait / 2 + 1) - wait / 4;   /* a refused login: never under 20 s */
     cap_control_critical_enter();
-    s_redial_at_ms = now + wait;
+    if (!s_refused && s_dial_ms && (int32_t) (now - s_dial_ms) >= MQTT_LINK_DIAL_MS - 300) {
+        s_slow_ms[s_slow_count++ % 4] = s_dial_ms;
+    }
+    s_dial_ms = 0;
+    uint32_t at = now + wait;
+    if (s_slow_count >= 4 && (int32_t) (s_slow_ms[s_slow_count % 4] + 60500 - at) > 0) {
+        at = s_slow_ms[s_slow_count % 4] + 60500;   /* the fifth start since the oldest of the last four is a minute on */
+    }
+    s_redial_at_ms = at;
     s_redial_armed = true;
     cap_control_critical_exit();
 }
@@ -317,6 +330,7 @@ static void redial_step(void)
         return;
     }
     if (esp_mqtt_client_reconnect(s_client) == ESP_OK) {
+        s_dial_ms = millis_now() | 1;
         return;
     }
     cap_control_critical_enter();   /* esp-mqtt did not take it (a dial still running): ask again in a second */
@@ -1255,6 +1269,7 @@ static void on_connected(bool session_kept)
     s_answered_seconds = seconds_now();
     s_refused = NULL;
     s_redial_failed = false;
+    s_dial_ms = 0;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);
@@ -1764,7 +1779,7 @@ static esp_err_t start_client(void)
 
     esp_mqtt_client_config_t cfg = {
         .network.reconnect_timeout_ms = !strncmp(s_uri, "ws", 2) ? MQTT_LINK_PAIRED_RETRY_MS : 0,
-        .network.timeout_ms = !strncmp(s_uri, "ws", 2) ? MQTT_LINK_DIAL_MS : 0,
+        .network.timeout_ms = !strncmp(s_uri, "ws://", 5) ? MQTT_LINK_DIAL_MS : 0,   /* a TLS handshake keeps 10 s */
         .network.disable_auto_reconnect = !strncmp(s_uri, "ws", 2),   /* redial_step() starts each dial */
         .broker = {
             .address.uri = s_uri,
