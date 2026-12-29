@@ -242,12 +242,8 @@ static uint32_t seconds_now(void)
     return (uint32_t) (esp_timer_get_time() / 1000000);
 }
 
-/* A WebSocket server is dialed again by the panel itself, not after esp-mqtt's one fixed wait. A refused login is asked
- * again only after 20 s: the server shuts an address out for ten minutes after five refused or silent CONNECTs in a
- * minute, and a removed panel must still be able to pair (SEC-36). A dial nobody answered (the server busy, starting or
- * away) is asked again after 1, 4, 10 and then every 20 s, and never as the fifth start inside 60 s: the next start is
- * held until the fourth-last one is a minute old, whatever the dials took. Back-off from 1 s to a cap, with no refusal
- * in it, is the usual MQTT client rule (AWS IoT device SDK, Eclipse Paho). @req DEV-13 */
+/* A refused login is asked again only after 20 s (the server shuts an address out after five refused or silent logins
+ * in a minute, SEC-36); a dial nobody answered after 1, 4, 10, then 20 s, never as the fifth start in 60 s. @req DEV-13 */
 #define MQTT_LINK_PAIRED_RETRY_MS 20000
 static const uint16_t MQTT_LINK_REDIAL_MS[] = {1000, 4000, 10000, MQTT_LINK_PAIRED_RETRY_MS};
 static uint8_t s_redial_failures;      /* dials in a row that did not end in a session, the client task's */
@@ -279,6 +275,17 @@ static void dial_note(void)
     cap_control_critical_enter();
     s_dial_ms[s_dials++ % MQTT_LINK_DIALS_PER_MIN] = millis_now();
     cap_control_critical_exit();
+}
+
+/* A new client: paced or not, with no failures and no wait running. */
+static void redial_reset(bool paced)
+{
+    s_redial_paced = paced;
+    s_redial_failures = 0;
+    s_redial_armed = false;
+    if (paced) {
+        dial_note();
+    }
 }
 
 /* Client task, after a dial ended or a session was lost: when the next dial may begin. */
@@ -1766,8 +1773,7 @@ static esp_err_t start_client(void)
     device_alloc();
 
     esp_mqtt_client_config_t cfg = {
-        /* A paired server shuts an address out for ten minutes after five refused logins in one, so a removed panel
-         * must ask less often than esp-mqtt's 10 s or it cannot pair again. @req SEC-36 */
+        /* A paired server shuts an address out after five refused logins in a minute: ask less often. @req SEC-36 */
         .network.reconnect_timeout_ms = !strncmp(s_uri, "ws", 2) ? MQTT_LINK_PAIRED_RETRY_MS : 0,
         .network.disable_auto_reconnect = !strncmp(s_uri, "ws", 2),   /* redial_step() starts each dial */
         .broker = {
@@ -1817,12 +1823,7 @@ static esp_err_t start_client(void)
     }
 
     s_watch_off = false;
-    s_redial_paced = cfg.network.disable_auto_reconnect;
-    s_redial_failures = 0;
-    s_redial_armed = false;
-    if (s_redial_paced) {
-        dial_note();
-    }
+    redial_reset(cfg.network.disable_auto_reconnect);
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
         drop_identity();
