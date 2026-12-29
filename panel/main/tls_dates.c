@@ -24,7 +24,7 @@ bool tls_dates_clock_known(time_t *now)
 }
 
 /* Before the bundle's own hook, which stops at the first flag it does not know how to excuse. */
-static int hook(bool judge, void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
     time_t now = 0;
     if (!judge || !tls_dates_clock_known(&now)) {
@@ -39,12 +39,12 @@ static int hook(bool judge, void *context, mbedtls_x509_crt *certificate, int de
 
 static int judged(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
-    return hook(true, context, certificate, depth, flags);
+    return dates_verdict(true, context, certificate, depth, flags);
 }
 
 static int not_judged(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
-    return hook(false, context, certificate, depth, flags);
+    return dates_verdict(false, context, certificate, depth, flags);
 }
 
 esp_err_t __wrap_esp_crt_bundle_attach(void *config)
