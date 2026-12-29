@@ -20,6 +20,9 @@ env:
   GIT_CONFIG_COUNT: '1'
   GIT_CONFIG_KEY_0: safe.directory
   GIT_CONFIG_VALUE_0: '*'
+  # The panel build refuses to compose an image without the addresses it follows, as in build.yml.
+  PANEL_STORE_ORIGIN: ${{ vars.PANEL_STORE_ORIGIN || 'https://lumilang.ai/store/' }}
+  PANEL_FIRMWARE_ORIGIN: ${{ vars.PANEL_FIRMWARE_ORIGIN || 'https://lumilang.ai/install/' }}
 
 concurrency:
   group: first-flash-${{ github.ref }}
