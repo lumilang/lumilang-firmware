@@ -81,6 +81,15 @@ def manager_verbs():
     return found, listed
 
 
+def script_failures():
+    engine = (ROOT / "lumilang" / "engine" / "lumilang_python.inc").read_text()
+    header = (ROOT / "panel" / "main" / "control_hand.h").read_text()
+    name = re.search(r'#define HAND_SCRIPT_FROM "([^"]+)"', header).group(1)
+    if not re.search(r'lumiev_report\(NULL, verb, "%s", value\)' % re.escape(name), engine):
+        return [f"HAND_SCRIPT_FROM is '{name}', but python_emit in lumilang_python.inc reports another source"]
+    return []
+
+
 def manager_failures():
     found, listed = manager_verbs()
     fails = [f"plugin-manager takes '{verb}': decide it, in hand_verbs (plugin_manager.c) or MANAGER_OPEN with its reason"
@@ -107,7 +116,7 @@ def stale(verbs, needs):
 
 def main():
     verbs, needs = named(), table()
-    fails = manager_failures() + undecided(verbs, needs) + stale(verbs, needs)
+    fails = script_failures() + manager_failures() + undecided(verbs, needs) + stale(verbs, needs)
     for fail in fails:
         print("FAIL", fail)
     print(f"test_hand_verbs: {len(verbs)} verbs, {len(needs)} need a hand, {len(fails)} failures")

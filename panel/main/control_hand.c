@@ -62,9 +62,10 @@ bool hand_verb_needs_hand(const char *verb, const char *const *app_verbs)
     return false;
 }
 
-bool hand_verb_admitted(const char *verb, const char *const *app_verbs, uint32_t now_ms)
+bool hand_verb_admitted(const char *verb, const char *const *app_verbs, const char *from, uint32_t now_ms)
 {
-    return !s_gate || hand_press_by_hand(now_ms) || !hand_verb_needs_hand(verb, app_verbs);
+    if (!s_gate || !hand_verb_needs_hand(verb, app_verbs)) return true;
+    return hand_press_by_hand(now_ms) && !(from && !strcmp(from, HAND_SCRIPT_FROM));
 }
 
 void hand_gate_set(bool on) { s_gate = on; }

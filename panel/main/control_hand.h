@@ -22,8 +22,12 @@ bool hand_press_by_hand(uint32_t now_ms);
 
 /* Whether `verb` is a step that needs a person at the panel; `app_verbs` is the front app's own list (plug_api_t.hand_verbs, or NULL). */
 bool hand_verb_needs_hand(const char *verb, const char *const *app_verbs);
+/* `from` of an event an app's script emitted (lumilang_python.inc python_emit): a script is never a person's press, whatever
+ * touched the screen a moment before. test_hand_verbs.py holds this name to the engine's. */
+#define HAND_SCRIPT_FROM "script"
+
 /* The one decision: false when `verb` needs a person and no press by hand stands behind it. A published image always asks;
  * the emulator's own taps count as a hand until `hand_gate_set(true)` (the bench verb HANDGATE). */
-bool hand_verb_admitted(const char *verb, const char *const *app_verbs, uint32_t now_ms);
+bool hand_verb_admitted(const char *verb, const char *const *app_verbs, const char *from, uint32_t now_ms);
 void hand_gate_set(bool on);
 bool hand_gate_on(void);

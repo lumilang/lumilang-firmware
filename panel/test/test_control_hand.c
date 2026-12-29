@@ -61,11 +61,11 @@ static void each_step(int expect_taken, const char *who)
     char said[128];
     for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) {
         snprintf(said, sizeof said, "%s: %s %s", who, STEPS[index], expect_taken ? "is taken" : "is refused");
-        ok(hand_verb_admitted(STEPS[index], NULL, now) == (bool) expect_taken, said);
+        ok(hand_verb_admitted(STEPS[index], NULL, "x", now) == (bool) expect_taken, said);
     }
     for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
         snprintf(said, sizeof said, "%s: the manager's %s %s", who, MANAGER[index], expect_taken ? "is taken" : "is refused");
-        ok(hand_verb_admitted(MANAGER[index], MANAGER_LIST, now) == (bool) expect_taken, said);
+        ok(hand_verb_admitted(MANAGER[index], MANAGER_LIST, "x", now) == (bool) expect_taken, said);
     }
 }
 
@@ -97,7 +97,7 @@ int main(void)
     each_step(0, "an event long after the last press (a script's emit)");
     a_remote_tap();
     each_step(0, "a remote tap");
-    for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) ok(hand_verb_admitted(OPEN[index], NULL, now), OPEN[index]);
+    for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) ok(hand_verb_admitted(OPEN[index], NULL, "x", now), OPEN[index]);
     a_finger();
     each_step(1, "a finger after a remote tap");
 
@@ -130,6 +130,19 @@ int main(void)
     a_remote_tap();
     each_step(0, "a remote tap after a key");
 
+    /* A script's emit is never a person's, even in the middle of a finger's press. */
+    a_finger();
+    each_step(1, "a finger, before a script emits");
+    for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) {
+        ok(!hand_verb_admitted(STEPS[index], NULL, HAND_SCRIPT_FROM, now), STEPS[index]);
+    }
+    for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
+        ok(!hand_verb_admitted(MANAGER[index], MANAGER_LIST, HAND_SCRIPT_FROM, now), MANAGER[index]);
+    }
+    ok(hand_verb_admitted("light.on", NULL, HAND_SCRIPT_FROM, now), "a script's other verbs stay open");
+    ok(hand_verb_admitted("network.allow", NULL, NULL, now), "an event with no source is judged by the press alone");
+
+    now += HAND_PRESS_MS + 1;
     hand_gate_set(false);
     each_step(1, "the gate switched off (the emulator's bench)");
     hand_gate_set(true);

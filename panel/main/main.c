@@ -148,7 +148,7 @@ static unsigned s_verbs_remote;
 static bool hand_admitted(const lumilang_event_t *event)
 {
     const plug_entry_t *front = plug_active();
-    if (hand_verb_admitted(event->verb, front ? front->api->hand_verbs : NULL, lv_tick_get())) return true;
+    if (hand_verb_admitted(event->verb, front ? front->api->hand_verbs : NULL, event->from, lv_tick_get())) return true;
     s_verbs_remote++;
     ESP_LOGW(TAG, "refused '%s': it needs a press by hand, and this one came over the control channel (%u refused)",
              event->verb, s_verbs_remote);
