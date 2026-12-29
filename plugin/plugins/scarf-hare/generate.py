@@ -105,7 +105,7 @@ def document() -> dict:
         loose["points"][index]["y"] = above(f"{height} + fl", "jy")
     return {
         "lumilang": 1,
-        "id": "scarf-hare",
+        "id": "scarf_hare",
         "classes": {
             "sky": {"background-color": "#16224a", "gradient-to": "#4a5f99", "gradient-direction": "to-bottom"},
             "moon": {"fill-color": "#ffe9a8"},
