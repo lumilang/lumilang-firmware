@@ -1,0 +1,108 @@
+/* @req SEC-64
+ *
+ * A certificate's dates against the panel's clock, with ESP-IDF's mbedTLS built as the image builds it, a real handshake over
+ * loopback with a server that holds one of three certificates (panel/test/test_tls_dates.py makes them and starts it), and the
+ * file panel/main/tls_dates.c linked as the image links it (the bundle's attach wrapped). The clock is the one thing here that is
+ * not the panel's: panel_time_now() answers what each case says.
+ *
+ *     test_tls_dates VALID_PORT EXPIRED_PORT FUTURE_PORT NOW STALE AHEAD   (the clocks in seconds since 1970)
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+
+#include "esp_crt_bundle.h"
+#include "esp_log.h"
+#include "panel_time.h"
+#include "real_tls.h"
+
+esp_log_level_t host_log_level = ESP_LOG_WARN;   /* the shim's log, which tls_dates.c writes to */
+
+static bool s_known;
+static time_t s_clock;
+
+/* mbedTLS reads time(), which on the panel is the wall clock the same SNTP answer sets: here it is the case's clock, and the seconds
+ * since boot of a panel nobody has set when the clock is not known. */
+time_t time(time_t *out)
+{
+    time_t now = s_known ? s_clock : 7;
+    if (out) *out = now;
+    return now;
+}
+
+bool panel_time_now(time_t *out)
+{
+    if (!s_known) return false;
+    if (out) *out = s_clock;
+    return true;
+}
+
+/* 1: the handshake was done, so the certificate was taken; 0: it was refused, `why` says by what. */
+static int connect_to(int port, char *why, size_t why_size)
+{
+    int socket_id = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = htons((uint16_t) port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    snprintf(why, why_size, "no connection");
+    if (connect(socket_id, (struct sockaddr *) &address, sizeof address) || fcntl(socket_id, F_SETFL, O_NONBLOCK)) {
+        close(socket_id);
+        return -1;
+    }
+    real_tls_t *tls = real_tls_open(socket_id, "localhost", esp_crt_bundle_attach);
+    int result = 0;
+    if (!tls) snprintf(why, why_size, "the client did not open");
+    for (int tries = 0; tls && tries < 200; tries++) {
+        result = real_tls_step(tls);
+        if (result) break;
+        struct pollfd wait = { .fd = socket_id, .events = POLLIN };
+        poll(&wait, 1, 50);
+    }
+    if (tls && !result) snprintf(why, why_size, "the handshake did not end");
+    if (result < 0) snprintf(why, why_size, "mbedTLS error -0x%04x", (unsigned) -result);   /* 0x2700: the certificate failed verification */
+    real_tls_close(tls);
+    close(socket_id);
+    return result == 1;
+}
+
+static int fails, checks;
+
+static void expect(const char *what, int port, bool known, time_t clock_seconds, bool accepted)
+{
+    char why[160];
+    s_known = known;
+    s_clock = clock_seconds;
+    int got = connect_to(port, why, sizeof why);
+    checks++;
+    if (got < 0 || got != accepted) {
+        fails++;
+        printf("  FAIL  %s: %s (%s)\n", what, got == 1 ? "taken" : "refused", got == 1 ? "" : why);
+    } else {
+        printf("  ok    %s: %s%s%s\n", what, accepted ? "taken" : "refused", accepted ? "" : " - ", accepted ? "" : why);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 7) {
+        fprintf(stderr, "usage: test_tls_dates VALID EXPIRED FUTURE NOW STALE AHEAD\n");
+        return 2;
+    }
+    int valid = atoi(argv[1]), expired = atoi(argv[2]), future = atoi(argv[3]);
+    time_t now = atol(argv[4]), stale = atol(argv[5]), ahead = atol(argv[6]);
+
+    expect("a certificate inside its dates, the clock known", valid, true, now, true);
+    expect("an expired certificate, the clock known", expired, true, now, false);
+    expect("a certificate not yet valid, the clock known", future, true, now, false);
+    expect("an expired certificate, no clock yet", expired, false, 0, true);
+    expect("a certificate not yet valid, no clock yet", future, false, 0, true);
+    expect("an expired certificate, a clock from before the floor", expired, true, stale, true);
+    expect("a certificate inside its dates, a clock years ahead", valid, true, ahead, false);
+    expect("the same certificate once the clock is right again", valid, true, now, true);
+    printf("%d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+}

@@ -29,18 +29,26 @@ LINK = ROOT / "plugin" / "plugins" / "mqtt-link"
 SET = ("launcher", "mqtt-link", "lumilang-remote")
 
 
-def tls_library(crypto_includes):
-    """libtls.a of ESP-IDF's mbedTLS for the host, beside its PSA library; and what its headers need."""
+def dates_judged():
+    """Whether the panel's own sdkconfig has mbedTLS judge a certificate's dates (SEC-64): the host library is built as the image is."""
+    defaults = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
+    return "CONFIG_MBEDTLS_HAVE_TIME_DATE=y" in defaults
+
+
+def tls_library(crypto_includes, dates_on=None):
+    """libtls.a of ESP-IDF's mbedTLS for the host, beside its PSA library; and what its headers need. `dates_on` None: as the image."""
     tree = test_plug_verify.mbedtls_tree()
     includes = [f"-iquote{tree / 'include'}", f"-I{tree / 'include'}", f"-I{tree / 'library'}", *crypto_includes]
-    folder = harness.BUILD / ("tls-" + hashlib.sha256(str(tree).encode()).hexdigest()[:10])   # as crypto_library(): by the tree
-    dates = folder / "no_dates.h"   # as ESP-IDF builds it: a panel does not check a certificate's dates
+    dates_on = dates_judged() if dates_on is None else dates_on
+    stamp = hashlib.sha256((str(tree) + ("dates" if dates_on else "")).encode()).hexdigest()[:10]
+    folder = harness.BUILD / ("tls-" + stamp)   # as crypto_library(): by the tree, and by whether the dates are judged
+    dates = folder / "dates.h"   # as ESP-IDF builds it
     includes.append(f'-DTF_PSA_CRYPTO_USER_CONFIG_FILE="{dates}"')
     library = folder / "libtls.a"
     if library.exists():
         return library, includes
     folder.mkdir(parents=True, exist_ok=True)
-    dates.write_text("#undef MBEDTLS_HAVE_TIME_DATE\n")
+    dates.write_text("#ifndef MBEDTLS_HAVE_TIME_DATE\n#define MBEDTLS_HAVE_TIME_DATE\n#endif\n" if dates_on else "#undef MBEDTLS_HAVE_TIME_DATE\n")
     sources = sorted((tree / "library").glob("ssl*.c")) + sorted((tree / "library").glob("x509*.c")) + [tree / "library" / "debug.c"]
 
     def compile_source(source):
