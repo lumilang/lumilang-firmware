@@ -145,10 +145,10 @@ static const words_t VALID_STILL = {"Valid for 10 minutes", "10 Minuten gültig"
 _Static_assert(CAP_MQTT_JOIN_CODE_S == 600, "VALID_STILL says ten minutes");
 static const words_t HELP[] = {
     {"Open Home Assistant.", "Home Assistant öffnen."},
-    {"Open Displays, then Panels.", "Displays, dann Panels öffnen."},
+    {"Open Designs, then Panels.", "Designs, dann Panels öffnen."},
     {"Pick the new panel and type the code.", "Neues Panel wählen, Code eingeben."}};
-static const words_t HELP_BRIEF = {"In Home Assistant, open Displays, then Panels, and type the code.",
-                                   "In Home Assistant: Displays, dann Panels. Code eingeben."};
+static const words_t HELP_BRIEF = {"In Home Assistant, open Designs, then Panels, and type the code.",
+                                   "In Home Assistant: Designs, dann Panels. Code eingeben."};
 static const words_t HELP_CLOSE = {"Back", "Zurück"};
 
 static uint64_t s_shown;
