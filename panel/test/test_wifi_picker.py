@@ -225,7 +225,7 @@ def join_renders(binary, scratch, out):
 
 
 WAITS = (("approval", "Waiting for approval", "In Home Assistant, open Settings > Devices & services and add this panel."),
-         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Displays and give this panel a screen."))
+         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Designs and give this panel a screen."))
 
 
 def past_the_screen(drawn_nodes, height):
