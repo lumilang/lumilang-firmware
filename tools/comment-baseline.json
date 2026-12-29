@@ -14,103 +14,103 @@
   },
   ".github/workflows/build.yml::07e13e4012": {
    "file": ".github/workflows/build.yml",
-   "line": 1141,
+   "line": 1150,
    "lines": 25,
    "words": 244
   },
   ".github/workflows/build.yml::0b34bb0bae": {
    "file": ".github/workflows/build.yml",
-   "line": 372,
+   "line": 381,
    "lines": 22,
    "words": 235
   },
   ".github/workflows/build.yml::1da3d9a121": {
    "file": ".github/workflows/build.yml",
-   "line": 475,
+   "line": 484,
    "lines": 8,
    "words": 106
   },
   ".github/workflows/build.yml::4caaf4272e": {
    "file": ".github/workflows/build.yml",
-   "line": 1854,
+   "line": 1865,
    "lines": 11,
    "words": 116
   },
   ".github/workflows/build.yml::5897ec26dc": {
    "file": ".github/workflows/build.yml",
-   "line": 1552,
+   "line": 1561,
    "lines": 19,
    "words": 239
   },
   ".github/workflows/build.yml::5b09c9b9c2": {
    "file": ".github/workflows/build.yml",
-   "line": 255,
+   "line": 264,
    "lines": 18,
    "words": 180
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 4913,
+   "line": 4927,
    "lines": 9,
    "words": 106
   },
   ".github/workflows/build.yml::6b65e2db91": {
    "file": ".github/workflows/build.yml",
-   "line": 1060,
+   "line": 1069,
    "lines": 24,
    "words": 229
   },
   ".github/workflows/build.yml::944b102d0d": {
    "file": ".github/workflows/build.yml",
-   "line": 3165,
+   "line": 3177,
    "lines": 24,
    "words": 243
   },
   ".github/workflows/build.yml::9806d74bd2": {
    "file": ".github/workflows/build.yml",
-   "line": 327,
+   "line": 336,
    "lines": 22,
    "words": 252
   },
   ".github/workflows/build.yml::b35a75e1bb": {
    "file": ".github/workflows/build.yml",
-   "line": 3088,
+   "line": 3100,
    "lines": 12,
    "words": 129
   },
   ".github/workflows/build.yml::bb082fc8f7": {
    "file": ".github/workflows/build.yml",
-   "line": 1049,
+   "line": 1058,
    "lines": 9,
    "words": 101
   },
   ".github/workflows/build.yml::beba5bf6ae": {
    "file": ".github/workflows/build.yml",
-   "line": 4792,
+   "line": 4806,
    "lines": 41,
    "words": 426
   },
   ".github/workflows/build.yml::c4667fb213": {
    "file": ".github/workflows/build.yml",
-   "line": 1125,
+   "line": 1134,
    "lines": 12,
    "words": 114
   },
   ".github/workflows/build.yml::c8a820f3c1": {
    "file": ".github/workflows/build.yml",
-   "line": 631,
+   "line": 640,
    "lines": 50,
    "words": 455
   },
   ".github/workflows/build.yml::e511b6a636": {
    "file": ".github/workflows/build.yml",
-   "line": 3547,
+   "line": 3559,
    "lines": 14,
    "words": 133
   },
   ".github/workflows/build.yml::ed788d65f7": {
    "file": ".github/workflows/build.yml",
-   "line": 405,
+   "line": 414,
    "lines": 10,
    "words": 133
   },
@@ -380,7 +380,7 @@
   },
   "panel/main/ctrl_channel.c::0328581b4f": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 385,
+   "line": 390,
    "lines": 9,
    "words": 110
   },
@@ -398,7 +398,7 @@
   },
   "panel/main/ctrl_channel.c::3562835160": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1479,
+   "line": 1510,
    "lines": 11,
    "words": 143
   },
@@ -410,67 +410,67 @@
   },
   "panel/main/ctrl_channel.c::5d75665c44": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 739,
+   "line": 767,
    "lines": 104,
    "words": 1176
   },
   "panel/main/ctrl_channel.c::6e56ccaf40": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 275,
+   "line": 280,
    "lines": 14,
    "words": 165
   },
   "panel/main/ctrl_channel.c::7e9d7f8b84": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 342,
+   "line": 347,
    "lines": 20,
    "words": 215
   },
   "panel/main/ctrl_channel.c::81670a783e": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 843,
+   "line": 871,
    "lines": 15,
    "words": 174
   },
   "panel/main/ctrl_channel.c::8b411094c4": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 424,
+   "line": 429,
    "lines": 14,
    "words": 179
   },
   "panel/main/ctrl_channel.c::9204e0a1be": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 243,
+   "line": 248,
    "lines": 12,
    "words": 138
   },
   "panel/main/ctrl_channel.c::9aaa609027": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1451,
+   "line": 1482,
    "lines": 20,
    "words": 233
   },
   "panel/main/ctrl_channel.c::c17eb847c3": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1433,
+   "line": 1464,
    "lines": 13,
    "words": 152
   },
   "panel/main/ctrl_channel.c::c55b9fbe62": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1536,
+   "line": 1567,
    "lines": 24,
    "words": 269
   },
   "panel/main/ctrl_channel.c::d9fb6b0c5d": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1712,
+   "line": 1743,
    "lines": 61,
    "words": 664
   },
   "panel/main/ctrl_channel.c::f0182899e6": {
    "file": "panel/main/ctrl_channel.c",
-   "line": 1829,
+   "line": 1860,
    "lines": 11,
    "words": 128
   },
@@ -1124,7 +1124,7 @@
   },
   "panel/test/lvglcmp/build.py::faca9d30cd": {
    "file": "panel/test/lvglcmp/build.py",
-   "line": 98,
+   "line": 105,
    "lines": 14,
    "words": 161
   },
@@ -1670,37 +1670,37 @@
   },
   "plugin/host/harness.py::026648b26e": {
    "file": "plugin/host/harness.py",
-   "line": 984,
+   "line": 985,
    "lines": 16,
    "words": 133
   },
   "plugin/host/harness.py::729f2daea4": {
    "file": "plugin/host/harness.py",
-   "line": 801,
+   "line": 802,
    "lines": 10,
    "words": 115
   },
   "plugin/host/harness.py::945e809fcd": {
    "file": "plugin/host/harness.py",
-   "line": 332,
+   "line": 333,
    "lines": 9,
    "words": 109
   },
   "plugin/host/harness.py::d526ca3b35": {
    "file": "plugin/host/harness.py",
-   "line": 876,
+   "line": 877,
    "lines": 17,
    "words": 188
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1787,
+   "line": 1788,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::f3091573d2": {
    "file": "plugin/host/harness.py",
-   "line": 1769,
+   "line": 1770,
    "lines": 15,
    "words": 172
   },
@@ -1859,36 +1859,6 @@
    "line": 1,
    "lines": 40,
    "words": 346
-  },
-  "plugin/host/render/host_render.c::0b67ede4c5": {
-   "file": "plugin/host/render/host_render.c",
-   "line": 466,
-   "lines": 9,
-   "words": 106
-  },
-  "plugin/host/render/host_render.c::0ba3105da1": {
-   "file": "plugin/host/render/host_render.c",
-   "line": 394,
-   "lines": 9,
-   "words": 117
-  },
-  "plugin/host/render/host_render.c::40b8cf2ca9": {
-   "file": "plugin/host/render/host_render.c",
-   "line": 1488,
-   "lines": 9,
-   "words": 116
-  },
-  "plugin/host/render/host_render.c::529bc757ab": {
-   "file": "plugin/host/render/host_render.c",
-   "line": 1,
-   "lines": 18,
-   "words": 160
-  },
-  "plugin/host/render/host_render.c::902034fab4": {
-   "file": "plugin/host/render/host_render.c",
-   "line": 1476,
-   "lines": 9,
-   "words": 109
   },
   "plugin/host/render/png_write.c::bb0b9abcb7": {
    "file": "plugin/host/render/png_write.c",
@@ -2738,19 +2708,19 @@
   },
   "probe/main/display.c::131b9c4377": {
    "file": "probe/main/display.c",
-   "line": 91,
+   "line": 92,
    "lines": 10,
    "words": 108
   },
   "probe/main/display.c::a565134e3c": {
    "file": "probe/main/display.c",
-   "line": 152,
+   "line": 153,
    "lines": 10,
    "words": 124
   },
   "probe/main/display.c::f3c544edb1": {
    "file": "probe/main/display.c",
-   "line": 307,
+   "line": 308,
    "lines": 10,
    "words": 124
   },
@@ -2870,19 +2840,19 @@
   },
   "probe/main/probe.h::0d388cca08": {
    "file": "probe/main/probe.h",
-   "line": 475,
+   "line": 478,
    "lines": 9,
    "words": 125
   },
   "probe/main/probe.h::4accc34cbe": {
    "file": "probe/main/probe.h",
-   "line": 269,
+   "line": 270,
    "lines": 7,
    "words": 101
   },
   "probe/main/probe.h::d58b21b77c": {
    "file": "probe/main/probe.h",
-   "line": 306,
+   "line": 307,
    "lines": 11,
    "words": 132
   },
@@ -2894,13 +2864,13 @@
   },
   "probe/main/probe_main.c::63928e4dd2": {
    "file": "probe/main/probe_main.c",
-   "line": 439,
+   "line": 440,
    "lines": 9,
    "words": 112
   },
   "probe/main/probe_main.c::b8adc93e32": {
    "file": "probe/main/probe_main.c",
-   "line": 145,
+   "line": 146,
    "lines": 9,
    "words": 108
   },
@@ -2984,6 +2954,6 @@
   }
  },
  "gate_words": 100,
- "measured": 3270,
+ "measured": 3235,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

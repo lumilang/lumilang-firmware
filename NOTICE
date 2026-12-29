@@ -97,7 +97,7 @@ the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); bo
 state what they changed: the rows go out through board_io's i80 bus, every pin and clock is the board's data, and the
 supplies are hooks.
 
-Font bitmaps: plugin/host/render/hidpi/fonts/*_2x.c are two-times renders of lumilang-engine's faces (Figtree and
+Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
 Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
 
 ---------------------------------------------------------------------------------------------------------------------
