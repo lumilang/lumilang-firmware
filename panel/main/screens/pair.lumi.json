@@ -932,26 +932,25 @@
      {
       "type": "shapes",
       "id": "pair_code",
-      "width": "{info == 1 ? 33mm : 43.5mm}",
-      "height": "{info == 1 ? 7.1mm : 9.3mm}",
-      "hidden": "{!has(code)}",
+      "width": "43.5mm",
+      "height": "9.3mm",
+      "hidden": "{!has(code) || info == 1}",
       "when": {
        "regular": {
-        "width": "{info == 1 ? 38mm : 66mm}",
-        "height": "{info == 1 ? 8.2mm : 14.2mm}"
+        "width": "66mm",
+        "height": "14.2mm"
        },
        "wide": {
-        "width": "{info == 1 ? 46mm : 92mm}",
-        "height": "{info == 1 ? 9.9mm : 19.8mm}"
+        "width": "92mm",
+        "height": "19.8mm"
        },
        "portrait": {
-        "width": "{info == 1 ? 38mm : 58mm}",
-        "height": "{info == 1 ? 8.2mm : 12.5mm}"
+        "width": "58mm",
+        "height": "12.5mm"
        },
        "round": {
         "width": "12mm",
-        "height": "8.9mm",
-        "hidden": "{!has(code) || info == 1}"
+        "height": "8.9mm"
        }
       },
       "binding": {
@@ -1150,12 +1149,26 @@
      {
       "type": "shapes",
       "id": "pair_code_small",
-      "width": "15.4mm",
-      "height": "3.3mm",
-      "hidden": true,
+      "width": "33mm",
+      "height": "7.1mm",
+      "hidden": "{!has(code) || info != 1}",
+      "max-width": "100%",
       "when": {
+       "regular": {
+        "width": "38mm",
+        "height": "8.2mm"
+       },
+       "wide": {
+        "width": "46mm",
+        "height": "9.9mm"
+       },
+       "portrait": {
+        "width": "38mm",
+        "height": "8.2mm"
+       },
        "round": {
-        "hidden": "{!has(code) || info != 1}"
+        "width": "15.4mm",
+        "height": "3.3mm"
        }
       },
       "children": [
