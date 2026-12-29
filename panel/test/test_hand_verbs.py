@@ -81,29 +81,33 @@ def manager_verbs():
     return found, listed
 
 
-def main():
-    verbs, needs, fails = named(), table(), []
+def manager_failures():
     found, listed = manager_verbs()
-    for verb in sorted(found - listed - set(MANAGER_OPEN)):
-        fails.append(f"plugin-manager takes '{verb}': decide it, in APP_NEEDS_HAND (control_hand.c) or MANAGER_OPEN with its reason")
-    for verb in sorted(listed - found):
-        fails.append(f"APP_NEEDS_HAND names '{verb}', which plugin_manager.c does not take")
+    fails = [f"plugin-manager takes '{verb}': decide it, in APP_NEEDS_HAND (control_hand.c) or MANAGER_OPEN with its reason"
+             for verb in sorted(found - listed - set(MANAGER_OPEN))]
+    return fails + [f"APP_NEEDS_HAND names '{verb}', which plugin_manager.c does not take" for verb in sorted(listed - found)]
+
+
+def undecided(verbs, needs):
+    fails = []
     for verb in sorted(verbs):
-        if verb in needs:
+        if verb in needs or verb.startswith("sys.wifi.pick.") or OPEN.get(verb):
             continue
-        if verb.startswith("sys.wifi.pick.") or verb in OPEN:
-            if verb in OPEN and not OPEN[verb]:
-                fails.append(f"{verb}: an open verb names no reason")
-            continue
-        fails.append(f"{verb} ({', '.join(sorted(verbs[verb]))}): decide it, in control_hand.c or in OPEN with its reason")
-    for verb in needs:
-        if not any(name != "control_hand.c" for name in verbs.get(verb, ())):
-            fails.append(f"{verb}: in control_hand.c, but no screen or plugin names it")
-        if verb in OPEN:
-            fails.append(f"{verb}: both open and in control_hand.c")
-    for verb in OPEN:
-        if verb not in verbs:
-            fails.append(f"{verb}: listed open, but no source names it")
+        reason = "an open verb names no reason" if verb in OPEN else f"({', '.join(sorted(verbs[verb]))}): decide it, in control_hand.c or in OPEN with its reason"
+        fails.append(f"{verb}: {reason}")
+    return fails
+
+
+def stale(verbs, needs):
+    fails = [f"{verb}: in control_hand.c, but no screen or plugin names it" for verb in needs
+             if not any(name != "control_hand.c" for name in verbs.get(verb, ()))]
+    fails += [f"{verb}: both open and in control_hand.c" for verb in needs if verb in OPEN]
+    return fails + [f"{verb}: listed open, but no source names it" for verb in OPEN if verb not in verbs]
+
+
+def main():
+    verbs, needs = named(), table()
+    fails = manager_failures() + undecided(verbs, needs) + stale(verbs, needs)
     for fail in fails:
         print("FAIL", fail)
     print(f"test_hand_verbs: {len(verbs)} verbs, {len(needs)} need a hand, {len(fails)} failures")
