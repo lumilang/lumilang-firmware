@@ -25,6 +25,15 @@ bool tls_dates_clock_known(time_t *now)
 }
 
 /* Before the bundle's own hook, which stops at the first flag it does not know how to excuse. */
+static volatile int s_last_flags;
+
+int tls_dates_last_flags(void)
+{
+    int flags = s_last_flags;
+    s_last_flags = 0;
+    return flags;
+}
+
 static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
     time_t now = 0;
@@ -33,6 +42,7 @@ static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificat
     }
     int result = esp_crt_verify_callback(context, certificate, depth, flags);
     if (*flags & DATE_FLAGS) {
+        s_last_flags = (int) (*flags & DATE_FLAGS);
         ESP_LOGW(TAG, "a certificate of the chain (depth %d) is outside its dates by the clock, %lld", depth, (long long) now);
     }
     return result;
@@ -51,6 +61,7 @@ static int not_judged(void *context, mbedtls_x509_crt *certificate, int depth, u
 esp_err_t __wrap_esp_crt_bundle_attach(void *config)
 {
     esp_err_t attached = __real_esp_crt_bundle_attach(config);
+    s_last_flags = 0;   /* one verdict per connection */
     if (attached == ESP_OK && config) {
         mbedtls_ssl_conf_verify(config, judged, NULL);
     }

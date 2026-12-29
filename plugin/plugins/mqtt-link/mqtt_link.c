@@ -1235,6 +1235,9 @@ static void refused_by_broker(const char *why)
 #define CERTIFICATE_EXPIRED "the certificate has expired"
 #define CERTIFICATE_EARLY "the certificate is not valid yet"
 
+/* panel/main/tls_dates.c's last verdict on a date, where esp-tls gives none; absent on the host tiers. */
+__attribute__((weak)) int tls_dates_last_flags(void);
+
 static void on_error(const esp_mqtt_error_codes_t *err)
 {
     if (err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
@@ -1244,6 +1247,7 @@ static void on_error(const esp_mqtt_error_codes_t *err)
     if (join_secure(s_uri) && (tls_changed() || (err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
                                                    err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR)))) {   /* no authority */
         int flags = err ? err->esp_tls_cert_verify_flags : 0;
+        flags |= tls_dates_last_flags ? tls_dates_last_flags() : 0;
         refused_by_broker(tls_changed()                               ? CERTIFICATE_CHANGED
                           : flags & MBEDTLS_X509_BADCERT_EXPIRED      ? CERTIFICATE_EXPIRED
                           : flags & MBEDTLS_X509_BADCERT_FUTURE       ? CERTIFICATE_EARLY

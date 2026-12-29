@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-NAMES = [b"sim_finger_read", b"@@OK FINGER", b"@@FINGEREND", b"HANDGATE"]
+NAMES = [b"sim_finger_read", b"@@OK FINGER", b"@@FINGEREND", b"HANDGATE", b"@@OK TESTCA", b"@@OK TIMESERVER"]
 
 
 def source_failures():

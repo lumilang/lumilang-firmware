@@ -17,6 +17,9 @@ exactly where nothing can tell it.
 - a pinned certificate and a guest's first exchange judge no date: the pin or the exchange is what they trust (`mqtt_link_tls.c`; review)
 - a firmware image is fetched with every date flag dropped, whatever the clock, here and in the chain-load installer, since it is signed (`panel_ota.c`, `chain_fetch.c`; `test_ota_receive.c` builds it)
 - every attach of the bundle in the image goes through one function, by the linker's wrap, and so are mbedTLS's two chain-verify calls (`panel/main/CMakeLists.txt`, `tls_dates.c`)
+- a link whose certificate lapsed leaves a way out at the glass: Forget server is offered for an install link's or a typed WebSocket as for a LAN join, taken only by a press by hand (SEC-63), and afterwards the panel keeps no server and joins as a new one (`test_mqtt_link_seek.c`: `typed`, `own_server`; `qemu_cert_dates.py`)
+- the refusal says which way the certificate is wrong (expired, not valid yet, changed, other), in English and German, with what a person can do, fitting 240 px round and 320x240 (`test_lumilang_remote_certificate.c`, `test_mqtt_link_seek.c`: `lapsed_certificate`; the render of the setup screen)
+- on the emulator, a certificate that expired and was renewed is taken again by the panel by itself, with no restart and no touch, and a clock answered wrongly is refused with the right words and corrected by the right time (`panel/test/qemu_cert_dates.py`)
 - the flash and static RAM it costs, per chip, are in the pull request (CI's size report)
 
 ## note
