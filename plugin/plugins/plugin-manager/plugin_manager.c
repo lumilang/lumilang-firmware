@@ -1407,7 +1407,11 @@ static void stop(void)
      * catalogue to land on an app that has taken the screen. */
 }
 
+/* Install, remove, and follow a firmware channel: a press by hand only (SEC-63). */
+static const char *const hand_verbs[] = { "get.", "del.", "rm.", "follow.", NULL };
+
 const plug_api_t plugin_manager_api = {
+    .hand_verbs = hand_verbs,
     .init  = init,
     .view  = view,
     .event = event,

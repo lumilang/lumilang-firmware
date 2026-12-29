@@ -17,11 +17,6 @@ static const char *const NEEDS_HAND[] = {
     "local.toggle",           /* the panel's own web page */
 };
 
-/* The verbs of one app's own screen: the plugin manager installs, removes and follows a firmware channel. */
-static const struct { const char *app, *prefix; } APP_NEEDS_HAND[] = {
-    { "plugin-manager", "get." }, { "plugin-manager", "del." }, { "plugin-manager", "rm." }, { "plugin-manager", "follow." },
-};
-
 static struct { bool down, by_hand; uint32_t last_ms; } s_press;
 #if PANEL_SIM
 static bool s_gate;
@@ -53,11 +48,11 @@ static bool starts(const char *verb, const char *prefix)
     return !strncmp(verb, prefix, strlen(prefix));
 }
 
-bool hand_verb_needs_hand(const char *verb, const char *app)
+bool hand_verb_needs_hand(const char *verb, const char *const *app_verbs)
 {
     if (!verb) return false;
-    for (unsigned index = 0; app && index < sizeof APP_NEEDS_HAND / sizeof APP_NEEDS_HAND[0]; index++) {
-        if (!strcmp(app, APP_NEEDS_HAND[index].app) && starts(verb, APP_NEEDS_HAND[index].prefix)) return true;
+    for (unsigned index = 0; app_verbs && app_verbs[index]; index++) {
+        if (starts(verb, app_verbs[index])) return true;
     }
     for (unsigned index = 0; index < sizeof NEEDS_HAND / sizeof NEEDS_HAND[0]; index++) {
         size_t length = strlen(NEEDS_HAND[index]);
@@ -66,9 +61,9 @@ bool hand_verb_needs_hand(const char *verb, const char *app)
     return false;
 }
 
-bool hand_verb_admitted(const char *verb, const char *app, uint32_t now_ms)
+bool hand_verb_admitted(const char *verb, const char *const *app_verbs, uint32_t now_ms)
 {
-    return !s_gate || hand_press_by_hand(now_ms) || !hand_verb_needs_hand(verb, app);
+    return !s_gate || hand_press_by_hand(now_ms) || !hand_verb_needs_hand(verb, app_verbs);
 }
 
 void hand_gate_set(bool on) { s_gate = on; }

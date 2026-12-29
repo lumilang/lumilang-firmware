@@ -70,22 +70,22 @@ def table():
     return re.findall(r'^\s*"([a-z_.]+)",', body, re.M)
 
 
-# The plugin manager's own screen: a prefix it takes is in APP_NEEDS_HAND (control_hand.c) or open here with its reason.
+# The plugin manager's own screen: a prefix it takes is in hand_verbs (plugin_manager.c) or open here with its reason.
 MANAGER_OPEN = {"ask.": "asks 'Remove?' and changes nothing; the answer is rm.", "home": "navigation", "reload": "reads the store again"}
 
 
 def manager_verbs():
     source = (ROOT / "plugin" / "plugins" / "plugin-manager" / "plugin_manager.c").read_text()
     found = set(re.findall(r'strn?cmp\(verb, "([a-z]+\.?)"', source))
-    listed = set(re.findall(r'\{ "plugin-manager", "([a-z]+\.)" \}', (ROOT / "panel" / "main" / "control_hand.c").read_text()))
+    listed = set(re.findall(r'"([a-z]+\.)"', re.search(r"hand_verbs\[\] = \{([^}]*)\}", source).group(1)))
     return found, listed
 
 
 def manager_failures():
     found, listed = manager_verbs()
-    fails = [f"plugin-manager takes '{verb}': decide it, in APP_NEEDS_HAND (control_hand.c) or MANAGER_OPEN with its reason"
+    fails = [f"plugin-manager takes '{verb}': decide it, in hand_verbs (plugin_manager.c) or MANAGER_OPEN with its reason"
              for verb in sorted(found - listed - set(MANAGER_OPEN))]
-    return fails + [f"APP_NEEDS_HAND names '{verb}', which plugin_manager.c does not take" for verb in sorted(listed - found)]
+    return fails + [f"hand_verbs names '{verb}', which plugin_manager.c does not take" for verb in sorted(listed - found)]
 
 
 def undecided(verbs, needs):

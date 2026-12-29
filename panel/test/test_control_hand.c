@@ -37,6 +37,8 @@ static const char *const OPEN[] = {
 };
 /* The plugin manager's own screen: install, remove, follow a channel. */
 static const char *const MANAGER[] = { "get.clock", "del.clock", "rm.clock", "follow.stable" };
+static const char *const MANAGER_LIST[] = { "get.", "del.", "rm.", "follow.", NULL };   /* plugin_manager.c's hand_verbs */
+static const char *const OTHER_LIST[] = { "other.", NULL };
 
 static void a_finger(void)
 {
@@ -63,7 +65,7 @@ static void each_step(int expect_taken, const char *who)
     }
     for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
         snprintf(said, sizeof said, "%s: the manager's %s %s", who, MANAGER[index], expect_taken ? "is taken" : "is refused");
-        ok(hand_verb_admitted(MANAGER[index], "plugin-manager", now) == (bool) expect_taken, said);
+        ok(hand_verb_admitted(MANAGER[index], MANAGER_LIST, now) == (bool) expect_taken, said);
     }
 }
 
@@ -72,11 +74,11 @@ int main(void)
     for (unsigned index = 0; index < sizeof STEPS / sizeof STEPS[0]; index++) ok(hand_verb_needs_hand(STEPS[index], NULL), STEPS[index]);
     for (unsigned index = 0; index < sizeof OPEN / sizeof OPEN[0]; index++) {
         ok(!hand_verb_needs_hand(OPEN[index], NULL), OPEN[index]);
-        ok(!hand_verb_needs_hand(OPEN[index], "calculator"), "another app's verbs of those names stay open");
+        ok(!hand_verb_needs_hand(OPEN[index], OTHER_LIST), "another app's verbs of those names stay open");
     }
     for (unsigned index = 0; index < sizeof MANAGER / sizeof MANAGER[0]; index++) {
-        ok(hand_verb_needs_hand(MANAGER[index], "plugin-manager"), MANAGER[index]);
-        ok(!hand_verb_needs_hand(MANAGER[index], "calculator"), "the same verb in another app stays open");
+        ok(hand_verb_needs_hand(MANAGER[index], MANAGER_LIST), MANAGER[index]);
+        ok(!hand_verb_needs_hand(MANAGER[index], OTHER_LIST), "the same verb in another app stays open");
     }
     ok(!hand_verb_needs_hand(NULL, NULL), "no verb needs a hand");
 
