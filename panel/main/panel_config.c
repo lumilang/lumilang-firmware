@@ -1556,10 +1556,7 @@ int panel_dpi(const panel_config_t *c)
  * size classes existed with nothing on a device able to turn it on, and a
  * document that patches on it was unreachable on hardware.
  *
- * One case needs no word: a GC9A01 of 240x240 is the round 1.28" glass (HW-109's rule), and a board set up from a
- * listing that only derived its shape states none, which clipped its keyboard at the circle (UI-106).
- *
- * "rect" is the assumption for any other board that says nothing, and it is announced
+ * "rect" is the assumption for a board that says nothing, and it is announced
  * for the same reason the density is: it is right for almost every panel and
  * wrong in a way nothing downstream can notice. A round panel silently
  * treated as rectangular puts its navigation in corners that are not there.
@@ -1571,6 +1568,7 @@ const char *panel_shape(const panel_config_t *c)
     if (c && c->shape[0]) {
         return c->shape;
     }
+    /* A 240x240 GC9A01 is the round 1.28" glass, stated or not (HW-109's rule); setups made before the line carried it. */
     if (c && c->width == 240 && c->height == 240 && !strcmp(c->controller, "GC9A01")) {
         return "round";
     }
