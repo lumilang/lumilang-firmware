@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum {
     CAP_MQTT_JOIN_LOOKING,
@@ -22,8 +23,11 @@ typedef enum {
     CAP_MQTT_JOIN_MISTYPED,      /* what they typed is no address */
     CAP_MQTT_JOIN_PHASES
 } cap_mqtt_join_phase_t;
+#define CAP_MQTT_JOIN_CODE_S 600   /* how long a code stands */
+
 typedef struct {
     cap_mqtt_join_phase_t phase;
     char server[48];             /* the only server's name, JSON-safe; "" with none or several */
     char code[7];                /* the code for the glass and nothing else, else "" @req SEC-36 */
+    uint16_t seconds_left;       /* until that code expires, else 0 */
 } cap_mqtt_join_t;

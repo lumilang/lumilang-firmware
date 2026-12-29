@@ -1048,6 +1048,8 @@ static cap_mqtt_join_phase_t shown_phase(void)
 }
 
 /* @req SEC-36: the code reaches the glass and nowhere else. */
+_Static_assert(JOIN_WINDOW_SECONDS == CAP_MQTT_JOIN_CODE_S, "the screen counts the window the join keeps");
+
 bool cap_mqtt_join_read(cap_mqtt_join_t *join)
 {
     if (!s_guest || s_guest->seeking) {
@@ -1056,6 +1058,11 @@ bool cap_mqtt_join_read(cap_mqtt_join_t *join)
     join->phase = shown_phase();
     bool code = join->phase == CAP_MQTT_JOIN_CODE || join->phase == CAP_MQTT_JOIN_WRONG_CODE || join->phase == CAP_MQTT_JOIN_NEW_CODE;
     snprintf(join->code, sizeof join->code, "%s", code ? s_guest->window.code : "");
+    cap_control_critical_enter();
+    int64_t end_us = s_guest->window_end_us;
+    cap_control_critical_exit();
+    int64_t left_us = code && end_us ? end_us - esp_timer_get_time() : 0;
+    join->seconds_left = left_us > 0 ? (uint16_t) ((left_us + 999999) / 1000000) : 0;
     snprintf(join->server, sizeof join->server, "%s", found_count() == 1 ? s_guest->found->rows[0].name : "");
     return true;
 }

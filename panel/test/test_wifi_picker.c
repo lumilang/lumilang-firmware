@@ -22,6 +22,7 @@
 static int s_failures, s_restarts;
 static char s_document[32], s_state[65536];
 static uint64_t s_document_id;
+static int s_loads;
 
 #define CHECK(condition, what, of) do { if (!(condition)) { printf("  FAIL  %s: %s\n", of, what); s_failures++; } } while (0)
 
@@ -34,9 +35,13 @@ char *builtin_doc(const char *name) { return strdup(name); }
 lumilang_err_t lumilang_load_local(const char *doc_json, const char *state_json, lumilang_report_t *report)
 {
     memset(report, 0, sizeof(*report));
+    static uint64_t loaded;
+    /* As lumilang does: the document already up is patched in place and keeps its id. */
+    if (!s_document_id || s_document_id != loaded || strcmp(s_document, doc_json)) s_document_id++;
+    loaded = s_document_id;
+    s_loads++;
     snprintf(s_document, sizeof(s_document), "%s", doc_json);
     snprintf(s_state, sizeof(s_state), "%s", state_json ? state_json : "");
-    s_document_id++;
     return LUMILANG_OK;
 }
 
@@ -127,6 +132,15 @@ bool cap_mqtt_join_step(const char *step, const char *text)
     return true;
 }
 void cap_mqtt_join_watch(void (*changed)(void)) { s_join_changed = changed; }
+static bool s_epd;
+bool panel_display_is_epd(void) { return s_epd; }
+/* The join screen is loaded as the firmware's own document, which lumilang lets no host patch. @req SEC-20 */
+lumilang_err_t lumilang_patch(const char *state_json, lumilang_report_t *report)
+{
+    (void) state_json;
+    memset(report, 0, sizeof(*report));
+    return LUMILANG_ERR_INVALID_STATE;
+}
 bool cap_mqtt_forgettable(void) { return s_forgettable; }
 bool cap_mqtt_forget(void) { s_forgets++; return true; }
 void esp_restart(void) { s_esp_restarts++; }
@@ -290,21 +304,21 @@ static const struct {
     const char *name;
     cap_mqtt_join_t join;
 } JOINS[] = {
-    {"01-looking", {CAP_MQTT_JOIN_LOOKING, "", ""}},
-    {"02-connecting", {CAP_MQTT_JOIN_CONNECTING, "Home", ""}},
-    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805"}},
-    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805"}},
-    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042"}},
-    {"06-paired", {CAP_MQTT_JOIN_JOINED, "Home", ""}},
-    {"07-contact-lost", {CAP_MQTT_JOIN_LOST, "", ""}},
-    {"08-expired", {CAP_MQTT_JOIN_EXPIRED, "Home", ""}},
-    {"09-not-finished", {CAP_MQTT_JOIN_REFUSED, "Home", ""}},
-    {"10-nothing-found", {CAP_MQTT_JOIN_NOTHING, "", ""}},
-    {"11-no-answer", {CAP_MQTT_JOIN_UNREACHABLE, "Home", ""}},
-    {"12-outdated", {CAP_MQTT_JOIN_OUTDATED, "Home", ""}},
-    {"13-by-hand", {CAP_MQTT_JOIN_TYPING, "", ""}},
-    {"14-no-address", {CAP_MQTT_JOIN_MISTYPED, "", ""}},
-    {"16-no-wifi", {CAP_MQTT_JOIN_NO_NETWORK, "", ""}},
+    {"01-looking", {CAP_MQTT_JOIN_LOOKING, "", "", 0}},
+    {"02-connecting", {CAP_MQTT_JOIN_CONNECTING, "Home", "", 0}},
+    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805", 581}},
+    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805", 581}},
+    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042", 581}},
+    {"06-paired", {CAP_MQTT_JOIN_JOINED, "Home", "", 0}},
+    {"07-contact-lost", {CAP_MQTT_JOIN_LOST, "", "", 0}},
+    {"08-expired", {CAP_MQTT_JOIN_EXPIRED, "Home", "", 0}},
+    {"09-not-finished", {CAP_MQTT_JOIN_REFUSED, "Home", "", 0}},
+    {"10-nothing-found", {CAP_MQTT_JOIN_NOTHING, "", "", 0}},
+    {"11-no-answer", {CAP_MQTT_JOIN_UNREACHABLE, "Home", "", 0}},
+    {"12-outdated", {CAP_MQTT_JOIN_OUTDATED, "Home", "", 0}},
+    {"13-by-hand", {CAP_MQTT_JOIN_TYPING, "", "", 0}},
+    {"14-no-address", {CAP_MQTT_JOIN_MISTYPED, "", "", 0}},
+    {"16-no-wifi", {CAP_MQTT_JOIN_NO_NETWORK, "", "", 0}},
 };
 #define JOIN_COUNT (sizeof(JOINS) / sizeof(JOINS[0]))
 
@@ -343,11 +357,14 @@ static void every_phase_has_its_screen(void)
         CHECK(member("go_verb", go, sizeof(go))[0] || member("skip_verb", skip, sizeof(skip))[0], "nothing leads on", of);
         CHECK(!strcmp(s_document, "pair"), "the wrong document is up", of);
         CHECK(strstr(s_state, "%s") == NULL, "a name is missing from its sentence", of);
+        char text[160];
+        CHECK(JOINS[index / 2].join.code[0] || member("text", text, sizeof(text))[0], "the screen has no sentence", of);
+        CHECK(strstr(s_state, "\"beat\":"), "the light has no place to stand", of);
     }
     s_language = "fr";
     join_shows(0);
     CHECK(JOIN_COUNT == CAP_MQTT_JOIN_PHASES, "a phase is not looked at", "every phase");
-    CHECK(strstr(s_state, "The panel is looking"), "a language without words is not English", "French");
+    CHECK(strstr(s_state, "Looking for Home Assistant"), "a language without words is not English", "French");
     s_language = "en";
 }
 
@@ -372,14 +389,54 @@ static void server_join(void)
     CHECK(strstr(s_state, "Designs, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
     s_language = "en";
     join_shows(2);
-    uint64_t before = s_document_id;
+    int before = s_loads;
     s_join_changed();
-    CHECK(s_document_id == before, "a change that shows nothing new draws again, over a half-typed address", of);
+    CHECK(s_loads == before, "a change that shows nothing new draws again, over a half-typed address", of);
     s_join.phase = CAP_MQTT_JOIN_NEW_CODE;
     s_join_changed();
-    CHECK(s_document_id == before + 1, "a new code is not drawn", of);
+    CHECK(s_loads == before + 1, "a new code is not drawn", of);
     s_join_open = false;
     CHECK(!ui_server_available(), "a panel with a server offers the join", of);
+}
+
+void host_clock_advance_us(int64_t us);
+
+/* The code's validity counts down by the panel's own clock, without drawing the screen again; e-paper gets one line. */
+static void code_counts_down(void)
+{
+    const char *of = "the code's validity";
+    join_shows(2);
+    CHECK(strstr(s_state, "\"valid\":\"Valid for 9:41 min\"") && strstr(s_state, "\"help1\""), "no time left or no help", of);
+    uint64_t document = s_document_id;
+    int loads = s_loads;
+    ui_server_service();
+    CHECK(s_loads == loads, "a second that has not passed is written", of);
+    s_join.seconds_left = 59;
+    host_clock_advance_us(1000000);
+    ui_server_service();
+    s_join_changed();
+    CHECK(s_loads == loads + 1 && strstr(s_state, "\"valid\":\"Valid for 0:59 min\",\"left\":9,") && s_document_id == document,
+          "the countdown stands, redraws the screen or says the wrong time", of);
+    s_join.seconds_left = 57;
+    host_clock_advance_us(600000);
+    s_join_changed();   /* news that shows nothing must not put the next second off */
+    host_clock_advance_us(600000);
+    ui_server_service();
+    CHECK(strstr(s_state, "Valid for 0:57 min"), "the join's news holds the countdown up", of);
+    join_shows(3);   /* the wrong code's screen, where the light stands */
+    s_join.seconds_left = 58;
+    loads = s_loads;
+    host_clock_advance_us(1000000);
+    ui_server_service();
+    CHECK(s_loads == loads + 1 && strstr(s_state, "Valid for 0:58 min"), "the countdown stands after a wrong code", of);
+    s_epd = true;
+    join_shows(2);
+    s_join.seconds_left = 30;
+    loads = s_loads;
+    host_clock_advance_us(1000000);
+    ui_server_service();
+    CHECK(strstr(s_state, "Valid for 10 minutes") && !strstr(s_state, "\"left\"") && s_loads == loads, "e-paper counts down", of);
+    s_epd = false;
 }
 
 /* A tap on the screen's first button, with the verb the document's state gives it. */
@@ -515,6 +572,7 @@ int main(int argc, char **argv)
     a_hidden_network();
     every_phase_has_its_screen();
     server_join();
+    code_counts_down();
     two_screens_close();
     paired_into_an_app();
     paired_done();
