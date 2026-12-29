@@ -17,6 +17,7 @@ carries a suffix, since two clients on one identity would drop each other.
 
 ## accepts
 
+- a paired panel whose server did not answer its dial asks again after 1, 4, 10 and then every 20 s, never as the fifth start in a minute; after a refused login it asks only every 20 s (`plugin/plugins/mqtt-link/test_mqtt_link_redial.c`)
 - the set CI composes and publishes names mqtt-link, and the store's `shipped` row names the same composition, so a panel running the published image sees itself in the store
 - with the repository's MQTT secrets present, the published image carries the broker URI and the device credential in both the log sink and mqtt-link; without them the same set identifier is built with both inert
 - an empty secret is treated as absent: nothing is compiled in as an empty string that a first-byte check would read as configured

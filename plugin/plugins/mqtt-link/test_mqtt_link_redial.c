@@ -1,4 +1,4 @@
-/* @req WEB-16 @req SEC-36
+/* @req DEV-13
  *
  * A panel paired with its server over the WebSocket dials it again at once when the first dial got no answer (the
  * server was busy, or still starting), then more slowly, and never faster than every 20 s after the server refused its

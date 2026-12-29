@@ -247,7 +247,7 @@ static uint32_t seconds_now(void)
  * minute, and a removed panel must still be able to pair (SEC-36). A dial nobody answered (the server busy, starting or
  * away) is asked again after 1, 4, 10 and then every 20 s, and never as the fifth start inside 60 s: the next start is
  * held until the fourth-last one is a minute old, whatever the dials took. Back-off from 1 s to a cap, with no refusal
- * in it, is the usual MQTT client rule (AWS IoT device SDK, Eclipse Paho). @req WEB-16 @req SEC-36 */
+ * in it, is the usual MQTT client rule (AWS IoT device SDK, Eclipse Paho). @req DEV-13 */
 #define MQTT_LINK_PAIRED_RETRY_MS 20000
 static const uint16_t MQTT_LINK_REDIAL_MS[] = {1000, 4000, 10000, MQTT_LINK_PAIRED_RETRY_MS};
 static uint8_t s_redial_failures;      /* dials in a row that did not end in a session, the client task's */
