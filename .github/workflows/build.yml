@@ -175,7 +175,15 @@ jobs:
             # @req CI-9 - a dispatch given a base proves a branch as its PR would run; on a head a PR run built it runs everything.
             workflow_dispatch) out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --narrow-workflow --dispatch) ;;
             # @req CI-9 - a push reaches back to what the page last published: queued predecessors it cancelled brought changes that never published.
-            push) published=$(python3 tools/site_publish.py published) || { published=""; echo "::warning::the firmware site's published.json could not be read: this push runs everything"; }
+            # @req CI-9 - the merge queue built this exact commit whole and green (tools/ci_queue_tested.py): main is that commit, so the push
+            #   repeats nothing. An empty diff from itself is class `none`: no check runs, `CI` reports, the run names the queue run it rests on.
+            #   A direct push, or a queue run that was not green, finds none and runs everything below as before.
+            push) if queued=$(python3 -I tools/ci_queue_tested.py "$HEAD_SHA"); then
+                    echo "::notice::this commit was built and tested whole by merge queue run $queued (CI-9); the push repeats nothing"
+                    echo "the merge queue's run $queued built and tested this exact commit, green; nothing is repeated" >> "$GITHUB_STEP_SUMMARY"
+                    out=$(python3 tools/ci_changes.py classify "$HEAD_SHA" "$HEAD_SHA" --published-sha "$HEAD_SHA")
+                  else
+                  published=$(python3 tools/site_publish.py published) || { published=""; echo "::warning::the firmware site's published.json could not be read: this push runs everything"; }
                   # @req CI-60 - a green build stands for every check a push runs, over the whole tree (a release rests on it), so a push builds less only from a published commit whose own build was green.
                   # @req CI-9 - after a pages job that could not fetch the published run's inputs, a push builds them all and needs none.
                   if python3 tools/pages_inputs.py unfetched; then
@@ -184,6 +192,7 @@ jobs:
                     out=$(python3 tools/ci_changes.py classify --full "no published commit with a green build to count from")
                   else
                     out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --published-sha "$published")
+                  fi
                   fi ;;
             *) out=$(python3 tools/ci_changes.py classify --full "$GITHUB_EVENT_NAME run: every check, every example") ;;
           esac
@@ -3056,6 +3065,7 @@ jobs:
           python3 tools/ci_shard.py --step 'validate/ci_when, ci_par and ci_stop are shown able to fail' --check || exit 0
           python3 tools/ci_par.py selftest
           python3 tools/ci_stop.py selftest
+          python3 tools/ci_queue_tested.py selftest   # @req CI-9: a push the merge queue already built whole runs nothing again
           python3 tools/ci_workflow.py selftest
           python3 tools/ci_workflow.py checkouts
           python3 tools/planted_alone.py selftest
@@ -4615,8 +4625,9 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e-web/The 2x renderer, twice the layout and none of a panel's figures" --traced --check || exit 0
               names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA")
               export names
-              # all 167 examples take the last one 825 CPU seconds
-              python3 tools/ci_par.py -j 1 --timeout 2100 \
+              # side by side (@req CI-12): all three read the built module and the examples, and write nowhere another reads (the
+              # python one into a folder of its own). One after the other they took 194 + 1 + 282 s and were the job's longest step.
+              python3 tools/ci_par.py -j 3 --timeout 2100 \
                 'python3 plugin/host/render/test_density.py --examples "$names"' \
                 'node tools/websim/test_density.js' \
                 'node tools/websim/test_resident.js --density 2 --examples "$names"'
