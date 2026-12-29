@@ -331,6 +331,7 @@ void plug_set_store(const plug_store_t *store)
 
 bool plug_loan_allowed(void) { return s_loan_open && s_store->allowed && s_store->allowed(); }
 bool plug_loan_allow(void) { return s_loan_open && s_store->allow && s_store->allow(); }
+const char *plug_loan_id(void) { return s_loan_open && s_store->lent_id ? s_store->lent_id() : NULL; }
 
 static void end_loan(void)
 {

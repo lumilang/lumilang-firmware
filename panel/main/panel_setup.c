@@ -57,6 +57,11 @@
 
 extern void plug_stack_watch(const char *label, void *task, uint32_t size) __attribute__((weak));
 
+#include "../../plugin/caps/cap_secret/include/cap_secret.h"
+#pragma weak cap_secret_put
+#pragma weak cap_secret_row
+#pragma weak cap_secret_erase
+
 /* cap_keep ships with the capability; weak so an image without it links. */
 __attribute__((weak)) esp_err_t cap_keep_get(const char *plugin, const char *key,
                                              char *out, size_t n);
@@ -1459,6 +1464,48 @@ static void cmd_keep(char *args)
     }
 }
 
+static void secret_rows(void)
+{
+    cap_secret_row_t row;
+    unsigned count = 0;
+    for (size_t index = 0; index < CAP_SECRET_ROWS; index++) {
+        if (cap_secret_row(index, &row)) {
+            count++;
+            emit("{\"t\":\"secret\",\"app\":\"%s\",\"name\":\"%s\",\"origin\":\"%s\"}", row.app, row.name, row.origin);
+        }
+    }
+    emit("{\"t\":\"secret\",\"kept\":%u}", count);
+}
+
+/* `secret set <app> <name> <origin> <value>`, `secret list`, `secret erase <app> [name]`: what a person lends a Python app to
+ * sign in with. As `keep`, an answer repeats no word of the line and nothing reads a value back. @req SEC-67 @req SEC-60 */
+static void cmd_secret(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here
+{
+    char *app = split(args), *name = split(app);
+    char *origin = split(name), *value = split(origin);
+    esp_err_t done = ESP_ERR_INVALID_ARG;
+    if (!cap_secret_put) {   /* one object file: all or none */
+        emit("{\"t\":\"secret\",\"err\":\"this image has no secret capability\"}");
+        return;
+    }
+    if (strcmp(args, "list") == 0) {
+        secret_rows();
+        return;
+    }
+    if (strcmp(args, "set") == 0) {
+        done = cap_secret_put(app, name, origin, value);
+        memset(value, 0, strlen(value));
+    } else if (strcmp(args, "erase") == 0) {
+        done = cap_secret_erase(app, name[0] ? name : NULL);
+    }
+    if (done == ESP_OK) {
+        emit("{\"t\":\"secret\",\"ok\":true}");
+    } else {
+        emit("{\"t\":\"secret\",\"err\":\"%s\",\"note\":\"secret set <app> <name> <https://host> <value>, secret list, secret erase <app> [name]\"}",
+             esp_err_to_name(done));
+    }
+}
+
 /* RFC 4648 base64 of n bytes; out holds 4 * ceil(n / 3) + 1. */
 static void base64(char *out, const uint8_t *in, size_t n)
 {
@@ -1662,6 +1709,8 @@ static void cmd_help(char *args)
          "forget' erases it; 'wifi scan' lists the networks in reach\"}");
     emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
          "<key> [value]  a plugin's keep; a secret is never printed\"}");
+    emit("{\"t\":\"help\",\"cmd\":\"secret set <app> <name> <https://host> <value> | list | erase <app> [name]  what a "
+         "Python app signs in with, sent to that host only; never printed\"}");
     emit("{\"t\":\"help\",\"cmd\":\"ident state|cert|reset   the cloud identity's "
          "state and id, its self-signed certificate; 'reset' erases its key, a new key is a new id\"}");
     emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
@@ -1686,7 +1735,7 @@ static const struct {
     void (*run)(char *args);
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
-    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
+    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident}, {"secret", cmd_secret},
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"confirm", cmd_confirm}, {"help", cmd_help},
     {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
 };

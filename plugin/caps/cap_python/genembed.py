@@ -60,7 +60,7 @@ def package_dir() -> Path:
     if SESSION:
         includes += [*(adapter.parent / "include" for adapter in ADAPTERS),
                      HERE.parents[1] / "host" / "shim",   # esp_err.h for cap_network.h's and cap_https.h's scan only
-                     HERE, HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
+                     HERE, HERE.parent / "cap_secret" / "include", HERE.parent / "cap_https" / "include", HERE.parent / "cap_tcp" / "include",
                      HERE.parents[2] / "panel" / "components" / "xml_stream" / "include"]
         includes += [part.parent for part in PARTS]
         if PARTS: includes.append(HERE.parents[2] / "panel" / "components" / "image_decode" / "include")   # the Android part names HW-185 statuses

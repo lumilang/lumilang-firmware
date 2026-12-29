@@ -39,6 +39,8 @@ def door_lines(secret):
              "keep get mqtt-link claim", "keep erase mqtt-link pass", "wifi forget",
              f"setup {secret}", f"setup ssid=Net {secret}", f"setup {word}=1", f"keep secret mqtt-link {secret}", f"keep get mqtt-link {word}", f"keep get {word} pass",
              f"keep set mqtt-link claim {secret}", "keep get mqtt-link claim", f"keep set mqtt-link pairing {secret}", "keep get mqtt-link pairing",
-             f"keep erase mqtt-link {word}", f"keep {word}", "id"]
-    whole = [f"wifi Net {secret}", f"setup ssid=Net pass={word}", f"keep secret mqtt-link pass {secret}"]
+             f"keep erase mqtt-link {word}", f"keep {word}",
+             f"secret set gh api https://api.example {secret}", "secret list", f"secret set gh api {secret}", f"secret set gh {secret}", f"secret set gh api https://u:{word}@api.example x",
+             f"secret sett gh api https://api.example {secret}", f"secret erase gh {word}", f"secret {secret}", "secret erase gh", "secret list", "id"]
+    whole = [f"wifi Net {secret}", f"setup ssid=Net pass={word}", f"keep secret mqtt-link pass {secret}", f"secret set gh api https://api.example {secret}"]
     return lines + [half for line in whole for at in range(line.index(" ") + 1, len(line)) for half in (line[:at], line[at:])]

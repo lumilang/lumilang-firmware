@@ -756,6 +756,8 @@ bool cap_python_lend_network(const uint8_t digest[32])
     return true;
 }
 
+void cap_python_lend_secrets(const char *app) { python_app_secrets(app); }
+
 /* The lent grant's script, byte for byte: a server document's script, or any other, is not it. */
 static bool network_granted(const char *source, size_t length)
 {

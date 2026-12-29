@@ -4365,6 +4365,14 @@ requirements:
     depends_on: [SEC-20, DEV-45, DEV-57, OTA-20]
     text: requirements/SEC-63.md
 
+  - id: SEC-67
+    title: A person lends a Python app a secret, and only that app's requests to one address carry it
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-25, PLG-150, SEC-60]
+    text: requirements/SEC-67.md
+
   - id: UI-10
     title: The panel's own screens are documents, and one screen is alive at a time
     status: gap

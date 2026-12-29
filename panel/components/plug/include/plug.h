@@ -231,12 +231,15 @@ typedef struct {
     void (*give)(const plug_entry_t *host);
     bool (*allowed)(void);   /* whether a person allowed what the taken copy asks for; NULL: never */
     bool (*allow)(void);     /* keeps that they did; NULL or false: not kept */
+    const char *(*lent_id)(void);   /* the id take() pinned; NULL: the store does not say */
 } plug_store_t;
 void plug_set_store(const plug_store_t *store);
 
 /* The store's allowed() and allow() while an app is on loan, from its host's reload() on; false otherwise. @req PLG-150 */
 bool plug_loan_allowed(void);
 bool plug_loan_allow(void);
+/* The id of the app on loan, under the same rule; NULL otherwise. Its host files under it what is that app's alone. @req SEC-67 */
+const char *plug_loan_id(void);
 
 /* --------------------------------------------------------------- navigation
  *

@@ -93,7 +93,9 @@ static int allows;
 static bool yes(void) { return true; }
 static bool keep(void) { allows++; return true; }
 
-static const plug_store_t STORE = { take, give, yes, keep };
+static const char *pinned(void) { return pinned_id; }
+
+static const plug_store_t STORE = { take, give, yes, keep, pinned };
 static const plug_store_t FORGETFUL = { .take = take, .give = give };
 
 /* PLG-150: the store's answer reaches the host of a loan and nobody else. */
@@ -101,9 +103,11 @@ static void consent_checks(void)
 {
     plug_home();
     CHECK(!plug_loan_allowed() && !plug_loan_allow() && allows == 0, "no loan: nothing allowed, nothing kept");
+    CHECK(!plug_loan_id(), "and nobody's bytes");
     plug_open("mod");
     CHECK(host_saw_allowed && plug_loan_allowed(), "the host of a loan reads the yes from its reload() on");
     CHECK(plug_loan_allow() && allows == 1, "and can keep one");
+    CHECK(plug_loan_id() && !strcmp(plug_loan_id(), "mod"), "and reads whose bytes it holds");
     plug_home();
     CHECK(!host_saw_allowed, "the reload() that gives the loan back reads no yes");
     CHECK(!plug_loan_allowed() && !plug_loan_allow() && allows == 1, "and an ended loan has none");

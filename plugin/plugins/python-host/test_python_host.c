@@ -45,7 +45,11 @@ static bool allow(void)
     return s_keeps;
 }
 
-static const plug_store_t STORE = { take, give, allowed, allow };
+static const char *lent_id(void) { return "tiny"; }
+
+static const plug_store_t STORE = { take, give, allowed, allow, lent_id };
+
+static bool secrets_of(const char *app) { return !strcmp(fake_python_secrets_of(), app); }
 
 static bool has(const char *needle)
 {
@@ -111,13 +115,15 @@ static void asked_before_the_network(void)
     s_allowed = true;   /* a yes kept by an earlier boot: nothing was asked since */
     hp_open("tiny");
     hp_check(app_shown() && lent(), "an allowed copy opens with the network and no question");
+    hp_check(secrets_of("tiny"), "and with the secrets kept under its own id");
     hp_open("python-host");
+    hp_check(secrets_of(""), "which giving it back takes away");
     s_allowed = false;
 
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
     hp_check(has("any device on your home network and any server on the internet"), "which says what it may reach");
-    hp_check(nothing_lent(), "and is lent no network");
+    hp_check(nothing_lent() && secrets_of(""), "and is lent no network and no secret");
     hp_emit("network");
     hp_emit(NULL);
     hp_check(asks() && nothing_lent(), "another verb answers nothing");
@@ -133,6 +139,7 @@ static void asked_before_the_network(void)
     hp_open("tiny");
     hp_check(asks(), "a refused app asks again at its next open");
     hp_emit("network.allow");
+    hp_check(secrets_of("tiny"), "Allow lends the app's secrets with the network");
     hp_check(app_shown() && lent(), "Allow lends the script's sha256 as plugc wrote it and shows the app");
     hp_check(s_allowed, "and the store keeps it");
     hp_emit("network.deny");

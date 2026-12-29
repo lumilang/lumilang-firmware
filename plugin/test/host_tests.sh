@@ -96,6 +96,11 @@ $CC -o "$OUT/test_cap_keep" test_cap_keep.c ../host/fakes/fake_cap_keep.c \
     -I../caps/cap_keep/include -I../host/shim -I../host/fakes
 run test_cap_keep
 
+# SEC-67: a Python app's secrets, over the same double.
+$CC -o "$OUT/test_cap_secret" test_cap_secret.c ../caps/cap_secret/cap_secret.c ../host/fakes/fake_cap_keep.c \
+    ../host/fakes/fake_reset.c -I../caps/cap_secret/include -I../caps/cap_keep/include -I../host/shim -I../host/fakes
+run test_cap_secret
+
 # real_cap_keep.c: a real file per key under a sandboxed directory, in place
 # of NVS. Its own properties test_cap_keep.c cannot check against the fake -
 # a key is a path component here, so a traversal in one has to be refused,
