@@ -50,8 +50,6 @@ skipped must still report success, or branch protection deadlocks.
 - a step in the post-merge tier names `github.event_name != 'pull_request'` in its `if:`, so it runs on every push to main and the scheduled run and never on a pull request; it joined by the three criteria above, with the run counts in its pull request
 - a push to main or a scheduled run with a failed job opens the issue `Main is red after a merge` (label ci-post-merge), assigned to the repository owner, or comments on the open one, with the failed jobs and the first-parent merges since the last green run of that event (`tools/dailyreport.py`); nothing is reverted; `Daily CI is red` is retired
 - pages runs on a push to main under `!cancelled()` (a plain `if:` inherits a transitive skip, issue #379), and its first step refuses to publish unless probe, validate, logic, panel and os-e2e each report success; it keeps its inputs (`pages-inputs`) before it pushes
-- a push to main whose commit the merge queue already built whole (a `merge_group` run of `build` on exactly that sha, newest one, ended `success`) repeats nothing: its diff from itself is class `none`, `CI` reports, and the run's notice and summary name the queue run (`python3 tools/ci_queue_tested.py selftest`: a green queue run spares it; none, a red, cancelled or still running one, another sha, another event, a short sha and an unreadable answer run everything; and the bucket step has no `merge_group` arm, so the queue run is the full run); a direct push, an admin merge or a queue run that was not green runs everything as before; the post-merge tier's steps run in the queue run, not again in that push
-- the 2x renderer's three commands (the host density check, the browser density check and the resident instance at density 2) run side by side in the browser-simulator job, which they led for 8 min one after the other: they read the built module and the examples and write nowhere another one reads (`tools/ci_par.py -j 3` in the step)
 
 ## note
 
@@ -62,4 +60,4 @@ only when it caught no real failure over the window, another step guards the
 same behaviour, and nothing ships before it. A post-merge red is never
 reverted automatically. 2026-09-29: the Actions storage quota was hit (11.7
 GiB), hence one-day artifacts for pull requests; again 2026-12-24. Reopen if a narrow run misses
-a failure the daily run then finds twice. 2026-12-29: the push after a queue merge runs nothing again (the queue's run is the same commit and the same full run; cost of the repeat measured 25 to 32 min and 31 jobs per merge, and queue runs that overlapped it took 25 to 31 min against 23 and 24 without); what only that push made, the probe's resolved-components cache entry on main, is made by the nightly run on main (a PR or queue run that misses it resolves it once from the registry, about 96 MB).
+a failure the daily run then finds twice.

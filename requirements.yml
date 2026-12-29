@@ -685,6 +685,14 @@ requirements:
     depends_on: [CI-14, CI-58]
     text: requirements/CI-66.md
 
+  - id: CI-67
+    title: A merge through the queue is tested once, and the browser-simulator job does not wait on one slow step
+    status: gap
+    kind: constraint
+    projects: all
+    depends_on: [CI-9, CI-12]
+    text: requirements/CI-67.md
+
   - id: DEV-6
     title: Boot to a usable screen with no server
     status: next

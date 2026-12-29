@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ci_queue_tested - a push to main whose commit the merge queue already built and tested whole runs nothing again.  @req CI-9
+"""ci_queue_tested - a push to main whose commit the merge queue already built and tested whole runs nothing again.  @req CI-67
 
     python3 tools/ci_queue_tested.py SHA      prints the queue run's id and exits 0 when the queue ran that commit whole, green
     python3 tools/ci_queue_tested.py selftest
@@ -64,6 +64,12 @@ def selftest():
         {"conclusion": "failure"}, {"id": 2, "created_at": "2026-12-29T11:00:00Z"})), 2)
     check("a short sha asks nobody", queue_run("abc", lambda path: sys.exit("asked")), None)
     check("an empty sha asks nobody", queue_run("", lambda path: sys.exit("asked")), None)
+    saved = {key: os.environ.pop(key, None) for key in ("GH_TOKEN", "GITHUB_REPOSITORY")}
+    check("no token: everything runs", main(["a" * 40]), 1)
+    check("no sha: everything runs", main([]), 1)
+    for key, value in saved.items():
+        if value is not None:
+            os.environ[key] = value
     # The claim in the docstring, held to the workflow: a merge_group event reaches the bucket step's `*)` arm, a full run.
     text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows", "build.yml")).read()
     arms = re.findall(r"^ {12}(\w+)\) ", text.split("case \"$GITHUB_EVENT_NAME\" in", 1)[1].split("esac", 1)[0], re.M)

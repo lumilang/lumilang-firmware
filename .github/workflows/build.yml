@@ -175,7 +175,7 @@ jobs:
             # @req CI-9 - a dispatch given a base proves a branch as its PR would run; on a head a PR run built it runs everything.
             workflow_dispatch) out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --narrow-workflow --dispatch) ;;
             # @req CI-9 - a push reaches back to what the page last published: queued predecessors it cancelled brought changes that never published.
-            # @req CI-9 - the merge queue built this exact commit whole and green (tools/ci_queue_tested.py): main is that commit, so the push
+            # @req CI-67 - the merge queue built this exact commit whole and green (tools/ci_queue_tested.py): main is that commit, so the push
             #   repeats nothing. An empty diff from itself is class `none`: no check runs, `CI` reports, the run names the queue run it rests on.
             #   A direct push, or a queue run that was not green, finds none and runs everything below as before.
             push) if queued=$(python3 -I tools/ci_queue_tested.py "$HEAD_SHA"); then
@@ -3065,7 +3065,7 @@ jobs:
           python3 tools/ci_shard.py --step 'validate/ci_when, ci_par and ci_stop are shown able to fail' --check || exit 0
           python3 tools/ci_par.py selftest
           python3 tools/ci_stop.py selftest
-          python3 tools/ci_queue_tested.py selftest   # @req CI-9: a push the merge queue already built whole runs nothing again
+          python3 tools/ci_queue_tested.py selftest   # @req CI-67: a push the merge queue already built whole runs nothing again
           python3 tools/ci_workflow.py selftest
           python3 tools/ci_workflow.py checkouts
           python3 tools/planted_alone.py selftest
@@ -4625,7 +4625,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e-web/The 2x renderer, twice the layout and none of a panel's figures" --traced --check || exit 0
               names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA")
               export names
-              # side by side (@req CI-12): all three read the built module and the examples, and write nowhere another reads (the
+              # side by side (@req CI-67): all three read the built module and the examples, and write nowhere another reads (the
               # python one into a folder of its own). One after the other they took 194 + 1 + 282 s and were the job's longest step.
               python3 tools/ci_par.py -j 3 --timeout 2100 \
                 'python3 plugin/host/render/test_density.py --examples "$names"' \
