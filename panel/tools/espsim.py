@@ -854,13 +854,21 @@ def scroll_into_view(name):
             else f"no answer to SCROLLTO {name} in 5 s")
 
 
+def finger(x, y):
+    """The bench's finger (emulator builds only): a pointer read of the hardware, down for 150 ms, which the control channel does not own."""
+    off = log_size()
+    send(f"FINGER {x} {y}")
+    if not wait_for(r"@@FINGEREND", off, 5.0):
+        die(f"no release for: FINGER {x} {y}")
+
+
 def cmd_click(a):
     """Scroll the widget into view, then tap the part no ancestor clips. @req LAB-1"""
     scroll_into_view(a.name)
     at = find_widget(a.name)[1]
     if at is None:
         die(f"{a.name} lies wholly outside its parents: nothing a finger could reach")
-    tap(*at)
+    (finger if getattr(a, "finger", False) else tap)(*at)
     print(f"espsim: clicked {a.name} at {at[0]},{at[1]}")
 
 
@@ -1115,7 +1123,7 @@ def main():
     s.set_defaults(fn=cmd_tree)
 
     s = sub.add_parser("click", help="scroll a widget into view and tap it, by its name from the tree")
-    s.add_argument("name"); s.set_defaults(fn=cmd_click)
+    s.add_argument("name"); s.add_argument("--finger", action="store_true", help="with the emulator's finger, a press by hand, not a stroke of the control channel"); s.set_defaults(fn=cmd_click)
 
     s = sub.add_parser("text", help="print a named widget's text")
     s.add_argument("name"); s.set_defaults(fn=cmd_text)

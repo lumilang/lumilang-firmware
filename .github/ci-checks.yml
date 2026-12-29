@@ -1004,6 +1004,13 @@ checks:
     tier: nightly
     owner: panel owner
     reviewed: 2026-11-29
+  - step: panel/A tap over the control channel does not complete a step, on QEMU
+    catches: a panel image whose control channel completes a step that deletes a login, changes the server, the network or the update source, or grants access, or whose wiring of the hand-press rule is removed (SEC-63)
+    evidence: "#95"
+    cost_s: 90
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-29
   - step: "panel/An esp32s3-4mb image links at 24 bits (CAP-11)"
     catches: an esp32s3-4mb image that no longer links with LVGL at 24 bits, a Kconfig that no longer gives RGB888 its blend code at that depth, or a 24-bit or 32-bit sdkconfig that leaves the host's reference configuration (lvconf.py check)
     evidence: "none yet, review by 2027-02-20"

@@ -64,6 +64,7 @@
 #include "doc_guard.h"
 #include "panel_wdog.h"
 #include "ctrl_channel.h"
+#include "control_hand.h"
 #include "power_sleep.h"
 
 #include "app.h"
@@ -140,9 +141,28 @@ static bool verb_admitted(const lumilang_event_t *event)
     return false;
 }
 
+/* A step that deletes a login, changes the server or the network, or grants access takes a press by hand: a press that came
+ * over the control channel, in whole or in part, is refused and said. @req SEC-63 */
+static unsigned s_verbs_remote;
+
+static bool hand_admitted(const lumilang_event_t *event)
+{
+    const plug_entry_t *front = plug_active();
+    const hand_app_t app = front ? (hand_app_t) { front->api->hand_verbs, front->api->own_view } : (hand_app_t) { NULL, NULL };
+    if (hand_verb_admitted(event->verb, &app, event->local, event->from, lv_tick_get())) return true;
+    s_verbs_remote++;
+    ESP_LOGW(TAG, "refused '%s': it needs a press by hand on the panel's own screen (%u refused)",
+             event->verb, s_verbs_remote);
+    char said[96];
+    lumilang_json_escape(said, sizeof(said), event->verb);
+    printf("@@VERBHAND {\"v\":\"%s\",\"n\":%u}\n", said, s_verbs_remote);
+    fflush(stdout);
+    return false;
+}
+
 static void on_event(const lumilang_event_t *event)
 {
-    if (!verb_admitted(event)) return;
+    if (!verb_admitted(event) || !hand_admitted(event)) return;
     if (event->kind == LUMILANG_EVENT_VALUE) on_emit_value(event->verb, event->from, event->value);
     else if (event->kind == LUMILANG_EVENT_TEXT) on_emit_text(event->verb, event->from, event->text, event->secret);
     else on_emit(event->verb, event->from);
