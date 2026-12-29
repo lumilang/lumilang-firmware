@@ -346,6 +346,10 @@ static void over_https(void)
     hp_check(fake_keep_peek("mqtt-link", "uri", NULL) == NULL, "and nothing is kept");
     address_typed("https://192.168.1.40:8123");
     login_at(BEGIN("a1b2"), true, BODY(VAULT, ",\"tls\":\"" PIN "\""));
+    for (int waited = 0; waited < 20 && !strcmp(cap_control_link_get(), "mqtt has no server"); waited++) {
+        ticks(1);   /* the tick that keeps the login is the one that dials with it */
+    }
+    hp_eq_str(fake_mqtt_last_username(), "panel_a", "the new login dials as it is kept, not a second after");
     ticks(8);
     hp_eq_str(fake_mqtt_last_uri(), VAULT, "the panel dials its server over HTTPS");
     hp_check(fake_mqtt_tls_conf(&conf) == ESP_OK && conf.verify, "with a check of its own");

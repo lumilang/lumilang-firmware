@@ -141,6 +141,8 @@ lumilang_err_t lumilang_patch(const char *state_json, lumilang_report_t *report)
     memset(report, 0, sizeof(*report));
     return LUMILANG_ERR_INVALID_STATE;
 }
+static bool s_linked;
+bool cap_mqtt_connected(void) { return s_linked; }
 bool cap_mqtt_forgettable(void) { return s_forgettable; }
 bool cap_mqtt_forget(void) { s_forgets++; return true; }
 void esp_restart(void) { s_esp_restarts++; }
@@ -510,6 +512,26 @@ static void two_screens_close(void)
     CHECK(s_locks == locks + 3, "its timer closes it a second time", of);
 }
 
+/* Paired and reached: the paired screen goes a second after the link is up, not after its four seconds. */
+static void paired_leaves_with_the_link(void)
+{
+    const char *of = "the paired screen with the link up";
+    join_shows(5);
+    int locks = s_locks;
+    host_clock_advance_us(2500000);
+    ui_server_service();
+    CHECK(s_locks == locks, "without a link it is read for four seconds", of);
+    s_linked = true;
+    ui_server_service();
+    host_clock_advance_us(500000);
+    ui_server_service();
+    CHECK(s_locks == locks, "a link that has just come up leaves it a moment", of);
+    host_clock_advance_us(600000);
+    ui_server_service();
+    CHECK(s_locks == locks + 1 && !strcmp(s_step, "skip"), "a second after the link it closes", of);
+    s_linked = false;
+}
+
 static int join_states_write(const char *directory)
 {
     char path[512];
@@ -574,6 +596,7 @@ int main(int argc, char **argv)
     server_join();
     code_counts_down();
     two_screens_close();
+    paired_leaves_with_the_link();
     paired_into_an_app();
     paired_done();
     forget_asks_first();

@@ -34,6 +34,7 @@ struct esp_mqtt_client {
     int will_length, will_qos, will_retain, keepalive_seconds, buffer_size;
     long long reconnect_us;
     bool keeps_session, gone, accepted;
+    volatile bool waiting_to_reconnect, redial_now;   /* esp_mqtt_client_reconnect() ends the wait */
     int socket_id, waiting;         /* `waiting`: QoS 1 messages without their PUBACK */
     uint16_t next_id;
     int64_t sent_us;
@@ -423,9 +424,13 @@ static void client_task(void *argument)
         client->waiting = 0;
         esp_mqtt_error_codes_t none = {0};
         tell(client, &(esp_mqtt_event_t) {.event_id = MQTT_EVENT_DISCONNECTED, .error_handle = &none});
-        for (int64_t until = esp_timer_get_time() + client->reconnect_us; !client->gone && esp_timer_get_time() < until;) {
+        client->redial_now = false;
+        client->waiting_to_reconnect = true;
+        for (int64_t until = esp_timer_get_time() + client->reconnect_us;
+             !client->gone && !client->redial_now && esp_timer_get_time() < until;) {
             vTaskDelay(STEP_TICKS);
         }
+        client->waiting_to_reconnect = false;
     }
     char *const owned[] = {client->uri, client->username, client->client_id, client->password, client->will_topic, client->will_message, client->common_name};
     for (size_t index = 0; index < sizeof owned / sizeof owned[0]; index++) free(owned[index]);
@@ -440,6 +445,14 @@ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client)
     client->input = malloc(PACKET_LIMIT + 8);
     client->frames = malloc(PACKET_LIMIT + 8);
     return xTaskCreate(client_task, "mqtt_task", 6144, client, 5, NULL) == pdPASS ? ESP_OK : ESP_FAIL;
+}
+
+/* As esp-mqtt: only a client that waits for its next dial can be told to make it now. */
+esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client)
+{
+    if (!client->waiting_to_reconnect) return ESP_FAIL;
+    client->redial_now = true;
+    return ESP_OK;
 }
 
 /* The task frees the client at its next step; no event reaches the handler from here on. */

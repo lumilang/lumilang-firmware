@@ -363,6 +363,7 @@ void fake_mqtt_start_fail(int times, esp_err_t err);
 
 int  fake_mqtt_init_calls(void);
 int  fake_mqtt_start_calls(void);
+int  fake_mqtt_reconnect_calls(void);                   /* esp_mqtt_client_reconnect() calls: the wait ended early */
 int  fake_mqtt_register_calls(void);
 int  fake_mqtt_destroy_calls(void);
 int  fake_mqtt_live_clients(void);            /* nonzero: a client leaked */

@@ -55,7 +55,7 @@ static int       s_start_fail_times;
 static esp_err_t s_start_fail_err = ESP_FAIL;
 
 /* What actually happened, for a test to assert on. */
-static int  s_init_calls, s_start_calls, s_register_calls;
+static int  s_init_calls, s_start_calls, s_register_calls, s_reconnect_calls;
 static int  s_destroy_calls, s_live_clients;
 static int  s_publish_count, s_subscribe_count, s_unsubscribe_count;
 /* The last eight publishes, newest at (s_publish_count - 1) % 8: one
@@ -225,7 +225,7 @@ void fake_mqtt_reset(void)
     s_register_fail = ESP_OK;
     s_start_fail_times = 0;
     s_start_fail_err = ESP_FAIL;
-    s_init_calls = s_start_calls = s_register_calls = 0;
+    s_init_calls = s_start_calls = s_register_calls = s_reconnect_calls = 0;
     s_last_attach = NULL;
     s_last_ca_buf = false;
     s_destroy_calls = s_live_clients = 0;
@@ -652,6 +652,14 @@ void fake_mqtt_start_fail(int times, esp_err_t err)
 
 int fake_mqtt_init_calls(void)     { return s_init_calls; }
 int fake_mqtt_start_calls(void)    { return s_start_calls; }
+
+esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client)
+{
+    (void) client;
+    s_reconnect_calls++;
+    return ESP_OK;
+}
+int fake_mqtt_reconnect_calls(void) { return s_reconnect_calls; }
 int fake_mqtt_register_calls(void) { return s_register_calls; }
 int fake_mqtt_destroy_calls(void)  { return s_destroy_calls; }
 

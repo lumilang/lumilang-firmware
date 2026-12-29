@@ -23,6 +23,7 @@ static const char *TAG = "ui.server";
 
 #define STATE_MAX 1280              /* the longest words, the three steps, a 47-byte name and two keys */
 #define CLOSES_AFTER_MS 4000        /* the paired and the Not now screen, read and done with */
+#define LINKED_READ_MS 1000         /* the paired screen once the link is up: the server's first screen waits behind it */
 /* The screen's verbs are the runtime's, so the core names them and hands the capability its steps (cap_mqtt.h). */
 #define VERB_SERVER "sys.server"
 #define VERB_TYPE   "sys.server.type"
@@ -40,6 +41,7 @@ __attribute__((weak)) bool cap_mqtt_join_open(void);
 __attribute__((weak)) bool cap_mqtt_join_read(cap_mqtt_join_t *join);
 __attribute__((weak)) bool cap_mqtt_join_step(const char *step, const char *text);
 __attribute__((weak)) void cap_mqtt_join_watch(void (*changed)(void));
+__attribute__((weak)) bool cap_mqtt_connected(void);
 __attribute__((weak)) bool cap_mqtt_forgettable(void);
 __attribute__((weak)) bool cap_mqtt_forget(void);
 __attribute__((weak)) bool cap_mqtt_join_asked(void);
@@ -159,6 +161,8 @@ static uint32_t s_drawn;      /* the state on the glass, hashed: a redraw would 
 static int64_t s_closes_us;   /* when a screen that is read and done with goes; 0: none is up */
 static int64_t s_beat_us;     /* when the glass moves on by a second; 0: what it shows stands still */
 static uint16_t s_beat;       /* counts while the light moves */
+static int64_t s_linked_us;   /* when the link came up under the paired screen; 0: not yet */
+static bool s_joined;         /* the screen on the glass is the paired one */
 
 typedef struct {
     char *text;
@@ -261,6 +265,7 @@ static bool state_write(state_t *state)
         return false;
     }
     const screen_t *screen = s_later ? &LATER : &SCREENS[join.phase];
+    s_joined = !s_later && join.phase == CAP_MQTT_JOIN_JOINED;
     put_words(state, screen, &join, !s_later && typed(join.phase));
     if (join.code[0]) {
         put_code(state, join.code);
@@ -282,7 +287,7 @@ static bool state_write(state_t *state)
 static void leave(void)
 {
     bool paired = !s_later;   /* the only other screen with a Done button is the pair-later one */
-    s_closes_us = 0;
+    s_closes_us = s_linked_us = 0;
     s_later = false;
     s_shown = 0;
     cap_mqtt_join_watch(NULL);
@@ -392,7 +397,7 @@ static bool forget_verb(const char *verb)
 static void show(void)
 {
     s_later = false;
-    s_closes_us = 0;
+    s_closes_us = s_linked_us = 0;
     ui_settings_hide();
     ui_settings_hand_off();   /* no app's view covers it till the person leaves @req SEC-32 */
     cap_mqtt_join_watch(changed);
@@ -430,10 +435,15 @@ void ui_server_service(void)
         show();
     }
     move_on();
-    if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
+    int64_t now = esp_timer_get_time();
+    if (s_closes_us && s_joined && cap_mqtt_connected && cap_mqtt_connected()) {   /* paired and reached: no need to wait on */
+        s_linked_us = s_linked_us ? s_linked_us : now;
+        s_closes_us = now - s_linked_us >= LINKED_READ_MS * 1000LL ? now : s_closes_us;
+    }
+    if (!s_closes_us || now < s_closes_us) {
         return;
     }
-    s_closes_us = 0;
+    s_closes_us = s_linked_us = 0;
     cap_mqtt_join_step("skip", NULL);   /* the join ends even where the server's screen already covers this one */
     if (up()) {
         leave();

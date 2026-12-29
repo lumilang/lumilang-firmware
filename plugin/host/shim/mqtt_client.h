@@ -172,6 +172,8 @@ int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t, const char *, const char *
                             int, int, int, bool store);
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic,
                             const char *data, int len, int qos, int retain);
+/* Ends the wait before a reconnect now; ESP_FAIL when the client is not waiting for one. */
+esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client);
 
 #ifdef __cplusplus
 }

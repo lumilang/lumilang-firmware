@@ -244,6 +244,17 @@ static uint32_t seconds_now(void)
 
 #define MQTT_LINK_PAIRED_RETRY_MS 20000
 
+/* A dial that failed without a refusal reached no login check, so it counts against nobody: it is tried again 1, 2 and 4 s
+ * after, then left to esp-mqtt's wait. A refusal keeps the whole wait. @req SEC-36 */
+#define MQTT_LINK_QUICK_REDIALS 3
+static uint32_t s_redial_ms;   /* when the client's wait ends early, in ms of the clock; 0: none. A whole 32-bit store */
+static uint8_t s_redials;      /* quick tries taken since the link was last up */
+
+static uint32_t millis_now(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
+
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
 static const char *s_refused;
@@ -1183,6 +1194,8 @@ static void on_connected(bool session_kept)
     s_connected = true;
     s_answered_seconds = seconds_now();
     s_refused = NULL;
+    s_redials = 0;
+    s_redial_ms = 0;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);
@@ -1350,6 +1363,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_connected = false;
         asm_drop(true);
         pc_drop();
+        if (!s_refused && s_redials < MQTT_LINK_QUICK_REDIALS) {
+            s_redial_ms = (millis_now() + (1000u << s_redials++)) | 1;
+        }
         if (s_refused) {
             cap_control_link_set("broker refused: %s", s_refused);
         } else {
@@ -1998,6 +2014,7 @@ static void join_tick(void)
         return;
     }
     link_begin();
+    wait_for_link();   /* the new login dials now, not a second on: the person is looking at the paired screen */
 }
 
 static esp_err_t init(void);
@@ -2026,6 +2043,18 @@ static void seek_step(void)
     s_redial |= result == GUEST_KEPT;
 }
 
+/* UI task: the wait of a failed dial ends when its quick try is due. */
+static void redial_step(void)
+{
+    uint32_t due = s_redial_ms;
+    if (!due || !s_client || s_connected || (int32_t) (millis_now() - due) < 0) {
+        return;
+    }
+    if (esp_mqtt_client_reconnect(s_client) == ESP_OK && s_redial_ms == due) {
+        s_redial_ms = 0;
+    }
+}
+
 static void tick_run(void)
 {
     if (s_joining) {
@@ -2033,6 +2062,7 @@ static void tick_run(void)
         return;
     }
     pump_replies();
+    redial_step();
     seek_step();
     if (s_redial) {
         stop();
@@ -2231,6 +2261,8 @@ static void stop(void)
     s_state = CAP_MQTT_UNSET;
     s_bound = false;
     s_waiting = false;
+    s_redials = 0;
+    s_redial_ms = 0;
     /* And the settings sheet stops claiming a link this plugin no longer has.
      * Without this, PLUGSTOP on a connected transport leaves `mqtt up as
      * <id>` in the sheet for the rest of the boot - a panel saying something
