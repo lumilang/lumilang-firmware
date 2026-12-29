@@ -2872,6 +2872,14 @@ requirements:
     depends_on: [CAP-3, MEA-22]
     text: requirements/MEA-24.md
 
+  - id: MEA-25
+    title: "The LumiLang and LVGL suite re-measures every figure with one command, every arm alike"
+    status: done
+    kind: capability
+    projects: [lumilang]
+    depends_on: [MEA-24]
+    text: requirements/MEA-25.md
+
   - id: MGT-3
     title: What is on the screen is a name the panel already has
     status: next

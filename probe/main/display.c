@@ -1436,7 +1436,7 @@ probe_touch_open_t probe_touch_open_spi(int chip_select, bool *carried)
 bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
 {
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
-    while (xTaskGetTickCount() < end) {
+    while (xTaskGetTickCount() < end && !probe_console_line_waiting()) {   /* @req HW-107 */
         esp_lcd_touch_point_data_t pt[1];
         uint8_t cnt = 0;
         esp_lcd_touch_read_data(s_touch);

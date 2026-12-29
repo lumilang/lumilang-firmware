@@ -1,94 +1,114 @@
 {
   "audio_mixer": {
-    "idle_ir_per_s": 5748120,
-    "sweep_ir_per_s": 21025966
+    "idle_ir_per_s": 3513093,
+    "sweep_ir_per_s": 5580679
   },
   "audio_mixer-rest": {
-    "idle_ir_per_s": 1503991,
-    "sweep_ir_per_s": 1503991
+    "idle_ir_per_s": 1851412,
+    "sweep_ir_per_s": 1851390
+  },
+  "clock-face": {
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 59367
   },
   "energy_house": {
-    "idle_ir_per_s": 10535149,
-    "sweep_ir_per_s": 11927452
+    "idle_ir_per_s": 4296798,
+    "sweep_ir_per_s": 4853782
   },
   "energy_house-rest": {
-    "idle_ir_per_s": 1009881,
-    "sweep_ir_per_s": 1009881
+    "idle_ir_per_s": 791218,
+    "sweep_ir_per_s": 791207
+  },
+  "espresso": {
+    "idle_ir_per_s": 9001682,
+    "sweep_ir_per_s": 10313289
   },
   "garden-night": {
-    "idle_ir_per_s": 7335410,
-    "sweep_ir_per_s": 6026198
+    "idle_ir_per_s": 4375331,
+    "sweep_ir_per_s": 3526073
   },
   "garden-rain": {
-    "idle_ir_per_s": 9938814,
-    "sweep_ir_per_s": 7446664
+    "idle_ir_per_s": 7742448,
+    "sweep_ir_per_s": 5967774
   },
   "garden-rest": {
-    "idle_ir_per_s": 248424,
-    "sweep_ir_per_s": 248424
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 59367
   },
   "garden-spray": {
-    "idle_ir_per_s": 5788869,
-    "sweep_ir_per_s": 4653030
+    "idle_ir_per_s": 2374465,
+    "sweep_ir_per_s": 1962291
+  },
+  "heatpump": {
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 1360963
   },
   "heatpump_house": {
-    "idle_ir_per_s": 9405411,
-    "sweep_ir_per_s": 13007974
+    "idle_ir_per_s": 4872684,
+    "sweep_ir_per_s": 7486140
   },
   "heatpump_house-rest": {
-    "idle_ir_per_s": 574869,
-    "sweep_ir_per_s": 574869
+    "idle_ir_per_s": 581746,
+    "sweep_ir_per_s": 581752
   },
   "mixer": {
-    "idle_ir_per_s": 2150268,
-    "sweep_ir_per_s": 3160310
+    "idle_ir_per_s": 666244,
+    "sweep_ir_per_s": 845316
   },
   "mixer-rest": {
-    "idle_ir_per_s": 457149,
-    "sweep_ir_per_s": 457149
+    "idle_ir_per_s": 337490,
+    "sweep_ir_per_s": 337514
   },
   "room_iso-drag": {
-    "idle_ir_per_s": 263120,
-    "sweep_ir_per_s": 44342939
+    "idle_ir_per_s": 59969,
+    "sweep_ir_per_s": 30352454
   },
   "room_iso-rest": {
-    "idle_ir_per_s": 248334,
-    "sweep_ir_per_s": 248334
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 59367
   },
   "room_pixel-drag": {
-    "idle_ir_per_s": 267793,
-    "sweep_ir_per_s": 7291100
+    "idle_ir_per_s": 59516,
+    "sweep_ir_per_s": 4815280
   },
   "room_pixel-rest": {
-    "idle_ir_per_s": 248334,
-    "sweep_ir_per_s": 248334
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 59367
   },
   "room_pixel-tv": {
-    "idle_ir_per_s": 850305,
-    "sweep_ir_per_s": 983306
+    "idle_ir_per_s": 291207,
+    "sweep_ir_per_s": 393302
   },
   "room_scene-drag": {
-    "idle_ir_per_s": 249407,
-    "sweep_ir_per_s": 5759909
+    "idle_ir_per_s": 59969,
+    "sweep_ir_per_s": 5407696
   },
   "room_scene-rest": {
-    "idle_ir_per_s": 248334,
-    "sweep_ir_per_s": 248334
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 59367
   },
   "sonos_mixer": {
-    "idle_ir_per_s": 248334,
-    "sweep_ir_per_s": 9223972
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 5264387
   },
   "sonos_mixer-rest": {
-    "idle_ir_per_s": 248334,
-    "sweep_ir_per_s": 248334
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 59367
   },
   "sunburst": {
-    "idle_ir_per_s": 236810,
-    "sweep_ir_per_s": 60841954
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 56659800
   },
   "sunburst-tri": {
-    "idle_ir_per_s": 236810,
-    "sweep_ir_per_s": 86465645
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 117340737
+  },
+  "tank-fill": {
+    "idle_ir_per_s": 16446908,
+    "sweep_ir_per_s": 23248642
+  },
+  "window-blinds": {
+    "idle_ir_per_s": 59367,
+    "sweep_ir_per_s": 3938590
   }
 }

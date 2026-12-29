@@ -12,12 +12,14 @@ Copy `figures.json` to lumilang-web `src/versus/figures.json`. Its `provenance` 
 CI runs `check` when the comparison's inputs change; instruction counts, RAM and flash need a lab run (the runners have
 no valgrind, ESP-IDF and QEMU together).
 
+The drawing paths (clip, repeat, component, gradient, arc, shadow) are measured apart: `drawing/README.md`.
+
 ## What is compared
 
 | Figure | Tier | Arms |
 |---|---|---|
-| build, draw, change, tap | host x86-64, callgrind Ir, 480x320 | LumiLang; C on LVGL 9.6 and 9.4; XML on 9.4 |
-| RAM of a screen, RAM of the engine | QEMU esp32c3 | LumiLang and C, both on 9.6 |
+| build, draw, change, tap, dial | host x86-64, callgrind Ir, 480x320 | LumiLang; C on LVGL 9.6 and 9.4; XML on 9.4 |
+| RAM of a screen, what the engine or the XML loader takes once | QEMU esp32c3 | LumiLang and C on 9.6; C and XML on 9.4 |
 | the room-climate screen | host, callgrind Ir; QEMU and chip link esp32c3 | LumiLang; C on 9.6 (host) and 9.4 (chip); XML on 9.4 |
 | flash of four screens | chip link esp32c3 and esp32s3 | LumiLang minimal; XML, XML with LVGL's own widgets, and C on 9.4 |
 | lines, compressed bytes | the source files | LumiLang, XML |
@@ -37,15 +39,38 @@ widget that draws many parts as one object (`lv_buttonmatrix`, `lv_table`; arms 
 | Building | clock, keypad, list of 50, dial | LumiLang, C, C own widgets, XML | `rows` |
 | Building and the first drawing | the same four | the same | `rows` |
 | The list as it grows, both counts | 10, 50, 200 rows | the same | `rows` |
-| RAM of the screen | clock, keypad, list of 10, 50, 200 | LumiLang, C, C own widgets | `ram` |
+| RAM of the screen | clock, keypad, list of 10, 50, 200, dial, the buttons of the tap | LumiLang, C, C own widgets, XML | `ram` |
 | Scrolling: a steady drag of 16 px a frame, mean and worst frame | list of 50, 200 | LumiLang, C, C own widgets, XML | `rows` |
 | A new screen on a running device: bytes to send | the keypad's file; for C the whole firmware file, compressed | LumiLang, XML, C | `docs`, `flash` |
 | A new screen on a running device: work until it shows | the clock is replaced by the keypad | LumiLang, XML; C restarts | `rows` |
 | Drawing the keypad again | a whole redraw, not the first drawing | LumiLang, C, C own widgets | `host` |
-| Changing a text, a tap, RAM of the engine, flash | as before | as before | `host`, `ram`, `flash` |
+| Changing a text, a tap, what is taken once, flash | as before | as before | `host`, `ram`, `flash` |
 
-Not measured, and said so: XML in RAM for the four small screens (the room-climate screen has it), the dial in XML, the flash
-LVGL's two extra widgets add in C (in XML: `xmlown94`).
+Every screen has an XML form (`screens/xml/`, `screens/xml/own/`), so no instruction or RAM row is left without one. XML cannot
+push a new value by itself: the changed text is set on XML's label by the same C call as on C's. Not measured, and said so: the
+flash LVGL's two extra widgets add in C (in XML: `xmlown94`).
+
+The XML and the C on 9.4 are measured for RAM by lvglcmp's chip driver linked into the flash project of XML (`flash/xml94`,
+`RAM_SHOT`), the same code that measures the 9.6 arms. An XML screen's figure includes registering its file. What a side takes
+once is the free internal RAM of its program less the C program's after start, and apart from it what it holds in LVGL's pool,
+whose own 96 KB every program reserves alike.
+
+## RAM held and RAM at its peak
+
+Every RAM row has two figures: what is held once the screen is drawn, and the most held at any moment from before the screen is
+built until it has been drawn once. Both are the internal heap and LVGL's pool together (`ram_peak.h`: sampled after every
+allocation of either; a block moved inside one realloc is counted once). The programs that watch the peak are built for RAM
+alone. A screen's text is not counted on either side: XML's file is in flash, and LumiLang's document and state are in flash or
+in a buffer of the harness taken before the region; what each library copies out of them is counted. A device that receives the
+text holds it in RAM besides. What is taken once is the internal heap's and the pool's share together (`engine` + `enginePool`, `xmlEngine` +
+`xmlEnginePool`, static RAM with them); its peak adds what starting took above that, from the two allocators' own high-water marks.
+
+## The same fonts
+
+Every program of a comparison (flash on both chips, RAM, the room screen) links the same faces with the same glyphs; the run
+reads them from each link map and stops if they differ (`same_faces()`; `faces_case()` holds it). LumiLang has no switch to
+leave `hearth_caption_12` out (every face left out draws it), so every LVGL program links it too. Leaving it out would take a
+face switch in `lumilang_parts.h` and another face for the roles that fall back to it.
 
 A LumiLang list keeps 64 rows (`LUMILANG_EACH_LIMIT_MAX`) and drops the rest, so its place at 200 rows is a limit, not a figure:
 `holds_all()` refuses a list that ends too early. (`lists.py`, the longer lists of lvglcmp, lacks that check.) At 200 rows LVGL needs
@@ -90,7 +115,7 @@ shape, a small smoke box that redraws only when a puff moved, shapes outside the
 - Everything is `-Os`: LVGL under every arm too.
 - Keys and rows share one style, in C and in XML, in every figure.
 - Each RAM figure is the first screen after start, on both sides.
-- LumiLang is built with only the parts the four screens need; fonts count on both sides and the difference is stated.
+- LumiLang is built with only the parts the four screens need; fonts count on both sides and every side links the same ones.
 - The code the page shows is the code measured.
 - Two builds of one screen in one run differ by up to 3,099 instructions (0.02 %) in XML and about a hundred in LumiLang.
 
@@ -115,6 +140,7 @@ shape, a small smoke box that redraws only when a puff moved, shapes outside the
 | XML had no arm with LVGL's button matrix and table | LumiLang seemed ahead of XML on a new keypad | arm `xmlown94` |
 | A text change stopped before layout and drawing, a tap redrew the whole screen | work a board does left out, work it does not do counted | `change` and `tap` draw what changed (`--bands`) |
 | LVGL was built with the panel's asserts, off in LVGL 9.6 by default, and with sample texts for new widgets | the C clock's first picture 0.48 instead of 0.47 million instructions | `LVGLCMP_PRODUCT` (harness.py) and `flash/sdkconfig.product`, for both sides |
+| LumiLang's programs carried `caption_12` and no LVGL program did, and the room row did not count it for LumiLang | LumiLang's flash overstated by a face in the four screens, understated by it in the room screen | `same_faces()` |
 | The fast XML screens were not in a flash program | one XML form's speed beside the other's size | flash arm `xmlown94` |
 | Flash of the full engine against a minimal C program | 487 kB against 145 kB, not the same thing | engine parts named in `PARTS`; fonts and programs counted alike |
 

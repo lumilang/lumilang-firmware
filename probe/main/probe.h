@@ -72,6 +72,7 @@ int probe_ask_line(const char *id, const char *question, char *out, size_t n,
  * wants to ask, and only the draw knows when the panel was disturbed.
  * `ms` is pl_settle_ms() for the timing actually in use. */
 void probe_ask_settle_after(int ms);
+bool probe_console_line_waiting(void);
 
 void probe_ask_set(probe_ask_fn asker);    /* NULL restores the console asker */
 /* Returns the chosen option's index, or -1 when no usable answer came back.

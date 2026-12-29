@@ -591,10 +591,10 @@ dependencies:
     why: board facts harvested from third-party repositories at the commits recorded there, never their code
     ships: false
   asset test framebuffers and flash images:
-    files: [benchmarks/lvglcmp-native/*.fb.gz, tools/testdata/*.bin]
+    files: [tools/testdata/*.bin]
     license: LicenseRef-LumiLang
     source: https://github.com/OWNER/lumilang/tree/main/tools/testdata
-    why: reference frames of the LVGL comparison and flash images the tool tests read
+    why: flash images the tool tests read
     ships: false
 
 # --- pins: url+commit or url+sha256 in the file that states licence, source and why (REG-7, tools/fetchdep.py) ------

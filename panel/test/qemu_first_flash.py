@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The first flash in QEMU (WEB-39): the image tools/firstflash.py composes, with the page's NVS image holding typed Wi-Fi
-at the table's `nvs` (WEB-57, made by tools/nvsimage.js as the page makes it), boots the probe, `boot panel` boots the
-panel holding that Wi-Fi, and a power cycle after its first frame boots the panel again, not the probe (OTA-20); a panel
-that draws nothing (the classic ESP32's) still rolls back. esp32c3 and esp32 on the 4 MB chain table;
+"""The first flash in QEMU (WEB-39): the image tools/firstflash.py composes boots the probe, `boot panel` boots the panel,
+a power cycle after its first frame boots the panel again, not the probe (OTA-20), and the Wi-Fi sent as the page sends it
+(WEB-57, one `setup ssid= pass=` line) is kept through the restart it causes; a panel
+that draws nothing (the classic ESP32's) still rolls back first. esp32c3 and esp32 on the 4 MB chain table;
 esp32s3 on the 8 MB A/B table, its 16 MB bootloader told 8 MB. A lab has the toolchains and QEMU; nothing is fetched.
 
     python3 panel/test/qemu_first_flash.py [esp32c3] [esp32s3] [esp32] [--work DIR] [--no-build]
@@ -48,7 +48,6 @@ CHIPS = {
 PROBE_UP, CONFIRMED = r'"t":"state"', "cancelling the rollback"
 PANEL_UP = {"esp32": r'"t":"needcfg"'}                 # every other chip prints @@READY
 FAKE_PASS = "fake-pass-4Q"                        # not a credential
-FAKE_SSID = "Fake Net"
 fails = []
 
 
@@ -102,16 +101,31 @@ def power_cycle(chip, board, restart, loaded_line):
     return board
 
 
-def with_page_nvs(flash, panel):
-    """The page's NVS image with the typed Wi-Fi, written into the flash file at the panel table's `nvs` partition."""
-    table = firstflash.partitions((panel / "partition_table" / "partition-table.bin").read_bytes())
-    offset, size = next((offset, size) for label, kind, subtype, offset, size in table if (label, kind, subtype) == ("nvs", 1, 2))
-    script = ("const N = require('./tools/nvsimage'); const [ssid, pass, size] = JSON.parse(process.argv[1]);"
-              "process.stdout.write(Buffer.from(N.image(N.wifi(ssid, pass), size)));")
-    image = subprocess.run(["node", "-e", script, json.dumps([FAKE_SSID, FAKE_PASS, size])], cwd=ROOT, check=True, capture_output=True).stdout
-    blob = bytearray(flash.read_bytes())
-    blob[offset:offset + len(image)] = image
-    flash.write_bytes(bytes(blob))
+def type_line(chip, board, line):
+    """A console line to the panel. QEMU's classic ESP32 raises no receive timeout, so its driver hands bytes on only once
+    enough are waiting: blank lines behind the line get it there."""
+    board.send(line + ("\n" * 128 if chip == "esp32" else ""))
+
+
+def send_wifi(chip, board, restart, probe_line):
+    """The Wi-Fi as the page sends it (WEB-57): its own `setup` line after the panel is up, never in an image. The panel stores it,
+    confirms itself and restarts; the run goes on with the board that comes back, which names the network it holds."""
+    probes = sum(probe_line in line for line in board.log)
+    type_line(chip, board, f"setup ssid=Fake%20Net pass={FAKE_PASS}")
+    stored = board.wait(r'"t":"setup","stored":true', 60)
+    if chip == "esp32":                             # nothing drawn has confirmed it: the line itself must, or the restart rolls back
+        check(stored is not None and board.wait(CONFIRMED, 30) is not None, "a stored Wi-Fi line confirms the image before it restarts")
+    else:                                           # kept since its first frame: no second confirmation is printed
+        check(stored is not None, "the panel stores the Wi-Fi line")
+    if chip == "esp32c3":                           # -no-reboot: the restart ends QEMU, and the run goes on cold
+        board.process.wait(timeout=60)
+        board, probes = restart(), 0
+    check(board.wait(PANEL_UP.get(chip, r"@@READY"), 300) is not None and sum(probe_line in line for line in board.log) == probes,
+          "and the panel comes back, not the probe")
+    type_line(chip, board, "id")
+    check(board.wait(r'"t":"panel".*"wifi":true', 60) is not None and not board.seen(FAKE_PASS),
+          "holding the Wi-Fi, and never printing the password")
+    return board
 
 
 def check_beside(hello, flash, ota_0):
@@ -128,7 +142,6 @@ def prove(chip, work):
     flash = work / f"first-{chip}.bin"
     subprocess.run([sys.executable, "tools/firstflash.py", "image", str(panel), f"/tmp/probe-qemu-{chip}/board-probe.bin",
                     "--flash", str(size), "-o", str(flash)], cwd=ROOT, check=True)
-    with_page_nvs(flash, panel)
     loaded, consoles = "Loaded app from partition at offset 0x{:x}", []
     board = Board(chip, flash)
 
@@ -150,19 +163,11 @@ def prove(chip, work):
             board = restart()
         ready = board.wait(PANEL_UP.get(chip, r"@@READY"), 300)
         check(ready is not None and board.seen(loaded.format(ota_0)), f"the panel boots, from ota_0 at {ota_0:#x}")
-        board.send("id")
-        check(board.wait(r'"t":"panel".*"wifi":true', 60) is not None and not board.seen(FAKE_PASS),
-              "it holds the Wi-Fi the page's NVS image carried through the probe, and never prints the password")
         board = power_cycle(chip, board, restart, loaded.format(ota_0 if chip != "esp32" else ota_1))
-        if chip == "esp32":                         # waiting for a line: one over the cable keeps the image through its restart
+        if chip == "esp32":                         # nothing is drawn, so the cycle rolled back to the probe: the panel again
             board.send("boot panel")
             board.wait(PANEL_UP[chip], 300)
-            board.send(f"setup ssid=Fake%20Net pass={FAKE_PASS}")
-            stored = board.wait(r'"t":"setup","stored":true', 60)
-            again = board.wait(PANEL_UP[chip], 300)
-            check(stored is not None and board.seen(CONFIRMED), "a stored line confirms the image before it restarts")
-            probes = [line for line in board.log if loaded.format(ota_1) in line]
-            check(again is not None and len(probes) == 1 and not board.seen(FAKE_PASS), "the panel comes back, not the probe, and the console never prints the password")
+        board = send_wifi(chip, board, restart, loaded.format(ota_1))
     finally:
         board.stop()
         (work / f"{chip}.log").write_text("\n".join(consoles + board.log) + "\n")
