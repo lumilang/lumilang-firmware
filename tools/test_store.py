@@ -719,7 +719,7 @@ def test_apps_json_is_bounded_and_matches_the_bundle_bytes():
         bundle_path.write_bytes(bundle[:-1])
         listing_with(bundle=dict(packed, bytes=len(bundle) - 1, sha256=hashlib.sha256(bundle[:-1]).hexdigest()))
         refused("a cut bundle whose row names its bytes and sha256 is refused (PLG-126)", "does not read back")
-        other = mkstore.lumibundle.pack([mkstore.lumibundle.Entry("scarf-hare.py", "script", b"pass\n")])
+        other = mkstore.lumibundle.pack([mkstore.lumibundle.Entry("scarf_hare.py", "script", b"pass\n")])
         bundle_path.write_bytes(other)
         listing_with(bundle=dict(packed, bytes=len(other), sha256=hashlib.sha256(other).hexdigest()))
         refused("a whole bundle that is not the plugin's files is refused (PLG-126)", "not the plugin's")

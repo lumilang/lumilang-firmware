@@ -7588,7 +7588,7 @@
    "plugin/plugins/lumilang-remote/wait.lumi.json",
    "plugin/plugins/scarf-hare/+",
    "plugin/plugins/scarf-hare/scarf-hare.lumi.json",
-   "plugin/plugins/scarf-hare/scarf-hare.py",
+   "plugin/plugins/scarf-hare/scarf_hare.py",
    "plugin/plugins/scarf-hare/plugin.json",
    "plugin/plugins/grid-demo/+",
    "plugin/plugins/grid-demo/CMakeLists.txt",

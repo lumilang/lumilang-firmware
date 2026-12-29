@@ -2902,7 +2902,7 @@
   "plugin/host/render/hidpi/",
   "plugin/host/render/test_density.py",
   "plugin/plugins/lumilang-remote/test_demo.mjs",
-  "plugin/plugins/scarf-hare/scarf-hare.py",
+  "plugin/plugins/scarf-hare/scarf_hare.py",
   "plugin/targets.json",
   "tools/ci_par.py",
   "tools/lumilangdump/test_lumilangdump.mjs",

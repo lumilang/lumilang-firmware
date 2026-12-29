@@ -177,8 +177,8 @@ def main() -> int:
             print(f"  FAIL  {gap}")
         if gaps or subprocess.run([str(binary)], timeout=120).returncode:
             return 1
-        scarf = Path(out) / "scarf-hare.py"
-        scarf.write_text((ROOT / "plugin/plugins/scarf-hare/scarf-hare.py").read_text())
+        scarf = Path(out) / "scarf_hare.py"
+        scarf.write_text((ROOT / "plugin/plugins/scarf-hare/scarf_hare.py").read_text())
         if subprocess.run([str(binary), str(scarf)], timeout=120).returncode:
             return 1
         return 0 if faults_hold(binary) and stalls_hold(binary) else 1

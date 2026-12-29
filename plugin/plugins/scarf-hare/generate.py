@@ -4,7 +4,7 @@
     python3 plugin/plugins/scarf-hare/generate.py           write scarf-hare.lumi.json, the app's document
     python3 plugin/plugins/scarf-hare/generate.py --check   fail if scarf-hare.lumi.json is stale
 
-The script is scarf-hare.py; plugc.py's python_app_bytes() puts it into the document as `script` when the app is
+The script is scarf_hare.py; plugc.py's python_app_bytes() puts it into the document as `script` when the app is
 pushed, so the committed document is one lumilangcheck reads.
 
 One `shapes` widget draws the scene, its moving points read from state the script writes each frame; its `kx` and
@@ -56,10 +56,10 @@ def hare(look: str, points: list) -> dict:
                          "y": above(y, "jy")} for x, y in points])
 
 
-def oval(x: float, y: float, rx: float, ry: float) -> list:
+def oval(x: float, y: float, wide: float, tall: float) -> list:
     """Eight corners of an oval."""
     ring = ((1, 0), (0.7, 0.7), (0, 1), (-0.7, 0.7), (-1, 0), (-0.7, -0.7), (0, -1), (0.7, -0.7))
-    return [(round(x + rx * cx, 1), round(y + ry * cy, 1)) for cx, cy in ring]
+    return [(round(x + wide * right, 1), round(y + tall * up, 1)) for right, up in ring]
 
 
 def standing(slot: int, look: str, points: list) -> dict:
@@ -69,8 +69,9 @@ def standing(slot: int, look: str, points: list) -> dict:
     return shape(look, [{"x": across(x, f"ox{slot}"), "y": height(y)} for x, y in points])
 
 
-def ring12(r: float) -> list:
-    return [(round(r * math.cos(c * math.pi / 6), 1), round(r * math.sin(c * math.pi / 6), 1)) for c in range(12)]
+def ring12(radius: float) -> list:
+    return [(round(radius * math.cos(corner * math.pi / 6), 1), round(radius * math.sin(corner * math.pi / 6), 1))
+            for corner in range(12)]
 
 
 def moon() -> dict:
@@ -95,7 +96,7 @@ def tuft(index: int) -> dict:
     """A dash on the snow, 20 short-side hundredths apart, sliding left with the run `gx`."""
     y = 80 + index * 7 % 12
     corners = [(index * 20, y), (index * 20 + 5, y), (index * 20 + 3, y + 1.2)]
-    return shape("tuft", [{"x": calc(f"({number(x)} - gx) * kx"), "y": number(py)} for x, py in corners])
+    return shape("tuft", [{"x": calc(f"({number(x)} - gx) * kx"), "y": number(height)} for x, height in corners])
 
 
 def document() -> dict:
