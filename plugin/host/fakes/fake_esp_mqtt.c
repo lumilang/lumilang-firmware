@@ -103,6 +103,8 @@ static void watch_config(const esp_mqtt_client_config_t *config)
 }
 static bool s_last_keeps_session;   /* config->session.disable_clean_session */
 static int s_last_reconnect_ms;     /* config->network.reconnect_timeout_ms */
+static bool s_last_auto_reconnect = true;   /* !config->network.disable_auto_reconnect */
+static int s_reconnect_calls;       /* esp_mqtt_client_reconnect() */
 static int  s_session_present;       /* the next CONNECTED event's flag */
 /* What the last client was asked to size its two buffers to. Recorded
  * because on a device these are two internal-RAM allocations made inside
@@ -238,6 +240,8 @@ void fake_mqtt_reset(void)
     s_last_subscribe_topic[0] = '\0';
     s_last_subscribe_qos = 0;
     s_last_keeps_session = false;
+    s_last_auto_reconnect = true;
+    s_reconnect_calls = 0;
     s_session_present = 0;
     memset(s_sub_qos, 0, sizeof s_sub_qos);
     s_last_buffer_size = s_last_out_buffer_size = 0;
@@ -290,6 +294,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     s_last_ca_buf = config->broker.verification.certificate != NULL;
     s_last_keeps_session = config->session.disable_clean_session;
     s_last_reconnect_ms = config->network.reconnect_timeout_ms;
+    s_last_auto_reconnect = !config->network.disable_auto_reconnect;
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
     const char *wt = config->session.last_will.topic, *wm = config->session.last_will.msg;
@@ -858,6 +863,25 @@ void fake_mqtt_refuse(int code)
 int fake_mqtt_last_reconnect_ms(void)
 {
     return s_last_reconnect_ms;
+}
+
+bool fake_mqtt_last_auto_reconnect(void)
+{
+    return s_last_auto_reconnect;
+}
+
+esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client)
+{
+    if (!client || s_last_auto_reconnect) {
+        return ESP_FAIL;   /* esp-mqtt: only a client that waits for the caller takes it */
+    }
+    s_reconnect_calls++;
+    return ESP_OK;
+}
+
+int fake_mqtt_reconnect_calls(void)
+{
+    return s_reconnect_calls;
 }
 
 /* The handshake ended with mbedtls error `stack_error`, as esp-tls keeps it (positive): ERROR, DISCONNECTED. */
