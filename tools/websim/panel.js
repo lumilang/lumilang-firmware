@@ -286,9 +286,11 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         drewIn = closed ? null : at;   // closed by a callback during the call: it holds no instance
         icons?.want(out.stdout)?.then((any) => { stale ||= any; });
         for (const [name] of frames.files) at.files.delete?.(name);   // held by the store, not by the instance
-        for (const { slot, ok } of putsOf(out.stdout)) if (!ok) pics.refused(owner, slot);
-        pics.seen(owner, wantsOf(out.stdout));   // what the glass names now is fetched, what it no longer names is let go
-        sayPictures();
+        if (!closed) {   // a closed panel names no picture
+            for (const { slot, ok } of putsOf(out.stdout)) if (!ok) pics.refused(owner, slot);
+            pics.seen(owner, wantsOf(out.stdout));   // what the glass names now is fetched, what it no longer names is let go
+            sayPictures();
+        }
         onOutput?.(out.stdout);
         if (sentTheme) themed(out, sentTheme);
         if (isNew) report(out);   // a put-back document leaves the refusal standing

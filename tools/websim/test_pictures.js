@@ -247,6 +247,7 @@ check(asked.slice(n14).length <= 3, `a refused frame is asked for again with a g
 served.set("/api/tell", { colour: RED, mode: "frame" });
 const f15 = server();
 let told = 0;
+picturesOf(f15).watch(() => { throw new Error("a watcher that fails"); });   // and one that fails does not stop the next
 picturesOf(f15).watch(() => told++);
 const g15 = await glass(f15, door, { pic: "https://server.test/api/tell/tok" });
 await g15.panel.frame(33);

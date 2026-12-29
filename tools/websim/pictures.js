@@ -20,7 +20,7 @@ const SIDE_MAX = 2048, AREA_MAX = 1024 * 1024;   // lumilang_remote.c's CAMERA_S
 const FRAME_MAX = 12 + AREA_MAX * 2;             // the largest frame a box can bring: header and RGB565
 const HEADER_MAGIC = 0x19;                       // an LVGL v9 image header's first byte
 const STALE_MS = 2000, FREE_MS = 10000;
-const FLOOR_MS = 250;                            // the least between two fetches of a link whose server names no pace
+const FLOOR_MS = 250, FETCH_MS = 15000;                            // the least between two fetches of a link whose server names no pace
 const RETRY_MS = 500, RETRY_MAX_MS = 60000;      // lumilang_remote.c's CAMERA_RETRY_MS, and the most a failure waits
 const ENTRIES_MAX = 16, FETCHES_MAX = 4, PUTS_MAX = 8;   // PUTS_MAX: host_render.c takes this many --picture a call
 const IMAGE = /^@@IMAGE (\{.*\})$/gm, PICTURE = /^@@PICTURE (\{.*\})$/gm;
@@ -161,7 +161,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
         view.wait = Math.min(Math.max(wait ?? 0, view.wait * 2, RETRY_MS * 4), RETRY_MAX_MS);
         view.due = clock() + view.wait;
     };
-    const tell = () => { for (const does of watchers) does(); };
+    const tell = () => { for (const does of watchers) { try { does(); } catch { /* one watcher's fault is not the others' */ } } };
 
     /* A 200: the next frame, asked for at once - the server holds it, or says when. */
     async function accepted(view, r, after) {
@@ -189,7 +189,10 @@ function pictureStore(fetcher, clock, visible, guarded) {
         const key = () => `${view.error?.code ?? ""}/${view.version}`, was = key();
         try {
             const headers = view.etag ? { "If-None-Match": view.etag } : {};
-            await took(view, await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", headers }));
+            const stop = new AbortController(), timer = setTimeout(() => stop.abort(), FETCH_MS);   // a server that never answers frees its place
+            try {
+                await took(view, await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal: stop.signal, headers }));
+            } finally { clearTimeout(timer); }
         } catch {
             failed(view, ...unreachable(view.url), null);
         } finally {
