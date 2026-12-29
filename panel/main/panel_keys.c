@@ -12,6 +12,7 @@
 #include "lvgl.h"
 
 #include "board.h"
+#include "ctrl_hand.h"
 #include "display_test.h"
 #include "esp_err.h"
 #include "lumilang.h"
@@ -66,6 +67,7 @@ static void act(int k, gkey_event_t e)
     if (e == GKEY_LONG && key_hold_chording(&s_k.hold, k)) r = KR_NONE;   /* a chord is not two holds */
     if (r == KR_NONE || s_k.eaten[k]) return;
     panel_confirm_key();   /* @req HW-144 */
+    hand_key_note();   /* @req SEC-63 */
     if (display_test_key(r, has_back())) return;   /* @req UI-118 */
     if (r == KR_BACK && lumilang_focus_back()) return;
     if (r == KR_BACK || r == KR_HOME) {
