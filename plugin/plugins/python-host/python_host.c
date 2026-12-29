@@ -91,6 +91,11 @@ static void name_the_app(const uint8_t *bytes, size_t len, size_t from)
     if (out) s_name[out] = '\0';
 }
 
+static const char NONE_VIEW[] =
+    "{\"lumilang\":1,\"id\":\"python_host\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
+    "\"padding\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"python_host_none\",\"text\":\"No Python app is open\"}]}}";
+
 /* A Python app is a JSON object with a top-level "script"; anything else is some other host's. */
 static bool is_python_app(const uint8_t *bytes, size_t len)
 {
