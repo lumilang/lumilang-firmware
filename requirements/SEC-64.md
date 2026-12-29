@@ -1,0 +1,25 @@
+# SEC-64 — A certificate's dates are judged by the panel's clock once it is known, and a panel whose clock is not known still connects
+
+## need
+
+The TLS library of the panel compared nothing with a certificate's dates: one that had expired, or was not yet valid, was
+taken where its chain and name were right. A panel starts without the time, and some networks give it none, so the dates
+cannot simply be switched on: a panel that refused every certificate until it knew the time would stay off the network
+exactly where nothing can tell it.
+
+## accepts
+
+- once the clock is known (NTP, the server or the clock chip, and not before 2026-01-01) a connection that checks the public authorities refuses a certificate outside its dates (`panel/test/test_tls_dates.py`: real handshakes; `--before` fails the same cases)
+- with no clock yet, or one from before that date, the same certificates are taken on chain and name as before, and nothing waits for the clock (the same test)
+- a known clock that is wrong refuses what is outside its dates and takes it again once the clock is right, with no restart (the same test)
+- a pinned certificate and a guest's first exchange judge no date: the pin or the exchange is what they trust (`mqtt_link_tls.c`; review)
+- a firmware image is fetched with no date judged, here and in the chain-load installer, since it is signed (`panel_ota.c`, `chain_fetch.c`; `test_ota_receive.c` builds it)
+- every attach of the bundle in the image goes through one function, by the linker's wrap (`panel/main/CMakeLists.txt`, `tls_dates.c`)
+- the flash and static RAM it costs, per chip, are in the pull request (CI's size report)
+
+## note
+
+Recorded 2026-12-29, found in review. Not held: a handshake made before the clock is known is not judged, and a
+connection kept open is not judged again when the clock arrives. The clock comes from unauthenticated NTP and the server's
+time, so a clock moved by someone on the path can make the panel refuse a certificate, or take one inside its life with the
+clock set back, but never one it would not take with no dates at all. Not tried on a board.

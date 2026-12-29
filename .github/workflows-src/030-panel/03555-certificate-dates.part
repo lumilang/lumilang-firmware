@@ -1,0 +1,9 @@
+      # A certificate outside its dates is refused once the clock is known, not before; real handshakes over loopback against the IDF tree's mbedTLS built for the host. @req SEC-64
+      - name: A certificate's dates are judged by the panel's clock once it is known
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A certificate's dates are judged by the panel's clock once it is known" \
+            panel/main/tls_dates panel/test/test_tls_dates plugin/host/real plugin/host/live_panel panel/sdkconfig.defaults \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_tls_dates.py'
