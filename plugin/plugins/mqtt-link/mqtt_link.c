@@ -308,8 +308,9 @@ static void redial_arm(void)
     }
     s_dial_ms = 0;
     uint32_t at = now + wait;
-    if (s_slow_count >= 4 && (int32_t) (s_slow_ms[s_slow_count % 4] + 60500 - at) > 0) {
-        at = s_slow_ms[s_slow_count % 4] + 60500;   /* the fifth start since the oldest of the last four is a minute on */
+    uint32_t oldest = s_slow_ms[s_slow_count % 4];   /* of the last four, once there are four */
+    if (s_slow_count >= 4 && now - oldest < 60500 && (int32_t) (oldest + 60500 - at) > 0) {
+        at = oldest + 60500;   /* the fifth start is a minute after the first of them */
     }
     s_redial_at_ms = at;
     s_redial_armed = true;
@@ -329,11 +330,14 @@ static void redial_step(void)
     if (!due) {
         return;
     }
+    cap_control_critical_enter();
+    s_dial_ms = millis_now() | 1;   /* before the call: a fast failure may end the dial first */
+    cap_control_critical_exit();
     if (esp_mqtt_client_reconnect(s_client) == ESP_OK) {
-        s_dial_ms = millis_now() | 1;
         return;
     }
     cap_control_critical_enter();   /* esp-mqtt did not take it (a dial still running): ask again in a second */
+    s_dial_ms = 0;
     s_redial_at_ms = millis_now() + 1000;
     s_redial_armed = true;
     cap_control_critical_exit();
@@ -1270,6 +1274,7 @@ static void on_connected(bool session_kept)
     s_refused = NULL;
     s_redial_failed = false;
     s_dial_ms = 0;
+    s_slow_count = 0;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);

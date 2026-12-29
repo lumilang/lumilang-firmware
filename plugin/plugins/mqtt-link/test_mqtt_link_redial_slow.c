@@ -39,5 +39,19 @@ int main(void)
     waited = until_redial(20000);
     since = hp_now_ms() - first;
     hp_check(waited > 0 && since >= 64000, "the sixth start comes a minute after the second (%d ms after the first)", (int) since);
+    for (int day = 0; day < 30; day++) {  /* 30 days on, the four old dials hold nothing: 2^31 ms wrap the signed difference */
+        hp_advance_ms(86400000);
+    }
+    hp_tick();
+    dial_runs_out();
+    waited = until_redial(70000);
+    hp_check(waited > 0 && waited < 26000, "30 days later only the 20 s wait of a long absence holds (%d)", waited);
+    fake_mqtt_connect();                  /* a session ends the count; a long wait later no old dial holds the next */
+    fake_mqtt_subscribed();
+    hp_advance_ms(1000);
+    hp_tick();
+    fake_mqtt_disconnect();
+    waited = until_redial(5000);
+    hp_check(waited > 0 && waited < 1400, "after a session, a lost link is redialed in a second (%d)", waited);
     return hp_done("mqtt-link holds dials that ran out their time to four a minute (plugin)");
 }
