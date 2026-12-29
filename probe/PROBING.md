@@ -194,6 +194,15 @@ Measured drivers are refused, straps are driven like any pin and named in a `cau
 
 WHY: which pin is a supply enable is the server's call. HW-79, HW-83.
 
+**The power search before a board is chosen (approved by the owner 2026-12-29).** When the service recognises no board and a bus
+reads clamped, the page may run the service's `step` commands to find the pin that powers it. Before the first one it names every
+pin the search may drive, says about 5 mA and about a second for each try and that a speaker amplifier or a relay may switch on,
+and drives nothing unless the person says yes; a pin that was not named asks again. Only `step` with a 1000 ms hold runs this
+way, never `touchrst`, `expander`, `lamp` or `rail hold`. No limit of section 8 changes: the checked drive at about 5 mA, the
+refusal of reserved, held and driven pins, and release after the hold are the probe's own. A pin found this way says that the
+lines of a pair rose while it was held, which a 5 mA drive back-feeding an unpowered part through its clamp could also do; it is
+not proof of a supply switch. Not tried on a board.
+
 ### 0.12 Expander step
 
 `expander` asks `expander.go` (120 s), confirms the chip by what it reads, reads the pin twice, refuses one something else
