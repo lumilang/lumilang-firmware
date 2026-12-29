@@ -70,6 +70,7 @@
  * yet reconciled.
  */
 #include "cap_https.h"
+#include "cap_https_lines.h"
 
 #include <curl/curl.h>
 #include <stdio.h>
@@ -525,7 +526,7 @@ static size_t on_header_reply(char *line, size_t item_size, size_t item_count, v
         const char *value = colon + 1, *end = line + total;
         while (value < end && (*value == ' ' || *value == '\t')) value++;
         while (end > value && strchr("\r\n ", end[-1])) end--;
-        cap_https_answer_header(state->request, line, (size_t) (colon - line), value, (size_t) (end - value));
+        https_answer_line(state->request, line, (size_t) (colon - line), value, (size_t) (end - value));
     }
     if (total > key && !strncasecmp(line, "Content-Type:", key)) {
         const char *value = line + key;

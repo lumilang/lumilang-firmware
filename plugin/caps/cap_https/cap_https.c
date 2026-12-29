@@ -38,6 +38,7 @@
  * @req PLG-58
  * @req NET-5 */
 #include "cap_https.h"
+#include "cap_https_lines.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -168,7 +169,7 @@ static void on_header(diag_t *diagnostics, const char *key, const char *value)
     if (reply && !strcasecmp(key, "Content-Type") && strlen(value) < sizeof(reply->content_type)) {
         strcpy(reply->content_type, value);
     }
-    cap_https_answer_header(diagnostics->request, key, strlen(key), value, strlen(value));
+    https_answer_line(diagnostics->request, key, strlen(key), value, strlen(value));
 }
 
 /* esp_http_client hands HTTP_EVENT_ERROR the transport's esp-tls error handle
