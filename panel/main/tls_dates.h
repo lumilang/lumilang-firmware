@@ -14,5 +14,6 @@ bool tls_dates_clock_known(time_t *now);
  * first exchange) judges no date: the pin or the exchange is what it trusts. */
 esp_err_t __wrap_esp_crt_bundle_attach(void *config);
 
-/* The bundle's own attach, dates not judged: a firmware image is signed, and a clock that is wrong must never keep one out. */
+/* The bundle's attach with every date flag dropped, whatever the clock: a firmware image is signed, and a clock that is wrong
+ * or not set must never keep one out. */
 esp_err_t tls_dates_undated(void *config);

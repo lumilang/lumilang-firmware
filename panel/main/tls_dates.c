@@ -3,6 +3,7 @@
 
 #include "esp_log.h"
 #include "mbedtls/ssl.h"
+#include "mbedtls/x509.h"
 #include "mbedtls/x509_crt.h"
 #include "panel_time.h"
 
@@ -23,10 +24,10 @@ bool tls_dates_clock_known(time_t *now)
 }
 
 /* Before the bundle's own hook, which stops at the first flag it does not know how to excuse. */
-static int judged(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+static int hook(bool judge, void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
     time_t now = 0;
-    if (!tls_dates_clock_known(&now)) {
+    if (!judge || !tls_dates_clock_known(&now)) {
         *flags &= ~DATE_FLAGS;
     }
     int result = esp_crt_verify_callback(context, certificate, depth, flags);
@@ -34,6 +35,16 @@ static int judged(void *context, mbedtls_x509_crt *certificate, int depth, uint3
         ESP_LOGW(TAG, "a certificate of the chain (depth %d) is outside its dates by the clock, %lld", depth, (long long) now);
     }
     return result;
+}
+
+static int judged(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+{
+    return hook(true, context, certificate, depth, flags);
+}
+
+static int not_judged(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+{
+    return hook(false, context, certificate, depth, flags);
 }
 
 esp_err_t __wrap_esp_crt_bundle_attach(void *config)
@@ -47,5 +58,46 @@ esp_err_t __wrap_esp_crt_bundle_attach(void *config)
 
 esp_err_t tls_dates_undated(void *config)
 {
-    return __real_esp_crt_bundle_attach(config);
+    esp_err_t attached = __real_esp_crt_bundle_attach(config);
+    if (attached == ESP_OK && config) {
+        mbedtls_ssl_conf_verify(config, not_judged, NULL);
+    }
+    return attached;
 }
+
+/* A connection that sets its own authorities and no hook (the fleet's broker, a log broker) is judged by mbedTLS itself; with no
+ * clock known its two date flags are dropped here, after the library's verdict, and a verdict they alone made is undone. */
+static int unknown_clock_forgives(int result, uint32_t *flags)
+{
+    if (result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED || tls_dates_clock_known(NULL)) return result;
+    *flags &= ~DATE_FLAGS;
+    return *flags ? result : 0;
+}
+
+int __real_mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca, mbedtls_x509_crl *ca_crl,
+                                               const mbedtls_x509_crt_profile *profile, const char *cn, uint32_t *flags,
+                                               int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *), void *p_vrfy,
+                                               mbedtls_x509_crt_restart_ctx *rs_ctx);
+
+int __wrap_mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca, mbedtls_x509_crl *ca_crl,
+                                               const mbedtls_x509_crt_profile *profile, const char *cn, uint32_t *flags,
+                                               int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *), void *p_vrfy,
+                                               mbedtls_x509_crt_restart_ctx *rs_ctx)
+{
+    int result = __real_mbedtls_x509_crt_verify_restartable(crt, trust_ca, ca_crl, profile, cn, flags, f_vrfy, p_vrfy, rs_ctx);
+    return unknown_clock_forgives(result, flags);
+}
+
+#if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
+int __real_mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt, mbedtls_x509_crt_ca_cb_t f_ca_cb, void *p_ca_cb,
+                                              const mbedtls_x509_crt_profile *profile, const char *cn, uint32_t *flags,
+                                              int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *), void *p_vrfy);
+
+int __wrap_mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt, mbedtls_x509_crt_ca_cb_t f_ca_cb, void *p_ca_cb,
+                                              const mbedtls_x509_crt_profile *profile, const char *cn, uint32_t *flags,
+                                              int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *), void *p_vrfy)
+{
+    int result = __real_mbedtls_x509_crt_verify_with_ca_cb(crt, f_ca_cb, p_ca_cb, profile, cn, flags, f_vrfy, p_vrfy);
+    return unknown_clock_forgives(result, flags);
+}
+#endif

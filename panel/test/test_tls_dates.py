@@ -91,7 +91,7 @@ def main():
         authority_and_certificates(folder)
         binary = folder / "test_tls_dates"
         sources = [HERE / "test_tls_dates.c", real / "real_tls.c"] + ([] if args.before else [ROOT / "panel" / "main" / "tls_dates.c"])
-        flags = [] if args.before else ["-Wl,--wrap=esp_crt_bundle_attach"]
+        flags = ["-DBEFORE"] if args.before else ["-Wl,--wrap=esp_crt_bundle_attach", "-Wl,--wrap=mbedtls_x509_crt_verify_restartable"]
         built = subprocess.run(
             [test_plug_verify.harness.CC, "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-o", str(binary), *flags,
              f"-I{real}", f"-I{ROOT / 'plugin' / 'host' / 'shim'}", f"-I{ROOT / 'panel' / 'main'}",

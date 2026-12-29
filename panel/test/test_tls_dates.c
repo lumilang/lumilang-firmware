@@ -19,7 +19,12 @@
 
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
+#include "mbedtls/ssl.h"
+#include "mbedtls/x509_crt.h"
 #include "panel_time.h"
+#ifndef BEFORE
+#include "tls_dates.h"
+#endif
 #include "real_tls.h"
 
 esp_log_level_t host_log_level = ESP_LOG_WARN;   /* the shim's log, which tls_dates.c writes to */
@@ -44,6 +49,20 @@ bool panel_time_now(time_t *out)
 }
 
 /* 1: the handshake was done, so the certificate was taken; 0: it was refused, `why` says by what. */
+/* A connection that sets its own authorities and no hook, as mqtt-link does for the fleet's broker. */
+static esp_err_t own_chain(void *config)
+{
+    static mbedtls_x509_crt authorities;
+    if (!authorities.raw.p) {
+        mbedtls_x509_crt_init(&authorities);
+        if (mbedtls_x509_crt_parse_file(&authorities, getenv("PANEL_AUTHORITIES")) < 0) return ESP_FAIL;
+    }
+    mbedtls_ssl_conf_ca_chain(config, &authorities, NULL);
+    return ESP_OK;
+}
+
+static esp_err_t (*s_attach)(void *) = esp_crt_bundle_attach;
+
 static int connect_to(int port, char *why, size_t why_size)
 {
     int socket_id = socket(AF_INET, SOCK_STREAM, 0);
@@ -53,7 +72,7 @@ static int connect_to(int port, char *why, size_t why_size)
         close(socket_id);
         return -1;
     }
-    real_tls_t *tls = real_tls_open(socket_id, "localhost", esp_crt_bundle_attach);
+    real_tls_t *tls = real_tls_open(socket_id, "localhost", s_attach);
     int result = 0;
     if (!tls) snprintf(why, why_size, "the client did not open");
     for (int tries = 0; tls && tries < 200; tries++) {
@@ -103,6 +122,17 @@ int main(int argc, char **argv)
     expect("an expired certificate, a clock from before the floor", expired, true, stale, true);
     expect("a certificate inside its dates, a clock years ahead", valid, true, ahead, false);
     expect("the same certificate once the clock is right again", valid, true, now, true);
+    s_attach = own_chain;
+    expect("own authorities, no hook: an expired certificate, no clock yet", expired, false, 0, true);
+    expect("own authorities, no hook: a certificate not yet valid, no clock yet", future, false, 0, true);
+    expect("own authorities, no hook: an expired certificate, the clock known", expired, true, now, false);
+    expect("own authorities, no hook: a certificate inside its dates, the clock known", valid, true, now, true);
+#ifndef BEFORE
+    s_attach = tls_dates_undated;
+    expect("a firmware transfer: an expired certificate, the clock known", expired, true, now, true);
+    expect("a firmware transfer: a certificate not yet valid, the clock known", future, true, now, true);
+    expect("a firmware transfer: an expired certificate, no clock", expired, false, 0, true);
+#endif
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

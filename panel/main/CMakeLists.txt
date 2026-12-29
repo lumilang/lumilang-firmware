@@ -374,7 +374,8 @@ endif()
 
 # @req DEV-21. crash_report.c records a fault from inside IDF's panic handler; PANEL_CRASH_TEST adds the CRASH verb, never for a shipped image.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,-u,__wrap_esp_panic_handler")
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_crt_bundle_attach" "-Wl,-u,__wrap_esp_crt_bundle_attach")   # @req SEC-65: tls_dates.c
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_crt_bundle_attach" "-Wl,-u,__wrap_esp_crt_bundle_attach"
+                      "-Wl,--wrap=mbedtls_x509_crt_verify_restartable" "-Wl,--wrap=mbedtls_x509_crt_verify_with_ca_cb")   # @req SEC-65: tls_dates.c
 if(DEFINED ENV{PANEL_CRASH_TEST})
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_CRASH_TEST=1)
     message(WARNING "panel: PANEL_CRASH_TEST is set - the CRASH verb resets this image on request. Test builds only.")
