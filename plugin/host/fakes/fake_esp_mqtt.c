@@ -102,6 +102,7 @@ static void watch_config(const esp_mqtt_client_config_t *config)
     }
 }
 static bool s_last_keeps_session;   /* config->session.disable_clean_session */
+static int s_last_timeout_ms;       /* config->network.timeout_ms */
 static int s_last_reconnect_ms;     /* config->network.reconnect_timeout_ms */
 static bool s_last_auto_reconnect = true;   /* !config->network.disable_auto_reconnect */
 static int s_reconnect_refuse;      /* esp_mqtt_client_reconnect() fails this many times */
@@ -296,6 +297,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     s_last_ca_buf = config->broker.verification.certificate != NULL;
     s_last_keeps_session = config->session.disable_clean_session;
     s_last_reconnect_ms = config->network.reconnect_timeout_ms;
+    s_last_timeout_ms = config->network.timeout_ms;
     s_last_auto_reconnect = !config->network.disable_auto_reconnect;
     s_last_buffer_size = config->buffer.size;
     s_last_out_buffer_size = config->buffer.out_size;
@@ -860,6 +862,11 @@ void fake_mqtt_refuse(int code)
     deliver(MQTT_EVENT_ERROR, NULL, NULL, 0, 0, 0);
     s_error = NULL;
     deliver(MQTT_EVENT_DISCONNECTED, NULL, NULL, 0, 0, 0);
+}
+
+int fake_mqtt_last_timeout_ms(void)
+{
+    return s_last_timeout_ms;
 }
 
 int fake_mqtt_last_reconnect_ms(void)

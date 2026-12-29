@@ -411,6 +411,7 @@ int  fake_mqtt_stray_bytes(void);             /* bytes esp-mqtt v1.1.0 would wri
 void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
 void fake_mqtt_transport_error(void);                 /* the connection failed: ERROR, DISCONNECTED */
 void fake_mqtt_handshake_error(int stack_error);    /* TLS refused: ERROR, DISCONNECTED */
+int  fake_mqtt_last_timeout_ms(void);               /* config->network.timeout_ms */
 int  fake_mqtt_last_reconnect_ms(void);             /* config->network.reconnect_timeout_ms */
 bool fake_mqtt_last_auto_reconnect(void);           /* the last client leaves its redials to esp-mqtt */
 void fake_mqtt_reconnect_refuse(int times);        /* the next `times` esp_mqtt_client_reconnect() calls fail */
