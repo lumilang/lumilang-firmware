@@ -354,6 +354,9 @@ static void every_phase_has_its_screen(void)
         CHECK(member("go_verb", go, sizeof(go))[0] || member("skip_verb", skip, sizeof(skip))[0], "nothing leads on", of);
         CHECK(!strcmp(s_document, "pair"), "the wrong document is up", of);
         CHECK(strstr(s_state, "%s") == NULL, "a name is missing from its sentence", of);
+        char text[160];
+        CHECK(JOINS[index / 2].join.code[0] || member("text", text, sizeof(text))[0], "the screen has no sentence", of);
+        CHECK(strstr(s_state, "\"beat\":"), "the light has no place to stand", of);
     }
     s_language = "fr";
     join_shows(0);
@@ -405,6 +408,12 @@ static void code_counts_down(void)
     s_join_changed();
     CHECK(s_patches == patches + 1 && strstr(s_patch, "\"valid\":\"Valid for 0:59 min\",\"left\":9,\"beat\":") && s_document_id == document,
           "the countdown redraws the screen or says the wrong time", of);
+    join_shows(3);   /* the wrong code's screen, where the light stands */
+    s_join.seconds_left = 58;
+    patches = s_patches;
+    host_clock_advance_us(1000000);
+    ui_server_service();
+    CHECK(s_patches == patches + 1 && strstr(s_patch, "Valid for 0:58 min"), "the countdown stands after a wrong code", of);
     s_epd = true;
     join_shows(2);
     s_join.seconds_left = 30;

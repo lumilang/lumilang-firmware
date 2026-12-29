@@ -102,9 +102,11 @@ static const screen_t SCREENS[CAP_MQTT_JOIN_PHASES] = {
         {"Is %s running? The panel keeps trying.", "Läuft %s? Das Panel versucht es weiter."},
         {"Home Assistant does not answer", "Home Assistant antwortet nicht"}, &BY_HAND, &NOT_NOW},
     [CAP_MQTT_JOIN_CODE] = {AT_DOOR, NULL,
-        {"Type this code in Home Assistant", "Code in Home Assistant eingeben"}, {"", ""}, {"", ""}, NULL, &NOT_NOW},
+        {"Type this code in Home Assistant", "Code in Home Assistant eingeben"},
+        {"", ""}, {"", ""}, NULL, &NOT_NOW},
     [CAP_MQTT_JOIN_WRONG_CODE] = {SENT_BACK, "bad",
-        {"That code didn't match", "Der Code stimmt nicht"}, {"", ""},
+        {"That code didn't match", "Der Code stimmt nicht"},
+        {"", ""},
         {"Wrong code", "Falscher Code"}, NULL, &NOT_NOW},
     [CAP_MQTT_JOIN_NEW_CODE] = {AT_DOOR, NULL,
         {"New code", "Neuer Code"}, {"", ""}, {"New code", "Neuer Code"}, NULL, &NOT_NOW},
@@ -125,10 +127,12 @@ static const screen_t SCREENS[CAP_MQTT_JOIN_PHASES] = {
         {"Start again with a new code.", "Beginne mit einem neuen Code von vorn."},
         {"The panel was not added", "Das Panel wurde nicht hinzugefügt"}, &NEW_CODE, &NOT_NOW},
     [CAP_MQTT_JOIN_TYPING] = {NO_HOUSE, NULL,
-        {"Home Assistant address", "Adresse von Home Assistant"}, {"", ""},
+        {"Home Assistant address", "Adresse von Home Assistant"},
+        {"Enter on the keyboard connects.", "Enter auf der Tastatur verbindet."},
         {"Type the address", "Adresse eingeben"}, NULL, &BACK},
     [CAP_MQTT_JOIN_MISTYPED] = {NO_HOUSE, "bad",
-        {"That is not an address", "Das ist keine Adresse"}, {"", ""},
+        {"That is not an address", "Das ist keine Adresse"},
+        {"Type it like 192.168.1.20.", "Tippe sie wie 192.168.1.20 ein."},
         {"Not an address", "Keine Adresse"}, NULL, &BACK},
 };
 static const screen_t LATER = {FAR, NULL, {"You can pair later", "Du kannst später koppeln"},
@@ -218,10 +222,12 @@ static bool typed(cap_mqtt_join_phase_t phase)
     return phase == CAP_MQTT_JOIN_TYPING || phase == CAP_MQTT_JOIN_MISTYPED;
 }
 
-/* The light moves while the panel looks, or waits at the door; it stands while someone types, and on e-paper. */
+/* The second ticks while a code counts down, or the light moves: the panel looks or waits at the door. The light stands
+ * while someone types; on e-paper nothing ticks. */
 static bool moves(const screen_t *screen, const cap_mqtt_join_t *join)
 {
-    return !epd() && !s_later && !typed(join->phase) && (screen->scene == SEARCHING || screen->scene == AT_DOOR || screen->scene == NO_HOUSE);
+    return !epd() && !s_later && !typed(join->phase)
+        && (join->seconds_left || screen->scene == SEARCHING || screen->scene == AT_DOOR || screen->scene == NO_HOUSE);
 }
 
 /* The code and what `?` unfolds; the document draws all six digits, leading zeros too. */
@@ -265,9 +271,7 @@ static bool state_write(state_t *state)
     if (!join.code[0] && screen->brief[language()][0]) {
         put(state, ",\"brief\":\"%s\"", screen->brief[language()]);
     }
-    if (join.code[0] || moves(screen, &join)) {
-        put_moving(state, &join);
-    }
+    put_moving(state, &join);   /* a still screen too: the light's place is read from the beat */
     put(state, "}");
     s_beat_us = moves(screen, &join) ? esp_timer_get_time() + 1000000 : 0;
     return !state->full;

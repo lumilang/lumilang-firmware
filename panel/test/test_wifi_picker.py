@@ -9,14 +9,15 @@
 2. Renders the picker with 3 and 30 networks and the password page, asking for a name or the password, with harness.py's
    tier-2 renderer (real LVGL and lumilang) at 320x240 and 480x480: the state is JSON with every row, and lumilang takes
    all of it. Renders every state of the server join, English and German, as ui_server.c writes it, at every
-   shipped board's size and density (JOIN_SIZES): lumilang takes all of it, nothing
-   above the buttons is cut, and no text is as tall as a digit of the code.
+   shipped board's size and density (JOIN_SIZES): lumilang takes all of it, no button,
+   field or text is cut by the screen or by what holds it, no label loses a line, and none is as tall as a digit of the code.
 --sources DIR builds against another checkout's panel/main (main's, to show the test red there). --no-render skips
 step 2 where no host LVGL is built; --out keeps the PNGs. Exit 0 passed, 1 failed, 2 could not build.
 
 @req PROV-3 @req PROV-2 @req UI-212
 """
 import argparse
+import functools
 import json
 import math
 import shutil
@@ -65,6 +66,10 @@ def nodes(output):
     return [json.loads(line[4:]) for line in output.splitlines() if line.startswith("@@W ")]
 
 
+# The named parts of a join screen that are no button, field or text, and are cut like one.
+PAIR_PARTS = ("pair_body", "pair_head", "pair_mark", "pair_code", "pair_code_small", "pair_time", "pair_buttons")
+
+
 def join_shortened(drawn_nodes):
     """Which line of a join screen ends in an ellipsis, or nothing."""
     for node in drawn_nodes:
@@ -97,6 +102,49 @@ def join_misplaced(drawn_nodes):
                      or node["x"] < body["x"] or node["x"] + node["w"] > body["x"] + body["w"] + 1):
             return f"{name} is cut: x {node['x']}+{node['w']} y {node['y']}+{node['h']} in x {body['x']}+{body['w']} y {body['y']}+{body['h']}"
     return taller_than_code(at)
+
+
+def in_their_boxes(drawn_nodes):
+    """Every node that is shown, with the box it stands in or None."""
+    above, gone = {}, None   # the box at each depth; the depth of the hidden node whose children are passed over
+    for node in drawn_nodes:
+        depth = node["depth"]
+        if gone is not None and depth > gone:
+            continue
+        gone = depth if node["hidden"] else None
+        above[depth] = node
+        if not node["hidden"]:
+            yield node, above.get(depth - 1)
+
+
+def join_clipped(drawn_nodes, width, height):
+    """A button, field or text of a join screen that the screen, or the box it stands in, cuts off; or nothing."""
+    screen = {"name": "the screen", "x": 0, "y": 0, "w": width, "h": height}
+    for node, parent in in_their_boxes(drawn_nodes):
+        if not (node["type"] in ("label", "button", "input") or node["name"] in PAIR_PARTS):
+            continue
+        x, y, w, h = node["x"], node["y"], node["w"], node["h"]
+        for box in filter(None, (screen, parent)):
+            left, top, across, down = box["x"], box["y"], box["w"], box["h"]
+            if x < left - 1 or y < top - 1 or x + w > left + across + 1 or y + h > top + down + 1:
+                return (f"{node['name'] or node['type']} {node['text']!r} is cut by {box['name'] or box['type']}: "
+                        f"x {x}+{w} y {y}+{h} in x {left}+{across} y {top}+{down}")
+    return None
+
+
+def uncapped(document):
+    """`document` with no label held to fewer than the schema's 16 lines."""
+    if isinstance(document, dict):
+        return {key: 16 if key == "max-lines" else uncapped(value) for key, value in document.items()}
+    return [uncapped(value) for value in document] if isinstance(document, list) else document
+
+
+def join_capped(drawn_nodes, whole_nodes):
+    """A text that is cut after its last allowed line, being taller with more; or nothing."""
+    for node, whole in zip(drawn_nodes, whole_nodes, strict=True):
+        if node["type"] == "label" and not node["hidden"] and whole["h"] > node["h"] + 1:
+            return f"{node['name'] or 'a label'} {node['text']!r} is cut after its lines: {node['h']} of {whole['h']} px"
+    return None
 
 
 def drawn(draw, name, state, stem, size, out, misplaced=None):
@@ -137,6 +185,18 @@ def join_outside_round(drawn_nodes, diameter):
     return None
 
 
+def join_fault(draw, whole, state, size, shape, drawn_nodes):
+    """What is wrong with a join screen drawn as `drawn_nodes`, in words, or nothing. `whole` is the document uncapped."""
+    width, height, _ = size
+    said = (join_shortened(drawn_nodes) or join_clipped(drawn_nodes, width, height)
+            or join_misplaced(drawn_nodes) or (shape == "round" and join_outside_round(drawn_nodes, width)))
+    if said:
+        return said
+    every = []
+    drawn(draw, whole, str(state), whole.with_name("uncapped"), size, None, every.extend)
+    return join_capped(drawn_nodes, every)
+
+
 def join_renders(binary, scratch, out):
     """Every state of the server join at each panel size; the number that failed."""
     states = Path(scratch) / "join"
@@ -150,14 +210,15 @@ def join_renders(binary, scratch, out):
             name, rest = state.name.split(".", 1)
             (states / f"{name}-help.{rest}").write_text(text.replace('"info":0', '"info":1'))
     failed = 0
+    whole = Path(scratch) / "pair-uncapped.lumi.json"
+    whole.write_text(json.dumps(uncapped(json.loads((ROOT / "panel" / "main" / "screens" / "pair.lumi.json").read_text()))))
     for width, height, dpi, shape in JOIN_SIZES:
         draw = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
         for state in sorted(states.glob("*.json")):
             name, language, document = state.name.removesuffix(".json").split(".")
-            ok = drawn(draw, document, str(state), Path(scratch) / f"join-{name}.{language}", (width, height, dpi), out,
-                       (lambda drawn_nodes: join_shortened(drawn_nodes) or join_misplaced(drawn_nodes)) if shape != "round" else
-                       lambda drawn_nodes, across=width: (join_shortened(drawn_nodes) or join_misplaced(drawn_nodes)
-                                                          or join_outside_round(drawn_nodes, across)))
+
+            fault = functools.partial(join_fault, draw, whole, state, (width, height, dpi), shape)
+            ok = drawn(draw, document, str(state), Path(scratch) / f"join-{name}.{language}", (width, height, dpi), out, fault)
             print(f"{'ok  ' if ok else 'FAIL'}  the server join, {name} ({language}), draws at {width}x{height} {shape}")
             failed += not ok
     return failed
