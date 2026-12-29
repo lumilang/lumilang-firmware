@@ -58,7 +58,7 @@ function server() {
         if (s.mode === "unavailable") return new Response(s.text, { status: 503, headers: { "Retry-After": "1" } });
         const w = +u.searchParams.get("w"), h = +u.searchParams.get("h");
         const etag = `"${s.colour}-${w}x${h}"`;
-        if (init.headers?.["If-None-Match"] === etag) return new Response(null, { status: 304, headers: { ETag: etag, "Retry-After": "1" } });
+        if (init.headers?.["If-None-Match"] === etag) return new Response(null, { status: 304, headers: s.noRetry ? { ETag: etag } : { ETag: etag, "Retry-After": "1" } });
         return new Response(frameOf(w, h, s.colour), { headers: { ETag: etag } });
     };
 }
@@ -129,6 +129,15 @@ check(asked.some((a) => a.url.startsWith("https://server.test/api/cam/tok2?") &&
 served.get("/api/cam").colour = GREEN;
 const green = await until(g1, isGreen, 3000);
 check(green && isGreen(green), "a frame that changed is drawn");
+
+/* A 304 with no Retry-After is not asked again on every frame: the panel's own wait (500 ms) holds. */
+served.set("/api/quiet", { colour: RED, mode: "frame", noRetry: true });
+const g8 = await glass(server(), door, { pic: "https://server.test/api/quiet/tok1" });
+await until(g8, isRed);
+const n8 = asked.length;
+await until(g8, () => false, 1200);
+check(asked.length - n8 <= 4, `a 304 with no Retry-After is revalidated at most every 500 ms (${asked.length - n8} asks in 1.2 s)`);
+g8.panel.close();
 
 /* A source that cannot make a picture says why, and the node keeps its placeholder. */
 served.set("/api/off", { mode: "unavailable", text: "source timed out" });

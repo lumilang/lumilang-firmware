@@ -1551,7 +1551,7 @@ static void pictures_put(const render_opts_t *o)
         unsigned slot = 0;
         int at = 0;
         bool shown = false;
-        if (sscanf(o->pictures[i], "%u=%n", &slot, &at) == 1) {
+        if (sscanf(o->pictures[i], "%u=%n", &slot, &at) == 1 && at > 0) {
             FILE *file = fopen(o->pictures[i] + at, "rb");
             long size = file && !fseek(file, 0, SEEK_END) ? ftell(file) : -1;
             void *image = size > 0 && !fseek(file, 0, SEEK_SET) ? lumilang_image_begin((size_t) size) : NULL;

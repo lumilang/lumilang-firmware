@@ -21,7 +21,7 @@ const FRAME_MAX = 12 + AREA_MAX * 2;             // the largest frame a box can 
 const HEADER_MAGIC = 0x19;                       // an LVGL v9 image header's first byte
 const STALE_MS = 2000, FREE_MS = 10000;
 const RETRY_MS = 500, RETRY_MAX_MS = 60000;      // lumilang_remote.c's CAMERA_RETRY_MS, and the most a failure waits
-const ENTRIES_MAX = 16;
+const ENTRIES_MAX = 16, FETCHES_MAX = 4, PUTS_MAX = 8;   // PUTS_MAX: host_render.c takes this many --picture a call
 const IMAGE = /^@@IMAGE (\{.*\})$/gm, PICTURE = /^@@PICTURE (\{.*\})$/gm;
 
 /** The slots the module named on `stdout`: [{slot, src, w, h}]. */
@@ -98,10 +98,11 @@ function pictureStore(fetcher, clock, visible, guarded) {
     const tell = () => { for (const does of watchers) does(); };
 
     /* A 200: the next frame, asked for at once - the server holds it, or says when. */
-    async function accepted(view, r) {
+    async function accepted(view, r, after) {
+        if (Number(r.headers?.get("content-length")) > FRAME_MAX) return failed(view, "format", "the link did not serve a picture", null);
         const body = new Uint8Array(await r.arrayBuffer());
         if (body.length <= 12 || body.length > FRAME_MAX || body[0] !== HEADER_MAGIC) return failed(view, "format", "the link did not serve a picture", null);
-        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, wait: RETRY_MS, due: clock(), version: view.version + 1 });
+        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, wait: RETRY_MS, due: clock() + (after ?? 0), version: view.version + 1 });
     }
 
     /* Anything else: a reason, in the server's words where it gave some. */
@@ -114,10 +115,10 @@ function pictureStore(fetcher, clock, visible, guarded) {
 
     /* What the server answered: a 304 is the frame held. */
     async function took(view, r) {
-        const retry = Number(r.headers?.get("retry-after"));
+        const header = r.headers?.get("retry-after"), retry = header == null || header === "" ? NaN : Number(header);
         const after = Number.isFinite(retry) ? Math.min(retry * 1000, RETRY_MAX_MS) : null;
         if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, due: clock() + (after ?? RETRY_MS) });
-        else if (r.ok) await accepted(view, r);
+        else if (r.ok) await accepted(view, r, after);
         else await refused(view, r, after);
     }
 
@@ -126,7 +127,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
         const was = view.error;
         try {
             const headers = view.etag ? { "If-None-Match": view.etag } : {};
-            await took(view, await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", headers }));
+            await took(view, await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", headers }));
         } catch {
             const insecure = globalThis.location?.protocol === "https:" && view.url.startsWith("http:");
             failed(view, insecure ? "insecure" : "unreachable",
@@ -146,6 +147,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
             const old = [...views.values()].filter((v) => !v.inflight).sort((a, b) => a.seen - b.seen)[0];
             if (!old || now - old.seen < STALE_MS) return null;
             views.delete(old.url);
+            if (families.get(old.family) === old) families.delete(old.family);
         }
         const family = familyOf(url), before = families.get(family);
         view = { url, family, etag: before?.etag ?? "", bytes: before?.bytes ?? null, version: before?.version ?? 0, error: null,
@@ -155,6 +157,8 @@ function pictureStore(fetcher, clock, visible, guarded) {
         families.set(family, view);
         return view;
     }
+
+    const inflight = () => [...views.values()].filter((v) => v.inflight).length;
 
     /* Frees what no frame has named for FREE_MS. */
     function sweep() {
@@ -177,8 +181,9 @@ function pictureStore(fetcher, clock, visible, guarded) {
                 if (!view) { owner.views.set(slot, { error: { code: "many", text: "too many pictures at once" } }); continue; }
                 view.seen = now;
                 owner.views.set(slot, view);
-                if (visible() && !view.inflight && !view.barred && now >= view.due) load(view);
+                if (visible() && !view.inflight && !view.barred && now >= view.due && inflight() < FETCHES_MAX) load(view);
             }
+            for (const slot of [...(owner.given?.keys() ?? [])]) if (!owner.views.has(slot)) owner.given.delete(slot);   // a node that comes back is handed its frame again
             sweep();
         },
         /** `--picture` arguments and the files behind them for the frames the panel has not been handed. */
@@ -186,7 +191,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
             const files = [], args = [];
             owner.given ??= new Map();
             for (const [slot, view] of owner.views ?? []) {
-                if (!view.bytes || owner.given.get(slot) === view.bytes) continue;
+                if (!view.bytes || owner.given.get(slot) === view.bytes || args.length >= 2 * PUTS_MAX) continue;
                 owner.given.set(slot, view.bytes);
                 files.push([`pics/${slot}`, view.bytes]);
                 args.push("--picture", `${slot}=/pics/${slot}`);

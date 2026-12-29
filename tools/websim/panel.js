@@ -90,7 +90,8 @@ async function placeIn(module, env, like) {
  * state. @req WEB-23
  * `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22
  * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js) and for the frames of its `image` links
- * (pictures.js); the page's fetch when left out.
+ * (pictures.js); the page's fetch when left out. A fetcher passed is its page's own judge of what it reaches: the guard
+ * against this machine and metadata addresses is the page's fetch's alone.
  * `onPictures(list)`: the state of the link images on the glass when it changes, [{slot, state: "ok"|"waiting"|"failed",
  * reason}], the reason of a failed one in words; `pictures()` is the same list now. @req WEB-133
  * `clock`: the time g.time.* is fed from, the browser's own when left out. */
@@ -265,7 +266,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
         at.files.set("doc.lumi.json", doc);   // each time: another panel's may lie there
         icons?.lend(at.files);
-        if (fresh || isNew) owner.given = new Map();   // another tree: its slots are other nodes
+        if (fresh || isNew) { owner.given = new Map(); owner.views = new Map(); }   // another tree: its slots are other nodes
         const frames = pics.deliver(owner);
         for (const [name, bytes] of frames.files) at.files.set(name, bytes);
         at.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).concat(frames.args).join("\0")));
