@@ -38,6 +38,8 @@ static bool lend_network(const uint8_t digest[32])
 
 static char *s_doc;   /* the lent app's document, NUL-terminated; NULL while none is lent */
 static uint8_t s_digest[32];   /* the grant a yes lends */
+static char s_name[25];   /* the asking app's own id, for the question's title; "this app" when it has none */
+static bool s_drawn;   /* the question as it stands has been handed to the renderer: a press before that answers nothing */
 
 /* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
 typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED } panel_view_t;
@@ -47,12 +49,46 @@ static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, o
 /* True while the question on the glass is this plugin's own, not an app's document (plug.h own_view). */
 static bool s_own_view;
 
+/* The question's title names the app: "Allow <id> network access?". */
+static void name_the_title(void)
+{
+    static const char TITLE[] = "Allow network access?";
+    char *at = s_panel_doc ? strstr(s_panel_doc, TITLE) : NULL;
+    if (!at) return;
+    size_t head = (size_t) (at - s_panel_doc), tail = strlen(at) - (sizeof TITLE - 1), room = head + strlen(s_name) + tail + 32;
+    char *named = malloc(room);
+    if (!named) return;
+    int wrote = snprintf(named, room, "%.*sAllow %s network access?", (int) head, s_panel_doc, s_name);
+    memcpy(named + wrote, at + sizeof TITLE - 1, tail + 1);
+    free(s_panel_doc);
+    s_panel_doc = named;
+}
+
 static void show_panel(panel_view_t shown)
 {
     free(s_panel_doc);
     s_panel = shown;
     s_own_view = shown != PANEL_NONE;
+    s_drawn = false;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
+    if (shown == PANEL_ASK) name_the_title();
+}
+
+static bool name_char(uint8_t c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-';
+}
+
+/* The app's own `"id"` just after the grant, as a name for the question: letters, digits and . _ - only, else none. */
+static void name_the_app(const uint8_t *bytes, size_t len, size_t from)
+{
+    static const char KEY[] = "\"id\":\"";
+    size_t end = len < from + 160 ? len : from + 160, out = 0, at = from;
+    snprintf(s_name, sizeof s_name, "this app");
+    while (at + sizeof KEY - 1 < end && memcmp(bytes + at, KEY, sizeof KEY - 1)) at++;
+    if (at + sizeof KEY - 1 >= end) return;
+    for (at += sizeof KEY - 1; at < end && out < sizeof s_name - 1 && name_char(bytes[at]); at++) s_name[out++] = (char) bytes[at];
+    if (out) s_name[out] = '\0';
 }
 
 static const char NONE_VIEW[] =
@@ -147,7 +183,8 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
         return ESP_ERR_NO_MEM;
     }
-    settle_grant(shape == GRANT_LENT, digest);
+    name_the_app(bytes, len, rest);
+    settle_grant(shape == GRANT_LENT, digest);   /* a question that stood is closed and asked anew for this app */
     copy[0] = '{';
     memcpy(copy + head, bytes + rest, len - rest);
     copy[kept] = '\0';
@@ -163,7 +200,10 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
-    if (s_panel) return s_panel_doc ? s_panel_doc : NONE_VIEW;   /* never the app while the panel speaks */
+    if (s_panel) {   /* never the app while the panel speaks */
+        s_drawn = s_panel == PANEL_ASK && s_panel_doc;
+        return s_panel_doc ? s_panel_doc : NONE_VIEW;
+    }
     return s_doc ? s_doc : NONE_VIEW;
 }
 
@@ -173,6 +213,7 @@ static void event(const char *verb)
     if (s_panel != PANEL_ASK || verb == NULL) return;   /* only the question takes an answer */
     bool allowed = !strcmp(verb, "network.allow");
     if (!allowed && strcmp(verb, "network.deny")) return;
+    if (allowed && !s_drawn) return;   /* a yes answers a question that was drawn, and this one has not been (it changed under the press) */
     bool kept = false;
     if (allowed) {
         lend_network(s_digest);
