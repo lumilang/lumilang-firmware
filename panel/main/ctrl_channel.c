@@ -205,6 +205,9 @@ void stroke_unlock(void) { portEXIT_CRITICAL(&s_stroke_lock); }
 
 static void ctrl_read_cb(lumilang_sample_t *sample)
 {
+#if PANEL_SIM
+    sim_finger_read(sample);   /* the bench's finger, as a touch controller's sample (SEC-63) */
+#endif
     stroke_pt_t hw = { sample->down, sample->x, sample->y };
     stroke_pt_t out;
     uint32_t now = lv_tick_get();
