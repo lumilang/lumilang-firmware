@@ -13,7 +13,6 @@ tap changes it. A row that changes nothing (the FPS graph's) keeps answering eit
 """
 import argparse
 import os
-import re
 import subprocess
 import sys
 import time
@@ -38,16 +37,6 @@ def say(line, wait_for, timeout=10.0):
     off = espsim.log_size()
     espsim.send(line)
     return espsim.wait_for(wait_for, off, timeout) or ""
-
-
-def stored_wifi():
-    """NVS `wifi` from the stopped emulator's flash, as {key: value}."""
-    nvs = Path("/tmp/qemu_hand_press.nvs")
-    nvs.write_bytes(espsim.FLASH_IMG.read_bytes()[espsim.NVS_OFF:espsim.NVS_OFF + espsim.NVS_LEN])
-    tool = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_tool/nvs_tool.py"
-    out = subprocess.run([sys.executable, str(tool), "-d", "minimal", str(nvs)], check=True, capture_output=True).stdout.decode()
-    nvs.unlink()
-    return {m[1]: m[2].rstrip("\0") for m in re.finditer(r"^\s*wifi:(\w+) = (.*)$", out, re.M)}
 
 
 def click(widget, wait_for, timeout=10.0, finger=False):
@@ -113,7 +102,7 @@ def main():
     said = espsim.wait_for(JOIN, off, 30.0) or ""   # a join restarts the panel
     check("@@READY" in said and "@@VERBHAND" not in said, f"the finger on the same submit joins, and the panel restarts ({said.strip()[-40:]!r})")
     subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    stored = stored_wifi()
+    stored = espsim.nvs_wifi()
     check(stored.get("ssid") == "a", f"and the network stored is the one the finger confirmed ({stored.get('ssid')!r})")
     print(f"qemu_hand_press: {len(fails)} failed")
     return 1 if fails else 0
