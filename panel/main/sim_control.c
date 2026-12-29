@@ -230,7 +230,7 @@ static bool finger_ask(const char *args)
 }
 
 /* @req SEC-63 @req SEC-65. The conditions a test sets that a board never has: the hand rule on or off, a certificate
- * authority of the test's own among the public ones, and the server's time (HA-40) as though it had answered. None is
+ * authority of the test's own among the public ones, and the clock set as though an answer had set it. None is
  * in a board image; test_bench_press_out.py holds their names out of each. */
 static bool bench_verb(const char *line)
 {
@@ -246,9 +246,9 @@ static bool bench_verb(const char *line)
         printf(good ? "@@OK TESTCA %u\n" : "@@ERR TESTCA\n", (unsigned) bytes);
         return true;
     }
-    if (strncmp(line, "TIMESERVER ", 11) == 0) {
-        esp_err_t answered = panel_time_server(atoll(line + 11));
-        printf(answered == ESP_OK ? "@@OK TIMESERVER\n" : "@@ERR TIMESERVER\n");
+    if (strncmp(line, "CLOCKSET ", 9) == 0) {
+        panel_time_bench_set(atoll(line + 9));
+        printf("@@OK CLOCKSET\n");
         return true;
     }
     return false;

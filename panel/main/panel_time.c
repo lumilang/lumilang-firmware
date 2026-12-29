@@ -228,6 +228,17 @@ esp_err_t panel_time_server(int64_t unix_seconds)
     return ESP_OK;
 }
 
+#if PANEL_SIM
+/* The bench's clock (CLOCKSET): the time set as an answer, whatever NTP said, so a test can make the clock right or wrong. */
+void panel_time_bench_set(int64_t unix_seconds)
+{
+    struct timeval now = {.tv_sec = (time_t) unix_seconds};
+    settimeofday(&now, NULL);
+    s_source = PANEL_TIME_FROM_SERVER;
+    s_answered = true;
+}
+#endif
+
 panel_time_source_t panel_time_source(void)
 {
     return s_source;

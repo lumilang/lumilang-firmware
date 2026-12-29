@@ -96,6 +96,10 @@ esp_err_t panel_time_zone(const char *posix);
  * ESP_ERR_INVALID_ARG before 2020 or from 2100 on; any task. @req HA-40 */
 esp_err_t panel_time_server(int64_t unix_seconds);
 
+#if PANEL_SIM
+void panel_time_bench_set(int64_t unix_seconds);   /* the emulator's CLOCKSET verb only; no board image has it */
+#endif
+
 typedef enum { PANEL_TIME_FROM_NONE, PANEL_TIME_FROM_NTP, PANEL_TIME_FROM_SERVER } panel_time_source_t;
 
 /* Which clock set the time last, for the Settings sheet. @req HA-40 */

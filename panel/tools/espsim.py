@@ -99,6 +99,16 @@ if os.environ.get("SIM_FLASH"):
 NVS_OFF, NVS_LEN = 0x9000, 0x6000   # panel/partitions.csv
 
 
+def nvs_wifi():
+    """NVS `wifi` from the stopped emulator's flash, as {key: value}."""
+    nvs = FLASH_IMG.with_suffix(".nvs")
+    nvs.write_bytes(FLASH_IMG.read_bytes()[NVS_OFF:NVS_OFF + NVS_LEN])
+    tool = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_tool/nvs_tool.py"
+    out = subprocess.run([sys.executable, str(tool), "-d", "minimal", str(nvs)], check=True, capture_output=True).stdout.decode()
+    nvs.unlink()
+    return {m[1]: m[2].rstrip("\0") for m in re.finditer(r"^\s*wifi:(\w+) = (.*)$", out, re.M)}
+
+
 def blank_nvs():
     """Erase NVS in the stopped emulator's flash image: a board fresh off the shelf."""
     img = bytearray(FLASH_IMG.read_bytes())

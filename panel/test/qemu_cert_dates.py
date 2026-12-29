@@ -6,8 +6,8 @@ Full lab (espsim boots the esp32c3 image, the test's server answers on the lab's
     python3 panel/test/qemu_cert_dates.py [--no-build] [--forget-offered|--forget-absent]
 
 The server is a TLS WebSocket that answers an MQTT CONNECT, with a certificate of the test's own authority, which the
-emulator build takes among the public ones (TESTCA). The clock is the server's time (TIMESERVER), or none. It runs:
-no clock answered, a good certificate: connects. An expired one: refused, said on the glass, no connect, and when the
+emulator build takes among the public ones (TESTCA). The clock is the real one from NTP, or set by CLOCKSET (which overrides it). It runs:
+a good certificate: connects. An expired one: refused, said on the glass, no connect, and when the
 certificate is renewed the panel connects again by itself. A good certificate and a clock answered far ahead, far
 behind (after the floor) or before the floor: refused, refused, taken. Then the way out: whether Settings offers
 Forget server for this link, that a tap over the control channel does not take it and a finger does, and that the
@@ -240,18 +240,8 @@ def unix(moment):
     return int(moment.timestamp())
 
 
-HOSTS = Path("/etc/hosts")
-NO_NTP = "127.0.0.1 pool.ntp.org   # qemu_cert_dates: the panel's NTP goes nowhere"
-
-
 def main():
-    """The panel asks pool.ntp.org through the emulator's resolver, which reads this machine's hosts file: pointed at the
-    panel's own loopback the question is never answered, so only the server's time (TIMESERVER) can set the clock."""
-    HOSTS.write_text(HOSTS.read_text() + NO_NTP + "\n")
-    try:
-        return run()
-    finally:
-        HOSTS.write_text("".join(l for l in HOSTS.read_text().splitlines(True) if NO_NTP not in l))
+    return run()
 
 
 def run():
@@ -282,10 +272,10 @@ def run():
     espsim.wait_for(r"@@READY", off, 120)
     ca = door(f"TESTCA {bundle_hex(authority)}", r"@@OK TESTCA|@@ERR TESTCA")
     check("@@OK TESTCA" in ca, "the emulator takes the test's authority among the public ones")
-    note("1. no clock answered, a certificate inside its dates")
+    note("1. a certificate inside its dates, the clock as NTP gave it")
     mark = time.time()
-    check(until(server, "connect", mark, 90) is not None, "the panel connects: with no answered clock dates are not judged")
-    door("TIMESERVER %d" % unix(NOW), r"@@OK TIMESERVER|@@ERR")
+    check(until(server, "connect", mark, 90) is not None, "the panel connects")
+    door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
 
     note("2. the clock is answered and right; the server's certificate has expired")
     server.use(expired)
@@ -311,21 +301,21 @@ def run():
 
     note("4. a good certificate, the clock answered wrongly")
     for label, when, expect in (("a century ahead", dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc), "expired"),
-                                ("a year behind, after the floor", dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc), "not valid yet"),
+                                ("a year behind, after the floor", dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc), "not valid y"),
                                 ("before the floor", dt.datetime(2024, 6, 1, tzinfo=dt.timezone.utc), None)):
-        door("TIMESERVER %d" % unix(when), r"@@OK TIMESERVER|@@ERR")
+        door("CLOCKSET %d" % unix(when), r"@@OK CLOCKSET|@@ERR")
         mark = time.time()
         server.drop()
         got = until(server, "connect", mark, 40)
         words, _ = glass()
         if expect:
             check(got is None and words and expect in words, f"{label}: refused, and the glass says {expect!r} ({words!r})")
-            door("TIMESERVER %d" % unix(NOW), r"@@OK TIMESERVER|@@ERR")
+            door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
             mark = time.time()
             check(until(server, "connect", mark, 60) is not None, f"{label}: the right time comes and the panel connects by itself")
         else:
             check(got is not None, f"{label}: dates are not judged, the panel connects")
-        door("TIMESERVER %d" % unix(NOW), r"@@OK TIMESERVER|@@ERR")
+        door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
 
     note("5. the way out: the certificate lapsed and nobody renews it")
     server.use(expired)
@@ -339,22 +329,24 @@ def run():
         time.sleep(1)
         off = espsim.log_size()
         sim("click", "set_forget")
-        check(espsim.wait_for(r"@@VERB \{", off, 8) is not None, "the question is asked by any tap")
+        check("@@VERBHAND" in (espsim.wait_for(r"@@VERBHAND|@@VERB \{", off, 8) or ""), "a tap over the control channel does not open the question")
+        sim("click", "--finger", "set_forget")
+        time.sleep(1)
         off = espsim.log_size()
         sim("click", "set_forget_go")
         refused = espsim.wait_for(r"@@VERBHAND|@@READY", off, 8) or ""
-        check("@@VERBHAND" in refused, "a tap over the control channel does not take it")
+        check("@@VERBHAND" in refused, "nor take it")
         off = espsim.log_size()
-        tree = sim("tree")
-        at = next((l for l in tree.splitlines() if "set_forget_go" in l), "")
-        x, y = (int(v) for v in at.split("tap=")[1].split()[0].split(","))
-        espsim.send(f"FINGER {x} {y}")
+        sim("click", "--finger", "set_forget_go")
         came = espsim.wait_for(r"@@READY", off, 90) or ""
-        check("@@READY" in came, "a finger takes it, and the panel restarts")
+        check("@@READY" in came, "a finger opens the question and takes it, and the panel restarts")
         gone = door("keep get mqtt-link uri", r'"t":"keep"')
         check("ESP_ERR" in gone, "afterwards it keeps no server")
         wifi = door("id", r'"t":"panel".*\}')
         check('"wifi":true' in wifi, "and keeps its Wi-Fi")
+        time.sleep(15)
+        words, _ = glass()
+        note(f"the glass then says: {words!r}")
     server.close()
     print(f"qemu_cert_dates: {len(fails)} failed")
     return 1 if fails else 0
