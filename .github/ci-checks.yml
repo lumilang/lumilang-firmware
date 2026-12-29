@@ -990,6 +990,13 @@ checks:
     tier: gate
     owner: renderer owner
     reviewed: 2026-11-28
+  - step: panel/A certificate's dates are judged by the panel's clock once it is known
+    catches: a certificate outside its dates taken once the panel knows the time, or a panel that refuses one before it does (SEC-65)
+    evidence: "#96"
+    cost_s: 20
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-29
   - step: panel/A failed MicroPython check stops its script on QEMU (the scheduled run)
     catches: on esp32s3 QEMU, a failed MicroPython check that reboots the panel instead of stopping its script, a second that does not reboot, an assert wrapper outside IRAM, a crash report whose address is not the asserting code's, or a sequence repetition in the image that goes round the size check
     evidence: "#4873: with the wrapper of e8734be8, in flash, 2 of qemu_python.py --faults' checks fail [QEMU esp32s3]"

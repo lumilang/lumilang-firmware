@@ -30,7 +30,7 @@ SET = ("launcher", "mqtt-link", "lumilang-remote")
 
 
 def dates_judged():
-    """Whether the panel's own sdkconfig has mbedTLS judge a certificate's dates (SEC-64): the host library is built as the image is."""
+    """Whether the panel's own sdkconfig has mbedTLS judge a certificate's dates (SEC-65): the host library is built as the image is."""
     defaults = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
     return "CONFIG_MBEDTLS_HAVE_TIME_DATE=y" in defaults
 

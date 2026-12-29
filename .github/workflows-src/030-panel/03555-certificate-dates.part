@@ -1,4 +1,4 @@
-      # A certificate outside its dates is refused once the clock is known, not before; real handshakes over loopback against the IDF tree's mbedTLS built for the host. @req SEC-64
+      # A certificate outside its dates is refused once the clock is known, not before; real handshakes over loopback against the IDF tree's mbedTLS built for the host. @req SEC-65
       - name: A certificate's dates are judged by the panel's clock once it is known
         timeout-minutes: 10
         if: steps.gate.outputs.ship == 'true' && !cancelled()

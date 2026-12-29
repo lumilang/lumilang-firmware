@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A certificate's dates are judged by the panel's clock once it is known, and not before (SEC-64), on the host.
+"""A certificate's dates are judged by the panel's clock once it is known, and not before (SEC-65), on the host.
 
 Builds ESP-IDF's mbedTLS as panel/sdkconfig.defaults sets it, links panel/main/tls_dates.c with the bundle's attach wrapped as the image
 links it, makes a throwaway authority and three server certificates (inside their dates, expired, not yet valid), serves each with
@@ -8,7 +8,7 @@ links it, makes a throwaway authority and three server certificates (inside thei
     python3 panel/test/test_tls_dates.py            the panel as it is built
     python3 panel/test/test_tls_dates.py --before   mbedTLS with no dates and the bundle's own attach: what the panel did, and fails
 
-@req SEC-64
+@req SEC-65
 """
 import argparse
 import calendar

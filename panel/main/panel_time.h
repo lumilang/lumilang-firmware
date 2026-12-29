@@ -44,7 +44,7 @@ typedef enum {
 } panel_time_state_t;
 
 /* A clock earlier than this is a stale or bogus one, not the time (2026-01-01): a certificate's dates are not judged by it
- * (tls_dates.c), and the identity's certificate is not made by it (CAP_IDENT_TIME_FLOOR, the same date). @req SEC-64 */
+ * (tls_dates.c), and the identity's certificate is not made by it (CAP_IDENT_TIME_FLOOR, the same date). @req SEC-65 */
 #define PANEL_TIME_FLOOR 1767225600
 
 /* Set the zone and start the SNTP client. Idempotent: the second call is

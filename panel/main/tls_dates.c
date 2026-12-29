@@ -1,4 +1,4 @@
-/* @req SEC-64 */
+/* @req SEC-65 */
 #include "tls_dates.h"
 
 #include "esp_log.h"

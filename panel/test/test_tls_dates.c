@@ -1,4 +1,4 @@
-/* @req SEC-64
+/* @req SEC-65
  *
  * A certificate's dates against the panel's clock, with ESP-IDF's mbedTLS built as the image builds it, a real handshake over
  * loopback with a server that holds one of three certificates (panel/test/test_tls_dates.py makes them and starts it), and the

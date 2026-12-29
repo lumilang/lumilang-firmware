@@ -211,7 +211,7 @@ static uint32_t bounded_size(const chain_order_t *order, int64_t content_length,
 }
 
 /* panel/main/tls_dates.c, where the image has it: the bundle's attach with no date judged (the order's image is signed). The loader
- * carries no clock and no such file, and its attach is the stock one. @req SEC-64 */
+ * carries no clock and no such file, and its attach is the stock one. @req SEC-65 */
 __attribute__((weak)) esp_err_t tls_dates_undated(void *config);
 
 static esp_err_t attach_bundle(void *config)

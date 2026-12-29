@@ -1,4 +1,4 @@
-# SEC-64 — A certificate's dates are judged by the panel's clock once it is known, and a panel whose clock is not known still connects
+# SEC-65 — A certificate's dates are judged by the panel's clock once it is known, and a panel whose clock is not known still connects
 
 ## need
 

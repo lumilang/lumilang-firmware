@@ -1,12 +1,6 @@
 #pragma once
-/* @req SEC-64
- *
- * Whether a certificate's dates are judged by the panel's clock, and when that clock is one to judge by.
- *
- * mbedTLS compares a certificate's dates with time() when CONFIG_MBEDTLS_HAVE_TIME_DATE is set (panel/sdkconfig.defaults),
- * and a panel does not always know the time: it starts with none, and a network with no route out may never give it one.
- * So the dates are judged only once the clock is known (panel_time_now(), and not before 2026-01-01); until then a
- * certificate is accepted on its chain and its name as it always was, and nothing waits for the clock. */
+/* @req SEC-65. A certificate's dates are judged by the panel's clock once it is known (mbedTLS's own check, on in the sdkconfig); until
+ * then, and before 2026-01-01, a certificate is taken on its chain and name as ever, and nothing waits for the clock. */
 #include <stdbool.h>
 #include <time.h>
 
