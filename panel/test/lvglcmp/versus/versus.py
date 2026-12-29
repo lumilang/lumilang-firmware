@@ -428,7 +428,7 @@ def first_picture(case, binary, tmp, extra=()):
 
 
 def holds_all(case, binary, tmp):
-    """A list that shows fewer rows than it was given is not that list: LumiLang keeps 64 and drops the rest. Its end is where its last row is."""
+    """A list that shows fewer rows than it was given is not that list. Its end is where its last row is."""
     import suite
     text = run([*suite.argv_for(dict(case, op="fling", scroll=case["n"] * PITCH, touch_before="down 200 290", touch="hold 1"), binary, tmp)])
     end = json.loads(next(line for line in text.splitlines() if line.startswith("@@FRAME ")).split(" ", 1)[1])["offset"]
