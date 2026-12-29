@@ -16,4 +16,4 @@ A battery e-paper panel that never sleeps empties its cell in days, yet one that
 
 ## note
 
-2026-10-16: the owner decided on sleep with wake-up, a configurable mode and interval, and a battery report every X updates; X counts check-ins (default 4), sleep is `off` until enabled, a key wake is consumed and opens the 20 s window. Concept in reports/epaper-battery/concept.md. Slice 1 is the pure logic; entry into deep sleep is PWR-2.
+2026-10-16: the maintainer decided on sleep with wake-up, a configurable mode and interval, and a battery report every X updates; X counts check-ins (default 4), sleep is `off` until enabled, a key wake is consumed and opens the 20 s window. Concept in reports/epaper-battery/concept.md. Slice 1 is the pure logic; entry into deep sleep is PWR-2.

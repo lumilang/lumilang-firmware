@@ -11,12 +11,25 @@
 #include "../../../../../tools/bench_counter.h"
 #include "lvgl.h"
 #include "cmp_arm.h"
+#ifdef LVGLCMP_PEAK
+#include "ram_peak.h"
+#endif
 #if LVGLCMP_ARM_lumilang
 #include "lumilang.h"
 #else
 #include "lumilang_fonts.h"
 static const lv_font_t *const FACES[] = {&hearth_display_62, &hearth_numeral_44, &hearth_title_22, &hearth_body_17,
                                          &hearth_label_14, &hearth_caption_12, &icons_regular_24, &icons_fill_24};
+#ifdef LVGLCMP_PEAK   /* versus.py: the faces the LumiLang program links beside those, so both link the same (same_faces) */
+LV_FONT_DECLARE(mono_d_title_22)
+LV_FONT_DECLARE(mono_d_body_18)
+LV_FONT_DECLARE(mono_d_label_14)
+LV_FONT_DECLARE(mono_d_caption_12)
+LV_FONT_DECLARE(mono_d_numeral_32)
+LV_FONT_DECLARE(mono_d_display_64)
+static const lv_font_t *const MORE_FACES[] = {&lv_font_montserrat_14, &mono_d_title_22, &mono_d_body_18, &mono_d_label_14,
+                                              &mono_d_caption_12, &mono_d_numeral_32, &mono_d_display_64};
+#endif
 #endif
 
 #define WIDTH 480
@@ -65,6 +78,7 @@ static const shot_t SHOTS[] = {
 #ifdef LVGLCMP_ONLY   /* versus/versus.py: how a list grows */
     {SCREEN_LIST, 10, "list10"},
     {SCREEN_LIST, 200, "list200"},
+    {SCREEN_BUTTONS, 12, "buttons"},
 #endif
 #endif
 };
@@ -76,6 +90,9 @@ void raw_tier_screen(void);
 void app_main(void)
 {
     size_t boot = internal_used();
+#ifdef LVGLCMP_PEAK
+    heap_caps_monitor_local_minimum_free_size_start();
+#endif
     lv_init();
     lv_tick_set_cb(tick_ms);
     lv_display_t *display = lv_display_create(WIDTH, HEIGHT);
@@ -88,6 +105,9 @@ void app_main(void)
     arm_init();
 #if !LVGLCMP_ARM_lumilang
     for (size_t index = 0; index < sizeof FACES / sizeof FACES[0]; index++) s_odd += FACES[index]->line_height < 0;   /* links each face */
+#ifdef LVGLCMP_PEAK
+    for (size_t index = 0; index < sizeof MORE_FACES / sizeof MORE_FACES[0]; index++) s_odd += MORE_FACES[index]->line_height < 0;
+#endif
 #endif
     size_t ready = internal_used();
     lv_mem_monitor_t pool_at_init;
@@ -97,6 +117,12 @@ void app_main(void)
            arm_name(), LVGLCMP_TIER, (unsigned) boot, (unsigned) ready,
            (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) pool_at_init.total_size,
            (unsigned) (pool_at_init.total_size - pool_at_init.free_size));
+#ifdef LVGLCMP_PEAK   /* the most that starting took: the heap's and the pool's own high-water marks */
+    printf("@@INIT {\"heap_peak\":%u,\"pool_peak\":%u}\n",
+           (unsigned) (heap_caps_get_total_size(MALLOC_CAP_INTERNAL) - heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+           (unsigned) pool_at_init.max_used);
+    heap_caps_monitor_local_minimum_free_size_stop();
+#endif
     for (size_t shot = 0; shot < sizeof SHOTS / sizeof SHOTS[0]; shot++) {
 #ifdef LVGLCMP_ONLY
         if (strcmp(SHOTS[shot].name, LVGLCMP_ONLY)) continue;
@@ -105,6 +131,9 @@ void app_main(void)
         lv_mem_monitor_t pool_before, pool_after;
         pool(&pool_before);
         size_t before = internal_used();
+#ifdef LVGLCMP_PEAK
+        const size_t both_before = peak_start();
+#endif
         uint32_t start = region_open();
         arm_build();
         const uint32_t built = region_close(start, "SCREEN", SHOTS[shot].name);
@@ -115,6 +144,9 @@ void app_main(void)
         arm_frame();
         const uint32_t drawn = region_close(start, "SCREEN", SHOTS[shot].name);
         pool(&pool_after);
+#ifdef LVGLCMP_PEAK
+        printf("@@PEAK {\"name\":\"%s\",\"peak\":%u}\n", SHOTS[shot].name, (unsigned) peak_stop(both_before));
+#endif
         printf("@@SCREEN {\"name\":\"%s\",\"hash\":\"%08lx\",\"odd_bands\":%d,\"build_instructions\":%lu,\"draw_instructions\":%lu,"
                "\"heap\":%d,\"pool\":%d,\"pool_peak\":%u,\"nodes\":%d}\n",
                SHOTS[shot].name, (unsigned long) s_hash, s_odd, (unsigned long) built, (unsigned long) drawn,

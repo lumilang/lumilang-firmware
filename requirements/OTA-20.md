@@ -19,7 +19,7 @@ draws, runs and reaches a network as much as the store does, and the owner can s
 
 ## note
 
-Decided 2026-11-24 by the owner. Widens OTA-4's health check, which was the update origin alone; a board with no
+Decided 2026-11-24 by the maintainer. Widens OTA-4's health check, which was the update origin alone; a board with no
 mqtt-link plugin still needs its origin to answer, or no credentials, as before. A sleeping panel keeps PWR-5's rule.
 The handover image is confirmed before any broker or store is asked: an image that draws but cannot reach a network is
 kept, and the owner's way to a board that needs recovery is the page's flash, not a rollback. Since DEV-58

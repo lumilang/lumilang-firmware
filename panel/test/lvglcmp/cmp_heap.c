@@ -36,6 +36,10 @@
 
 #include "cmp_heap.h"
 
+/* cmp_peak.c's, where a binary counts LVGL's pool with this heap. */
+void cmp_peak_sample(void) __attribute__((weak));
+void cmp_peak_mark(void) __attribute__((weak));
+
 void  *__real_malloc(size_t n);
 void   __real_free(void *p);
 void  *__real_realloc(void *p, size_t n);
@@ -66,6 +70,7 @@ static void took(cmp_heap_t *account, size_t n)
     account->live += n;
     account->calls++;
     if (account->live > account->peak) account->peak = account->live;
+    if (account == &s_h && cmp_peak_sample) cmp_peak_sample();
 }
 
 static size_t s_fail_at;   /* 0, or refuse every allocation this size or larger */
@@ -177,6 +182,7 @@ void cmp_heap_mark(void)
 {
     s_h.peak = s_h.live;
     s_lumilang.peak = s_lumilang.live;
+    if (cmp_peak_mark) cmp_peak_mark();
 }
 
 long cmp_heap_fail_nth(long n)

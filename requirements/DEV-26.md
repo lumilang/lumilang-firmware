@@ -2,7 +2,7 @@
 
 ## need
 
-DIY boards ship without secure boot or flash encryption, so a flash dump yields the key. Chips with eFuse-held keys could encrypt NVS, but the burn is irreversible, so it is parked until the owner decides it (concept T3).
+DIY boards ship without secure boot or flash encryption, so a flash dump yields the key. Chips with eFuse-held keys could encrypt NVS, but the burn is irreversible, so it is parked until the maintainer decides it (concept T3).
 
 ## accepts
 

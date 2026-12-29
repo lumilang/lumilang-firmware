@@ -749,10 +749,17 @@ bool sim_op_line(char *out, size_t n)
     return true;
 }
 
+/* @req HW-107. SIM_TYPED_AT_MS=T: from T ms on, one empty line is waiting at the console. */
 bool sim_op_stale_line(char *out, size_t n)
 {
-    (void) out; (void) n;
-    return false;
+    static bool typed;
+    const char *at = getenv("SIM_TYPED_AT_MS");
+    if (typed || !at || sim_now_us() < (uint64_t) atoi(at) * 1000u) {
+        return false;
+    }
+    typed = true;
+    snprintf(out, n, "%s", "");
+    return true;
 }
 
 /* ---- the transcript ---------------------------------------------------------- */

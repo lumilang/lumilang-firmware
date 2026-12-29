@@ -67,12 +67,8 @@ static void which_lines_read(void)
 {
     const char *const reads[] = { "ALIVE", "INFO", "HEALTH", "MEM", "TREE", "PLUGLIST", "HEAPTASKS", "FOLLOW", "ROTATE",
                                   "CHAIN", "EPDVARIANT", "POWER", "PPADEV", "#pc24322-1 HEALTH", "!MEM", "#t1 !ALIVE",
-<<<<<<< ours
-                                  "WAKE", "#ha1 WAKE", "ROTATE 90", "#ha2 ROTATE 180 auto" };
-=======
                                   "WAKE", "#ha1 WAKE", "ROTATE 90", "#ha2 ROTATE 180 auto",
                                   "DISPLAY", "#ha3 DISPLAY ON 90", "DISPLAY OFF" };
->>>>>>> theirs
     const char *const acts[] = { "TAP 10 20", "SWIPE 1 2 3 4 200", "NEXTAPP", "SCROLL list 40", "PLUGSTART clock",
                                  "PLUGRM clock", "FOLLOW HOLD", "FOLLOW STABLE", "CHAIN src=url",
                                  "EPDVARIANT tricolour", "POWER {}", "PPADEV guard=0", "HOLD", "WAKEUP", "DEBUG info",

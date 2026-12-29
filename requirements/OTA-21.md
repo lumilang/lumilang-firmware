@@ -17,6 +17,6 @@ needs its own way out; an install from the page has a person at the board and no
 
 ## note
 
-Decided 2026-11-24 by the owner. The count lives in NVS (`ota/crashes`), so it survives the resets it counts; a handover is
+Decided 2026-11-24 by the maintainer. The count lives in NVS (`ota/crashes`), so it survives the resets it counts; a handover is
 marked `ota/hand` at its first frame (OTA-20). A handover that crashes before its first frame is not yet marked and rolls back
 to the probe. No recovery screen is drawn; the page's flash is the way out.

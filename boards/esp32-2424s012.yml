@@ -100,7 +100,7 @@ status: pins-from-source
 console:
   primary: usb_serial_jtag      # [R] ARDUINO_USB_CDC_ON_BOOT, [C] CIRCUITPY_ESP_USB_SERIAL_JTAG
 
-# The owner flashes over USB-C; no agent has flashed this board. If the port does
+# It is flashed over USB-C; no automated run has flashed this board. If the port does
 # not show: hold BOOT (GPIO 9), tap RST, release BOOT. 4 MB = 0x400000.
 flashing:
   backup:                       # the stock demo first: all 4 MB

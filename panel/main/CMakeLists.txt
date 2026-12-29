@@ -126,7 +126,7 @@ if(PANEL_DEBUG_DUMP)
     list(APPEND PANEL_SRCS "${CMAKE_CURRENT_LIST_DIR}/../../tools/lumilangdump/lumilangdump.c" ${PANEL_DEBUG_MODULES})
 endif()
 
-# @req MEA-12. PANEL_FRAMEBENCH, empty in every CI and release image (plugc passes it explicitly): the path of display-fleet-private's
+# @req MEA-12. PANEL_FRAMEBENCH, empty in every CI and release image (plugc passes it explicitly): the path of a private repository's
 # frame-timing module and render check (a :-separated list in the environment), linked with the engine's stamp seams live (the lumilang component defines LUMILANG_FRAMEBENCH from the same variable).
 if(PANEL_FRAMEBENCH)
     list(APPEND PANEL_SRCS "${PANEL_FRAMEBENCH}")

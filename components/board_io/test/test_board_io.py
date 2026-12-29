@@ -5,7 +5,7 @@
     python3 components/board_io/test/test_board_io.py
 
 Compiles board_io_select.c with a small driver and asks it what each board's
-controller and touch controller name. Owned boards are held to the family
+controller and touch controller name. Boards with a file in boards/ are held to the family
 their driver is (a rename that moves one fails here); every corpus entry is
 classified so the counts are printed, and the chip id table is checked
 against the buffer the probe reads it into. HW-65: with the rows of
@@ -38,14 +38,14 @@ HERE = Path(__file__).resolve().parent
 COMPONENT = HERE.parent
 ROOT = COMPONENT.parent.parent
 
-# What each owned board's file names, and the family its driver is.
-OWNED_PANEL = {
+# What each listed board's file names (boards/*.yml), and the family its driver is.
+LISTED_PANEL = {
     "dis03024h": "ili9341", "dis08070h": "unknown", "dlc35010r": "ili9488",
     "esp32-2424s012": "gc9a01", "esp32-4848s040c": "st7701", "m5dial": "gc9a01",
     "nm-epd-420": "ssd1683", "trmnl-og-75": "uc8179", "waveshare-p4-7b": "ek79007",
     "m5stack-tab5": "st7123", "waveshare-esp32-s3-smart-86-box": "st7701",
 }
-OWNED_TOUCH = {
+LISTED_TOUCH = {
     "dis03024h": "XPT2046", "dis08070h": "GT911", "dlc35010r": "FT5x06", "esp32-2424s012": "CST816",
     "esp32-4848s040c": "GT911", "m5dial": "FT5x06", "waveshare-p4-7b": "GT911",
     "m5stack-tab5": "ST7123", "waveshare-esp32-s3-smart-86-box": "GT911",
@@ -1105,27 +1105,27 @@ def check_dsi(program):
             check(capable.get(family) == "1", f"{board['id']}: {family} is not a DSI family")
 
 
-def owned_boards():
+def listed_boards():
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text()) or {}
         if board.get("id"):
             yield board
 
 
-def check_owned(program, boards):
-    """Every owned board's panel and touch controller, and the spellings tables; the families, by name."""
-    check({b["id"] for b in boards} == set(OWNED_PANEL), "every owned board has an expected panel family")
+def check_listed(program, boards):
+    """Every listed board's panel and touch controller, and the spellings tables; the families, by name."""
+    check({b["id"] for b in boards} == set(LISTED_PANEL), "every listed board has an expected panel family")
     names = [str((b.get("panel") or {}).get("controller", "")) for b in boards]
     names += [str((b.get("touch") or {}).get("controller", "")) for b in boards]
     names += list(SPELLINGS) + list(TOUCH_SPELLINGS)
     families = classify(program, names)
     for board in boards:
         panel = str((board.get("panel") or {}).get("controller", ""))
-        check(families[panel][0] == OWNED_PANEL.get(board["id"]),
-              f"{board['id']}: {panel!r} is {families[panel][0]}, expected {OWNED_PANEL.get(board['id'])}")
+        check(families[panel][0] == LISTED_PANEL.get(board["id"]),
+              f"{board['id']}: {panel!r} is {families[panel][0]}, expected {LISTED_PANEL.get(board['id'])}")
         touch = (board.get("touch") or {}).get("controller")
         if touch:
-            check(families[str(touch)][1] == OWNED_TOUCH.get(board["id"]),
+            check(families[str(touch)][1] == LISTED_TOUCH.get(board["id"]),
                   f"{board['id']}: touch {touch!r} is {families[str(touch)][1]}")
     for spelling, family in TOUCH_SPELLINGS.items():
         check(families[spelling][1] == family, f"touch {spelling!r} is {families[spelling][1]}, expected {family}")
@@ -1162,7 +1162,7 @@ def check_none_refused(choices, lcd, lcd_names):
 
 
 def check_choice(program, boards, families, corpus):
-    """HW-65: no SPI/i80 corpus entry refused, owned boards on their own driver, a name nobody uses refused."""
+    """HW-65: no SPI/i80 corpus entry refused, listed boards on their own driver, a name nobody uses refused."""
     carried = panel_carried()
     check({"ili9341", "st7789", "st7796", "axs15231b", "sh8601", "co5300", "st7735", "ssd1683", "uc8179"} <= set(carried),
           f"the panel carries {carried}")
@@ -1178,7 +1178,7 @@ def check_choice(program, boards, families, corpus):
         panel = board.get("panel") or {}
         if panel.get("interface") in ("spi", "i80"):
             got = choose(program, carried, [str(panel["controller"])])[str(panel["controller"])]
-            check(got == ("own", OWNED_PANEL[board["id"]]), f"{board['id']} chose {got}")
+            check(got == ("own", LISTED_PANEL[board["id"]]), f"{board['id']} chose {got}")
 
 
 def check_ids(program):
@@ -1313,8 +1313,8 @@ def check_range(program):
 def main():
     with tempfile.TemporaryDirectory() as directory:
         program = build(directory)
-        boards = list(owned_boards())
-        families = check_owned(program, boards)
+        boards = list(listed_boards())
+        families = check_listed(program, boards)
         corpus = check_corpus(program)
         check_choice(program, boards, families, corpus)
         check_switches(directory)

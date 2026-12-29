@@ -48,11 +48,7 @@ owns it, not its wire format.
 
 Control (`DEV-41`): the first of `TAP`, `DOWN`, `MOVE`, `UP`, `SWIPE`, `NEXTAPP`, `TREE`, `SCROLL`, `SCROLLTO`, `PLUGSTART`, `PLUGSTOP`, `FOLLOW HOLD` or a `dn/ota` message starts a five-minute period that each further one restarts; the panel restarts when it lapses (cause `agent control lapsed`), and `FOLLOW RELEASE` ends it. Queries, plugin verbs and a `TREE` the image refuses for want of the tree dump never count (`panel/main/control_lapse.c`).
 
-<<<<<<< ours
-Console (`NET-3`): a line from the broker writes one line on the panel's console strip unless it only reads: `ALIVE`, `INFO`, `HEALTH`, `MEM`, `TREE`, `PLUGLIST`, `HEAPTASKS`, and a bare `FOLLOW`, `ROTATE`, `CHAIN`, `EPDVARIANT`, `POWER` or `PPADEV`, or only shows on the glass: `WAKE` and `ROTATE` with any argument (`cap_control_reads_only()` in the same file). A plugin's verb always writes one.
-=======
 Console (`NET-3`): a line from the broker writes one line on the panel's console strip unless it only reads: `ALIVE`, `INFO`, `HEALTH`, `MEM`, `TREE`, `PLUGLIST`, `HEAPTASKS`, and a bare `FOLLOW`, `ROTATE`, `CHAIN`, `EPDVARIANT`, `POWER` or `PPADEV`, or only shows on the glass: `WAKE`, `ROTATE` with any argument, `DISPLAY` bare, `ON` or `OFF` (`DISPLAY TIMEOUT` stores a setting and writes its line) (`cap_control_reads_only()` in the same file). A plugin's verb always writes one.
->>>>>>> theirs
 
 ## Bench only (`panel/main/sim_control.c`, `PANEL_SIM` builds)
 

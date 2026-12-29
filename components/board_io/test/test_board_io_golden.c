@@ -368,7 +368,7 @@ static void init_wait(void *context, int milliseconds)
     lcd_trace_line("st7701_wait %d", milliseconds);
 }
 
-/* @req HW-31 @req HW-89. The owned ST7701 boards' init through board_io_rgb_open as their files set it, then the Guition one with BGR. */
+/* @req HW-31 @req HW-89. The listed ST7701 boards' init through board_io_rgb_open as their files set it, then the Guition one with BGR. */
 static void st7701_order_case(void)
 {
     static const int DATA[16] = {0};

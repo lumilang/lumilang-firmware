@@ -75,6 +75,7 @@ static const probe_board_t       *s_last;    /* survives panel_down, for reapply
 /* Colour faults that can only be fixed by rebuilding the bus or the panel.
  * Invert and gap are runtime ops and are not here. */
 static bool s_bgr, s_swap_bytes;
+static board_io_flip_t s_touch_flips;   /* the staged map's tswap_xy, tmirror_x, tmirror_y */
 
 /* @req HW-152. The staged map's expander lines (reset, power, backlight), set by the map and started with the panel. */
 static board_io_expander_wiring_t s_expander_wiring;
@@ -1308,8 +1309,10 @@ bool probe_mark_corner(int corner, uint16_t colour)
     if (!sq) {
         return false;
     }
+    /* The square is drawn as the fills are (strip_swap()): the colour correction the screen test found holds for every later test. */
+    uint16_t pixel = s_swap_bytes && s_up->bus == BUS_SPI ? __builtin_bswap16(colour) : colour;
     for (int i = 0; i < S * S; i++) {
-        sq[i] = colour;
+        sq[i] = pixel;
     }
     int x = (corner == 1 || corner == 3) ? s_up->width - S : 0;
     int y = (corner >= 2) ? s_up->height - S : 0;
@@ -1373,13 +1376,14 @@ static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind
 
 /* @req HW-107. The flips the picture took, which the touch is read through. */
 board_io_flip_t probe_picture_flip(void) { return s_picture_flip; }
+board_io_flip_t probe_touch_flips(void) { return s_touch_flips; }
 
 /* @req HW-194 */
 /* Taps in the frame the probe draws in, by board_io's triple and maxima, the panel's own. */
 static board_io_touch_t touch_config_for(const probe_touch_part_t *part)
 {
-    board_io_flip_t flip = board_io_touch_flip(s_picture_flip, (board_io_flip_t) {0}, 0, 0);
-    bool across = board_io_touch_across(s_picture_flip.swap_xy, 0);
+    board_io_flip_t flip = board_io_touch_flip(s_picture_flip, s_touch_flips, 0, 0);
+    bool across = board_io_touch_across(s_picture_flip.swap_xy != s_touch_flips.swap_xy, 0);
     return (board_io_touch_t) {
         .x_max = across ? s_up->height : s_up->width,
         .y_max = across ? s_up->width  : s_up->height,
@@ -1432,7 +1436,7 @@ probe_touch_open_t probe_touch_open_spi(int chip_select, bool *carried)
 bool probe_touch_wait(int *out_x, int *out_y, int timeout_ms)
 {
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
-    while (xTaskGetTickCount() < end) {
+    while (xTaskGetTickCount() < end && !probe_console_line_waiting()) {   /* @req HW-107 */
         esp_lcd_touch_point_data_t pt[1];
         uint8_t cnt = 0;
         esp_lcd_touch_read_data(s_touch);
@@ -1531,6 +1535,7 @@ bool probe_panel_up_map(const lamp_map_t *map)
     timing.v_res = s_scratch.height;
     probe_panel_rgb_timing(map->rgb_set ? &timing : NULL);
     probe_panel_colour_opts(map->bgr, map->swap_bytes);
+    s_touch_flips = (board_io_flip_t) {map->touch_swap_xy, map->touch_mirror_x, map->touch_mirror_y};
     probe_panel_gap(map->gap[0], map->gap[1]);
     s_expander_wiring = (board_io_expander_wiring_t) {.address = map->expander_address, .bus = {map->expander_bus[0], map->expander_bus[1]},
         .low = map->expander_low < 0 ? BOARD_IO_EXPANDER_LOW_DEFAULT : map->expander_low, .pull_up = map->expander_pull_up,

@@ -124,3 +124,7 @@ done
 reach 'SIM_TOUCH_WIRING=1,0,1,240,240 SIM_TOUCH_OFFSET=100,0' "$SQUARE" '"outcome":"failed"|"corrected":null'
 reach "$CENTRE_ALWAYS SIM_TOUCH_WIRING=1,0,1,240,240" "$SQUARE" '"outcome":"failed"|"corrected":null'
 reach 'SIM_TOUCH_OFFSET=100,0' "$SQUARE" '"outcome":"failed"|"corrected":null'
+# @req HW-107: a line from the host while a mark waits ends the run, on a resistive panel too; without one the same run passes
+reach 'SIM_TYPED_AT_MS=100' "$MAP" '"outcome":"untestable","cause":"stopped"'
+reach_refused 'SIM_TYPED_AT_MS=100' "$MAP" '"outcome":"passed"'
+spi 'SIM_XPT_CS=21 SIM_TYPED_AT_MS=100' '"bus":"spi","outcome":"untestable","cause":"stopped","cs":21' cs=21

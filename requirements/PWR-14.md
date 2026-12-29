@@ -19,7 +19,7 @@ without opening it. HW-183 lets a board state that pin; nothing read it.
 - a panel that stays awake reports at once when the state changes, never within 10 s of the last report (PWR-8's spacing; host test over a fake clock)
 - `g.batt.state` is 2 charging, 3 full, 1 on battery, 4 external or a fault, 0 idle; a board without the pins keeps 1 for a divider and 0 for a monitor (host test)
 - the reader is in an image only with `CONFIG_PANEL_CHARGE_STATUS`, off in `panel/sdkconfig.defaults` and on only in a class that carries a board file stating a charger pin (tools/test_boards.py); images of other classes keep their size (CI's size report)
-- on glass, the state follows plugging and unplugging a charger, ends at full, and a removed cell reads fault on the BQ25616 (owner test)
+- on glass, the state follows plugging and unplugging a charger, ends at full, and a removed cell reads fault on the BQ25616 (tester test)
 
 ## note
 

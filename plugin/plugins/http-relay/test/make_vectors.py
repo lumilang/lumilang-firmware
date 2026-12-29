@@ -2,7 +2,7 @@
 """make_vectors.py - writes frame_vectors.json, the expected lines of http-relay's wire (NET-5).
 
 The C test (plugin/test/test_http_relay.c) checks the plugin's encoder and request parser against this file byte for byte;
-the MCP server's tests (display-fleet-private, test/panel-http-frames.test.ts) parse the same lines from a copy. The lines are
+the MCP server's tests (in its own repository) parse the same lines from a copy. The lines are
 written here from the format's definition, not by running the C, so the two disagreeing is a finding.
 
     make_vectors.py           rewrite frame_vectors.json

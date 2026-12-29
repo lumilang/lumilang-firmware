@@ -549,7 +549,7 @@ CASES = {   # name: (edits, a finding that must name what was added or left)
     "a group name nothing names": ([add("Dockerfile", "", "      curl\n")], "group apt curl: nothing"),
     "a verdict for another version": ([add("panel/deps/lib.json", '"def"', '"abc"')], "judge it again"),
     "an open weakness written here": ([add("dependencies.yml", "verdict: affected", "verdict: fixed")],
-                                      "recorded in display-fleet-private"),
+                                      "recorded in the private register"),
 }
 
 

@@ -2,7 +2,7 @@
 
 ## need
 
-An agent that builds a screen needs to see which panels are on the development broker and to drive one (read it, tap it, read its log) without a cable or a lab. The public MCP serves no debug capability; the owner decided on 2026-10-20 that the development instance is the one exception, for the users on a list, and DEC-185 records it. The code lives in the private repository, never in a published artifact.
+An agent that builds a screen needs to see which panels are on the development broker and to drive one (read it, tap it, read its log) without a cable or a lab. The public MCP serves no debug capability; the maintainer decided on 2026-10-20 that the development instance is the one exception, for the users on a list, and DEC-185 records it. The code lives in the private repository, never in a published artifact.
 
 ## accepts
 
@@ -25,8 +25,8 @@ An agent that builds a screen needs to see which panels are on the development b
 
 ## note
 
-2026-10-20: the owner decided that the development MCP instance may enumerate and interface with every panel on the broker, with no per-account scoping, for the users on LUMILANG_MCP_PANELS_USERS. Binding panels to accounts comes later (display-fleet#2895). The lookup is already one policy function so that change is one function body.
+2026-10-20: the maintainer decided that the development MCP instance may enumerate and interface with every panel on the broker, with no per-account scoping, for the users on LUMILANG_MCP_PANELS_USERS. Binding panels to accounts comes later (display-fleet#2895). The lookup is already one policy function so that change is one function body.
 
-2026-10-20: panel_http reaches whatever the panel can reach, so it is a request forged from inside the user's network; the owner accepted that for the development instance, behind the scope above and the user list.
+2026-10-20: panel_http reaches whatever the panel can reach, so it is a request forged from inside the user's network; the maintainer accepted that for the development instance, behind the scope above and the user list.
 
-2026-11-16: the owner decided that `render` may preview on the user's own allowed dev panels through the dev Python session, with no broker ACL change and no firmware change (display-fleet-private#209, merged and deployed as c11f7c5).
+2026-11-16: the maintainer decided that `render` may preview on the user's own allowed dev panels through the dev Python session, with no broker ACL change and no firmware change (a private issue, merged and deployed as c11f7c5).

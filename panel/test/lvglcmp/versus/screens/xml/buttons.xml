@@ -1,0 +1,22 @@
+<screen>
+  <styles>
+    <style name="button" width="96" height="56" bg_color="0x312821" bg_opa="255" radius="6" border_color="0x5A4942"
+           border_width="1" text_font="title"/>
+    <style name="pressed" bg_color="0x423831"/>
+  </styles>
+  <view style_bg_color="0x181008" style_bg_opa="255" style_text_color="0xF7EFEF" style_text_font="body"
+        flex_flow="row_wrap" style_pad_all="8" style_pad_row="8" style_pad_column="8">
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="0" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="1" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="2" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="3" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="4" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="5" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="6" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="7" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="8" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="9" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="0" align="center"/></lv_button>
+    <lv_button><style name="button"/><style name="pressed" selector="pressed"/><lv_label text="1" align="center"/></lv_button>
+  </view>
+</screen>

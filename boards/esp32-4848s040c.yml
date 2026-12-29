@@ -56,7 +56,7 @@ panel:
     # A missed PSRAM fetch left a static ~100 px shift on glass (2026-10-07).
     dma_restart_vsync: true     # setup rgbrst=1: restart the GDMA every VSYNC
     # Glass 2026-10-12: bb=4 beside rgbrst ghosted the left ~150 px a few lines down and
-    # streaked bright content rightwards; bb=0 + rgbrst=1 is clean (owner's photos).
+    # streaked bright content rightwards; bb=0 + rgbrst=1 is clean (photos of the glass).
     bounce_lines: 0             # setup bb=0: no bounce buffers
   # [B] swaps and mirrors nothing; [A]'s demo passes rotation 1 to Arduino_RGB_Display, a demo's choice, not taken.
   # @req HW-180 @req HW-198. The catalogue records GPIO 38 as an LEDC PWM output in rzeldent/esp32-smartdisplay (src/esp32_smartdisplay.c, as

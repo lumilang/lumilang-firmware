@@ -30,7 +30,7 @@ carries a suffix, since two clients on one identity would drop each other.
 
 ## note
 
-Decided 2026-09-03, proof-of-concept marker accepted by the owner: plaintext
+Decided 2026-09-03, proof-of-concept marker accepted by the maintainer: plaintext
 transport and a device password inside the published binary, the broker port
 treated as open; the concern is port scans and attacks, not long-term leaks. A
 password in a binary on a public Pages site is a password published; what

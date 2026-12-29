@@ -591,10 +591,10 @@ dependencies:
     why: board facts harvested from third-party repositories at the commits recorded there, never their code
     ships: false
   asset test framebuffers and flash images:
-    files: [benchmarks/lvglcmp-native/*.fb.gz, tools/testdata/*.bin]
+    files: [tools/testdata/*.bin]
     license: LicenseRef-LumiLang
     source: https://github.com/OWNER/lumilang/tree/main/tools/testdata
-    why: reference frames of the LVGL comparison and flash images the tool tests read
+    why: flash images the tool tests read
     ships: false
 
 # --- pins: url+commit or url+sha256 in the file that states licence, source and why (REG-7, tools/fetchdep.py) ------
@@ -654,7 +654,7 @@ dependencies:
   submodule https://github.com/lumilang/lumilang-interfaces.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
-    why: the shared requirements register and the register tools (reqtrace, the id and leak checks) every LumiLang repository runs
+    why: the shared requirements register and the register tools (reqtrace, the id check) every LumiLang repository runs
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git
@@ -691,6 +691,7 @@ dependencies:
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
 
 # --- GitHub Actions ------------------------------------------------------------------------------------------------
+  action actions/attest-build-provenance: {source: "https://github.com/actions/attest-build-provenance", license: MIT}
   action actions/cache: {source: "https://github.com/actions/cache", license: MIT}
   action actions/checkout: {source: "https://github.com/actions/checkout", license: MIT}
   action actions/download-artifact: {source: "https://github.com/actions/download-artifact", license: MIT}
