@@ -159,7 +159,7 @@ P4_PATHS = ("*esp32p4*", "panel/main/idf_component.yml", "panel/main/panel_displ
             "panel/sdkconfig.defaults", "panel/main/Kconfig.projbuild", "panel/sdkconfig.psram", "plugin/targets.json", "plugin/plugc.py",
             "plugin/store/store.json", *PIN_PATHS, *BUDGET_PATHS, *ENGINE_PATHS)   # store.json's shipped-p4 row is the P4 image's set
 # @req HW-23 - lvglcmp runs the e-paper host tests only when a change touches an e-paper driver or board.
-EPD_PATHS = ("panel/main/epd_*", "components/board_io/*epd*", "components/board_io/include/epd_*", "panel/test/test_epd_*", "panel/main/panel_display.c", "plugin/host/*")
+EPD_PATHS = ("panel/main/epd_*", "components/board_io/*epd*", "components/board_io/include/epd_*", "panel/test/test_epd_*", "panel/main/panel_display.c", "panel/main/main.c", "plugin/host/*")   # main.c: the first light and first screen the host board runs
 # A board file counts by what it states, never by its id: its chip (HW-29) or its panel technology (HW-23).
 DSI_CHIP, EPAPER_TECHNOLOGY = "ESP32-P4", "epaper"
 # @req HW-54 - the panel job builds a 4 MB class image (silicon family and flash size) only when a change touches what it reads.
@@ -2042,6 +2042,8 @@ def _selftest_check_reads(check):
     check("an e-paper board starts its host tests, another panel file does not (HW-23)",
           uploads(["panel/main/epd_uc8179.h"])["build_epd"] and jobs_for(["panel/main/epd_uc8179.h"])["lvglcmp"]
           and not uploads(["lumilang/engine/lumilang.c"])["build_epd"])
+    check("a change to the first light in main.c starts the e-paper host tests (#92: its second flush was skipped)",
+          uploads(["panel/main/main.c"])["build_epd"] and jobs_for(["panel/main/main.c"])["lvglcmp"])
     with tempfile.TemporaryDirectory() as root:
         (Path(root) / "boards").mkdir()
         for name, text in (("novel-epd", "mcu:\n  chip: ESP32-S3\npanel:\n  tech: epaper\n"),
