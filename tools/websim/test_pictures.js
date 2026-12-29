@@ -53,13 +53,17 @@ const served = new Map(), asked = [];
 function server() {
     return async function fetcher(url, init) {
         asked.push({ url, init });
-        const u = new URL(url), s = served.get(u.pathname.replace(/\/[^/]*$/, ""));
+        const u = new URL(url), s = served.get(u.pathname) ?? served.get(u.pathname.replace(/\/[^/]*$/, ""));
         if (!s) return new Response("no such link", { status: 404 });
         if (s.mode === "unavailable") return new Response(s.text, { status: 503, headers: { "Retry-After": "1" } });
         const w = +u.searchParams.get("w"), h = +u.searchParams.get("h");
         const etag = `"${s.colour}-${w}x${h}"`;
         if (init.headers?.["If-None-Match"] === etag) return new Response(null, { status: 304, headers: s.noRetry ? { ETag: etag } : { ETag: etag, "Retry-After": "1" } });
-        return new Response(frameOf(w, h, s.colour), { headers: { ETag: etag } });
+        if (s.mode === "chunked") return new Response(new ReadableStream({ start(c) { for (let i = 0; i < 40; i++) c.enqueue(new Uint8Array(65536).fill(0x19)); c.close(); } }));
+        if (s.mode === "junk") return new Response(new Uint8Array(400).fill(7));
+        const body = frameOf(w, h, s.colour);
+        if (s.mode === "badheader") { body[4] = 0xff; body[5] = 0x7f; }   // a width the pixels cannot hold
+        return new Response(body, { headers: s.pace ? { ETag: etag, "Retry-After": s.pace } : { ETag: etag } });
     };
 }
 const lumi = (children, layers) => JSON.stringify({ lumilang: 1, id: "pics", ...(layers ? { layers } : {}),
@@ -207,6 +211,66 @@ check(store.size === 0, "and freed once nothing names it any more");
 check(urlFor("https://h/x", 3000, 2000) === "https://h/x?w=1024&h=1000&fmt=raw" && urlFor("https://h/x?a=1", 0, 0) === "https://h/x?a=1&fmt=raw",
     "the box is the panel's: halved once over a million pixels, left out when the node has none");
 
-for (const g of [g1, g2, g3, g3b, g3c, g4, g5, g6, g7]) g.panel.close();
+/* Two links in one directory are two pictures: each node draws its own, never the other's. */
+served.set("/api/dir/a", { colour: RED, mode: "frame" });
+served.set("/api/dir/b", { colour: GREEN, mode: "frame" });
+const two = lumi([{ ...image, id: "c1", src: "{p1}" }, { ...image, id: "c2", src: "{p2}" }]);
+const g9 = await glass(server(), two, { p1: "https://server.test/api/dir/a", p2: "https://server.test/api/dir/none" });
+await until(g9, isRed);   // the first has its picture and its ETag; the second camera comes after it
+g9.transport.on.onMessage("lumilang/state", JSON.stringify({ p1: "https://server.test/api/dir/a", p2: "https://server.test/api/dir/b" }));
+const both = await until(g9, (c) => c[0] > 3000 && c[1] > 3000);
+check(!!both && both[0] > 3000 && both[1] > 3000 && both[0] < 20000 && both[1] < 20000, `two cameras in one directory draw their own pictures (${both})`);
+g9.transport.on.onMessage("lumilang/state", JSON.stringify({ p1: "https://server.test/api/dir/b", p2: "https://server.test/api/dir/a" }));
+const swapped = await until(g9, (c) => c[0] > 3000 && c[1] > 3000);
+check(!!swapped && swapped[0] > 3000 && swapped[1] > 3000, `and a node whose link changes to another picture draws that one (${swapped})`);
+
+/* The same slot in another document is another node: it never shows the last document's picture. */
+const g10 = await glass(server(), door, { pic: "https://server.test/api/dir/a" });
+await until(g10, isRed);
+g10.transport.on.onMessage("lumilang/doc", lumi([{ ...image, id: "other", src: "{pic}" }]));
+g10.transport.on.onMessage("lumilang/state", JSON.stringify({ pic: "https://server.test/api/dir/b" }));
+const other = await until(g10, isGreen);
+check(isGreen(other), `a new document's node draws its own link's picture (${other})`);
+
+/* A server that names a pace is asked no sooner. */
+served.set("/api/paced", { colour: RED, mode: "frame", pace: "1" });
+const f11 = server(), n11 = asked.length;
+const g11 = await glass(f11, door, { pic: "https://server.test/api/paced/tok" });
+await until(g11, () => false, 1700);
+const paced = asked.slice(n11).filter((a) => !a.init.headers["If-None-Match"] && a.url.includes("/api/paced"));
+check(paced.length <= 2, `a 200 with Retry-After 1 is not asked again for a second (${paced.length} fetches in 1.7 s)`);
+
+/* One without a pace is not asked at frame rate either. */
+served.set("/api/fast", { colour: RED, mode: "frame" });
+const f12 = server(), n12 = asked.length;
+const g12 = await glass(f12, door, { pic: "https://server.test/api/fast/tok" });
+await until(g12, () => false, 1500);
+check(asked.slice(n12).filter((a) => a.url.includes("/api/fast")).length <= 8, `a link with no pace is asked at most four times a second (${asked.slice(n12).length} asks in 1.5 s)`);
+
+/* What is not a picture, too long a body (chunked, no length), a frame the module refuses: each says so, and asks afresh. */
+served.set("/api/chunked", { mode: "chunked" });
+served.set("/api/junk", { mode: "junk" });
+served.set("/api/bad", { colour: RED, mode: "badheader" });
+for (const [name, code] of [["chunked", "format"], ["junk", "format"], ["bad", "panel"]]) {
+    const g = await glass(server(), door, { pic: `https://server.test/api/${name}/tok` });
+    await until(g, () => false, 1200);
+    const st = g.panel.pictures()[0];
+    check(st?.state === "failed" && st.code === code, `${name}: failed as ${code} (${JSON.stringify(st)})`);
+    g.panel.close();
+}
+
+/* The page's own fetch is not asked for a link with credentials, to this machine (also with a dot), or the metadata address. */
+const real = globalThis.fetch, seen = [];
+globalThis.fetch = async (u) => (seen.push(u), new Response("no", { status: 404 }));
+for (const bad of ["https://u:p@server.test/x/t", "http://localhost./a/b", "http://127.0.0.1/a", "http://169.254.169.254/latest"]) {
+    const g = await glass(undefined, door, { pic: bad });
+    await until(g, () => false, 300);
+    check(g.panel.pictures()[0]?.code === "address", `${bad}: not fetched`);
+    g.panel.close();
+}
+check(seen.length === 0, "the page's fetch was never called for them");
+globalThis.fetch = real;
+
+for (const g of [g1, g2, g3, g3b, g3c, g4, g5, g6, g7, g9, g10, g11, g12]) g.panel.close();
 console.log(fail.length ? `\n${fail.length} FAILED` : "\nlink images are fetched at their box, drawn, kept, freed, and say why when they fail");
 process.exit(fail.length ? 1 : 0);
