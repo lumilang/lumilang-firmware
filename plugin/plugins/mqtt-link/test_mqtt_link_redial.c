@@ -1,4 +1,4 @@
-/* @req DEV-13
+/* @req WEB-16 @req SEC-36
  *
  * A panel paired with its server over the WebSocket dials it again at once when the first dial got no answer (the
  * server was busy, or still starting), then more slowly, and never faster than every 20 s after the server refused its
@@ -14,11 +14,12 @@
 #include "fakes.h"
 #include "hostplug.h"
 
-/* ms of the panel\x27s own clock, in steps the UI task ticks in. */
+/* Until the panel's own clock is `ms` further on; a tick may take time of its own. */
 static void wait_ms(int ms)
 {
-    for (; ms > 0; ms -= 100) {
-        hp_advance_ms(100);
+    int64_t end = hp_now_ms() + ms;
+    while (hp_now_ms() < end) {
+        hp_advance_ms(50);
         hp_tick();
     }
 }
@@ -27,9 +28,10 @@ static void wait_ms(int ms)
 static void redial_after(int delay, const char *what)
 {
     int calls = fake_mqtt_reconnect_calls();
+    int64_t armed = hp_now_ms();
     wait_ms(delay - 300);
     hp_check(fake_mqtt_reconnect_calls() == calls, "not before %d ms: %s", delay, what);
-    wait_ms(600);
+    wait_ms(delay - (int) (hp_now_ms() - armed) + 200);
     hp_check(fake_mqtt_reconnect_calls() == calls + 1, "by %d ms: %s", delay, what);
 }
 
