@@ -5429,3 +5429,11 @@ requirements:
     projects: [probe]
     depends_on: [WEB-32, WEB-54, WEB-109]
     text: requirements/WEB-132.md
+
+  - id: WEB-133
+    title: A browser panel shows the pictures an image node's link serves, at the pace the server sets, and says why when it cannot
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [WEB-17, PLG-95]
+    text: requirements/WEB-133.md

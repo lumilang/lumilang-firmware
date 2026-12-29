@@ -28,6 +28,7 @@ else - no server, no worker on the other end, no npm. It contains:
                    which contexts.js reads: no other module's table can meet it.
     contexts.js    many live documents in one instance: the one place that switches
                    between them (WEB-23).
+    pictures.js    the frames of the link images a panel names, fetched and lent to the module (WEB-133).
     wasi.js        the fifteen WASI calls that module imports, implemented
                    against a Map of Uint8Arrays. See its header.
     render.ctx.json  render.wasm's lumilang.contexts as a file of its own, for a page that still reads that.
@@ -227,7 +228,7 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=Fals
 
 
 # What the virtual panel ships, and what render.wasm links besides the theme's fonts.
-BUNDLE = ("render.wasm", "wasi.js", "contexts.js", "panel.js", "bundle.json", "LICENSES")
+BUNDLE = ("render.wasm", "wasi.js", "contexts.js", "pictures.js", "panel.js", "bundle.json", "LICENSES")
 SITE_ONLY = ("render-2x.wasm",)   # named in LICENSES because the docs site publishes it; the panel bundle does not
 LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt", "MicroPython")
 
@@ -279,6 +280,7 @@ def bundle(sim, fw):
     files = {"render.wasm": (sim / "render.wasm").read_bytes(),
              "wasi.js": (HERE / "wasi.js").read_bytes(),
              "contexts.js": (HERE / "contexts.js").read_bytes(),
+             "pictures.js": (HERE / "pictures.js").read_bytes(),
              "panel.js": (HERE / "panel.js").read_bytes(),
              "LICENSES": licences.encode()}
     meta = {"fw": fw, "commit": commit, "files": {
