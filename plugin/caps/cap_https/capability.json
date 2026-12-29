@@ -6,6 +6,6 @@
   "header": "cap_https.h",
   "summary": "Request/response over HTTP or HTTPS, into a caller-owned buffer or a streaming sink, with the failure named; a conditional GET reports status, ETag, length and Retry-After, and can connect to an address its caller already checked; any method with headers and a binary body streams its answer with the status and content type (NET-5).",
   "requires": [{ "cap": "tls", "range": "^1.1" }, { "cap": "tcp", "range": "^1.0" }],
-  "exposes": ["cap_https_get", "cap_https_post", "cap_https_get_stream", "cap_https_post_stream", "cap_https_get_stream_meta", "cap_https_request_stream", "cap_https_request_stream_from", "cap_https_why"],
+  "exposes": ["cap_https_get", "cap_https_post", "cap_https_get_stream", "cap_https_post_stream", "cap_https_get_stream_meta", "cap_https_request_stream", "cap_https_request_stream_from", "cap_https_answer_header", "cap_https_why"],
   "note": "cap_https_request_stream_from (a request body read from a callback, sent chunked) is compiled only under PANEL_DEV_PYTHON=1, for the dev Python session (DEV-49); an image without it carries none of it."
 }
