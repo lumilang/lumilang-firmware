@@ -49,6 +49,21 @@ static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, o
 /* True while the question on the glass is this plugin's own, not an app's document (plug.h own_view). */
 static bool s_own_view;
 
+/* The question's title names the app: "Allow <id> network access?". */
+static void name_the_title(void)
+{
+    static const char TITLE[] = "Allow network access?";
+    char *at = s_panel_doc ? strstr(s_panel_doc, TITLE) : NULL;
+    if (!at) return;
+    size_t head = (size_t) (at - s_panel_doc), tail = strlen(at) - (sizeof TITLE - 1), room = head + strlen(s_name) + tail + 32;
+    char *named = malloc(room);
+    if (!named) return;
+    int wrote = snprintf(named, room, "%.*sAllow %s network access?", (int) head, s_panel_doc, s_name);
+    memcpy(named + wrote, at + sizeof TITLE - 1, tail + 1);
+    free(s_panel_doc);
+    s_panel_doc = named;
+}
+
 static void show_panel(panel_view_t shown)
 {
     free(s_panel_doc);
@@ -56,18 +71,7 @@ static void show_panel(panel_view_t shown)
     s_own_view = shown != PANEL_NONE;
     s_drawn = false;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
-    static const char TITLE[] = "Allow network access?";
-    char *at = shown == PANEL_ASK && s_panel_doc ? strstr(s_panel_doc, TITLE) : NULL;
-    if (at) {   /* the title names the app: "Allow <id> network access?" */
-        size_t head = (size_t) (at - s_panel_doc), tail = strlen(at) - (sizeof TITLE - 1);
-        char *named = malloc(head + strlen(s_name) + tail + 32);
-        if (named) {
-            int wrote = snprintf(named, head + strlen(s_name) + 32, "%.*sAllow %s network access?", (int) head, s_panel_doc, s_name);
-            memcpy(named + wrote, at + sizeof TITLE - 1, tail + 1);
-            free(s_panel_doc);
-            s_panel_doc = named;
-        }
-    }
+    if (shown == PANEL_ASK) name_the_title();
 }
 
 /* The app's own `"id"` just after the grant, as a name for the question: letters, digits and . _ - only, else none. */
