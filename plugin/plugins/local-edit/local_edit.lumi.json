@@ -7,7 +7,7 @@
   "body": {"color": "fg", "max-lines": 6, "text-overflow": "wrap"},
   "quiet": {"color": "muted", "max-lines": 4, "text-overflow": "wrap"},
   "code": {"font": "title", "color": "accent"},
-  "act": {"background-color": "accent", "color": "on-accent", "border-radius": 8, "font": "title", "padding": "2mm", "min-height": "7mm"}
+  "act": {"background-color": "accent", "color": "on-accent", "border-radius": 8, "font": "body", "padding": "1.5mm", "min-height": "7mm"}
  },
  "root": {
   "type": "col", "width": "fill", "height": "fill", "class": "screen", "padding": "2mm", "gap": "1.2mm",
@@ -19,7 +19,7 @@
     {"type": "label", "id": "local_address", "class": "body", "width": "fill", "text": "Open http://{address}/ on this network"},
     {"type": "label", "id": "local_code", "class": "code", "width": "fill", "text": "Code {code}"},
     {"type": "label", "id": "local_plain", "class": "quiet", "width": "fill",
-     "text": "Plain HTTP: others on this network can read what you send, but only the code lets them change it."}
+     "text": "Plain HTTP: others here can read it. Only the code allows changes."}
    ]},
    {"type": "button", "id": "local_toggle", "class": "act", "width": "fill", "text": "{on == 1 ? 'Turn off local editing' : 'Turn on local editing'}", "on": {"tap": {"emit": "local.toggle"}}}
   ]
