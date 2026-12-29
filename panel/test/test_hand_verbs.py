@@ -21,9 +21,7 @@ VERB = re.compile(r'"((?:sys|network|local|remote)\.[a-z_.]*[a-z_.])"')
 # Open: the verb opens, closes or moves a screen, sets a look or a preference, only asks, or declines; or what it does is the
 # person's to confirm by other means. Each reason is the decision.
 OPEN = {
-    "sys.server.forget": "asks 'Forget server?' and changes nothing; the answer is forget_go",
     "sys.server.forget_cancel": "declines",
-    "sys.server.hand": "opens the address field; the address is sys.server.type",
     "sys.server.again": "asks the join for a new code to show",
     "sys.server.back": "closes the address field",
     "sys.server.skip": "Not now: leaves the join",
@@ -33,9 +31,7 @@ OPEN = {
     "sys.wifi.scan": "looks for networks",
     "sys.wifi.skip": "leaves the Wi-Fi screen",
     "sys.wifi.back": "back one step",
-    "sys.wifi.other": "opens the name field; the network is sys.wifi.join",
-    "sys.wifi.name": "the name field's submit: goes on to the password field, joins nothing",
-    "sys.channel": "asks 'Developer channel?' and changes nothing; the answer is channel_dev",
+    "sys.channel": "the row: from Production it asks, which needs a hand (control_hand.c, the question hook); from Development it returns to Production, which OTA-18 allows from afar",
     "sys.channel_cancel": "declines",
     "sys.ota_check": "asks for an update; the image is signed and its source is sys.source",
     "sys.restart": "the control channel's own RESTART does the same",

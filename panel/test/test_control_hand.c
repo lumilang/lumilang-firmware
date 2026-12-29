@@ -1,9 +1,10 @@
 /* @req SEC-63
  *
- * Who made a press, and which steps need a person. The published build (ESP_PLATFORM, no PANEL_SIM) asks always; the emulator build (-DPANEL_SIM=1)
- * counts the bench's taps as a hand until the gate is switched on.
+ * Who made a press, and which steps need a person. Every build asks always, whatever the platform (the phone app compiles panel/main with
+ * neither macro below); a test build (-DPANEL_SIM=1, -DHAND_GATE_OFF=1) counts the bench's taps as a hand until the gate is switched on.
  *
  *     cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main
+ *     cc -Wall -Wextra -Werror -o test_control_hand_app test_control_hand.c ../main/control_hand.c -I../main   # as the phone app builds it
  *     cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
  */
 #include <stdio.h>
@@ -26,12 +27,13 @@ static void ok(int cond, const char *what)
 static const char *const STEPS[] = {
     "sys.server.forget_go", "sys.server.type", "sys.wifi.pick.0", "sys.wifi.pick.17", "sys.wifi.join", "sys.source",
     "sys.channel_dev", "sys.channel_unpin", "network.allow", "local.toggle",
+    "sys.server.forget", "sys.server.hand", "sys.wifi.other", "sys.wifi.name",   /* the openers: no question or field left for a press */
 };
 /* Taps that stay open to the control channel, normal designs included. */
 static const char *const OPEN[] = {
-    "sys.server.forget", "sys.server.forget_cancel", "sys.server.hand", "sys.server.again", "sys.server.back",
-    "sys.server.skip", "sys.server.leave", "sys.server", "sys.wifi", "sys.wifi.other", "sys.wifi.name", "sys.wifi.back",
-    "sys.restart", "sys.channel", "sys.channel_cancel", "sys.ota_check", "sys.fps", "sys.home", "sys.back",
+    "sys.server.forget_cancel", "sys.server.again", "sys.server.back",
+    "sys.server.skip", "sys.server.leave", "sys.server", "sys.wifi", "sys.wifi.back",
+    "sys.restart", "sys.channel_cancel", "sys.ota_check", "sys.fps", "sys.home", "sys.back",
     "sys.settings", "sys.touchtest", "network.deny", "remote.pair", "light.on", "app.next", "", "sys.wifi.pic",
     "get.x", "del.x", "rm.x", "follow.x", "ask.x",
 };
@@ -46,6 +48,9 @@ static const char *const HOST_LIST[] = { "network.allow", NULL }, *const EDIT_LI
 static const hand_app_t HOST_QUESTION = { HOST_LIST, &OWN }, HOST_APP_DOC = { HOST_LIST, &NOT_OWN },
                         EDIT_PAGE = { EDIT_LIST, &OWN }, EDIT_LENT = { EDIT_LIST, &NOT_OWN },
                         MANAGER_LENT = { MANAGER_LIST, &NOT_OWN }, SERVER_DOC = { NULL, NULL };
+
+static bool ask_yes(void) { return true; }
+static bool ask_no(void) { return false; }
 
 static void a_finger(void)
 {
@@ -111,13 +116,18 @@ int main(void)
     }
     ok(!hand_verb_needs_hand(NULL, NULL), "no verb needs a hand");
 
-#if PANEL_SIM
-    ok(!hand_gate_on(), "the emulator build starts with the gate off");
+    ok(!hand_verb_needs_hand("sys.channel", NULL), "sys.channel is open until a screen says it asks");
+    hand_channel_asks(ask_yes);
+    ok(hand_verb_needs_hand("sys.channel", NULL), "it needs a hand while the row would open a question");
+    hand_channel_asks(ask_no);
+    ok(!hand_verb_needs_hand("sys.channel", NULL), "and not while it would return to Production");
+#if PANEL_SIM || HAND_GATE_OFF
+    ok(!hand_gate_on(), "a test build starts with the gate off");
     a_remote_tap();
     each_step(1, "emulator, gate off, remote tap");
     hand_gate_set(true);
 #else
-    ok(hand_gate_on(), "a published build starts with the gate on");
+    ok(hand_gate_on(), "every other build starts with the gate on, the phone app's included");
 #endif
     each_step(0, "before any press");
     a_finger();

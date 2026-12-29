@@ -6,9 +6,13 @@
 /* Every step of the panel's own screens that deletes something, changes where the panel listens or whom it follows, or
  * grants access. A name ending in a dot is a prefix. test_hand_verbs.py holds this list to the screens' verbs. */
 static const char *const NEEDS_HAND[] = {
+    "sys.server.forget",      /* asks 'Forget server?': a question a remote party opened would wait for one press by hand */
     "sys.server.forget_go",   /* erases the login and the server, then restarts */
+    "sys.server.hand",        /* opens the address field, likewise */
     "sys.server.type",        /* a typed address: the server this panel will follow */
     "sys.wifi.pick.",         /* a network chosen from the scan */
+    "sys.wifi.other",         /* opens the name field of a hidden network, likewise */
+    "sys.wifi.name",          /* the name typed: the network the next step joins */
     "sys.wifi.join",          /* the password field's submit: the panel joins that network */
     "sys.source",             /* where firmware updates come from */
     "sys.channel_dev",        /* the developer release channel */
@@ -18,12 +22,16 @@ static const char *const NEEDS_HAND[] = {
 };
 
 static struct { bool down, by_hand; uint32_t last_ms; } s_press;
-/* On in every image built by ESP-IDF; off in the emulator's (PANEL_SIM) and on the host tiers, whose taps are a hand until HANDGATE. */
-#if PANEL_SIM || !defined(ESP_PLATFORM)
+/* On in every build, whichever platform: a board image, the phone app's compile of panel/main. Off only where a test build says so
+ * and its taps count as a hand until HANDGATE: the emulator (PANEL_SIM) and the host tier that boots panel/main (HAND_GATE_OFF). */
+#if PANEL_SIM || HAND_GATE_OFF
 static bool s_gate;
 #else
 static bool s_gate = true;
 #endif
+
+static bool (*s_channel_asks)(void);
+void hand_channel_asks(bool (*asks)(void)) { s_channel_asks = asks; }
 
 void hand_press_note(bool down, bool injected, uint32_t now_ms)
 {
@@ -61,6 +69,7 @@ bool hand_verb_needs_hand(const char *verb, const hand_app_t *app)
 {
     if (!verb) return false;
     if (app_lists(verb, app)) return true;
+    if (!strcmp(verb, "sys.channel") && s_channel_asks && s_channel_asks()) return true;   /* only when it asks, not when it returns to Production */
     for (unsigned index = 0; index < sizeof NEEDS_HAND / sizeof NEEDS_HAND[0]; index++) {
         size_t length = strlen(NEEDS_HAND[index]);
         if (NEEDS_HAND[index][length - 1] == '.' ? starts(verb, NEEDS_HAND[index]) : !strcmp(verb, NEEDS_HAND[index])) return true;

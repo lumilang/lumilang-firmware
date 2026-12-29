@@ -34,8 +34,11 @@ bool hand_verb_needs_hand(const char *verb, const hand_app_t *app);
 
 /* The one decision: false when `verb` needs a person and no press by hand stands behind it, and also when the document it came
  * from is not the panel's own: `local` (a document shipped with the host, as a sys. verb needs) or the front app's own view
- * for a verb that app lists. An app's, the server's or a store document that carries such a control is not. A published image always asks;
- * the emulator's own taps count as a hand until `hand_gate_set(true)` (the bench verb HANDGATE). */
+ * for a verb that app lists. An app's, the server's or a store document that carries such a control is not. Every build asks, the
+ * phone app's too; only a test build (PANEL_SIM, HAND_GATE_OFF) counts its taps as a hand until `hand_gate_set(true)` (the bench verb HANDGATE). */
 bool hand_verb_admitted(const char *verb, const hand_app_t *app, bool local, const char *from, uint32_t now_ms);
+/* `sys.channel` needs a hand while the row would open a question (the developer channel or leaving a pinned image), so a remote
+ * party cannot leave one standing for a single press; the row's other effect, Production, stays open (OTA-18). ui_settings.c. */
+void hand_channel_asks(bool (*asks)(void));
 void hand_gate_set(bool on);
 bool hand_gate_on(void);
