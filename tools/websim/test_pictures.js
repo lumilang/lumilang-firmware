@@ -232,6 +232,27 @@ g10.transport.on.onMessage("lumilang/state", JSON.stringify({ pic: "https://serv
 const other = await until(g10, isGreen);
 check(isGreen(other), `a new document's node draws its own link's picture (${other})`);
 
+/* A pace of 0 is not a licence to ask at frame rate; a frame the module refuses is not downloaded at frame rate. */
+served.set("/api/zero", { colour: RED, mode: "frame", pace: "0" });
+served.set("/api/bad2", { colour: RED, mode: "badheader" });
+const f13 = server(), n13 = asked.length;
+const g13 = await glass(f13, door, { pic: "https://server.test/api/zero/tok" });
+await until(g13, () => false, 1500);
+check(asked.slice(n13).length <= 8, `Retry-After 0 is asked at most four times a second (${asked.slice(n13).length} in 1.5 s)`);
+const n14 = asked.length, g14 = await glass(server(), door, { pic: "https://server.test/api/bad2/tok" });
+await until(g14, () => false, 2500);
+check(asked.slice(n14).length <= 3, `a refused frame is asked for again with a growing wait (${asked.slice(n14).length} asks in 2.5 s)`);
+
+/* A picture arriving tells the embedder, with no frame asked for. */
+served.set("/api/tell", { colour: RED, mode: "frame" });
+const f15 = server();
+let told = 0;
+picturesOf(f15).watch(() => told++);
+const g15 = await glass(f15, door, { pic: "https://server.test/api/tell/tok" });
+await g15.panel.frame(33);
+await sleep(400);   // no frame is asked for meanwhile
+check(told > 0 && g15.panel.pictures()[0]?.state === "ok", `a picture that arrives tells the watcher (${told} times)`);
+
 /* A server that names a pace is asked no sooner. */
 served.set("/api/paced", { colour: RED, mode: "frame", pace: "1" });
 const f11 = server(), n11 = asked.length;
@@ -271,6 +292,6 @@ for (const bad of ["https://u:p@server.test/x/t", "http://localhost./a/b", "http
 check(seen.length === 0, "the page's fetch was never called for them");
 globalThis.fetch = real;
 
-for (const g of [g1, g2, g3, g3b, g3c, g4, g5, g6, g7, g9, g10, g11, g12]) g.panel.close();
+for (const g of [g1, g2, g3, g3b, g3c, g4, g5, g6, g7, g9, g10, g11, g12, g13, g14, g15]) g.panel.close();
 console.log(fail.length ? `\n${fail.length} FAILED` : "\nlink images are fetched at their box, drawn, kept, freed, and say why when they fail");
 process.exit(fail.length ? 1 : 0);

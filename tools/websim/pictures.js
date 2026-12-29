@@ -92,14 +92,24 @@ async function bodyOf(r, max) {
     return all;
 }
 /* The same node, its link rotated: its last picture stays until the new one comes. */
-const carry = (view, was) => { if (was && was !== view && !view.bytes) view.carry = was.bytes ?? was.carry; };
+const carry = (owner, slot, view, was) => {
+    if (view.bytes) owner.carry.delete(slot);
+    else if (was && was !== view && (was.bytes || owner.carry.has(slot))) owner.carry.set(slot, was.bytes ?? owner.carry.get(slot));
+};
+
+/* A node that is no longer named is handed its frame again when it comes back. */
+function forgetUnnamed(owner) {
+    for (const slot of [...(owner.given?.keys() ?? [])]) if (!owner.views.has(slot)) owner.given.delete(slot);
+}
+
+const due = (view, now) => !view.inflight && !view.barred && now >= view.due;
 
 /** `--picture` arguments and the files behind them for the frames the panel `owner` has not been handed. */
 function deliver(owner) {
     const files = [], args = [];
     owner.given ??= new Map();
     for (const [slot, view] of owner.views ?? []) {
-        const bytes = view.bytes ?? view.carry;
+        const bytes = view.bytes ?? owner.carry?.get(slot);
         if (!bytes || owner.given.get(slot) === bytes || args.length >= 2 * PUTS_MAX) continue;
         owner.given.set(slot, bytes);
         files.push([`pics/${slot}`, bytes]);
@@ -150,7 +160,6 @@ function pictureStore(fetcher, clock, visible, guarded) {
         view.error = { code, text };
         view.wait = Math.min(Math.max(wait ?? 0, view.wait * 2, RETRY_MS * 4), RETRY_MAX_MS);
         view.due = clock() + view.wait;
-        tell();
     };
     const tell = () => { for (const does of watchers) does(); };
 
@@ -158,7 +167,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
     async function accepted(view, r, after) {
         const body = await bodyOf(r, FRAME_MAX);
         if (!body || body.length <= 12 || body[0] !== HEADER_MAGIC) return failed(view, "format", "the link did not serve a picture", null);
-        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, carry: null, wait: RETRY_MS, due: clock() + (after ?? FLOOR_MS), version: view.version + 1 });
+        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? 0, FLOOR_MS), version: view.version + 1 });
     }
 
     /* Anything else: a reason, in the server's words where it gave some. */
@@ -170,14 +179,14 @@ function pictureStore(fetcher, clock, visible, guarded) {
     /* What the server answered: a 304 is the frame held. */
     async function took(view, r) {
         const after = paceOf(r);
-        if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, due: clock() + (after ?? RETRY_MS) });
+        if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? RETRY_MS, FLOOR_MS) });
         else if (r.ok) await accepted(view, r, after);
         else await refused(view, r, after);
     }
 
     async function load(view) {
         view.inflight = true;
-        const was = view.error;
+        const key = () => `${view.error?.code ?? ""}/${view.version}`, was = key();
         try {
             const headers = view.etag ? { "If-None-Match": view.etag } : {};
             await took(view, await fetcher(view.url, { redirect: "error", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", headers }));
@@ -186,7 +195,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
         } finally {
             view.inflight = false;
         }
-        if (!!was !== !!view.error) tell();
+        if (key() !== was) tell();   // a picture came, or the reason changed
     }
 
     function viewFor(src, w, h, now) {
@@ -199,7 +208,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
             if (!old || now - old.seen < STALE_MS) return null;
             views.delete(old.url);
         }
-        view = { url, etag: "", bytes: null, carry: null, version: 0, error: null,
+        view = { url, etag: "", bytes: null, version: 0, error: null,
             due: now, wait: RETRY_MS, inflight: false, seen: now, barred: reason };
         if (reason) view.error = { code: "address", text: "the picture's link is not one to fetch" };
         views.set(url, view);
@@ -222,14 +231,15 @@ function pictureStore(fetcher, clock, visible, guarded) {
             const now = clock();
             const before = owner.views ?? new Map();
             owner.views = new Map();
+            owner.carry ??= new Map();
             for (const { slot, src, w, h } of wants) {
                 const view = viewFor(src, w, h, now) ?? { error: { code: "many", text: "too many pictures at once" } };
                 view.seen = now;
-                carry(view, before.get(slot));
+                carry(owner, slot, view, before.get(slot));
                 owner.views.set(slot, view);
-                if (visible() && !view.inflight && !view.barred && now >= view.due && inflight() < FETCHES_MAX) load(view);
+                if (visible() && inflight() < FETCHES_MAX && due(view, now)) load(view);
             }
-            for (const slot of [...(owner.given?.keys() ?? [])]) if (!owner.views.has(slot)) owner.given.delete(slot);   // a node that comes back is handed its frame again
+            forgetUnnamed(owner);
             sweep();
         },
         deliver,
@@ -239,7 +249,9 @@ function pictureStore(fetcher, clock, visible, guarded) {
             const view = owner.views?.get(slot);
             if (!view?.url) return;
             // asked for afresh, in full: a 304 would say "held" of a frame the panel does not have
-            Object.assign(view, { error: { code: "panel", text: "the panel could not hold the picture" }, bytes: null, carry: null, etag: "" });
+            Object.assign(view, { error: { code: "panel", text: "the panel could not hold the picture" }, bytes: null, etag: "" });
+            view.due = clock() + (view.panelWait = Math.min((view.panelWait ?? 1000) * 2, RETRY_MAX_MS));   // not again at frame rate
+            owner.carry?.delete(slot);
             owner.given?.delete(slot);
             tell();
         },
@@ -247,6 +259,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
         leave(owner) {
             owner.views = new Map();
             owner.given = new Map();
+            owner.carry = new Map();
             setTimeout(sweep, FREE_MS + 100)?.unref?.();   // nobody may call seen() again to free them
         },
         /** For a test: how many frames are held. */

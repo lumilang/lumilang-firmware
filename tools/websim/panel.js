@@ -266,7 +266,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
         at.files.set("doc.lumi.json", doc);   // each time: another panel's may lie there
         icons?.lend(at.files);
-        if (fresh || isNew) { owner.given = new Map(); owner.views = new Map(); }   // another tree: its slots are other nodes
+        if (fresh || isNew) { owner.given = new Map(); owner.views = new Map(); owner.carry = new Map(); }   // another tree: its slots are other nodes
         const frames = pics.deliver(owner);
         for (const [name, bytes] of frames.files) at.files.set(name, bytes);
         at.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).concat(frames.args).join("\0")));
