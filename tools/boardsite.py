@@ -254,7 +254,9 @@ def board_setup(b, unverified_ok=False):
     words += flag("bl_low", p.get("backlight_active") == "low") + flag("swap_xy", p.get("swap_xy")) + flag("mirror_x", p.get("mirror_x")) \
         + flag("mirror_y", p.get("mirror_y")) + flag("bgr", p.get("rgb_order") == "bgr") + flag("invert", p.get("invert")) + backlight_setup(p) + touch_setup(t, pin, word) + window_setup(p) \
         + size_setup(b)
-    if p.get("shape") in ("rect", "round") and p.get("shape_source", "declared") == "declared":   # a derived shape answers questions, it does not lay out
+    # A derived "round" lays out too: left out, the keyboard and every screen are cut at the circle; a wrong one only
+    # keeps them further in. A derived "rect" is the panel's own assumption and stays out. @req HW-109
+    if p.get("shape") == "round" or (p.get("shape") == "rect" and p.get("shape_source", "declared") == "declared"):
         words.append(f"shape={p['shape']}")
     return composed_line(words + rgb + keys_field(b) + expander_setup(b, t) + power_setup(b) + output_setup(b) + wake_setup(b) + part_setup(b) + battery_sense_setup(b) + light_setup(b) + coprocessor_setup(b) + rotation_setup(p))
 

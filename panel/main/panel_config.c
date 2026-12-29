@@ -1568,6 +1568,10 @@ const char *panel_shape(const panel_config_t *c)
     if (c && c->shape[0]) {
         return c->shape;
     }
+    /* A 240x240 GC9A01 is the round 1.28" glass, stated or not (HW-109's rule); setups made before the line carried it. */
+    if (c && c->width == 240 && c->height == 240 && !strcmp(c->controller, "GC9A01")) {
+        return "round";
+    }
     if (!said) {
         said = true;
         ESP_LOGW(TAG, "this board does not say its shape, so rect is "
