@@ -117,7 +117,7 @@
    "plugin/host/scenarios/document-shared.lumi.json",
    "plugin/host/scenarios/strip-claims-slider.lumi.json",
    "plugin/plugins/clock-faces/neonsweep.lumi.json",
-   "plugin/plugins/flappy/flappy.lumi.json",
+   "plugin/plugins/scarf-hare/scarf-hare.lumi.json",
    "plugin/plugins/sonos-remote/sonos.lumi.json",
    "tools/lumilang-lsp/fixtures/contrast-mixed.lumi.json",
    "tools/lumilang-lsp/fixtures/expr-names.lumi.json",

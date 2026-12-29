@@ -8,13 +8,13 @@ mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PAN
 the plugin receiver (PANEL_MQTT_PLUG), boots it under qemu-system-xtensa with -m 8M and an SDL dummy display, and
 drives the console. Proves (PLG-102): `python` comes up from PSRAM; every() moves a label in the widget tree dump; an
 over-budget handler is stopped and the panel answers; a script nested past the bound is refused and one at the bound
-compiles, neither panicking. Proves (PLG-103), in a full lab with a broker: Flappy
-(plugin/plugins/flappy) pushed over dn/plug gets a home-screen tile, opens on python-host, and a tap moves its score
+compiles, neither panicking. Proves (PLG-103), in a full lab with a broker: Scarf Hare
+(plugin/plugins/scarf-hare) pushed over dn/plug gets a home-screen tile, opens on python-host, and a tap moves its score
 label; its handler cost is read from the stop line. Proves (PLG-119): a script's json.loads and json.dumps, 16 deep.
 Then the same image boots without PSRAM, announces no `python`, and refuses the push naming it. Proves (PLG-107, no
-broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's loopback (10.0.2.2) lists Flappy in the
+broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's loopback (10.0.2.2) lists Scarf Hare in the
 plugin manager; a tap on Install against a file whose bytes differ from apps.json's sha256 installs nothing; the same
-tap against the real file installs it, the home screen gets the tile, Flappy opens and its score moves, from the
+tap against the real file installs it, the home screen gets the tile, Scarf Hare opens and its score moves, from the
 bundle the store serves (PLG-126), unpacked once on open; the panel's own screens inflate from their bundle (FMT-31);
 the internal RAM free at the fetch is read from the log. The Sonos app (PLG-125), on a fresh flash and a boot of its
 own, installs from the same list with one tap, asks for the network at its first open (PLG-150), runs as a
@@ -529,10 +529,10 @@ def mqtt_push(device, blob, plugin_id, timeout=60, done=None, extra=None):
     return f"no matching reply on up/plug after 30s (replies seen: {replies!r})"
 
 
-def push_flappy(done):
-    """Flappy's bytes over dn/plug as a python app; the reply `done` accepts, or why not."""
+def push_scarf(done):
+    """Scarf Hare's bytes over dn/plug as a python app; the reply `done` accepts, or why not."""
     extra = {"kind": "python", "caps": ["python"]}
-    return mqtt_push(espsim.panel_ident(), plugc.python_app_bytes("flappy"), "flappy",
+    return mqtt_push(espsim.panel_ident(), plugc.python_app_bytes("scarf-hare"), "scarf-hare",
                      timeout=120, done=done, extra=extra)
 
 
@@ -545,17 +545,17 @@ def go_home(panel):
     return panel.tree()
 
 
-def flappy_proof(panel, seconds):
-    """Flappy's tile on the home screen, opened, tapped: the score label moves. @req PLG-103"""
+def scarf_proof(panel, seconds):
+    """Scarf Hare's tile on the home screen, opened, tapped: the score label moves. @req PLG-103"""
     widgets = go_home(panel)
-    tile = node_centre(widgets, "open_flappy")
-    check(tile is not None, "the home screen has a Flappy tile")
+    tile = node_centre(widgets, "open_scarf-hare")
+    check(tile is not None, "the home screen has a Scarf Hare tile")
     if tile is None:
         return
     panel.send(f"TAP {tile[0]} {tile[1]}")
-    opened = panel.wait(r'@@OPEN \{"id":"flappy","stored":true,"host":"python-host"', 30)
+    opened = panel.wait(r'@@OPEN \{"id":"scarf-hare","stored":true,"host":"python-host"', 30)
     print(f"  open: {opened}")
-    check(opened is not None, "the tile opens Flappy on python-host")
+    check(opened is not None, "the tile opens Scarf Hare on python-host")
     panel.drain(2)
     seen = [label_text(panel.tree(), "score")]
     began = time.monotonic()
@@ -566,24 +566,24 @@ def flappy_proof(panel, seconds):
     print(f"  score labels: {seen}")
     check(any(text not in (None, "") for text in seen) and len(set(seen)) > 1, "a tap moves the score label")
     before = len(panel.log)
-    panel.send("SWIPE 160 239 160 140 200")   # leaving Flappy stops its script and prints its handler cost
+    panel.send("SWIPE 160 239 160 140 200")   # leaving Scarf Hare stops its script and prints its handler cost
     pattern = r"python: stopped after \d+ handler calls"
     cost = panel.wait(pattern, 30) or next((line for line in panel.log[before:] if re.search(pattern, line)), None)
-    print(f"  flappy: {cost}")
-    check(cost is not None, "Flappy's handler cost is reported when it stops")
+    print(f"  scarf-hare: {cost}")
+    check(cost is not None, "Scarf Hare's handler cost is reported when it stops")
 
 
 def install_proof(panel, seconds):
-    """Flappy pushed over the broker, then opened as flappy_proof does. @req PLG-103"""
+    """Scarf Hare pushed over the broker, then opened as scarf_proof does. @req PLG-103"""
     try:
-        refusal = push_flappy(lambda reply: "not part of this image's linked set" in reply)
+        refusal = push_scarf(lambda reply: "not part of this image's linked set" in reply)
     except SystemExit as stopped:   # espsim.panel_ident() exits when the panel never named its id
         refusal = str(stopped)
-    check(refusal is None, f"Flappy is pushed into the panel's plugin storage ({refusal or 'stored'})")
+    check(refusal is None, f"Scarf Hare is pushed into the panel's plugin storage ({refusal or 'stored'})")
     if refusal is not None:
         return
     unpacked = len(unpack_lines(panel))
-    flappy_proof(panel, seconds)
+    scarf_proof(panel, seconds)
     check(len(unpack_lines(panel)) == unpacked, "the former form, pushed, opens with no unpack (PLG-126)")
 
 
@@ -597,7 +597,7 @@ def serve_store():
     server = subprocess.Popen([sys.executable, str(ROOT / "tools" / "storeserve.py"), str(STORE_DIRECTORY), str(STORE_PORT)],
                               stderr=STORE_LOG.open("w"))
     time.sleep(2)
-    return server, STORE_DIRECTORY / "q3wnp" / "apps" / "flappy.fbnd"
+    return server, STORE_DIRECTORY / "q3wnp" / "apps" / "scarf-hare.fbnd"
 
 
 def store_requests():
@@ -648,41 +648,41 @@ def heap_figures(panel):
 
 
 def store_proof(panel, app_file, seconds):
-    """Flappy from the store: a wrong file installs nothing, the real one installs, gets a tile, opens and scores. @req PLG-107"""
+    """Scarf Hare from the store: a wrong file installs nothing, the real one installs, gets a tile, opens and scores. @req PLG-107"""
     widgets = open_plugin_manager(panel)
-    check(any('"name":"pm_get_flappy"' in line for line in widgets), "the plugin manager lists Flappy from apps.json")
+    check(any('"name":"pm_get_scarf-hare"' in line for line in widgets), "the plugin manager lists Scarf Hare from apps.json")
     real = app_file.read_bytes()
     app_file.write_bytes(real[:-2] + bytes([real[-2] ^ 1]) + real[-1:])       # same length, one byte different
-    if tap_node(panel, widgets, "pm_get_flappy"):
+    if tap_node(panel, widgets, "pm_get_scarf-hare"):
         refused = panel.wait(r"plugstore: install refused: .*sha256", 120)
         print(f"  tampered: {refused}")
         check(refused is not None, "a file that differs from apps.json's sha256 is refused, naming the hash")
     panel.drain(3)
     widgets = panel.tree()
-    check(any('"name":"pm_get_flappy"' in line for line in widgets) and not any('"name":"pm_del_flappy"' in line for line in widgets),
+    check(any('"name":"pm_get_scarf-hare"' in line for line in widgets) and not any('"name":"pm_del_scarf-hare"' in line for line in widgets),
           "and nothing is installed")
     app_file.write_bytes(real)
-    if tap_node(panel, widgets, "pm_get_flappy"):
+    if tap_node(panel, widgets, "pm_get_scarf-hare"):
         done = panel.wait(r"plugstore: install done", 180)
         print(f"  installed: {done}")
         check(done is not None, "the real file installs")
     panel.drain(3)
-    check(any('"name":"pm_del_flappy"' in line for line in panel.tree()), "the plugin manager now offers Remove")
+    check(any('"name":"pm_del_scarf-hare"' in line for line in panel.tree()), "the plugin manager now offers Remove")
     figures = heap_figures(panel)
     print(f"  internal RAM free at the fetch (when, free, lowest): {figures}")
     check(len(figures) >= 2, "heap_int is logged at the start and end of the install")
     requests = store_requests()
-    check(sum("apps.json" in line for line in requests) >= 2 and sum("apps/flappy.fbnd" in line for line in requests) >= 2,
+    check(sum("apps.json" in line for line in requests) >= 2 and sum("apps/scarf-hare.fbnd" in line for line in requests) >= 2,
           "the store saw apps.json and the app's bundle requested by the panel")
-    flappy_proof(panel, seconds)
+    scarf_proof(panel, seconds)
     unpacked = unpack_lines(panel)
     print(f"  unpack: {unpacked}")
-    check(len(unpacked) == 1 and unpacked[0]["stored"] == len(real) and unpacked[0]["joined"] == len(plugc.python_app_bytes("flappy")),
+    check(len(unpacked) == 1 and unpacked[0]["stored"] == len(real) and unpacked[0]["joined"] == len(plugc.python_app_bytes("scarf-hare")),
           "the bundle is unpacked once, on open, to the bytes the former form holds (PLG-126)")
 
 
 def former_proof(panel, app_file, seconds):
-    """The store row without its bundle: Flappy removed and installed again comes in its former form and opens with no unpack. @req PLG-126"""
+    """The store row without its bundle: Scarf Hare removed and installed again comes in its former form and opens with no unpack. @req PLG-126"""
     listing_path = app_file.parent.parent / "apps.json"
     listing = json.loads(listing_path.read_text())
     for row in listing["apps"]:
@@ -690,17 +690,17 @@ def former_proof(panel, app_file, seconds):
     listing_path.write_text(json.dumps(listing, separators=(",", ":")) + "\n")
     widgets = open_plugin_manager(panel, listed=False)
     for _ in range(3):   # a tap while the screen rebuilds from a fetch can land on the old screen
-        if not tap_node(panel, widgets, "pm_del_flappy"):
+        if not tap_node(panel, widgets, "pm_del_scarf-hare"):
             break
         panel.drain(4)
         widgets = panel.tree()
-        if any('"name":"pm_get_flappy"' in line for line in widgets):
+        if any('"name":"pm_get_scarf-hare"' in line for line in widgets):
             break
-    if tap_node(panel, widgets, "pm_get_flappy"):
+    if tap_node(panel, widgets, "pm_get_scarf-hare"):
         check(panel.wait(r"plugstore: install done", 180) is not None, "the former form installs from the store")
     panel.drain(3)
     unpacked = len(unpack_lines(panel))
-    flappy_proof(panel, seconds)
+    scarf_proof(panel, seconds)
     check(len(unpack_lines(panel)) == unpacked, "the former form opens with no unpack (PLG-126)")
 
 
@@ -820,7 +820,7 @@ def judge_closes(before, after):
 
 
 def refusal_proof(flash, broker):
-    """The same image without PSRAM announces no `python`: it refuses Flappy naming it and lists no store app. @req PLG-103 @req PLG-107"""
+    """The same image without PSRAM announces no `python`: it refuses Scarf Hare naming it and lists no store app. @req PLG-103 @req PLG-107"""
     panel = Panel(flash, psram=False)
     asked_before = sum("apps.json" in line for line in store_requests())
     try:
@@ -828,10 +828,10 @@ def refusal_proof(flash, broker):
         check(any("`python` is not announced" in line for line in panel.log), "and says `python` is not announced")
         if not broker:
             try:
-                refusal = push_flappy(lambda reply: "needs the capability 'python'" in reply)
+                refusal = push_scarf(lambda reply: "needs the capability 'python'" in reply)
             except SystemExit as stopped:   # espsim.panel_ident() exits when the panel never named its id
                 refusal = str(stopped)
-            check(refusal is None, f"a panel without `python` refuses Flappy naming the capability ({refusal or 'refused'})")
+            check(refusal is None, f"a panel without `python` refuses Scarf Hare naming the capability ({refusal or 'refused'})")
         widgets = open_plugin_manager(panel, listed=False)
         check(any('"name":"pm_reload"' in line for line in widgets), "and its plugin manager is drawn")
         check(not any('"name":"pm_get_' in line for line in widgets), "and lists no store app")
@@ -844,7 +844,7 @@ def refusal_proof(flash, broker):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
-    parser.add_argument("--seconds", type=float, default=12, help="how long Flappy is tapped")
+    parser.add_argument("--seconds", type=float, default=12, help="how long Scarf Hare is tapped")
     parser.add_argument("--cycles", type=int, default=0, help="only open and close the Sonos app this many times")
     parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
     parser.add_argument("--stall", nargs="?", const="all", choices=["all", *STALLS],

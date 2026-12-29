@@ -30,7 +30,7 @@
     "mqtt-link",
     "lumilang-remote",
     "python-host",
-    "flappy",
+    "scarf-hare",
     "sonos-app",
     "world-globe",
     "ble-agent",
@@ -101,7 +101,7 @@
     {
       "name": "shipped-p4",
       "title": "Home (shipped, ESP32-P4)",
-      "summary": "The ESP32-P4 image CI composes and the flashing page hands to the M5Stack Tab5 and the Waveshare P4 7B: shipped's plugins less the calculator, plus ble-agent, so BLESCAN and BLECONN reach the BLE radio of the P4's ESP32-C6 (HW-189). the calculator, samsung-tv and sonos-remote were left out to fit the BLE stack in the 3 MB app slot the P4 had (DEC-241). python-host joins through the P4's PSRAM tier (so flappy is offered as an app), and net-scan and net-agent stay in field-kit. build.yml reads this row's plugins, so the image and the row cannot drift. example-browser is here for PLG-115: every image carries the Examples tile, which lists the LumiLang examples checked for the panel's glass.",
+      "summary": "The ESP32-P4 image CI composes and the flashing page hands to the M5Stack Tab5 and the Waveshare P4 7B: shipped's plugins less the calculator, plus ble-agent, so BLESCAN and BLECONN reach the BLE radio of the P4's ESP32-C6 (HW-189). the calculator, samsung-tv and sonos-remote were left out to fit the BLE stack in the 3 MB app slot the P4 had (DEC-241). python-host joins through the P4's PSRAM tier (so scarf-hare is offered as an app), and net-scan and net-agent stay in field-kit. build.yml reads this row's plugins, so the image and the row cannot drift. example-browser is here for PLG-115: every image carries the Examples tile, which lists the LumiLang examples checked for the panel's glass.",
       "plugins": [
         "launcher",
         "plugin-manager",

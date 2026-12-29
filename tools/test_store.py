@@ -511,16 +511,16 @@ def test_a_python_app_is_listed_as_pushed_and_experimental():
         catalogue = mkstore.build(Path(scratch))
         page = (Path(scratch) / mkstore.SLUG / "index.html").read_text()
     rows = {row["id"]: row for row in catalogue["plugins"]}
-    app = rows.get("flappy", {})
-    check("flappy is listed", app.get("state") == "listed", str(app.get("state")))
+    app = rows.get("scarf-hare", {})
+    check("scarf-hare is listed", app.get("state") == "listed", str(app.get("state")))
     check("as a pushed python app", app.get("kind") == "python" and app.get("install") == "pushed", str(app))
     check("marked experimental", "experimental" in app.get("tags", []), str(app.get("tags")))
     check("naming the panels that run it", "esp32s3" in app.get("runs_on", [])
           and "esp32c3" not in app.get("runs_on", []), str(app.get("runs_on")))
-    check("with its bytes", app.get("bytes") == len(plugc.python_app_bytes("flappy")), str(app.get("bytes")))
-    check("and no compose checkbox", 'data-plugin="flappy"' not in page)
+    check("with its bytes", app.get("bytes") == len(plugc.python_app_bytes("scarf-hare")), str(app.get("bytes")))
+    check("and no compose checkbox", 'data-plugin="scarf-hare"' not in page)
     try:
-        plugc.resolve(["flappy"])
+        plugc.resolve(["scarf-hare"])
         check("plugc refuses to compose it", False, "it composed")
     except plugc.Refused as refusal:
         check("plugc refuses to compose it", "python app" in str(refusal), str(refusal))
@@ -534,12 +534,12 @@ def sonos_stored_and_lead():
 
 
 def test_the_sonos_app_is_listed_with_its_network_grant():
-    """PLG-124, PLG-125: the Sonos app is listed beside Flappy as a pushed python app; its stored bytes lead with the
+    """PLG-124, PLG-125: the Sonos app is listed beside Scarf Hare as a pushed python app; its stored bytes lead with the
     network grant, bound to its script's sha256, in the one shape python-host lends; its card names the grant; any other
     hardware key on a python app is refused at build time; apps.json carries it for the plugin-manager to install."""
     stored, lead = sonos_stored_and_lead()
     check("its bytes lead with the grant, the script's sha256", stored.startswith(lead), stored[:96].decode())
-    check("flappy's carry none", b'"hardware"' not in plugc.python_app_bytes("flappy"))
+    check("scarf-hare's carry none", b'"hardware"' not in plugc.python_app_bytes("scarf-hare"))
     apps = plugc.python_apps()
     original = plugc.python_apps
     plugc.python_apps = lambda: {**apps, "sonos-app": dict(apps["sonos-app"], hardware={"network": True, "i2c": {"bus": 0, "addresses": ["0x29"]}})}
@@ -561,14 +561,14 @@ def test_the_sonos_app_is_listed_with_its_network_grant():
     entry = next((app for app in listing["apps"] if app["id"] == "sonos-app"), {})
     check("apps.json offers it with its bytes", entry.get("bytes") == len(stored)
           and entry.get("sha256") == hashlib.sha256(stored).hexdigest(), str(entry))
-    flappy = next((app for app in listing["apps"] if app["id"] == "flappy"), {})
+    scarf = next((app for app in listing["apps"] if app["id"] == "scarf-hare"), {})
     check("it requires python-net beside python, so a panel without the worker never offers it",
           entry.get("requires") == ["python ^0.1.0", "python-net ^0.1.0"], str(entry.get("requires")))
-    check("flappy requires python alone, so older panels keep installing it",
-          flappy.get("requires") == ["python ^0.1.0"], str(flappy.get("requires")))
-    check("it runs only where the image class carries the worker (PLG-134), flappy on the quad class too",
-          entry.get("targets") == ["esp32p4", "esp32p4-rev3", "esp32s3", "esp32s3-4mb"] and "esp32s3-4mb-quad" in flappy.get("targets", []),
-          f"{entry.get('targets')} / {flappy.get('targets')}")
+    check("scarf-hare requires python alone, so older panels keep installing it",
+          scarf.get("requires") == ["python ^0.1.0"], str(scarf.get("requires")))
+    check("it runs only where the image class carries the worker (PLG-134), scarf-hare on the quad class too",
+          entry.get("targets") == ["esp32p4", "esp32p4-rev3", "esp32s3", "esp32s3-4mb"] and "esp32s3-4mb-quad" in scarf.get("targets", []),
+          f"{entry.get('targets')} / {scarf.get('targets')}")
 
 
 # @req PLG-180
@@ -666,10 +666,10 @@ def test_apps_json_is_bounded_and_matches_the_bundle_bytes():
         catalogue = mkstore.build(out)
         hidden = out / mkstore.SLUG
         listing = json.loads((hidden / "apps.json").read_text())
-        entry = next((app for app in listing["apps"] if app["id"] == "flappy"), {})
-        former, bundle = plugc.python_app_bytes("flappy"), plugc.python_app_bundle("flappy")
+        entry = next((app for app in listing["apps"] if app["id"] == "scarf-hare"), {})
+        former, bundle = plugc.python_app_bytes("scarf-hare"), plugc.python_app_bundle("scarf-hare")
         packed = entry.get("bundle", {})
-        check("apps.json lists flappy with its former file's bytes and sha256",
+        check("apps.json lists scarf-hare with its former file's bytes and sha256",
               entry.get("bytes") == len(former) and entry.get("sha256") == hashlib.sha256(former).hexdigest(), str(entry))
         check("and its bundle's", packed.get("bytes") == len(bundle) and packed.get("sha256") == hashlib.sha256(bundle).hexdigest(), str(packed))
         check("the per-app files are the former form and the bundle",
@@ -678,7 +678,7 @@ def test_apps_json_is_bounded_and_matches_the_bundle_bytes():
         check("with targets", "esp32s3" in entry.get("targets", []), str(entry.get("targets")))
         page = (hidden / "index.html").read_text()
         check("the page sends the user to the panel", "Install from the panel's plugin-manager" in page)
-        card = mkstore.plugin_card(next(row for row in catalogue["plugins"] if row["id"] == "flappy"))
+        card = mkstore.plugin_card(next(row for row in catalogue["plugins"] if row["id"] == "scarf-hare"))
         check("and its card has no install button", "<button" not in card and "<input" not in card, card)
         mkstore.verify(out)
 
@@ -712,14 +712,14 @@ def test_apps_json_is_bounded_and_matches_the_bundle_bytes():
         refused("a url leaving the store is refused", "inside the store")
         listing_with(bundle={key: value for key, value in packed.items() if key != "sha256"})
         refused("a bundle without its sha256 is refused (PLG-126)", "no bundle")
-        other_former = former.replace(b"flappy", b"flippy", 1)
+        other_former = former.replace(b"scarf_hare", b"scarf_hard", 1)
         former_path.write_bytes(other_former)
         listing_with(bytes=len(other_former), sha256=hashlib.sha256(other_former).hexdigest())
         refused("a former file that is not the app is refused (PLG-126)", "not the app's document")
         bundle_path.write_bytes(bundle[:-1])
         listing_with(bundle=dict(packed, bytes=len(bundle) - 1, sha256=hashlib.sha256(bundle[:-1]).hexdigest()))
         refused("a cut bundle whose row names its bytes and sha256 is refused (PLG-126)", "does not read back")
-        other = mkstore.lumibundle.pack([mkstore.lumibundle.Entry("flappy.py", "script", b"pass\n")])
+        other = mkstore.lumibundle.pack([mkstore.lumibundle.Entry("scarf_hare.py", "script", b"pass\n")])
         bundle_path.write_bytes(other)
         listing_with(bundle=dict(packed, bytes=len(other), sha256=hashlib.sha256(other).hexdigest()))
         refused("a whole bundle that is not the plugin's files is refused (PLG-126)", "not the plugin's")

@@ -246,7 +246,6 @@ gxepd2  # GxEPD2, the library's name
 sunton  # Sunton, the board maker's name
 wamr  # WebAssembly Micro Runtime, the project's name
 micropython  # the MicroPython project's name
-flappy  # Flappy Bird, the game's name
 uint  # C fixed-width unsigned type prefix (stdint.h)
 setjmp  # C standard library function
 =app_main  # ESP-IDF entry point

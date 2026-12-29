@@ -1052,7 +1052,7 @@
 "plugin/plugins/example-browser/plugin.json": ["plugin/plugc.py", "plugin/wasmcheck.py"],
 "plugin/plugins/lumilang-remote/lumilang_remote.c": ["plugin/plugc.py", "tools/shipcheck.py"],
 "plugin/plugins/lumilang-remote/plugin.json": ["plugin/plugc.py", "plugin/wasmcheck.py"],
-"plugin/plugins/flappy/plugin.json": ["plugin/plugc.py", "plugin/wasmcheck.py"],
+"plugin/plugins/scarf-hare/plugin.json": ["plugin/plugc.py", "plugin/wasmcheck.py"],
 "plugin/plugins/grid-demo/grid_demo.c": ["tools/shipcheck.py"],
 "plugin/plugins/grid-demo/plugin.json": ["plugin/plugc.py", "plugin/wasmcheck.py"],
 "plugin/plugins/http-relay/http_relay.c": ["tools/shipcheck.py"],

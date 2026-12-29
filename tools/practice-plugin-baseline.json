@@ -43,7 +43,7 @@
     "issue": 2997
    }
   },
-  "plugin/plugins/flappy/flappy.lumi.json": {
+  "plugin/plugins/scarf-hare/scarf-hare.lumi.json": {
    "lumilangcheck:while": {
     "count": 1,
     "issue": 2997

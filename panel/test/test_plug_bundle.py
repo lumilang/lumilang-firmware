@@ -148,7 +148,7 @@ def main() -> int:
     arguments = parser.parse_args()
     scratch = Path(tempfile.mkdtemp(prefix="plug_bundle_"))
     equal = equal_cases()
-    broken = broken_cases(equal["app-flappy"][0])
+    broken = broken_cases(equal["app-scarf-hare"][0])
     verdicts = run(build(scratch), {**{name: bundle for name, (bundle, _) in equal.items()}, **broken}, scratch)
     reasons = Counter(" ".join(verdicts[name][1:]) for name in broken if verdicts.get(name, ["missing"])[0] == "refused")
     for reason, times in reasons.most_common():
