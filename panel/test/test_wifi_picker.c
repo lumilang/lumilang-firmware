@@ -22,6 +22,7 @@
 static int s_failures, s_restarts;
 static char s_document[32], s_state[65536];
 static uint64_t s_document_id;
+static int s_loads;
 
 #define CHECK(condition, what, of) do { if (!(condition)) { printf("  FAIL  %s: %s\n", of, what); s_failures++; } } while (0)
 
@@ -34,9 +35,13 @@ char *builtin_doc(const char *name) { return strdup(name); }
 lumilang_err_t lumilang_load_local(const char *doc_json, const char *state_json, lumilang_report_t *report)
 {
     memset(report, 0, sizeof(*report));
+    static uint64_t loaded;
+    /* As lumilang does: the document already up is patched in place and keeps its id. */
+    if (!s_document_id || s_document_id != loaded || strcmp(s_document, doc_json)) s_document_id++;
+    loaded = s_document_id;
+    s_loads++;
     snprintf(s_document, sizeof(s_document), "%s", doc_json);
     snprintf(s_state, sizeof(s_state), "%s", state_json ? state_json : "");
-    s_document_id++;
     return LUMILANG_OK;
 }
 
@@ -129,14 +134,12 @@ bool cap_mqtt_join_step(const char *step, const char *text)
 void cap_mqtt_join_watch(void (*changed)(void)) { s_join_changed = changed; }
 static bool s_epd;
 bool panel_display_is_epd(void) { return s_epd; }
-static char s_patch[160];
-static int s_patches;
+/* The join screen is loaded as the firmware's own document, which lumilang lets no host patch. @req SEC-20 */
 lumilang_err_t lumilang_patch(const char *state_json, lumilang_report_t *report)
 {
+    (void) state_json;
     memset(report, 0, sizeof(*report));
-    snprintf(s_patch, sizeof(s_patch), "%s", state_json);
-    s_patches++;
-    return ESP_OK;
+    return LUMILANG_ERR_INVALID_STATE;
 }
 bool cap_mqtt_forgettable(void) { return s_forgettable; }
 bool cap_mqtt_forget(void) { s_forgets++; return true; }
@@ -380,12 +383,12 @@ static void server_join(void)
     CHECK(strstr(s_state, "Is Home Assistant running?"), "with several servers, none of them is named", of);
     join_shows(2);
     CHECK(strstr(s_state, "\"code\":26805,"), "the code is no JSON number", of);
-    uint64_t before = s_document_id;
+    int before = s_loads;
     s_join_changed();
-    CHECK(s_document_id == before, "a change that shows nothing new draws again, over a half-typed address", of);
+    CHECK(s_loads == before, "a change that shows nothing new draws again, over a half-typed address", of);
     s_join.phase = CAP_MQTT_JOIN_NEW_CODE;
     s_join_changed();
-    CHECK(s_document_id == before + 1, "a new code is not drawn", of);
+    CHECK(s_loads == before + 1, "a new code is not drawn", of);
     s_join_open = false;
     CHECK(!ui_server_available(), "a panel with a server offers the join", of);
 }
@@ -399,28 +402,34 @@ static void code_counts_down(void)
     join_shows(2);
     CHECK(strstr(s_state, "\"valid\":\"Valid for 9:41 min\"") && strstr(s_state, "\"help1\""), "no time left or no help", of);
     uint64_t document = s_document_id;
-    int patches = s_patches;
+    int loads = s_loads;
     ui_server_service();
-    CHECK(s_patches == patches, "a second that has not passed is written", of);
+    CHECK(s_loads == loads, "a second that has not passed is written", of);
     s_join.seconds_left = 59;
     host_clock_advance_us(1000000);
     ui_server_service();
     s_join_changed();
-    CHECK(s_patches == patches + 1 && strstr(s_patch, "\"valid\":\"Valid for 0:59 min\",\"left\":9,\"beat\":") && s_document_id == document,
-          "the countdown redraws the screen or says the wrong time", of);
+    CHECK(s_loads == loads + 1 && strstr(s_state, "\"valid\":\"Valid for 0:59 min\",\"left\":9,") && s_document_id == document,
+          "the countdown stands, redraws the screen or says the wrong time", of);
+    s_join.seconds_left = 57;
+    host_clock_advance_us(600000);
+    s_join_changed();   /* news that shows nothing must not put the next second off */
+    host_clock_advance_us(600000);
+    ui_server_service();
+    CHECK(strstr(s_state, "Valid for 0:57 min"), "the join's news holds the countdown up", of);
     join_shows(3);   /* the wrong code's screen, where the light stands */
     s_join.seconds_left = 58;
-    patches = s_patches;
+    loads = s_loads;
     host_clock_advance_us(1000000);
     ui_server_service();
-    CHECK(s_patches == patches + 1 && strstr(s_patch, "Valid for 0:58 min"), "the countdown stands after a wrong code", of);
+    CHECK(s_loads == loads + 1 && strstr(s_state, "Valid for 0:58 min"), "the countdown stands after a wrong code", of);
     s_epd = true;
     join_shows(2);
     s_join.seconds_left = 30;
-    patches = s_patches;
+    loads = s_loads;
     host_clock_advance_us(1000000);
     ui_server_service();
-    CHECK(strstr(s_state, "Valid for 10 minutes") && !strstr(s_state, "\"left\"") && s_patches == patches, "e-paper counts down", of);
+    CHECK(strstr(s_state, "Valid for 10 minutes") && !strstr(s_state, "\"left\"") && s_loads == loads, "e-paper counts down", of);
     s_epd = false;
 }
 

@@ -165,6 +165,7 @@ typedef struct {
     size_t used;
     size_t room;
     size_t stable;   /* up to what moves by itself, which alone redraws nothing */
+    bool moves;      /* the screen changes by itself each second */
     bool full;
 } state_t;
 
@@ -273,7 +274,7 @@ static bool state_write(state_t *state)
     }
     put_moving(state, &join);   /* a still screen too: the light's place is read from the beat */
     put(state, "}");
-    s_beat_us = moves(screen, &join) ? esp_timer_get_time() + 1000000 : 0;
+    state->moves = moves(screen, &join);
     return !state->full;
 }
 
@@ -306,7 +307,9 @@ static uint32_t text_hash(const char *text)
     return hash;
 }
 
-static void draw(void)
+/* `tick`: a second has passed, so what moves is written although the rest stands. A document already up is patched in
+ * place by the load, so the motion runs on and what was unfolded stays. */
+static void draw(bool tick)
 {
     state_t state = {.text = malloc(STATE_MAX), .room = STATE_MAX};
     if (!state.text || !state_write(&state)) {
@@ -318,7 +321,7 @@ static void draw(void)
     state.text[state.stable] = '\0';
     uint32_t hash = text_hash(state.text);
     state.text[state.stable] = rest;
-    if (up() && hash == s_drawn) {
+    if (!tick && up() && hash == s_drawn) {
         free(state.text);
         return;
     }
@@ -333,34 +336,26 @@ static void draw(void)
             s_closes_us = esp_timer_get_time() + CLOSES_AFTER_MS * 1000LL;
         }
     }
+    s_beat_us = state.moves ? esp_timer_get_time() + 1000000 : 0;   /* a refused load waits a second too */
     free(doc);
     free(state.text);
 }
 
-/* Once a second: the time left and the light, patched alone, so the motion runs on and what was unfolded stays. */
+/* Once a second: the time left and the light. lumilang_patch() takes no local document (SEC-20), so the screen is
+ * loaded again. */
 static void move_on(void)
 {
-    cap_mqtt_join_t join = {0};
-    if (!s_beat_us || esp_timer_get_time() < s_beat_us || !up() || !cap_mqtt_join_read(&join)) {
-        return;
+    if (s_beat_us && esp_timer_get_time() >= s_beat_us && up()) {
+        s_beat++;
+        draw(true);
     }
-    s_beat_us += 1000000;
-    s_beat++;
-    char text[160];
-    state_t patch = {.text = text, .room = sizeof text};
-    put(&patch, "{\"scene\":%d", SCREENS[join.phase].scene);   /* first, for the comma the rest starts with */
-    put_moving(&patch, &join);
-    put(&patch, "}");
-    lumilang_report_t report;
-    lumilang_patch(text, &report);
-    s_shown = lumilang_doc_id();
 }
 
 /* The join's watcher: a change redraws the screen while it is up. */
 static void changed(void)
 {
     if (!s_later && up()) {
-        draw();
+        draw(false);
     }
 }
 
@@ -402,7 +397,7 @@ static void show(void)
     ui_settings_hand_off();   /* no app's view covers it till the person leaves @req SEC-32 */
     cap_mqtt_join_watch(changed);
     cap_mqtt_join_step("look", NULL);   /* only a join that has done nothing yet looks; an open code stays */
-    draw();
+    draw(false);
 }
 
 /* Once a boot, online with no server, the join takes the glass; not while an update holds it, which would block its restore.
@@ -479,6 +474,6 @@ bool ui_server_verb(const char *verb, const char *text)
         return true;
     }
     s_later |= !strcmp(verb, VERB_SKIP);
-    draw();
+    draw(false);
     return true;
 }
