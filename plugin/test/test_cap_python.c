@@ -160,13 +160,13 @@ static void test_on_verb(void)
 {
     s_emit_count = 0;
     check(start("import math\n"
-                "def flap():\n"
+                "def jump():\n"
                 "    lumilang.set(vy=-62, angle=round(math.sin(0) * 10))\n"
-                "    lumilang.emit('flapped', 3)\n"
-                "lumilang.on('flap', flap)\n"), "a script with on() starts");
-    check(cap_python_verb("flap"), "on('flap') ran");
+                "    lumilang.emit('jumped', 3)\n"
+                "lumilang.on('jump', jump)\n"), "a script with on() starts");
+    check(cap_python_verb("jump"), "on('jump') ran");
     check(!strcmp(literal_of("vy"), "-62"), "the handler's set landed");
-    check(!strcmp(s_last_emit, "flapped=3"), "the handler's emit went upstream with its value");
+    check(!strcmp(s_last_emit, "jumped=3"), "the handler's emit went upstream with its value");
     check(!cap_python_verb("other"), "a verb nobody registered runs nothing");
 }
 
@@ -604,7 +604,7 @@ static int run_stall_case(const char *where)
     _exit(failures != 0);
 }
 
-/* A whole script from a file (Flappy's), played for `frames` frames with a tap at frame 50: it never stops. */
+/* A whole script from a file (Scarf Hare's), played for `frames` frames with a tap at frame 50: it never stops. */
 static void test_play(const char *path, int frames)
 {
     FILE *file = fopen(path, "rb");
@@ -614,16 +614,16 @@ static void test_play(const char *path, int frames)
     s_now = 5000;
     check(cap_python_start(source, length), "the played script starts");
     char first[CAP_PYTHON_LITERAL_BYTES];
-    snprintf(first, sizeof first, "%s", literal_of("by"));
+    snprintf(first, sizeof first, "%s", literal_of("jy"));
     int moved = 0;
     for (int frame = 0; frame < frames && cap_python_running(); frame++) {
         s_now += CAP_PYTHON_EVERY_MIN_MS;
         cap_python_tick(s_now);
-        if (frame == 50) cap_python_verb("flap");
-        moved += strcmp(first, literal_of("by")) != 0;
+        if (frame == 50) cap_python_verb("jump");
+        moved += strcmp(first, literal_of("jy")) != 0;
     }
     check(cap_python_running(), "the played script is still running");
-    check(moved > 0, "the played script moved `by`");
+    check(moved > 0, "the played script moved `jy`");
     cap_python_stop();
     printf("  played %d frames: %s\n", frames, cap_python_report());
 }

@@ -310,9 +310,9 @@ static void test_query_sized_open(void)
 {
     static const char doc[] =
         "{\"X_member_name_well_past_fifteen_bytes\":\"wrong\",\"ver\":\"wrong\",\"list\":[\"wrong\"],"
-        "\"id\":\"flappy\",\"version\":\"1.2.0\",\"kind\":\"python\",\"size\":40960,\"sha256\":\"ab12\","
+        "\"id\":\"scarf-hare\",\"version\":\"1.2.0\",\"kind\":\"python\",\"size\":40960,\"sha256\":\"ab12\","
         "\"a_member_name_well_past_fifteen_bytes\":\"long\",\"idx\":\"not id\",\"signature\":\"sig\","
-        "\"requires\":[\"display\",\"touch\"],\"title\":\"Flappy\",\"store\":{\"origin\":\"https://x\"},\"min\":3}";
+        "\"requires\":[\"display\",\"touch\"],\"title\":\"Scarf Hare\",\"store\":{\"origin\":\"https://x\"},\"min\":3}";
     const char *paths[] = {"/id", "/version", "/kind", "/size", "/sha256", "/a_member_name_well_past_fifteen_bytes",
                            "/signature", "/requires/^", "/list/origin", "/store/origin", "/min"};
     for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
@@ -320,7 +320,7 @@ static void test_query_sized_open(void)
         char scratch[64];
         json_stream_t *js = open_and_feed(paths, 11, scratch, sizeof scratch, on_value, records, doc, chunk_size);
         CHECK(json_stream_end(js));
-        CHECK(records[0].hits == 1 && !strcmp(records[0].buf, "flappy"));
+        CHECK(records[0].hits == 1 && !strcmp(records[0].buf, "scarf-hare"));
         CHECK(records[1].hits == 1 && !strcmp(records[1].buf, "1.2.0"));
         CHECK(records[8].hits == 0);
         CHECK(records[3].hits == 1 && !strcmp(records[3].buf, "40960"));

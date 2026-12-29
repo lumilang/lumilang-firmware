@@ -4692,7 +4692,7 @@ jobs:
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/The virtual panel, and its bundle' --traced --check || exit 0
-          # @req PLG-103 - test_python: the bundle's render.wasm runs a document's script: Flappy plays and a tap flaps
+          # @req PLG-103 - test_python: the bundle's render.wasm runs a document's script: Scarf Hare plays and a tap jumps
           # @req PLG-136 - and a script that fails a MicroPython check stops alone: the module does not trap
           # @req UI-85 - test_icons: a provider's icons through the browser's icon store, and through panel.js
           python3 tools/ci_par.py -j 1 --timeout 300 \

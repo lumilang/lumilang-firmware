@@ -64,7 +64,7 @@ static bool panel_ota_crash_loop(void) { return s_wide; }
 static const char *panel_ota_key(void) { return s_wide ? "0123456789abcdef" : NULL; }
 static void plug_override_summary(char *out, size_t size)
 {
-    snprintf(out, size, "%s", text("", "flappy@0123456789abcdef,python-host@0123456789abcdef,plugin-manager@0123456789abcdef,x@01"));
+    snprintf(out, size, "%s", text("", "scarf-hare@0123456789abcdef,python-host@0123456789abcdef,plugin-manager@0123456789abcdef,x@01"));
 }
 __attribute__((unused)) static void board_io_dsi_ppa_stats(board_io_ppa_stats_t *stats) { *stats = (board_io_ppa_stats_t) { wide(1812), wide(2400), wide(2048), wide(3), wide(0), wide(0), wide(0) }; }
 __attribute__((unused)) static bool board_io_dsi_ppa_dead(void) { return s_wide; }

@@ -40,10 +40,10 @@ static void apps_of(const char *entries)
     fake_https_reply("apps.json", s_apps);
 }
 
-static void flappy_only(void)
+static void scarf_only(void)
 {
     char one[400];
-    entry(one, sizeof one, "flappy", "[\"esp32p4\",\"esp32s3\",\"esp32s3-4mb-quad\"]", "apps/flappy.json", SHA);
+    entry(one, sizeof one, "scarf-hare", "[\"esp32p4\",\"esp32s3\",\"esp32s3-4mb-quad\"]", "apps/scarf-hare.json", SHA);
     apps_of(one);
 }
 
@@ -84,42 +84,42 @@ static void note_has(const char *needle, const char *what)
 
 static void tap_install(void)
 {
-    hp_emit("get.flappy");
+    hp_emit("get.scarf-hare");
     hp_settle(5000);
     hp_tick();
 }
 
 static void a_listed_app_installs_with_what_the_store_declared(void)
 {
-    open_with(flappy_only);
+    open_with(scarf_only);
     hp_eq_int(fake_https_call_count(), 2, "device.json and apps.json are the only two requests");
     hp_eq_str(fake_https_url_at(1), "https://store.example/apps.json", "apps.json sits beside device.json");
-    hp_check(shows("\"id\":\"pm_get_flappy\""), "the app has an Install button");
+    hp_check(shows("\"id\":\"pm_get_scarf-hare\""), "the app has an Install button");
     hp_check(shows("0.1.0 15 kB"), "and says its version and size");
     hp_check(shows("Home screen"), "the sets are still listed");
 
-    hp_emit("get.flappy");
+    hp_emit("get.scarf-hare");
     hp_eq_int(hp_tasks_pending(), 1, "a tap starts the install on the worker");
-    hp_check(shows("installing 0%") && !shows("pm_get_flappy"), "the row says it is installing and offers nothing meanwhile");
+    hp_check(shows("installing 0%") && !shows("pm_get_scarf-hare"), "the row says it is installing and offers nothing meanwhile");
     fake_plugins_request_state("arriving", 5000, 10000);     /* never asked: the double has no request to move */
     hp_settle(5000);
     hp_tick();
     hp_eq_int(fake_plugins_install_count(), 1, "the installer was called once");
-    hp_eq_str(fake_plugins_last_install(), "flappy", "for that app");
-    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/flappy.json", "from a url inside the origin");
+    hp_eq_str(fake_plugins_last_install(), "scarf-hare", "for that app");
+    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/scarf-hare.json", "from a url inside the origin");
     hp_eq_str(fake_plugins_last_install_sha256(), SHA, "with the store's sha256");
     hp_eq_int((int) fake_plugins_last_install_bytes(), 15836, "and its byte count");
     hp_eq_str(fake_plugins_last_install_caps(), "python", "and the capability names, not their versions");
-    note_has("installed flappy", "the panel says it is installed");
-    hp_check(shows("\"id\":\"pm_del_flappy\"") && shows("\"text\":\"installed\""), "and the row offers Remove");
+    note_has("installed scarf-hare", "the panel says it is installed");
+    hp_check(shows("\"id\":\"pm_del_scarf-hare\"") && shows("\"text\":\"installed\""), "and the row offers Remove");
     hp_eq_int(fake_https_call_count(), 3, "the tap asked the store again for the entry it installs");
 }
 
 static void progress_is_the_installers_written_share(void)
 {
-    open_with(flappy_only);
-    hp_emit("get.flappy");
-    cap_plugins_request("flappy", NULL, 0);                    /* the double's only way to hold a request */
+    open_with(scarf_only);
+    hp_emit("get.scarf-hare");
+    cap_plugins_request("scarf-hare", NULL, 0);                    /* the double's only way to hold a request */
     fake_plugins_request_state("arriving", 5000, 10000);
     hp_tick();
     hp_check(shows("installing 50%"), "bytes written over bytes declared are drawn as a percentage");
@@ -128,11 +128,11 @@ static void progress_is_the_installers_written_share(void)
 
 static void a_file_that_differs_from_apps_json_installs_nothing(void)
 {
-    open_with(flappy_only);
+    open_with(scarf_only);
     fake_plugins_serve(15836, OTHER_SHA);
     tap_install();
     note_has("sha256", "a hash mismatch is refused in words");
-    hp_check(shows("pm_get_flappy") && !shows("pm_del_flappy"), "and nothing is installed");
+    hp_check(shows("pm_get_scarf-hare") && !shows("pm_del_scarf-hare"), "and nothing is installed");
 
     fake_plugins_serve(15000, SHA);
     tap_install();
@@ -143,13 +143,13 @@ static void other_panels_apps_are_not_offered(void)
 {
     char both[900], one[400];
     entry(one, sizeof one, "pocket", "[\"esp32c3\",\"esp32p4\"]", "apps/pocket.json", SHA);
-    entry(both, sizeof both, "flappy", "[\"esp32s3-4mb\"]", "apps/flappy.json", SHA);
+    entry(both, sizeof both, "scarf-hare", "[\"esp32s3-4mb\"]", "apps/scarf-hare.json", SHA);
     snprintf(s_apps, sizeof s_apps, "{\"apps\":[%s,%s]}", one, both);
-    open_with(flappy_only);
+    open_with(scarf_only);
     fake_https_reply("apps.json", s_apps);
     reload();
     hp_check(!shows("pm_get_pocket"), "an app for another chip is not listed");
-    hp_check(shows("pm_get_flappy"), "a class of this chip is");
+    hp_check(shows("pm_get_scarf-hare"), "a class of this chip is");
     hp_emit("get.pocket");
     hp_eq_int(hp_tasks_pending(), 0, "a tap on the unlisted app starts nothing");
 }
@@ -162,17 +162,17 @@ static void an_app_needing_what_the_panel_lacks_is_not_offered(void)
     memcpy(requires, "\"camera ^1.0\"  ", 15);              /* same length: the entry's own requires, one that is not announced */
     snprintf(needy, sizeof needy, "%s", one);
     apps_of(needy);
-    open_with(flappy_only);
+    open_with(scarf_only);
     apps_of(needy);
     reload();
     hp_check(!shows("pm_get_camera-app"), "an app needing an unannounced capability is not offered");
 }
 
-/* A network-granted row as mkstore writes it, beside Flappy. @req PLG-124 */
-static void flappy_and_sonos(void)
+/* A network-granted row as mkstore writes it, beside Scarf Hare. @req PLG-124 */
+static void scarf_and_sonos(void)
 {
     char both[900], one[400], sonos[500];
-    entry(one, sizeof one, "flappy", "[\"esp32s3\"]", "apps/flappy.json", SHA);
+    entry(one, sizeof one, "scarf-hare", "[\"esp32s3\"]", "apps/scarf-hare.json", SHA);
     entry(sonos, sizeof sonos, "sonos-app", "[\"esp32s3\"]", "apps/sonos-app.json", SHA);
     char *after = strstr(sonos, "\"python ^0.1.0\"") + strlen("\"python ^0.1.0\"");
     char tail[300];
@@ -184,11 +184,11 @@ static void flappy_and_sonos(void)
 
 static void a_network_app_is_offered_only_where_python_network_is_announced(void)
 {
-    open_with(flappy_and_sonos);
-    hp_check(shows("pm_get_flappy") && !shows("pm_get_sonos-app"), "a panel announcing python alone offers Flappy, not Sonos");
+    open_with(scarf_and_sonos);
+    hp_check(shows("pm_get_scarf-hare") && !shows("pm_get_sonos-app"), "a panel announcing python alone offers Scarf Hare, not Sonos");
     fake_plugins_announce("python,python-net");
     reload();
-    hp_check(shows("pm_get_flappy") && shows("pm_get_sonos-app"), "announcing python-net offers both");
+    hp_check(shows("pm_get_scarf-hare") && shows("pm_get_sonos-app"), "announcing python-net offers both");
     const char *reach = strstr(hp_doc(), "home network and internet");
     hp_check(reach && reach > strstr(hp_doc(), "\"text\":\"sonos-app\"") && !strstr(reach + 1, "home network and internet"),
              "and only the app that asks for the network says before Install what it may reach");
@@ -196,9 +196,9 @@ static void a_network_app_is_offered_only_where_python_network_is_announced(void
 
 static void a_store_that_changed_after_the_list_is_checked_again(void)
 {
-    open_with(flappy_only);
+    open_with(scarf_only);
     char moved[400];
-    entry(moved, sizeof moved, "flappy", "[\"esp32c3\"]", "apps/flappy.json", SHA);
+    entry(moved, sizeof moved, "scarf-hare", "[\"esp32c3\"]", "apps/scarf-hare.json", SHA);
     apps_of(moved);
     tap_install();
     note_has("not built for this chip", "the tap re-checks the target");
@@ -210,12 +210,12 @@ static void an_address_outside_the_store_is_not_offered(void)
     const char *bad[] = { "https://evil.example/x.json", "/x.json", "apps/../../x.json", "//evil.example/x.json" };
     for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
         char one[400];
-        entry(one, sizeof one, "flappy", "[\"esp32s3\"]", bad[index], SHA);
+        entry(one, sizeof one, "scarf-hare", "[\"esp32s3\"]", bad[index], SHA);
         apps_of(one);
-        open_with(flappy_only);
+        open_with(scarf_only);
         apps_of(one);
         reload();
-        hp_check(!shows("pm_get_flappy"), "a url that leaves the origin is not offered (%s)", bad[index]);
+        hp_check(!shows("pm_get_scarf-hare"), "a url that leaves the origin is not offered (%s)", bad[index]);
     }
 }
 
@@ -293,7 +293,7 @@ static void more_runnable_rows_than_room_are_counted(void)
     static char list[5600];
     list[0] = '\0';
     runnable(list, sizeof list, 11);
-    open_with(flappy_only);
+    open_with(scarf_only);
     apps_of(list);
     reload();
     hp_eq_int(listed_count(), (int) CAP_PLUGINS_MAX, "a row each up to what PluginFS can hold");
@@ -303,7 +303,7 @@ static void more_runnable_rows_than_room_are_counted(void)
 static void a_malformed_list_is_refused_by_name(void)
 {
     char one[400], list[1200];
-    entry(one, sizeof one, "flappy", "[\"esp32s3\"]", "apps/flappy.json", SHA);
+    entry(one, sizeof one, "scarf-hare", "[\"esp32s3\"]", "apps/scarf-hare.json", SHA);
     const char *member_first = "{\"kind\":\"python\",\"id\":\"late\"}";
     char twice[500];
     snprintf(twice, sizeof twice, "%.*s,\"url\":\"apps/y.json\"}", (int) strlen(one) - 1, one);
@@ -319,11 +319,11 @@ static void a_malformed_list_is_refused_by_name(void)
         } else {
             snprintf(list, sizeof list, cases[index][1], one);
         }
-        open_with(flappy_only);
+        open_with(scarf_only);
         fake_https_reply("apps.json", list);
         reload();
         hp_check(shows("the store's app list did not parse"), "a list %s is refused, naming the list", cases[index][0]);
-        hp_check(!shows("pm_get_flappy"), "and the row read before the fault is not offered (%s)", cases[index][0]);
+        hp_check(!shows("pm_get_scarf-hare"), "and the row read before the fault is not offered (%s)", cases[index][0]);
         hp_check(shows("Home screen"), "and the sets are unharmed (%s)", cases[index][0]);
     }
 }
@@ -332,7 +332,7 @@ static void a_list_cut_off_part_way_keeps_no_row(void)
 {
     char list[900] = "";
     runnable(list, sizeof list, 2);
-    open_with(flappy_only);
+    open_with(scarf_only);
     apps_of(list);
     fake_https_truncate_after(strlen(s_apps) - 3);
     reload();
@@ -342,7 +342,7 @@ static void a_list_cut_off_part_way_keeps_no_row(void)
 
 static void a_panel_that_cannot_run_python_asks_nothing_more(void)
 {
-    open_with(flappy_only);
+    open_with(scarf_only);
     int before = fake_https_call_count();
     fake_plugins_announce("");
     reload();
@@ -357,22 +357,22 @@ static void a_panel_that_cannot_run_python_asks_nothing_more(void)
 
 static void a_store_app_is_removed_by_a_tap(void)
 {
-    open_with(flappy_only);
+    open_with(scarf_only);
     tap_install();
     hp_emit("del.other");
     hp_eq_int(fake_plugins_remove_count(), 0, "a row that is not in the list removes nothing");
-    hp_emit("del.flappy");
+    hp_emit("del.scarf-hare");
     hp_eq_int(fake_plugins_remove_count(), 1, "Remove reaches the board");
-    hp_eq_str(fake_plugins_last_remove(), "flappy", "for that app");
-    note_has("removed flappy", "and says so");
-    hp_check(shows("pm_get_flappy"), "the row offers Install again");
+    hp_eq_str(fake_plugins_last_remove(), "scarf-hare", "for that app");
+    note_has("removed scarf-hare", "and says so");
+    hp_check(shows("pm_get_scarf-hare"), "the row offers Install again");
 }
 
 static void one_install_at_a_time(void)
 {
-    open_with(flappy_only);
-    hp_emit("get.flappy");
-    hp_emit("get.flappy");
+    open_with(scarf_only);
+    hp_emit("get.scarf-hare");
+    hp_emit("get.scarf-hare");
     hp_eq_int(hp_tasks_pending(), 1, "a second tap starts no second install");
     hp_settle(5000);
     hp_tick();
@@ -388,7 +388,7 @@ static void a_list_left_while_it_loads_is_asked_for_again(void)
         return;
     }
     open_with(no_apps);
-    flappy_only();
+    scarf_only();
     hp_emit("reload");
     hp_tick();
     hp_home();
@@ -399,33 +399,33 @@ static void a_list_left_while_it_loads_is_asked_for_again(void)
         hp_settle(5000);
     }
     hp_tick();
-    hp_check(shows("pm_get_flappy"), "a screen left while the store answered lists its apps when it is opened again");
+    hp_check(shows("pm_get_scarf-hare"), "a screen left while the store answered lists its apps when it is opened again");
 }
 
-/* Flappy with its former file and, beside it, its bundle (PLG-126). */
-static void flappy_with_bundle(void)
+/* Scarf Hare with its former file and, beside it, its bundle (PLG-126). */
+static void scarf_with_bundle(void)
 {
     snprintf(s_apps, sizeof s_apps,
-             "{\"apps\":[{\"id\":\"flappy\",\"kind\":\"python\",\"version\":\"0.1.0\",\"requires\":[\"python ^0.1.0\"],"
-             "\"url\":\"apps/flappy.json\",\"bytes\":15836,\"sha256\":\"%s\",\"targets\":[\"esp32s3\"],"
-             "\"bundle\":{\"url\":\"apps/flappy.fbnd\",\"bytes\":3568,\"sha256\":\"%s\"}}]}", SHA, OTHER_SHA);
+             "{\"apps\":[{\"id\":\"scarf-hare\",\"kind\":\"python\",\"version\":\"0.1.0\",\"requires\":[\"python ^0.1.0\"],"
+             "\"url\":\"apps/scarf-hare.json\",\"bytes\":15836,\"sha256\":\"%s\",\"targets\":[\"esp32s3\"],"
+             "\"bundle\":{\"url\":\"apps/scarf-hare.fbnd\",\"bytes\":3568,\"sha256\":\"%s\"}}]}", SHA, OTHER_SHA);
     fake_https_reply("apps.json", s_apps);
 }
 
 /* A panel announcing `bundle` installs the bundle; one that does not installs the former file. @req PLG-126 */
 static void a_panel_that_opens_bundles_installs_the_bundle(void)
 {
-    open_with(flappy_with_bundle);
+    open_with(scarf_with_bundle);
     tap_install();
-    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/flappy.json", "without `bundle`, the former file");
+    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/scarf-hare.json", "without `bundle`, the former file");
     hp_eq_int((int) fake_plugins_last_install_bytes(), 15836, "with its byte count");
 
-    open_with(flappy_with_bundle);
+    open_with(scarf_with_bundle);
     fake_plugins_announce("python,bundle");
     fake_plugins_serve(3568, OTHER_SHA);
     reload();
     tap_install();
-    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/flappy.fbnd", "with `bundle`, the bundle");
+    hp_eq_str(fake_plugins_last_install_url(), "https://store.example/apps/scarf-hare.fbnd", "with `bundle`, the bundle");
     hp_eq_int((int) fake_plugins_last_install_bytes(), 3568, "with the bundle's byte count");
     hp_eq_str(fake_plugins_last_install_sha256(), OTHER_SHA, "and the bundle's sha256");
 }

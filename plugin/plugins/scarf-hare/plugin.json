@@ -1,0 +1,25 @@
+{
+  "plugin": 1,
+  "id": "scarf-hare",
+  "version": "0.1.0",
+  "title": "Scarf Hare",
+  "kind": "python",
+  "document": "scarf-hare.lumi.json",
+  "script": "scarf_hare.py",
+  "summary": "Experimental. A one-tap jump game: a snow hare runs through the night and a tap jumps over stumps, boulders and firs; nobody tapping, it plays itself. A Python app: its script owns the jumps, the obstacles, collision and score.",
+  "requires": [
+    { "cap": "python", "range": "^0.1.0" }
+  ],
+  "provides": [],
+  "provenance": {
+    "origin": "generated",
+    "request": "make an original one-tap jump game as the Python demo app in the plugin store, using only the python capability",
+    "source": "plugin/plugins/scarf-hare",
+    "tested_against": [
+      "plugin/test/test_cap_python.py",
+      "panel/test/qemu_python.py"
+    ],
+    "note": "Own name, character, obstacles and drawing. The document is generate.py's output; the script is scarf_hare.py, joined to the document as `script` when the app is pushed."
+  },
+  "runtime_bounds": "the python capability's: a 64 KB heap, 20 ms per handler, the lumilang and math modules only, no file, network or machine access. It writes 13 local state keys and emits one verb, hare_score."
+}

@@ -11,6 +11,7 @@
    all of it. Renders every state of the server join, English and German, as ui_server.c writes it, at every
    shipped board's size and density (JOIN_SIZES): lumilang takes all of it, no button,
    field or text is cut by the screen or by what holds it, no label loses a line, and none is as tall as a digit of the code.
+   On the round sizes every field, button and line of the password page lies inside the circle.
 --sources DIR builds against another checkout's panel/main (main's, to show the test red there). --no-render skips
 step 2 where no host LVGL is built; --out keeps the PNGs. Exit 0 passed, 1 failed, 2 could not build.
 
@@ -39,6 +40,8 @@ JOIN_SIZES = ((320, 240, 167, "rect"), (320, 240, 143, "rect"), (240, 320, 167, 
               (400, 300, 119, "rect"), (480, 480, 170, "rect"), (800, 480, 133, "rect"), (800, 480, 124, "rect"),
               (1024, 600, 170, "rect"), (720, 1280, 294, "rect"), (1280, 720, 294, "rect"),
               (240, 240, 265, "round"), (240, 240, 188, "round"))      # and the shape
+# Round panels: 240x240 with its 32.4 mm glass stated and at 150 where the setup states no size, and two larger ones.
+ROUND_SIZES = ((240, 240, 188, "round"), (240, 240, 150, "round"), (360, 360, 267, "round"), (480, 480, 229, "round"))
 
 
 def build(main, directory):
@@ -144,6 +147,18 @@ def join_capped(drawn_nodes, whole_nodes):
     for node, whole in zip(drawn_nodes, whole_nodes, strict=True):
         if node["type"] == "label" and not node["hidden"] and whole["h"] > node["h"] + 1:
             return f"{node['name'] or 'a label'} {node['text']!r} is cut after its lines: {node['h']} of {whole['h']} px"
+    return None
+
+
+def off_disc(drawn_nodes, side):
+    """Which field, button or line of text of a page leaves a round panel's circle, or nothing."""
+    for node in drawn_nodes:
+        if node["hidden"] or node["type"] not in ("label", "button", "input"):
+            continue
+        for x in (node["x"], node["x"] + node["w"]):
+            for y in (node["y"], node["y"] + node["h"]):
+                if (2 * x - side) ** 2 + (2 * y - side) ** 2 > side ** 2:
+                    return f"{node['name']} leaves the circle at {x},{y}"
     return None
 
 
@@ -255,6 +270,21 @@ def remote_waits(scratch, out):
     return failed
 
 
+def round_renders(scratch, out):
+    """The password page on round glass: every field, button and line inside the circle; the number that failed."""
+    failed = 0
+    for width, height, dpi, shape in ROUND_SIZES:
+        disc = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
+        for stem, naming, status in (("password", 0, ""), ("open", 0, "Leave it empty if it is open."), ("name", 1, "Type its name.")):
+            page_state = json.dumps({"naming": naming, "status": status, "ssid": "" if naming else "Flat 01"})
+            ok = drawn(disc, "wifi_password", page_state, Path(scratch) / f"wifi_{stem}-round-{dpi}", (width, height, dpi), out,
+                       lambda drawn_nodes, side=width: off_disc(drawn_nodes, side))
+            print(f"{'ok  ' if ok else 'FAIL'}  the password page ({stem}) lies inside the circle of a {width}x{height} round "
+                  f"panel at {dpi} dpi")
+            failed += not ok
+    return failed
+
+
 def renders(binary, scratch, out):
     """The picker with 3 and 30 networks and the password page, asking for a name or the password, at both sizes."""
     failed = 0
@@ -286,6 +316,7 @@ def renders(binary, scratch, out):
             print(f"{'ok  ' if ok else 'FAIL'}  the password page asking for {'a name' if naming else 'the password'} draws at "
                   f"{size[0]}x{size[1]}, lumilang took all of it")
             failed += not ok
+    failed += round_renders(scratch, out)
     return failed
 
 

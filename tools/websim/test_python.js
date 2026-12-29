@@ -1,6 +1,6 @@
-/* The virtual panel runs a document's script: panel.js announces `python`, Flappy (plugin/plugins/flappy, its
+/* The virtual panel runs a document's script: panel.js announces `python`, Scarf Hare (plugin/plugins/scarf-hare, its
  * document with its script joined as plugc.py's python_app_bytes() joins them) plays frame by frame, and a tap
- * flaps: the emit goes upstream and the score label moves. Then a script follows a `pressed` key, as SPEC "Hold to
+ * jumps: the emit goes upstream and the score label moves. Then a script follows a `pressed` key, as SPEC "Hold to
  * act" writes it: one verb when the finger lands, one when it lifts or the control's page is left. Last, a script
  * fails a MicroPython check: it alone stops, with no trap, and the next document's script runs (PLG-136).
  *
@@ -27,10 +27,10 @@ function check(ok, what) {
     if (!ok) fail.push(what);
 }
 
-const app = join(ROOT, "plugin", "plugins", "flappy");
+const app = join(ROOT, "plugin", "plugins", "scarf-hare");
 const manifest = JSON.parse(readFileSync(join(app, "plugin.json"), "utf8"));
-const flappy = JSON.parse(readFileSync(join(app, manifest.document), "utf8"));
-flappy.script = readFileSync(join(app, manifest.script), "utf8");
+const scarf = JSON.parse(readFileSync(join(app, manifest.document), "utf8"));
+scarf.script = readFileSync(join(app, manifest.script), "utf8");
 
 const sent = [];
 const transport = {
@@ -44,7 +44,7 @@ const panel = await startPanel({ module, transport, id: "virtual-python", fw: "t
 const announce = JSON.parse(sent.find((m) => m.leaf === "announce").text);
 check(announce.caps.includes("python"), `the announce names python (${announce.caps.join(",")})`);
 
-panel.receive("lumilang/doc", JSON.stringify(flappy));
+panel.receive("lumilang/doc", JSON.stringify(scarf));
 const score = () => panel.tree().find((w) => w.name === "score")?.text;
 const started = performance.now();
 let frames = 0;
@@ -58,8 +58,8 @@ await run(3);
 panel.touch(160, 120, false);
 await run(10);
 const after = score();
-check(after === "0", `a tap flaps: the score label moves to "0" (${JSON.stringify(after)})`);
-check(sent.some((m) => m.leaf === "lumilang/emit" && JSON.parse(m.text).v === "flap"), "and the flap goes upstream");
+check(after === "0", `a tap jumps: the score label moves to "0" (${JSON.stringify(after)})`);
+check(sent.some((m) => m.leaf === "lumilang/emit" && JSON.parse(m.text).v === "jump"), "and the jump goes upstream");
 await run(60);
 const each = (performance.now() - started) / frames;
 console.log(`frames: ${frames}, ${each.toFixed(2)} ms each in this V8 (renderer and script together)`);
