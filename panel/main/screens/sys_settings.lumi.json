@@ -343,7 +343,7 @@
                 "width": "fill",
                 "max-lines": 8,
                 "class": "v",
-                "text": "This deletes server and login and restarts with a new code. A login typed by hand or from an install link must be entered again."
+                "text": "This deletes the server and the login and restarts with a new code. Enter that code in Home Assistant to pair again. Wi-Fi and the screens in Home Assistant stay."
               },
               {
                 "type": "button",

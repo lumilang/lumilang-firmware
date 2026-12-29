@@ -863,7 +863,14 @@ int fake_mqtt_last_reconnect_ms(void)
 /* The handshake ended with mbedtls error `stack_error`, as esp-tls keeps it (positive): ERROR, DISCONNECTED. */
 void fake_mqtt_handshake_error(int stack_error)
 {
-    esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_TCP_TRANSPORT, .esp_tls_stack_err = stack_error};
+    fake_mqtt_handshake_flags(stack_error, 0);
+}
+
+/* The same, with the verify flags esp-tls kept (MBEDTLS_X509_BADCERT_*). */
+void fake_mqtt_handshake_flags(int stack_error, int flags)
+{
+    esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_TCP_TRANSPORT, .esp_tls_stack_err = stack_error,
+                                    .esp_tls_cert_verify_flags = flags};
     s_error = &error;
     deliver(MQTT_EVENT_ERROR, NULL, NULL, 0, 0, 0);
     s_error = NULL;

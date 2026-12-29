@@ -689,6 +689,38 @@ static setup_words_t unset_words(void)
                            "Tap Pair for a code, then enter it in Home Assistant under Displays, Panels."};
 }
 
+/* The panel's language, as the pairing screens read it; English where nothing answers. */
+__attribute__((weak)) const char *plug_language(void);
+
+static bool german(void)
+{
+    const char *tag = plug_language ? plug_language() : NULL;
+    return tag && !strncmp(tag, "de", 2);
+}
+
+/* A refusal for the certificate: the title says what is wrong, the line under it what a person can do, both at the
+ * glass, and the way out is the panel's own (Forget server, by hand), so nothing waits for a reinstall. The reason is
+ * mqtt-link's, one of four. @req SEC-65 @req SEC-40 */
+static bool certificate_words(const char *why, setup_words_t *out)
+{
+    if (!why || !strstr(why, "certificate")) return false;
+    bool de = german();
+    bool expired = strstr(why, "expired"), early = strstr(why, "not valid yet"), changed = strstr(why, "changed");
+    const char *title = expired   ? (de ? "Zertifikat abgelaufen" : "Certificate expired")
+                        : early   ? (de ? "Zertifikat noch nicht gültig" : "Certificate not valid yet")
+                                  : (de ? "Verbindung nicht vertrauenswürdig" : "The connection is not trusted");
+    const char *line = expired ? (de ? "Erneuere das Zertifikat von Home Assistant oder vergiss den Server in den Einstellungen."
+                                     : "Renew the certificate of Home Assistant, or forget this server in Settings.")
+                     : early   ? (de ? "Die Uhr des Panels oder das Zertifikat stimmt nicht. Es versucht es weiter, oder vergiss den Server in den Einstellungen."
+                                     : "The panel's clock or the certificate is off. It keeps trying, or forget this server in Settings.")
+                     : changed ? (de ? "Das Zertifikat des Servers hat sich geändert. Hast du es geändert, vergiss den Server in den Einstellungen."
+                                     : "The server's certificate has changed. If you changed it, forget this server in Settings.")
+                               : (de ? "Das Zertifikat ist nicht gültig. Vergiss den Server in den Einstellungen und koppele neu."
+                                     : "The certificate is not valid. Forget this server in Settings and pair again.");
+    *out = (setup_words_t){"mdi:alert-circle", title, line};
+    return true;
+}
+
 static setup_words_t setup_words(cap_mqtt_state_t st)
 {
     switch (st) {
@@ -707,11 +739,14 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
         }
         return (setup_words_t){"mdi:check-network-outline", "Nothing to show yet",
                                "Connected. In Home Assistant, open Displays and give this panel a screen."};
-    case CAP_MQTT_REFUSED:
+    case CAP_MQTT_REFUSED: {
+        setup_words_t own;
+        if (cap_mqtt_forgettable() && certificate_words(s_conn_why, &own)) return own;
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
                                cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
                                                       : "In Home Assistant, open Displays and reinstall this panel."};
+    }
     default:
         return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
                                "Restart the panel to try again."};
@@ -723,7 +758,8 @@ static void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words = setup_words(s_conn);
     char why[48] = "";
-    if (s_conn_why && s_conn_why[0]) {
+    setup_words_t own;
+    if (s_conn_why && s_conn_why[0] && !(s_conn == CAP_MQTT_REFUSED && cap_mqtt_forgettable() && certificate_words(s_conn_why, &own))) {
         cap_control_json_safe(why, sizeof(why), s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
