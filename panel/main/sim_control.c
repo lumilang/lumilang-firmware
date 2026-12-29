@@ -214,6 +214,18 @@ bool sim_finger_read(lumilang_sample_t *sample)
     return true;
 }
 
+static bool finger_ask(const char *args)
+{
+    int x, y;
+    if (sscanf(args, "%d %d", &x, &y) != 2) printf("@@ERR FINGER x y\n");
+    else {
+        s_finger.x = x, s_finger.y = y;
+        s_finger.stage = FINGER_ASKED;
+        printf("@@OK FINGER %d %d\n", x, y);
+    }
+    return true;
+}
+
 /* Likewise: the verbs offered before the plugin registry gets a look. */
 bool sim_control_verb(const char *line)
 {
@@ -230,16 +242,7 @@ bool sim_control_verb(const char *line)
         printf("@@ERR DTEST align|motion|colour|burst|ghost|light|off\n");
         return true;
     }
-    if (strncmp(line, "FINGER ", 7) == 0) {   /* @req SEC-63 */
-        int x, y;
-        if (sscanf(line + 7, "%d %d", &x, &y) != 2) printf("@@ERR FINGER x y\n");
-        else {
-            s_finger.x = x, s_finger.y = y;
-            s_finger.stage = FINGER_ASKED;
-            printf("@@OK FINGER %d %d\n", x, y);
-        }
-        return true;
-    }
+    if (strncmp(line, "FINGER ", 7) == 0) return finger_ask(line + 7);   /* @req SEC-63 */
     if (strncmp(line, "HANDGATE", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {   /* @req SEC-63 */
         if (line[8] == ' ') hand_gate_set(line[9] == '1');
         printf("@@OK HANDGATE %d\n", hand_gate_on());
