@@ -1,5 +1,5 @@
 /*
- * The raw arm: the same three screens, written by hand against LVGL's C API, as the panel would carry them compiled
+ * The chip app's raw arm (chip/, tools/flashcompare.py; the host suite's LVGL arm is arm_lvgl.c): the same three screens, written by hand against LVGL's C API, as the panel would carry them compiled
  * in. It links no renderer, parser or theme, and no lv_label (no image does): a text is a plain object drawn through
  * lv_draw_label. Its colours and pixel sizes are the numbers the lumilang arm resolves at run time (arm_lumilang.c's
  * @@TOKEN dump; millimetres at 150 dpi with lumilang.c's round-up), so the framebuffers match byte for byte.

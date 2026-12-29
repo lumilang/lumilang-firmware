@@ -18,6 +18,7 @@ the project can check.
 - every screen of the page is measured in LVGL's XML too, in instructions and in RAM, or the case XML cannot express is named with its reason
 - every RAM figure has the RAM held and the peak reached, both allocators together and counted alike on each side
 - every program of a comparison links the same font faces with the same glyphs, read from its link map, and the run stops where they differ
+- the drawing paths the engine optimises (rounded clip, repeat, component, gradient, arc, shadow) are measured the same way, cases LumiLang loses included, their pictures held within stated bounds (`versus/drawing/drawing.py`): NOT HELD by CI, which runs none of it
 - what is not measured is listed beside the figures (`panel/test/lvglcmp/versus/README.md`)
 - every arm shares its styles where its library allows it: NOT HELD, in the instruction counts the list rows in C and the keys and rows in XML set their look on every object, so LVGL's figures there may be somewhat high
 

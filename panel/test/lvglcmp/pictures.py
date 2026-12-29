@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""pictures.py - one PNG per widget scenario: the lumilang arm, the stock arm and where they differ, side by side.
+"""pictures.py - one PNG per widget scenario: the lumilang arm, the LVGL arm and where they differ, side by side.
 
     python3 panel/test/lvglcmp/pictures.py <build_directory> <output_directory> [scenario ...]
 
 For each scenario in scenarios.json that carries `pixels`, runs both arms to the end of the scenario (after the gesture, for a
-touch one) and writes <output_directory>/<id>.png: lumilang | stock | the pixels that differ in red over a dimmed copy of the stock arm.
+touch one) and writes <output_directory>/<id>.png: lumilang | lvgl | the pixels that differ in red over a dimmed copy of the LVGL arm.
 The differing pixel count is suite.py's `diff_px`; this is the same two frame buffers, to look at. Host tier, no valgrind.
 """
 import struct
@@ -30,7 +30,7 @@ def png(path, width, height, rgb):
 
 
 def side_by_side(lumilang, stock):
-    """Three panels a row: lumilang, stock, and the stock arm dimmed with the pixels that differ in red."""
+    """Three panels a row: lumilang, lvgl, and the LVGL arm dimmed with the pixels that differ in red."""
     different = bytearray()
     for at in range(0, len(stock), 3):
         different += b"\xff\x20\x20" if lumilang[at:at + 3] != stock[at:at + 3] else bytes(value // 3 for value in stock[at:at + 3])
@@ -50,13 +50,13 @@ def main():
             if not scenario.get("pixels") or (only and scenario["id"] not in only):
                 continue
             frames = {}
-            for arm in ("lumilang", "stock"):
+            for arm in ("lumilang", "lvgl"):
                 frame = f"{scratch}/{scenario['id']}.{arm}.fb"
                 _, error, status = suite.sh(suite.argv_for(scenario, build_directory / f"cmp.{arm}.os", scratch, frame))
                 if status:
                     sys.exit(f"{scenario['id']} {arm}: {error.strip()[-300:] or status}")
                 frames[arm] = Path(frame).read_bytes()
-            png(output_directory / f"{scenario['id']}.png", 3 * WIDTH + 2 * GUTTER, HEIGHT, side_by_side(frames["lumilang"], frames["stock"]))
+            png(output_directory / f"{scenario['id']}.png", 3 * WIDTH + 2 * GUTTER, HEIGHT, side_by_side(frames["lumilang"], frames["lvgl"]))
             print(output_directory / f"{scenario['id']}.png")
 
 

@@ -33,6 +33,10 @@ panel/managed_components/lvgl__lvgl or $LVGL_DIR."
 
 #include "cmp_arm.h"
 #include "cmp_heap.h"
+#include "cmp_peak.h"
+
+/* Linked into the suite's binaries only (build.py); without it no @@BOTH line is printed. */
+int cmp_peak_read(cmp_both_t *out) __attribute__((weak));
 #include "touch_pointer.h"
 #include "esp_timer.h"
 #include "png_write.h"
@@ -129,6 +133,9 @@ static void heap(const char *tag)
            tag, (size_t) mi.uordblks + (size_t) mi.hblkhd,
            (size_t) mi.uordblks, (size_t) mi.hblkhd,
            (size_t) mi.hblks + (size_t) mi.ordblks, (size_t) mi.arena);
+    cmp_both_t both;
+    if (cmp_peak_read && cmp_peak_read(&both))
+        printf("@@BOTH {\"tag\":\"%s\",\"heap\":%zu,\"pool\":%zu,\"peak\":%zu}\n", tag, both.heap, both.pool, both.peak);
     fflush(stdout);
 }
 
