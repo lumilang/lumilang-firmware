@@ -220,7 +220,7 @@ static void ctrl_read_cb(lumilang_sample_t *sample)
         sample->y = out.y;
         sample->down = out.pressed;
     }
-    hand_press_note(sample->down, injected);   /* @req SEC-63 */
+    hand_press_note(sample->down, injected, now);   /* @req SEC-63 */
 }
 
 static volatile bool s_tree_requested;

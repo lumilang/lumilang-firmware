@@ -9,18 +9,22 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* One read of the pointer, once per read on the UI task: `down` the sample LVGL will see, `injected` whether the channel
- * wrote it (ctrl_stroke.c). */
-void hand_press_note(bool down, bool injected);
-/* A key of the board was pressed. */
-void hand_key_note(void);
-/* Whether the press or key behind the event now being dispatched was a person's. */
-bool hand_press_by_hand(void);
+/* How long after a press or key an event still counts as its: an event nothing pressed (a script's emit) finds none. */
+#define HAND_PRESS_MS 1500
 
-/* Whether `verb` is a step that needs a person at the panel. */
-bool hand_verb_needs_hand(const char *verb);
-/* The one decision: false when `verb` needs a person and the press behind it came over the channel. A published image
- * always asks; the emulator's own taps count as a hand until `hand_gate_set(true)` (the bench verb HANDGATE). */
-bool hand_verb_admitted(const char *verb);
+/* One read of the pointer, once per read on the UI task: `down` the sample LVGL will see, `injected` whether the channel
+ * wrote it (ctrl_stroke.c), `now_ms` the tick. */
+void hand_press_note(bool down, bool injected, uint32_t now_ms);
+/* A board key was pressed. */
+void hand_key_note(uint32_t now_ms);
+/* Whether the last press or key was a person's and is down or ended not longer than HAND_PRESS_MS ago. */
+bool hand_press_by_hand(uint32_t now_ms);
+
+/* Whether `verb` is a step that needs a person at the panel; `app` is the id of the app in front (NULL: none), for the verbs of
+ * one app's own screens (the plugin manager's install, removal and channel). */
+bool hand_verb_needs_hand(const char *verb, const char *app);
+/* The one decision: false when `verb` needs a person and no press by hand stands behind it. A published image always asks;
+ * the emulator's own taps count as a hand until `hand_gate_set(true)` (the bench verb HANDGATE). */
+bool hand_verb_admitted(const char *verb, const char *app, uint32_t now_ms);
 void hand_gate_set(bool on);
 bool hand_gate_on(void);

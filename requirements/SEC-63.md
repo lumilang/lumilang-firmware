@@ -12,6 +12,7 @@ the panel's own web page (joining and the browser still need the code shown on t
 - a step that deletes a login, changes the server or the network or where updates come from, or grants access takes only a press by hand (`NEEDS_HAND`, `panel/main/control_hand.c`); one that came over the control topic is refused and said as `@@VERBHAND` (`panel/test/test_control_hand.c`, built as an image is: each listed step, one remote tap each)
 - a finger or a key on the panel still completes each of these steps (the same test)
 - a press counts as remote when any part of it came over the control topic: its start, a move or its end (the same test)
+- an event nothing pressed, such as a script's emit, finds no press by hand: one counts while it is down and for 1.5 s after it (the same test)
 - every verb of the panel's own screens and their plugins is in the list or open with a reason; a new one nobody decided fails (`panel/test/test_hand_verbs.py`)
 - the emulator build counts its own taps as a hand until `HANDGATE 1`, so its tests run; with it on, a tap over the control channel on the update-source row is refused on the booted panel, with it off the row changes (`panel/test/qemu_hand_press.py`, QEMU, run in a lab)
 - not held: the buttons that approve an AI agent's access, which this build does not carry

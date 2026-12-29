@@ -45,7 +45,7 @@ bool ui_settings_visible(void) { return false; }
 void navbar_hold_hint(bool on) { (void) on; }
 bool display_test_key(ks_role_t role, bool can_back) { (void) role; (void) can_back; return false; }
 void panel_confirm_key(void) { s_answers++; }
-void hand_key_note(void) { s_hand++; }
+void hand_key_note(uint32_t now_ms) { (void) now_ms; s_hand++; }
 
 /* The two keys of a board, GPIO 0 and 1 (a step scheme: next and act, each with a hold), read every 5 ms from `s_now`. */
 static void start_board(int key_count)
