@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-"""Build the two arms of the lumilang-vs-raw-LVGL comparison.
+"""Build the three arms of the lvglcmp suite.
 
     python3 panel/test/lvglcmp/build.py <outdir> [variant ...]
 
-Two binaries, never one:
+One binary an arm, never one for all:
 
     cmp.lumilang.<variant>   lumilang/engine/lumilang.c + luminode + the theme + a document
-    cmp.stock.<variant>   the same screens as lv_*() calls, and nothing else, on stock LVGL objects and widgets: the
-                          widget scenarios run it live; the older screens' native figures are read by suite.py
-                          from benchmarks/lvglcmp-native.json
+    cmp.lvgl.<variant>       the same screens in C, one object a part (arm_lvgl.c, versus/screens/screens.c, widgets_native.c)
+    cmp.own.<variant>        the same with LVGL's widgets that draw many parts as one object (versus/screens/screens_own.c)
 
 They are separate executables because half the question is what each arm
 costs in .bss, .data and .text, and a single binary carrying both arms cannot
 answer that - the linker would charge one image for both.
 
-Both link the SAME real LVGL: the shared object plugin/host/harness.py builds
+All link the SAME real LVGL: the shared object plugin/host/harness.py builds
 out of panel/managed_components/lvgl__lvgl, configured from the target's own
 CONFIG_LV_* block (plugin/host/lv_target_config.h) with lv_scale and lv_line on
 and LVGL patch 0015 over it (harness.SCALE_REFERENCE): the firmware links neither
-since UI-124, and the raw arm's scale screens are what it drew. LumiLang's own code
-never calls either, so no figure of the lumilang arm moves. Never panel/test/lvmock:
+since UI-124, and the LVGL arm's scale screens are what it drew. LumiLang's own code
+never calls either, so no figure of the lumilang arm moves. It is built -Os and as
+a product builds it (no asserts), and every arm links the same font tables, which
+same_fonts() reads out of the binaries. Never panel/test/lvmock:
 that fixture fakes away 93% of a render, and a comparison of two renderers
 against a fake renderer is not a comparison of anything.
 
@@ -33,6 +34,7 @@ Variants:
          callgrind's call graph are pointed at.
 """
 import argparse
+import collections
 import os
 import re
 import subprocess
@@ -50,6 +52,10 @@ HOST = ROOT / "plugin" / "host"
 sys.path.insert(0, str(HOST))
 
 os.environ["LUMILANG_PIXEL_METER"] = "0"   # @req MEA-8: what this measures or ships is a board's code, without the pixel meter
+# @req MEA-25. The settings the comparison page builds with (versus/versus.py, which sets them itself before this import):
+os.environ.setdefault("HOST_OPT", "-Os")             # LVGL at the arms' level, not the harness's -O1
+os.environ.setdefault("LVGLCMP_PRODUCT", "1")        # LVGL as a product builds it: no asserts, no sample texts
+os.environ.setdefault("LVGLCMP_POOL_FACTOR", "4")    # 64-bit pointers fill the board's pool with rows a board still holds
 import harness  # noqa: E402
 
 # Everything that is neither arm. Both binaries carry all of it, identically,
@@ -84,6 +90,7 @@ LUMILANG_FONTS = [THEME / "lumilang_fonts.c"] + [
         "mono_d_display_64", "mono_d_numeral_32", "mono_d_title_22", "mono_d_body_18",
         "mono_d_label_14", "mono_d_caption_12")
 ]
+FONT_TABLES = LUMILANG_FONTS[1:]   # the faces alone: lumilang_fonts.c is the engine's choice among them
 RAW_FONTS = [THEME / f"{n}.c" for n in
              ("hearth_title_22", "hearth_body_17", "hearth_label_14")]
 
@@ -115,14 +122,24 @@ def _luminode(d):
             d / "generated" / "lumilang_value.c", ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c"]
 
 
+SCREENS = HERE / "versus" / "screens"   # the clock, keypad and list in C, one copy for this suite and the comparison page
+
+
+def _lvgl_screens(screens):
+    # the long lists' rich row shows the icon LumiLang's does, from the same table
+    return [HERE / "arm_lvgl.c", SCREENS / screens, HERE / "widgets_native.c", MAIN / "images" / "icons_compiled.c"] + FONT_TABLES
+
+
 ARMS = {
     "lumilang": lambda cjson: [HERE / "arm_lumilang.c", HERE / "widgets_lumilang.c", ENGINE / "lumilang.c", ENGINE / "lumilang_dump.c",   # the records engine calls the dump
                          THEME / "lumilang_theme.c", THEME / "lumilang_motion.c", THEME / "lumilang_route.c",
                          MAIN / "images" / "icons_compiled.c"]
                         + _luminode(ENGINE) + [harness.lwjson_source()] + LUMILANG_FONTS,
-    # stock LVGL, unpatched objects and widgets; the long lists' rich row shows the icon LumiLang's does, from the same table
-    "stock": lambda cjson: [HERE / "arm_raw.c", HERE / "widgets_native.c", MAIN / "images" / "icons_compiled.c"] + RAW_FONTS,
+    # LVGL one object per part, and LVGL's widgets that draw many parts as one object; both link the faces LumiLang links
+    "lvgl": lambda cjson: _lvgl_screens("screens.c"),
+    "own": lambda cjson: _lvgl_screens("screens_own.c"),
 }
+DEFINES = {"own": ["-DCMP_OWN=1"]}
 if FASTPATH:
     ARMS["fastpath"] = (lambda cj: [HERE / "arm_lumilang.c",
                                     Path(FASTPATH) / "lumilang.c",
@@ -137,6 +154,29 @@ VARIANTS = {
 }
 
 WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-format-truncation"]
+
+
+def font_tables(binary, names):
+    """{(symbol, size)} of the font objects' symbols as `binary` holds them."""
+    listed = subprocess.run(["nm", "-S", "--defined-only", str(binary)], capture_output=True, text=True, check=True).stdout
+    return collections.Counter((parts[3].split(".")[0], int(parts[1], 16)) for parts in (line.split() for line in listed.splitlines())
+                               if len(parts) == 4 and parts[3].split(".")[0] in names)
+
+
+def same_fonts(outdir, variant, arms):
+    """Every binary holds the same faces with the same glyph tables, read from the binaries; the run stops where they differ.
+    @req MEA-25"""
+    names = set()
+    for source in FONT_TABLES:
+        listed = subprocess.run(["nm", "--defined-only", str(outdir / f"obj.{arms[0]}.{variant}" / f"{source.stem}.o")],
+                                capture_output=True, text=True, check=True).stdout
+        names |= {line.split()[-1].split(".")[0] for line in listed.splitlines()}
+    held = {arm: font_tables(outdir / f"cmp.{arm}.{variant}", names) for arm in arms}
+    for arm, found in held.items():
+        if found != held[arms[0]] or not found:
+            apart = sorted((held[arms[0]] - found) + (found - held[arms[0]]))
+            sys.exit(f"the {arm} and {arms[0]} binaries link different font tables: {apart[:10]}")
+    print(f"fonts  {len(held[arms[0]])} symbols, {sum(size * n for (_, size), n in held[arms[0]].items()):,} bytes, the same in {', '.join(arms)}")
 
 
 def includes(cj, arm=None):
@@ -190,13 +230,14 @@ def refuse_the_mock(paths, binary=None):
                      f"\n  refused: {binary} defines {bad[0].split()[-1]}\n")
 
 
-def build(arm, variant, outdir, cj, lib):
-    srcs = COMMON + ARMS[arm](cj)
+def build(arm, variant, outdir, cj, lib, peak=False):
+    """`peak`: the suite's binaries, which count the heap and LVGL's pool together (cmp_peak.c)."""
+    srcs = COMMON + ARMS[arm](cj) + ([HERE / "cmp_peak.c"] if peak else [])
     objdir = outdir / f"obj.{arm}.{variant}"
     objdir.mkdir(parents=True, exist_ok=True)
     incs = includes(cj, arm)
     refuse_the_mock(list(srcs) + incs + [harness.LVGL])
-    flags = (VARIANTS[variant] + ["-std=gnu17"] + WARN +
+    flags = (VARIANTS[variant] + ["-std=gnu17"] + WARN + DEFINES.get(arm, []) + [f"-I{SCREENS}"] +
              ["-DLVGLCMP_WIDGETS=1"] + [f"-I{path}" for path in incs] + harness.lv_flags(harness.SCALE_REFERENCE))
     objs = []
     for s in srcs:
@@ -207,7 +248,7 @@ def build(arm, variant, outdir, cj, lib):
         objs.append(str(o))
     out = outdir / f"cmp.{arm}.{variant}"
     r = subprocess.run([harness.CC] + VARIANTS[variant] + ["-o", str(out)] +
-                       objs + WRAPS + [str(lib), "-lm", "-pthread",
+                       objs + WRAPS + [str(lib), "-lm", "-pthread", "-ldl",
                                        f"-Wl,-rpath,{lib.parent}"])
     if r.returncode:
         sys.exit(f"{arm}/{variant}: link failed")
@@ -276,7 +317,8 @@ def main():
     print(f"lvgl   {library}")
     for v in want:
         for arm in ARMS:
-            build(arm, v, outdir, cj, library)
+            build(arm, v, outdir, cj, library, peak=True)
+        same_fonts(outdir, v, list(ARMS))
     return 0
 
 
