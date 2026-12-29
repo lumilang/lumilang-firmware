@@ -868,7 +868,7 @@ def cmd_click(a):
     at = find_widget(a.name)[1]
     if at is None:
         die(f"{a.name} lies wholly outside its parents: nothing a finger could reach")
-    (finger if a.finger else tap)(*at)
+    (finger if getattr(a, "finger", False) else tap)(*at)
     print(f"espsim: clicked {a.name} at {at[0]},{at[1]}")
 
 
