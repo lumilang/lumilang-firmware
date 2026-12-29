@@ -32,7 +32,7 @@
             # @req CI-9 - a dispatch given a base proves a branch as its PR would run; on a head a PR run built it runs everything.
             workflow_dispatch) out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --narrow-workflow --dispatch) ;;
             # @req CI-9 - a push reaches back to what the page last published: queued predecessors it cancelled brought changes that never published.
-            # @req CI-67 - the merge queue built this exact commit whole and green (tools/ci_queue_tested.py): main is that commit, so the push
+            # @req CI-70 - the merge queue built this exact commit whole and green (tools/ci_queue_tested.py): main is that commit, so the push
             #   repeats nothing. An empty diff from itself is class `none`: no check runs, `CI` reports, the run names the queue run it rests on.
             #   A direct push, or a queue run that was not green, finds none and runs everything below as before.
             push) if queued=$(python3 -I tools/ci_queue_tested.py "$HEAD_SHA"); then

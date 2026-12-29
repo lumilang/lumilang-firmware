@@ -18,7 +18,7 @@
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e-web/The 2x renderer, twice the layout and none of a panel's figures" --traced --check || exit 0
               names=$(python3 lumilang/examples/check_examples.py --names --changed "$CI_BASE_SHA")
               export names
-              # side by side (@req CI-67): all three read the built module and the examples, and write nowhere another reads (the
+              # side by side (@req CI-70): all three read the built module and the examples, and write nowhere another reads (the
               # python one into a folder of its own). One after the other they took 194 + 1 + 282 s and were the job's longest step.
               python3 tools/ci_par.py -j 3 --timeout 2100 \
                 'python3 plugin/host/render/test_density.py --examples "$names"' \

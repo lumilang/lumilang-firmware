@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ci_queue_tested - a push to main whose commit the merge queue already built and tested whole runs nothing again.  @req CI-67
+"""ci_queue_tested - a push to main whose commit the merge queue already built and tested whole runs nothing again.  @req CI-70
 
     python3 tools/ci_queue_tested.py SHA      prints the queue run's id and exits 0 when the queue ran that commit whole, green
     python3 tools/ci_queue_tested.py selftest
