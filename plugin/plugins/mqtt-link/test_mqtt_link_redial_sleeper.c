@@ -12,6 +12,7 @@
 #include "cap_mqtt.h"
 #include "fakes.h"
 #include "hostplug.h"
+#include "test_mqtt_link_redial.h"
 
 bool core_power_config(const char *json, size_t length);
 int core_sleep_kind(void);
@@ -21,31 +22,9 @@ int core_sleep_kind(void) { return CAP_CONTROL_SLEEP_FIRST; }
 void core_link_event(int event) { (void) event; }
 bool core_power_config(const char *json, size_t length) { (void) json; (void) length; return true; }
 
-static int until_redial(int cap)
-{
-    int calls = fake_mqtt_reconnect_calls();
-    int64_t start = hp_now_ms();
-    while (hp_now_ms() - start < cap) {
-        hp_advance_ms(50);
-        hp_tick();
-        if (fake_mqtt_reconnect_calls() != calls) {
-            return (int) (hp_now_ms() - start);
-        }
-    }
-    return -1;
-}
-
 int main(void)
 {
-    fake_reset_all();
-    fake_tcp_set_up(ESP_OK);
-    fake_ident_provision();
-    fake_keep_seed("mqtt-link", "uri", "ws://192.168.1.40:8123/api/lumilang/mqtt");
-    fake_keep_seed("mqtt-link", "id", "dfp_0123456789abcdef");
-    fake_keep_seed_secret("mqtt-link", "pass", "s3cret");
-    hp_boot();
-    hp_advance_ms(1000);
-    hp_tick();
+    boot_paired();
     int64_t first = hp_now_ms();
     int dials = 0;
     while (hp_now_ms() - first < 60000) {

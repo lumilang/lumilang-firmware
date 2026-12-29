@@ -9,41 +9,19 @@
 #include "cap_mqtt.h"
 #include "fakes.h"
 #include "hostplug.h"
-
-/* Ticks until the next reconnect call, at most `cap` ms; the elapsed ms, or -1. */
-static int until_redial(int cap)
-{
-    int calls = fake_mqtt_reconnect_calls();
-    int64_t start = hp_now_ms();
-    while (hp_now_ms() - start < cap) {
-        hp_advance_ms(50);
-        hp_tick();
-        if (fake_mqtt_reconnect_calls() != calls) {
-            return (int) (hp_now_ms() - start);
-        }
-    }
-    return -1;
-}
+#include "test_mqtt_link_redial.h"
 
 /* One failed dial; the wait before the next lies in [lo, hi] (the spread and the 50 ms tick included). */
-static void fails_then(int lo, int hi, const char *what)
+static void fails_then(int least, int most, const char *what)
 {
     fake_mqtt_transport_error();
-    int waited = until_redial(hi + 1000);
-    hp_check(waited >= lo && waited <= hi + 150, "%s: waited %d ms, wanted %d to %d", what, waited, lo, hi);
+    int waited = until_redial(most + 1000);
+    hp_check(waited >= least && waited <= most + 150, "%s: waited %d ms, wanted %d to %d", what, waited, least, most);
 }
 
 int main(void)
 {
-    fake_reset_all();
-    fake_tcp_set_up(ESP_OK);
-    fake_ident_provision();
-    fake_keep_seed("mqtt-link", "uri", "ws://192.168.1.40:8123/api/lumilang/mqtt");
-    fake_keep_seed("mqtt-link", "id", "dfp_0123456789abcdef");
-    fake_keep_seed_secret("mqtt-link", "pass", "s3cret");
-    hp_boot();
-    hp_advance_ms(1000);
-    hp_tick();
+    boot_paired();
     hp_eq_int(fake_mqtt_live_clients(), 1, "a client is dialing the paired server");
     hp_check(!fake_mqtt_last_auto_reconnect(), "the panel paces its own redials on a WebSocket");
     hp_eq_int(fake_mqtt_last_reconnect_ms(), 20000, "esp-mqtt's own wait stays at 20 s");
@@ -51,12 +29,12 @@ int main(void)
 
     /* A server that does not answer: 1 s for the first 30 s since the first failure ... */
     int64_t first = hp_now_ms();
-    int slept = 0;
+    int dialed = 0;
     while (hp_now_ms() - first < 29000) {
         fails_then(750, 1250, "the first 30 s: every second");
-        slept++;
+        dialed++;
     }
-    hp_check(slept >= 20, "at least 20 dials in the first 30 s (%d)", slept);
+    hp_check(dialed >= 20, "at least 20 dials in the first 30 s (%d)", dialed);
     /* ... then 3 s up to 2 minutes, 5 s up to 3, 10 s up to 5, and 20 s after. */
     while (hp_now_ms() - first < 31000) {
         fails_then(750, 3750, "across the 30 s edge");
