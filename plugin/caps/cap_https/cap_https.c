@@ -582,6 +582,11 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
              since(t0));
+    if (status <= 0) {   /* the server took the request and said nothing: no answer, never one with status -1 */
+        esp_http_client_close(cli);
+        snprintf(s_why, sizeof(s_why), "no answer after %u ms", since(t0));
+        return ESP_FAIL;
+    }
     if (!meta_wants_body(cli, d, status, len) || d->head) {
         esp_http_client_close(cli);
         ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
