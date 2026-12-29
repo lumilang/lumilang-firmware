@@ -531,7 +531,10 @@ def test_display_facts_reach_the_file_the_catalogue_and_the_listing():
     board = boardsite.read_board_text(text)
     check("the diagonal and its source sit at the top of the file, the rest in the panel", board["diagonal_inch"] == 2.4
           and board["diagonal_inch_source"] == "name" and board["panel"]["tech"] == "tft" and board["panel"]["shape_source"] == "computed", text)
-    check("a derived shape is not in the setup line", "shape=" not in line_of(record), line_of(record))
+    check("a derived rectangle is not in the setup line", "shape=" not in line_of(record), line_of(record))
+    disc = {**stated, "shape": "round", "shape_source": "name"}
+    offered_round, _ = planned([entry("disc", "https://example.org/c", panel={**panel, "width": 240, "height": 240, "controller": "GC9A01", **disc})])
+    check("a derived round shape is in the setup line", "shape=round" in line_of(offered_round["disc"]), line_of(offered_round["disc"]))
     entry_listed = boardsite.pick_entry(board)
     check("the listing carries inch, shape, tech and how each was reached", (entry_listed["inch"], entry_listed["tech"]) == (2.4, "tft")
           and entry_listed["factsSource"] == {"inch": "name", "shape": "computed", "tech": "spec"}, entry_listed)

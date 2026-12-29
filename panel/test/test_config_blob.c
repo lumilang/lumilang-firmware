@@ -537,8 +537,25 @@ static void preferences_round_trip(void)
     check(!strcmp(navigation, "gesture"), "and a load with NVS down answers the default");
 }
 
+/* A board set up without a shape: a 240x240 GC9A01 is round glass, any other is taken for rectangular. */
+static void an_unstated_shape(void)
+{
+    panel_config_t board = { .width = 240, .height = 240 };
+    snprintf(board.controller, sizeof(board.controller), "GC9A01");
+    check(!strcmp(panel_shape(&board), "round"), "a 240x240 GC9A01 that states no shape is round");
+    snprintf(board.shape, sizeof(board.shape), "rect");
+    check(!strcmp(panel_shape(&board), "rect"), "a stated shape wins");
+    board.shape[0] = '\0';
+    board.width = 320;
+    check(!strcmp(panel_shape(&board), "rect"), "another resolution is taken for rectangular");
+    board.width = 240;
+    snprintf(board.controller, sizeof(board.controller), "ST7789");
+    check(!strcmp(panel_shape(&board), "rect"), "another controller is taken for rectangular");
+}
+
 int main(void)
 {
+    an_unstated_shape();
     preferences_round_trip();
     stored_charge_holds_need_a_marked_pin();
     every_field_round_trips_and_defaults();
