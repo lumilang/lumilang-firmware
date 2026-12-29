@@ -79,10 +79,27 @@ def free_port():
         return probe.getsockname()[1]
 
 
+def transfer_call_sites():
+    """Every firmware transfer drops dates: a call site that went back to the bundle's own attach would judge them."""
+    fails = []
+    ota = (ROOT / "panel" / "main" / "panel_ota.c").read_text()
+    if ota.count(".crt_bundle_attach = tls_dates_undated") != ota.count(".crt_bundle_attach") or "tls_dates_undated" not in ota:
+        fails.append("panel_ota.c: a fetch of the manifest or the image does not use tls_dates_undated")
+    chain = (ROOT / "panel" / "components" / "chainload" / "chain_fetch.c").read_text()
+    if "tls_dates_undated(config)" not in chain:
+        fails.append("chain_fetch.c: the chain-load fetch does not use tls_dates_undated")
+    return fails
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--before", action="store_true", help="what the panel did before: no dates judged, the bundle's own attach")
     args = parser.parse_args()
+    sites = transfer_call_sites()
+    for site in sites:
+        print("  FAIL ", site)
+    if sites:
+        return 1
     library, crypto_includes = test_plug_verify.crypto_library()
     tls, tls_includes = live_panel.tls_library(crypto_includes, dates_on=False if args.before else None)
     real = ROOT / "plugin" / "host" / "real"

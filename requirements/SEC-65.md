@@ -9,8 +9,9 @@ exactly where nothing can tell it.
 
 ## accepts
 
-- once the clock is known (NTP, the server or the clock chip, and not before 2026-01-01) a connection that checks the public authorities refuses a certificate outside its dates (`panel/test/test_tls_dates.py`: real handshakes; `--before` fails the same cases)
+- once the clock is known (answered by NTP or the server, not only read from a clock chip, and not before 2026-01-01) a connection that checks the public authorities refuses a certificate outside its dates (`panel/test/test_tls_dates.py`: real handshakes; `--before` fails the same cases)
 - with no clock yet, or one from before that date, the same certificates are taken on chain and name as before, and nothing waits for the clock (the same test)
+- a time only a clock chip held is not known: a stale chip time never makes a valid certificate look not yet valid (the same test); an answered time lost at a restart is unknown again, and nothing is judged until the next answer
 - a known clock that is wrong refuses what is outside its dates and takes it again once the clock is right, with no restart (the same test)
 - a connection that sets its own authorities and no hook (the fleet's broker) is judged by mbedTLS itself, and with no clock known its two date flags are dropped after the library's verdict (`tls_dates.c`; the same test: `own authorities, no hook`)
 - a pinned certificate and a guest's first exchange judge no date: the pin or the exchange is what they trust (`mqtt_link_tls.c`; review)

@@ -30,6 +30,7 @@
 esp_log_level_t host_log_level = ESP_LOG_WARN;   /* the shim's log, which tls_dates.c writes to */
 
 static bool s_known;
+static bool s_answered;   /* the time came from NTP or the server, not only from a clock chip */
 static time_t s_clock;
 
 /* mbedTLS reads time(), which on the panel is the wall clock the same SNTP answer sets: here it is the case's clock, and the seconds
@@ -46,6 +47,11 @@ bool panel_time_now(time_t *out)
     if (!s_known) return false;
     if (out) *out = s_clock;
     return true;
+}
+
+panel_time_state_t panel_time_state(void)
+{
+    return s_known && s_answered ? PANEL_TIME_SYNCED : PANEL_TIME_UNASKED;
 }
 
 /* 1: the handshake was done, so the certificate was taken; 0: it was refused, `why` says by what. */
@@ -94,6 +100,7 @@ static void expect(const char *what, int port, bool known, time_t clock_seconds,
 {
     char why[160];
     s_known = known;
+    s_answered = known;
     s_clock = clock_seconds;
     int got = connect_to(port, why, sizeof why);
     checks++;
@@ -122,6 +129,19 @@ int main(int argc, char **argv)
     expect("an expired certificate, a clock from before the floor", expired, true, stale, true);
     expect("a certificate inside its dates, a clock years ahead", valid, true, ahead, false);
     expect("the same certificate once the clock is right again", valid, true, now, true);
+    s_attach = own_chain;
+    /* A time only a clock chip held (not answered), after the floor, before the certificate began: the certificate is taken. */
+    s_attach = esp_crt_bundle_attach;
+    s_known = true;
+    s_answered = false;
+    s_clock = now;
+    {
+        char why[160];
+        int got = connect_to(future, why, sizeof why);
+        checks++;
+        if (got != 1) { fails++; printf("  FAIL  a time only the clock chip held: a certificate not yet valid is refused (%s)\n", why); }
+        else printf("  ok    a time only the clock chip held: a certificate not yet valid is taken\n");
+    }
     s_attach = own_chain;
     expect("own authorities, no hook: an expired certificate, no clock yet", expired, false, 0, true);
     expect("own authorities, no hook: a certificate not yet valid, no clock yet", future, false, 0, true);

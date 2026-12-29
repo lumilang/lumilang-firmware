@@ -18,7 +18,8 @@ int esp_crt_verify_callback(void *buffer, mbedtls_x509_crt *certificate, int dep
 bool tls_dates_clock_known(time_t *now)
 {
     time_t seconds;
-    if (!panel_time_now(&seconds) || seconds < PANEL_TIME_FLOOR) return false;
+    /* A time the clock chip held is not an answer (panel_time.c): a chip that kept a stale time would judge a new certificate not yet valid. */
+    if (panel_time_state() != PANEL_TIME_SYNCED || !panel_time_now(&seconds) || seconds < PANEL_TIME_FLOOR) return false;
     if (now) *now = seconds;
     return true;
 }
