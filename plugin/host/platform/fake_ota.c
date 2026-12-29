@@ -106,12 +106,6 @@ esp_err_t esp_crt_bundle_attach(void *conf)
     return ESP_OK;
 }
 
-/* panel/main/tls_dates.c: the bundle's attach with no date judged, which is all this tier's attach does. */
-esp_err_t tls_dates_undated(void *config)
-{
-    return esp_crt_bundle_attach(config);
-}
-
 /* ------------------------------------------------------- esp_http_client */
 
 struct esp_http_client {
