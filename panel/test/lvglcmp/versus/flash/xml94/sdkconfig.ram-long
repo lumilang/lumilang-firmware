@@ -1,0 +1,2 @@
+# A list of 200 rows does not fit the panel's 96 KB pool: the lists' pool, as C on 9.6 has (screens/sdkconfig.pool).
+CONFIG_LV_MEM_SIZE_KILOBYTES=192

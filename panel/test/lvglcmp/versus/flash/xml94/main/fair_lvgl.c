@@ -7,6 +7,9 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "fair_common.h"
+#if FAIR_PEAK
+#include "ram_peak.h"
+#endif
 #include "ground.h"
 #if FAIR_CLIMATE
 #include "climate.h"
@@ -19,6 +22,7 @@
 LV_FONT_DECLARE(hearth_title_22)
 LV_FONT_DECLARE(hearth_label_14)
 LV_FONT_DECLARE(hearth_body_17)
+LV_FONT_DECLARE(hearth_caption_12)
 
 static int32_t s_touch_x, s_touch_y;
 static bool s_touch_down;
@@ -165,13 +169,22 @@ static void screen(const char *name)
 void app_main(void)
 {
     lv_display_t *display = open_display();
+    /* LumiLang cannot leave caption_12 out, so every program links it (versus.py same_faces) */
+    const lv_font_t *volatile caption = &hearth_caption_12;
+    (void) caption;
     lv_indev_t *pointer = lv_indev_create();
     lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer, touch_read);
 #if FAIR_CLIMATE   /* the first screen after start, as each RAM figure of the page */
     size_t before = ram_used();
+#if FAIR_PEAK
+    peak_start();
+#endif
     screen("climate");
     printf("@@FAIR {\"screen\":\"climate\",\"ram\":%d}\n", (int) (ram_used() - before));
+#if FAIR_PEAK
+    printf("@@FAIR {\"screen\":\"climate\",\"peak\":%u}\n", (unsigned) peak_stop(before));
+#endif
 #endif
     lv_subject_init_string(&s_time, s_time_text, NULL, sizeof s_time_text, "12:00:00");
     lv_subject_init_string(&s_note, s_note_text, NULL, sizeof s_note_text, "Tuesday");

@@ -133,6 +133,7 @@ BENCHMARK = [
     "panel/test/lvglcmp/arm_raw.c",
     "panel/test/lvglcmp/arm_lvgl.c",   # the suite's LVGL arm
     "panel/test/lvglcmp/cmp_peak.c",   # reads LVGL's pool for the combined peak
+    "panel/test/lvglcmp/ram_peak.h",   # the same on a chip, for the comparison page's RAM programs
     "panel/test/lvglcmp/versus/drawing/arm_draw.c",
     # The widget screens of the same harness (CAP-3): LVGL's own widgets and pointer indev are what the stock arm is.
     "panel/test/lvglcmp/widgets_lumilang.c",

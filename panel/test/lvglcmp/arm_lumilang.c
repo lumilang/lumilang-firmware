@@ -333,6 +333,14 @@ static void prepare_file(void)
 
 void arm_prepare(cmp_screen_t screen, int n)
 {
+#ifdef LVGLCMP_DOC   /* the chip app, one screen: its document as the host arm wrote it, in flash as the other documents' buffer is uncounted */
+    extern const char cmp_doc[] asm("_binary_cmp_doc_json_start");
+    s_screen = screen;
+    s_n = n;
+    s_doc = (char *) cmp_doc;
+    snprintf(s_state, sizeof s_state, "{}");
+    return;
+#endif
     ARM_WIDGETS(screen, { s_screen = screen; widgets_prepare(screen, n); return; });
     if (s_file_doc) {
         s_screen = screen;
