@@ -21,14 +21,25 @@ static lv_obj_t *s_list;   /* what scrolls, for the driver's fling */
 
 #if THREE_XML
 /* One file a screen, as LVGL's docs write one: <screen> with its styles and its view. */
-static const struct { const char *name; cmp_screen_t screen; } NAMES[] = {{"clock", SCREEN_VALUE}, {"keypad", SCREEN_GRID}, {"list", SCREEN_LIST}};
+static const struct { const char *name; cmp_screen_t screen; } NAMES[] = {
+    {"clock", SCREEN_VALUE}, {"keypad", SCREEN_GRID}, {"list", SCREEN_LIST}, {"dial", SCREEN_SCALE41}, {"buttons", SCREEN_BUTTONS}};
 #define FILES ((int) (sizeof NAMES / sizeof NAMES[0]))
-static char *s_xml[FILES];
-static char *slurp(const char *name)
+static const char *s_xml[FILES];
+#ifdef ESP_PLATFORM   /* a chip has no files: the same XML, embedded (ramxml/) */
+#define EMBEDDED(name) extern const char name##_xml[] asm("_binary_" #name "_xml_start");
+EMBEDDED(clock) EMBEDDED(keypad) EMBEDDED(list) EMBEDDED(dial) EMBEDDED(buttons)
+static const char *slurp(const char *name)
+{
+    const char *const texts[] = {clock_xml, keypad_xml, list_xml, dial_xml, buttons_xml};
+    for (int file = 0; file < FILES; file++) if (!strcmp(name, NAMES[file].name)) return texts[file];
+    abort();
+}
+#else
+static const char *slurp(const char *name)
 {
     char path[512];
     snprintf(path, sizeof path, "%s/%s%s.xml", getenv("THREE_XML_DIR") ? getenv("THREE_XML_DIR") : ".",
-             THREE_XML_OWN && strcmp(name, "clock") ? "own/" : "", name);
+             THREE_XML_OWN && strcmp(name, "clock") && strcmp(name, "dial") ? "own/" : "", name);
     FILE *file = fopen(path, "rb");
     if (!file) { fprintf(stderr, "no %s\n", path); exit(2); }
     fseek(file, 0, SEEK_END);
@@ -40,6 +51,7 @@ static char *slurp(const char *name)
     fclose(file);
     return text;
 }
+#endif
 #else
 void screen_value(lv_obj_t *screen);
 void screen_keypad(lv_obj_t *screen, int keys);
@@ -76,9 +88,13 @@ void arm_build(void)
 {
     lv_obj_t *old = lv_screen_active();
 #if THREE_XML
+    const char *name = NULL;
     for (int file = 0; file < FILES; file++)
-        if (NAMES[file].screen == s_screen) lv_xml_register_component_from_data(NAMES[file].name, s_xml[file]);
-    const char *name = s_screen == SCREEN_VALUE ? "clock" : s_screen == SCREEN_GRID ? "keypad" : "list";
+        if (NAMES[file].screen == s_screen) {
+            name = NAMES[file].name;
+            if (lv_xml_register_component_from_data(name, s_xml[file]) != LV_RESULT_OK) { fprintf(stderr, "XML %s refused\n", name); exit(3); }
+        }
+    if (!name) { fprintf(stderr, "no XML for screen %d\n", (int) s_screen); exit(3); }
     lv_obj_t *screen = lv_xml_create_screen(name);
     if (!screen) { fprintf(stderr, "lv_xml_create_screen %s failed\n", name); exit(3); }
     s_list = lv_obj_find_by_name(screen, "rows");

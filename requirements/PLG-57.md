@@ -2,7 +2,7 @@
 
 ## need
 
-The owner decided on 2026-09-07 that requirements are not derived from the
+The maintainer decided on 2026-09-07 that requirements are not derived from the
 current plugin set: users share their own plugins, we control nothing they do,
 and they should reach their goals on a small esp32. This register committed
 that failure once: PLG-39 sized a JSON read path against the two JSON plugins

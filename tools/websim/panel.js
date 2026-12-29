@@ -1,5 +1,6 @@
 /* render.wasm as a panel: topics and payloads are mqtt_link.c's and lumilang_remote.c's. @req WEB-17
  * transport: connect({id, will, onConnect(), onMessage(dn/ leaf, text)}), publish(up/ leaf, text, {qos, retain}), close() */
+import { Contexts } from "./contexts.js";
 import { resident, iconsOf, timeGlobals } from "./wasi.js";
 
 const LUMILANG_CAPS = ["drag","drag_zones","fill_pattern","fill_ramp","image","inline_values","mdi","python","scene3d","setup_bsense","setup_chg","setup_colink","setup_light","setup_out","setup_part","setup_wake","shadow","swipe_set","text_input","theme","tint_state","while"];  // tools/lumilangcaps.py write
@@ -35,10 +36,61 @@ function tagged(stdout, tag) {
     return out;
 }
 
-/* `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22
+/* The instances that panels share, one per module and `like`, and the documents that ended one. @req WEB-23 */
+const engines = new WeakMap(), faulty = new Set();
+
+/* A panel's place in the shared instance: what resident() gives, drawing in a context of its own. Null: this module has none. */
+async function placeIn(module, env, like) {
+    if (!engines.has(module)) engines.set(module, new Map());
+    const all = engines.get(module), key = [...like, ...env].join("\n");
+    for (;;) {
+        const coming = all.get(key) ?? resident(module, { env }).then((instance) => ({ instance, contexts: Contexts.of(module, instance) }));
+        all.set(key, coming);
+        const forget = () => { if (all.get(key) === coming) all.delete(key); };
+        const { instance, contexts } = await coming.catch((error) => { forget(); throw error; });
+        if (instance.dead) { forget(); continue; }
+        if (!contexts) return null;
+        const id = contexts.open();
+        /* A trap leaves the memory in the middle of a frame: every panel in it starts again in another. */
+        const here = (does) => {
+            try {
+                contexts.select(id);
+                return does();
+            } catch (error) {
+                instance.dead = true;
+                throw error;
+            }
+        };
+        return {
+            files: instance.files,
+            exports: instance.exports,
+            get dead() { return instance.dead; },
+            call: (name) => here(() => instance.call(name)),
+            redraw: () => here(() => contexts.redraw()),
+            areas: () => contexts.areas(),
+            leave() { contexts.free(id); },
+            /* A panel's turn, from its call to the last use of its picture; what `after` is given waits for its end. */
+            turn() {
+                const within = instance.turn, waiting = instance.turn ??= [];
+                return () => {
+                    if (within) return;
+                    instance.turn = null;
+                    for (const does of waiting) does();
+                };
+            },
+            after(does) { if (instance.turn) instance.turn.push(does); else does(); },
+        };
+    }
+}
+
+/* `onFrame(frame)`: each frame as it is drawn. The panels of a page that give it share one instance, so its picture is
+ * only there until onFrame returns, and only in `frame.areas` (all of it where `frame.whole`). One whose document ends the
+ * instance, or that a server themes, goes on in one of its own; the others start again from their newest document and
+ * state. @req WEB-23
+ * `onOutput(stdout)`: each renderer call's console text, for an embedder. @req WEB-22
  * `fetcher`: asked for the icons a document's `icons.provider` serves (wasi.js); the page's fetch when left out.
  * `clock`: the time g.time.* is fed from, the browser's own when left out. */
-export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, fetcher,
+export async function startPanel({ module, transport, id, fw = "", display = viewport(), env = [], onOutput = null, onFrame = null, fetcher,
     clock = () => new Date() }) {
     const { w, h, dpi, shape } = display;
     const format = colourFormat(display.color);
@@ -47,7 +99,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         caps: LUMILANG_CAPS, virtual: true });
     const touches = [];
     let held = false;
-    let inst = null, doc = null, shown = null, docId = "", state = null, cold = true;
+    let inst = null, drewIn = null, coming = null, doc = null, shown = null, docId = "", state = null, cold = true;
+    const textOf = new WeakMap();   // a document's text by its bytes, what `faulty` knows it by
+    let alone = !onFrame, whole = false, closed = false, pressed = false;
     /* dn/lumilang/theme's text: the one the renderer took, and one it has not seen yet ("null" clears). @req UI-61 */
     let theme = null, nextTheme = null;
     /* panel_globals.c's g.time.*, in dn/config/time's zone: what the instance holds, sent only when it moves. @req UI-89 */
@@ -95,6 +149,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         if (leaf.startsWith(SOURCE_LEAF)) return sourceState(leaf.slice(SOURCE_LEAF.length), text);
         if (leaf === "lumilang/doc") {
             doc = text ? enc.encode(text) : null;   // into the live tree, as a board takes it: scroll survives (HA-2)
+            if (doc) textOf.set(doc, text);
             const icons = text && iconsOf(text, fetcher);
             if (icons) iconsFor.set(doc, icons);
         } else if (leaf === "lumilang/state") {
@@ -119,15 +174,15 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     }
 
     /* lumilang_remote.c's apply_theme(): what the renderer did goes up retained; one it exits on is refused, not kept for the next boot. */
-    function themed(out) {
+    function themed(out, sent) {
         const th = tagged(out.stdout, "THEME")[0];
         if (th) {
-            theme = nextTheme === "null" ? null : nextTheme;
+            theme = sent === "null" ? null : sent;
             say("lumilang/theme", th.report, REPORT);
         } else {
-            say("lumilang/report", { t: "refused", what: "theme", why: "render", bytes: enc.encode(nextTheme).length }, REPORT);
+            say("lumilang/report", { t: "refused", what: "theme", why: "render", bytes: enc.encode(sent).length }, REPORT);
         }
-        nextTheme = null;
+        if (nextTheme === sent) nextTheme = null;   // one that came by a callback during the call waits for the next frame
     }
 
     function report(out) {
@@ -141,8 +196,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
         say("lumilang/report", { t: "refused", what: "doc", why: "render", bytes: doc.length }, REPORT);
         doc = shown;   // glass keeps the last document; an instance that exited draws it again cold
-        if (out.code === 0) inst.files.set("doc.lumi.json", doc);
-        else cold = true;
+        if (out.code !== 0) cold = true;
     }
 
     /* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and one report is one emit (PLG-92). */
@@ -168,50 +222,115 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
             args.push("--resume", ...(isNew ? [] : ["--same-doc"]));
             const t = touches.shift();
             if (t) args.push("--touch", `${Math.round(t.x)},${Math.round(t.y)},${t.down ? 1 : 0}`);
+            if (t) pressed = t.down;
         }
         return args;
+    }
+
+    /* Whether there is something to draw and no live instance to draw it in. */
+    function waits() {
+        if (closed) leave();
+        if (closed || !doc) return false;
+        alone ||= !!nextTheme || faulty.has(textOf.get(doc));   // the instance has one theme
+        if (alone && inst?.leave) leave();   // or enter() took this place before it was so
+        return !inst || inst.dead;   // dead: another panel ended it
     }
 
     /* `ms`: the tick of a cold frame, else the time since the last one (host_render.c's --resume).
      * Null when nothing changed; else the panel as RGBA in the module's memory, valid until the next
      * call, and the area drawn since the last frame: `ctx.putImageData(f.image, 0, 0, ...f.dirty)`. @req HA-1 */
     async function frame(ms) {
-        if (!doc) return null;
-        if (!inst || inst.dead) {
-            inst = await resident(module, { env });
-            cold = true;
-        }
-        cold ||= stale;   // lumilang_load() keeps the tree of an unchanged document: an icon that arrived draws cold
-        const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
-        if (fresh || isNew) inst.files.set("doc.lumi.json", doc);
-        icons?.lend(inst.files);
-        inst.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).join("\0")));
-        stale = false;
-        let out;
-        try {
-            out = inst.call();
-        } catch (e) {
-            inst = null;   // a trap leaves the instance's memory mid-frame
-            throw e;
-        }
-        cold = false;
-        icons?.want(out.stdout)?.then((any) => { stale ||= any; });
-        onOutput?.(out.stdout);
-        if (nextTheme) themed(out);
-        if (isNew) report(out);   // a put-back document leaves the refusal standing
-        emits(out.stdout);
-        return out.code === 0 ? drawn() : null;
+        while (waits()) await (coming ??= enter().finally(() => { coming = null; }));   // a theme, a document or the end may come meanwhile
+        if (closed || !doc) return null;
+        const at = inst, over = at.turn?.();   // held here: a callback may close the panel
+        try { return draw(at, ms); } finally { over?.(); }
     }
 
-    function drawn() {
+    function draw(at, ms) {
+        cold ||= stale;   // lumilang_load() keeps the tree of an unchanged document: an icon that arrived draws cold
+        const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
+        at.files.set("doc.lumi.json", doc);   // each time: another panel's may lie there
+        icons?.lend(at.files);
+        at.files.set("cmd", enc.encode(command(ms, fresh, isNew, icons).join("\0")));
+        stale = false;
+        const sentTheme = nextTheme;
+        let out;
+        try {
+            if (whole && !fresh) (at.redraw ?? at.exports.lumilang_ctx_redraw)?.();
+            out = at.call();
+        } catch (e) {
+            inst = drewIn = null;   // a trap leaves the instance's memory mid-frame
+            ended();
+            throw e;
+        }
+        if (at.dead) ended();
+        cold = false;
+        drewIn = closed ? null : at;   // closed by a callback during the call: it holds no instance
+        icons?.want(out.stdout)?.then((any) => { stale ||= any; });
+        onOutput?.(out.stdout);
+        if (sentTheme) themed(out, sentTheme);
+        if (isNew) report(out);   // a put-back document leaves the refusal standing
+        emits(out.stdout);
+        if (closed && at.leave) return null;   // by a callback just now: its picture is gone
+        const f = out.code === 0 ? drawn(at, fresh || whole) : null;
+        if (f) {
+            whole = false;
+            onFrame?.(f);
+        }
+        return f;
+    }
+
+    /* The document just drawn ended the instance it was in: it does not get to end another that is shared. */
+    function ended(text = textOf.get(doc)) {
+        if (!alone) faulty.add(text);
+        alone = true;
+    }
+
+    async function enter() {
+        inst = (alone ? null : await placeIn(module, env, [format, dpi])) ?? await resident(module, { env });
+        cold = true;
+    }
+
+    function leave() {
+        const at = inst, down = pressed && shown && !faulty.has(textOf.get(shown));   // a lift known to end an engine is not replayed in a shared one
+        inst = null;
+        drewIn = null;
+        if (!at?.leave) return;
+        pressed = false;
+        at.after(() => {   // another panel's callback may have closed this one
+            if (down && !at.dead) lift(at);
+            at.leave();
+        });
+    }
+
+    /* A finger still down goes up beside the glass, or the next panel to draw in this place starts with it. */
+    function lift(at) {
+        const queued = touches.splice(0), themeToCome = nextTheme;
+        nextTheme = null;   // for the panel's own instance
+        at.files.set("doc.lumi.json", shown);
+        touches.push({ x: -1000, y: -1000, down: true }, { x: -1000, y: -1000, down: false });
+        try {
+            for (let i = 0; i < 3; i++) {
+                at.files.set("cmd", enc.encode(command(40, false, false, iconsFor.get(shown)).join("\0")));
+                at.call();
+            }
+        } catch { /* it is dead now, and the others start again */ }
+        if (at.dead) faulty.add(textOf.get(shown));
+        touches.splice(0, touches.length, ...queued);
+        nextTheme = themeToCome;
+        pressed = false;
+    }
+
+    function drawn(inst, all) {
         const { memory, lumilang_fb, lumilang_fb_dirty } = inst.exports;
         const [x, y, dw, dh] = new Int32Array(memory.buffer, lumilang_fb_dirty(), 4);
         if (!dw) return null;
+        const areas = inst.areas?.() ?? [[x, y, dw, dh]];
         const rgba = new Uint8ClampedArray(memory.buffer, lumilang_fb(), w * h * 4);
         // The board packs its L8 frame at epd_frame.h's EPD_FRAME_MID, 128: a grey the document drew is ink or paper there too.
         if (format === "epd") for (let i = 0; i < rgba.length; i += 4) rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i] >= 128 ? 255 : 0;
         const image = typeof ImageData === "function" ? new ImageData(rgba, w, h) : null;
-        return { w, h, rgba, image, dirty: [x, y, dw, dh],
+        return { w, h, rgba, image, dirty: [x, y, dw, dh], areas, whole: all,
             /* Where there is no ImageData (node), and for an embedder that wants RGB: a per-pixel copy. */
             get rgb() { return Uint8Array.from({ length: w * h * 3 }, (_, i) => rgba[i + (i / 3 | 0)]); } };
     }
@@ -226,7 +345,22 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         /* A dn/ message handed over directly, as the transport's onMessage: an editor with no broker. */
         receive: onMessage,
         /* The laid-out nodes of the frame just drawn, lumilang/TREEDUMP.md's @@W records. @req HA-1 */
-        tree: () => (inst && !inst.dead && shown ? tagged(inst.call("lumilang_tree").stdout, "W") : []),
+        tree() {
+            const at = inst;
+            if (!at || at !== drewIn || at.dead || !shown) return [];
+            let out;
+            try {
+                out = at.call("lumilang_tree");
+            } catch {
+                inst = drewIn = null;   // as a trap in a frame: this document does not get to end a shared instance again
+                ended(textOf.get(shown));
+                return [];
+            }
+            if (at.dead) { ended(textOf.get(shown)); return []; }
+            return tagged(out.stdout, "W");
+        },
+        /* The next frame draws the whole screen: the canvas does not hold the last picture. */
+        redraw() { whole = true; },
         /* One sample a frame; a move replaces a queued move, never a press or release, as panel_display.c reads the latest point. @req WEB-17 */
         touch(x, y, down) {
             const move = down && held;
@@ -236,6 +370,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         },
         /* A clean close cancels the will, so a deliberate stop says it itself (DEV-18). */
         close() {
+            closed = true;
+            leave();
             transport.publish(WILL.leaf, WILL.payload, RETAINED);
             transport.close();
         },

@@ -167,9 +167,28 @@ QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t item)
 
 bool (*sim_typed_line)(char *out, size_t size, uint32_t wait_ms);
 
+/* A peeked line is held until the next receive takes it. */
+static char s_peeked[96];
+static bool s_held;
+
+BaseType_t xQueuePeek(QueueHandle_t q, void *out, TickType_t wait)
+{
+    if (!s_held && xQueueReceive(q, s_peeked, wait) != pdTRUE) {
+        return pdFALSE;
+    }
+    s_held = true;
+    memcpy(out, s_peeked, sizeof s_peeked);
+    return pdTRUE;
+}
+
 BaseType_t xQueueReceive(QueueHandle_t q, void *out, TickType_t wait)
 {
     (void) q;
+    if (s_held) {
+        s_held = false;
+        memcpy(out, s_peeked, sizeof s_peeked);
+        return pdTRUE;
+    }
     if (sim_in_fiber()) {
         /* console.c's dispatcher task waiting for a command: none come. */
         for (;;) {

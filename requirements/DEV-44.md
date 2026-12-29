@@ -14,11 +14,11 @@ A wall or desk panel that dims after idle wakes only to a touch or a key. Boards
 - a sensor started by its identity and register writes alone (the KXTJ3-1057, the BMA530) is a row of one register table, not its own code path (host test per row)
 - a sensor that needs a firmware image at start gets the maker's smallest image that gives raw acceleration, fetched at a pinned commit with its licence recorded and never committed (REG-7); a sensor that does not answer or take it is not started (host test) and the boot log says so
 - only an image whose build flag, set from board data, keeps the driver carries it (tools/test_boards.py), and an image without it logs a line that names a motion sensor
-- the threshold is set from a recording on a board, still and moved (owner test; recording kept)
+- the threshold is set from a recording on a board, still and moved (tester test; recording kept)
 
 ## note
 
-2026-11-30: the owner decided to add wake on motion. BMI270: Bosch's 328-byte maximum-FIFO configuration (BSD-3-Clause, `components/board_io/deps/bmi270.json`), not the 8,192-byte one: only raw acceleration is used. Tab5: the BMI270's INT1 reaches no ESP32-P4 pin (it drives the PMS150G's E_TRG), so the sensor is polled. No composed setup line writes a motion sensor yet (lumilang-tools refuses them); the board file's text reaches the panel in `board_keys.h`. Deep-sleep wake is PWR-1's. Decision DEC-183.
+2026-11-30: the maintainer decided to add wake on motion. BMI270: Bosch's 328-byte maximum-FIFO configuration (BSD-3-Clause, `components/board_io/deps/bmi270.json`), not the 8,192-byte one: only raw acceleration is used. Tab5: the BMI270's INT1 reaches no ESP32-P4 pin (it drives the PMS150G's E_TRG), so the sensor is polled. No composed setup line writes a motion sensor yet (lumilang-tools refuses them); the board file's text reaches the panel in `board_keys.h`. Deep-sleep wake is PWR-1's. Decision DEC-183.
 
 2026-12-21: LSM6DS3TR-C (`lsm6ds`, WHO_AM_I 0x6A): registers from ST's datasheet DocID030071 Rev 3, no firmware image, its own build flag. The boards we know with one wire it to a bus of its own (`sda.scl`, HW-172).
 

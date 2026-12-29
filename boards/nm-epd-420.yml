@@ -75,7 +75,7 @@ keys:
   - {pin: button_boot, role: act}
 
 # What the board carries, from RockBase's schematic (SCH_NM-EPD-420-V1.0.pdf), factory-test firmware and Meshtastic
-# variant; ~/workspace/reports/boards/nm-epd-420-onboard.md has the evidence per part. A sensor with `driver` is read by the panel
+# variant; a research note kept outside this repository has the evidence per part. A sensor with `driver` is read by the panel
 # (tools/boardgen.py -> the firmware's part= text, DEV-32, DEV-67); nothing else here is driven. Nobody has yet seen it answer.
 sensors:
   - name: climate

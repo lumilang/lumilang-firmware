@@ -774,7 +774,7 @@ typedef struct {
 } render_opts_t;
 
 #if LUMILANG_FRAMEBENCH
-/* --frame PATCH [--back PATCH] [--repeat N] [--warm W] [--no-flush]: the chip's FRAME verb on this harness (display-fleet-private's
+/* --frame PATCH [--back PATCH] [--repeat N] [--warm W] [--no-flush]: the chip's FRAME verb on this harness (a private repository's
  * framebench module), the same JSON line. Only a build made with the switch has it. @req MEA-10 */
 static const char *s_frame_patch, *s_frame_back;
 static int s_frame_repeat = 1, s_frame_warm = 3;

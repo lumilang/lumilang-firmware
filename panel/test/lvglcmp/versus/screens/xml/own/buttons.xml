@@ -1,0 +1,13 @@
+<screen>
+  <styles>
+    <style name="key" bg_color="0x312821" bg_opa="255" radius="6" border_color="0x5A4942" border_width="1" text_font="title"/>
+    <style name="pressed" bg_color="0x423831"/>
+  </styles>
+  <view style_bg_color="0x181008" style_bg_opa="255" style_text_color="0xF7EFEF" style_text_font="body">
+    <lv_buttonmatrix x="8" y="8" width="408" height="184" style_pad_row="8" style_pad_column="8"
+                     map="'0' '1' '2' '3' '\n' '4' '5' '6' '7' '\n' '8' '9' '0' '1'">
+      <style name="key" selector="items"/>
+      <style name="pressed" selector="items|pressed"/>
+    </lv_buttonmatrix>
+  </view>
+</screen>

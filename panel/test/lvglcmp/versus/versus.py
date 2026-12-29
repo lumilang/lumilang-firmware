@@ -209,6 +209,7 @@ def known_cases(bindir, tmp):
     else:
         raise Fault("refusal case: a document with an unknown node was measured as a result")
     size_case(lumilang, tmp)
+    faces_case()
     picture_cases(bindir, tmp)
     print("known cases: teardown cycle, refused document, screen size, equal pictures - ok")
 
@@ -244,7 +245,7 @@ def button_case(bindir, tmp):
     border with it: 932 pixels, all of them in the grown button."""
     for gesture, rim in (("wait 1", 0), ("down 60 60;hold 2", 932)):
         frames = {}
-        for arm in (arm for arm in ("lumilang", "c96", "own96") if (bindir / f"cmp.{arm}.os").exists()):
+        for arm in (arm for arm in ("lumilang", *C_ARMS) if (bindir / f"cmp.{arm}.os").exists()):
             frame = Path(tmp) / f"buttons.{arm}.fb"
             run([bindir / f"cmp.{arm}.os", "--screen", "buttons", "--n", "12", "--op", "touch", "--touch", gesture, "--fb", frame])
             frames[arm] = frame.read_bytes()
@@ -268,7 +269,21 @@ def picture_cases(bindir, tmp):
         if len({value for arm, value in hashes.items() if arm not in OWN or name == "clock"}) != 1:
             raise Fault(f"picture case: {name} differs between arms: {hashes}")
     own_picture_cases(bindir, tmp, hashes)   # the last screen's, the list
+    dial_case(bindir, tmp)
     button_case(bindir, tmp)
+
+
+def dial_case(bindir, tmp):
+    """The dial is one picture in every LVGL arm; LumiLang's differs on purpose (lvglcmp's scale41-build)."""
+    import suite
+    scales, suite.SCALE_SCREENS = suite.SCALE_SCREENS, ()
+    try:
+        hashes = {arm: checked(suite.measure({"id": "dial", "screen": "scale41", "n": 1, "op": "draw"}, arm, bindir, tmp, no_ir=True),
+                               f"dial {arm}")["fb"] for arm in C_ARMS if (bindir / f"cmp.{arm}.os").exists()}
+    finally:
+        suite.SCALE_SCREENS = scales
+    if len(set(hashes.values())) > 1:
+        raise Fault(f"picture case: the dial differs between LVGL arms: {hashes}")
 
 
 def own_picture_cases(bindir, tmp, hashes):
@@ -326,39 +341,44 @@ def stage_host(out, figures, tmp):
     mine = checked(suite.measure(dials, "lumilang", bindir, tmp), "scale41-build lumilang")["ir"]
     scales, suite.SCALE_SCREENS = suite.SCALE_SCREENS, ()   # LVGL's arm builds its lv_scale itself and takes no document
     try:
-        theirs = checked(suite.measure(dials, "c96", bindir, tmp), "scale41-build c96")["ir"]
+        theirs = {key: checked(suite.measure(dials, arm, bindir, tmp), f"scale41-build {arm}")["ir"]
+                  for arm, key in (("c96", "lvgl"), ("c94", "lvgl94"), ("xml94", "xml"))}
     finally:
         suite.SCALE_SCREENS = scales
-    figures["dial"] = dict(lumilang=mine, lvgl=theirs,
-                           what="instructions to build a dial of 41 ticks; LVGL is its own lv_scale on 9.6 [host]")
+    figures["dial"] = dict(theirs, lumilang=mine,
+                           what="instructions to build a dial of 41 ticks; LVGL is its own lv_scale: C on 9.6 (lvgl), C and XML on 9.4 [host]")
     drawn, copies = {}, {}
-    for arm, key in (("lumilang", "lumilang"), ("c96", "lvgl"), ("own96", "own")):
+    for arm, key in (("lumilang", "lumilang"), ("c96", "lvgl"), ("own96", "own"), ("c94", "lvgl94"), ("own94", "own94"),
+                     ("xml94", "xml"), ("xmlown94", "xmlown")):
         screen, count = SCREEN["keypad"]
         total, flush = flush_of({"id": "keypad-redraw", "screen": screen, "n": count, "op": "redraw", "iters": 1}, bindir / f"cmp.{arm}.os", tmp)
         drawn[key], copies[key] = total - flush, flush
     if len(set(copies.values())) != 1:
         raise Fault(f"draw: the sides copied different frames: {copies}")
     frame_flush = copies["lvgl"]   # one whole frame's copy, what a tap's redraws are counted in
-    figures["draw"] = dict(drawn, what="instructions to draw the whole keypad again, less the harness's pixel copy; C on LVGL 9.6, own = lv_buttonmatrix [host]")
+    figures["draw"] = dict(drawn, what="instructions to draw the whole keypad again, less the harness's pixel copy; C on LVGL 9.6 (lvgl, own) and "
+                                       "9.4 (lvgl94, own94), XML on 9.4 (xml, xmlown); own = lv_buttonmatrix [host]")
     plan = {s["id"]: s for s in json.loads(suite.SCENARIOS.read_text())["scenarios"]}
     bands = ["--bands"]   # drawn in eighths and only where something changed, as on a small board
     change, alone = {}, {}
-    for arm, key in (("lumilang", "lumilang"), ("c96", "lvgl")):
+    for arm, key in (("lumilang", "lumilang"), ("c96", "lvgl"), ("c94", "lvgl94"), ("xml94", "xml")):
         alone[key] = flush_free(plan["clock-change"], bindir / f"cmp.{arm}.os", tmp)[0]
         total, flush = flush_of(dict(plan["clock-change"], op="change", iters=1), bindir / f"cmp.{arm}.os", tmp, bands)
         change[key] = total - flush
     figures["change"] = dict(change, beforeDrawing=alone,
                              what="instructions to change the clock's text and draw what changed, less the pixel copy; beforeDrawing: the "
-                                  "text alone, where LVGL has not laid it out yet; LumiLang reads all the screen's values again, LVGL is handed the text; the page's own clock in C on 9.6 [host]")
+                                  "text alone, where LVGL has not laid it out yet; LumiLang reads all the screen's values again, LVGL is handed the text; "
+                                  "the page's own clock in C on 9.6 (lvgl) and 9.4 (lvgl94), and in XML on 9.4 (xml), its label set from C [host]")
     tap, copied, whole = {}, {}, {}
-    for arm, key in (("lumilang", "lumilang"), ("c96", "lvgl"), ("own96", "own")):
+    for arm, key in (("lumilang", "lumilang"), ("c96", "lvgl"), ("own96", "own"), ("c94", "lvgl94"), ("own94", "own94"),
+                     ("xml94", "xml"), ("xmlown94", "xmlown")):
         total, flush = flush_of(plan["buttons-tap"], bindir / f"cmp.{arm}.os", tmp, bands)
         tap[key], copied[key] = total - flush, flush
         total, flush = flush_of(plan["buttons-tap"], bindir / f"cmp.{arm}.os", tmp)
         whole[key] = {"ir": total - flush, "redraws": redraws_of(flush, frame_flush, key)}
     figures["tap"] = dict(tap, flushIr=copied, whole=whole,
                           what="instructions for one tap on a button, drawn in eighths and only where it changed, less the pixel copy; C is "
-                               "lv_button with a label on 9.6, own = lv_buttonmatrix; LumiLang's pressed button grows by 2 px a side; whole: the same with the whole screen drawn each time [host]")
+                               "lv_button with a label on 9.6 (lvgl) and 9.4 (lvgl94), in XML on 9.4 (xml); own, own94, xmlown = lv_buttonmatrix; LumiLang's pressed button grows by 2 px a side; whole: the same with the whole screen drawn each time [host]")
 
 
 # ---------------------------------------------------------------- host: first picture, growing lists, scrolling, a new screen
@@ -473,7 +493,8 @@ def stage_rows(out, figures, tmp):
     first["dial"] = {"lumilang": first_picture(dial, bindir / "cmp.lumilang.os", tmp)}
     scales, suite.SCALE_SCREENS = suite.SCALE_SCREENS, ()
     try:
-        first["dial"]["c96"] = first_picture(dial, bindir / "cmp.c96.os", tmp)
+        for arm in ("c96", "c94", "xml94"):
+            first["dial"][arm] = first_picture(dial, bindir / f"cmp.{arm}.os", tmp)
     finally:
         suite.SCALE_SCREENS = scales
     grown, dragged = {}, {}
@@ -516,21 +537,10 @@ def flush_free(case, binary, tmp):
 
 # ---------------------------------------------------------------- RAM, emulated ESP32-C3
 
-def chip_build(out, arm, shot, log):
-    """The lvglcmp chip app of one arm that measures `shot` alone; returns its flash image."""
-    project, target = CMP / "chip", "esp32c3-4mb"
-    own = arm == "own"
-    long = arm != "lumilang" and shot.startswith("list")
-    tree = out / f"chip.{arm}{'.pool' if long else ''}"
-    defaults = [ROOT / "panel" / "sets" / target / "ship" / "sdkconfig", project / "sdkconfig.chip"]
-    environment = {"LVGLCMP_ARM": "raw" if own else arm, "LVGLCMP_TIER": "1", "LVGLCMP_ONLY": shot}
-    if arm != "lumilang":
-        defaults += [project / "sdkconfig.raw0", project / "sdkconfig.raw1", SCREENS / "sdkconfig.label"]
-        environment["LVGLCMP_RAW_SRCS"] = ";".join(str(SCREENS / f) for f in ("arm_three.c", "screens_own.c" if own else "screens.c", "chip_stub.c"))
-        defaults += ([SCREENS / "sdkconfig.own"] if own else []) + ([SCREENS / "sdkconfig.pool"] if long else [])
-    defaults.append(project / "sdkconfig.os")
-    common = f"-B {tree} -D SDKCONFIG={tree}/sdkconfig -D 'SDKCONFIG_DEFAULTS={';'.join(map(str, defaults))}'"
-    made_from, stamp = hashlib.sha256("\n".join(path.read_text() for path in defaults).encode()).hexdigest(), tree / "defaults.sha256"
+def image_of(project, tree, fragments, log, environment):
+    """`project` built in `tree` from the settings `fragments`; returns its flash image."""
+    common = f"-B {tree} -D SDKCONFIG={tree}/sdkconfig -D 'SDKCONFIG_DEFAULTS={';'.join(map(str, fragments))}'"
+    made_from, stamp = hashlib.sha256("\n".join(path.read_text() for path in fragments).encode()).hexdigest(), tree / "defaults.sha256"
     fresh = not (tree / "sdkconfig").exists() or not stamp.exists() or stamp.read_text() != made_from
     if fresh:   # ESP-IDF keeps what an older sdkconfig says, whatever the defaults say now
         (tree / "sdkconfig").unlink(missing_ok=True)
@@ -539,6 +549,24 @@ def chip_build(out, arm, shot, log):
         f"--fill-flash-size 4MB -o flash.bin @flash_args", log, environment)
     stamp.write_text(made_from)
     return tree / "flash.bin"
+
+
+def chip_build(out, arm, shot, log, document=None):
+    """The lvglcmp chip app of one arm that measures `shot` alone; returns its flash image."""
+    project, target = CMP / "chip", "esp32c3-4mb"
+    own = arm == "own"
+    long = arm != "lumilang" and shot.startswith("list")
+    tree = out / f"chip.{arm}{'.pool' if long else ''}"
+    defaults = [ROOT / "panel" / "sets" / target / "ship" / "sdkconfig", project / "sdkconfig.chip"]
+    environment = {"LVGLCMP_ARM": "raw" if own else arm, "LVGLCMP_TIER": "1", "LVGLCMP_ONLY": shot,
+                   "LVGLCMP_DOC": str(document) if document and arm == "lumilang" else ""}
+    if arm != "lumilang":
+        defaults += [project / "sdkconfig.raw0", project / "sdkconfig.raw1", SCREENS / "sdkconfig.label"]
+        environment["LVGLCMP_RAW_SRCS"] = ";".join(str(SCREENS / f) for f in ("arm_three.c", "screens_own.c" if own else "screens.c", "chip_stub.c"))
+        defaults += ([SCREENS / "sdkconfig.own"] if own else []) + ([SCREENS / "sdkconfig.pool"] if long else [])
+    defaults += [project / "sdkconfig.os", project / "sdkconfig.peak"]
+    environment["LVGLCMP_PEAK"] = "1"
+    return image_of(project, tree, defaults, log, environment)
 
 
 def emulate(image, serial, end=r"@@DONE|abort\(|Guru|LVGL assert"):
@@ -559,19 +587,70 @@ def emulate(image, serial, end=r"@@DONE|abort\(|Guru|LVGL assert"):
     return serial.read_text(errors="replace")
 
 
+def peak_of(text, row, chip, what):
+    """The screen's peak, and what starting took above what it then held."""
+    found = {tag: json.loads(j) for tag, j in (line.split(" ", 1) for line in text.splitlines() if line.startswith(("@@PEAK {", "@@INIT {")))}
+    peak, start = found["@@PEAK"]["peak"], found["@@INIT"]
+    if peak < row["heap"] + row["pool"]:
+        raise Fault(f"{what}: a peak of {peak} bytes under the {row['heap'] + row['pool']} held")
+    return {"peak": peak, "initOver": start["heap_peak"] + start["pool_peak"] - chip["internal_after_init"] - chip["pool_used_after_init"]}
+
+
 def chip_row(text, shot, what):
     """The row of `shot` and the free internal RAM of the program, from a complete boot."""
     lines = [line.split(" ", 1) for line in text.splitlines() if line.startswith(("@@SCREEN {", "@@CHIP {"))]
     row = next((r for tag, r in ((t, json.loads(j)) for t, j in lines) if tag == "@@SCREEN" and r["name"] == shot and "heap" in r), None)
     if not row or "@@DONE" not in text or "@@REFUSED" in text:
         raise Fault(f"{what}: no complete row:\n{text[-1500:]}")
-    return dict(row, free=next(json.loads(j)["internal_free"] for tag, j in lines if tag == "@@CHIP"))
+    chip = next(json.loads(j) for tag, j in lines if tag == "@@CHIP")
+    return dict(row, free=chip["internal_free"], poolInit=chip["pool_used_after_init"], **peak_of(text, row, chip, what))
 
 
-def chip_shot(out, arm, name, shot, log):
+def chip_shot(out, arm, name, shot, log, document=None):
     if arm == "lumilang" and shot == "list200":
         raise Fault(ROW_LIMIT)   # holds_all() finds it on the host, with the same engine
-    return chip_row(emulate(chip_build(out, arm, shot, log), out / f"qemu.{arm}.{name}.serial"), shot, f"ram {arm} {name}")
+    return chip_row(emulate(chip_build(out, arm, shot, log, document), out / f"qemu.{arm}.{name}.serial"), shot, f"ram {arm} {name}")
+
+
+RAM94 = {"c94": "c", "own94": "c", "xml94": "xml", "xmlown94": "xmlown"}   # arm: FAIR_ARM of the flash project, built for one screen's RAM
+RAM_SHOTS = {"clock": "value", "keypad": "grid24", **{f"list{count}": f"list{count}" for count in GROWN}, "dial": "scale41",
+             "buttons": "buttons"}
+EMBEDDED = ("dial", "buttons")   # the screens LumiLang's chip arm has no generator for: the host arm's document, embedded
+
+
+def ram_documents(out, tmp):
+    """The LumiLang documents of the dial and the buttons, as the host arm builds them for the instruction rows."""
+    import suite
+    bindir = build_host(out, ("lumilang",))
+    documents = {}
+    for name in EMBEDDED:
+        case = {"id": name, "screen": RAM_SHOTS[name], "n": 12 if name == "buttons" else 1, "op": "build"}
+        documents[name] = out / f"ram.{name}" / "cmp_doc.json"
+        documents[name].parent.mkdir(exist_ok=True)
+        sys.path[:0] = [str(ROOT / "lumilang")]
+        import libdoc
+        documents[name].write_bytes(Path(libdoc.resolved_path(suite.generated_document(case, bindir / "cmp.lumilang.os", tmp), tmp)).read_bytes())
+    return documents
+
+
+def ram94_build(out, project, arm, shot, log):
+    """The flash project's LVGL 9.4 program with lvglcmp's chip driver in it (the same measurement as the 9.6 arms), for `shot` alone."""
+    import lumilangmin
+    own, rows = arm.startswith(("own", "xmlown")), int(shot[4:]) if shot.startswith("list") else 50
+    xml = out / f"ram.xml.{rows}"
+    shutil.rmtree(xml, ignore_errors=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copytree(xml_of(rows, tmp), xml)
+    long = shot.startswith("list")
+    tree = out / f"ram94.{arm}{'.pool' if long else ''}"
+    fragments = [ROOT / f for f in lumilangmin.CHIPS["esp32c3"]["fragments"] + ["lumilang/minimal/sdkconfig.minimal",
+                                                                             "lumilang/minimal/sdkconfig.size"]]
+    fragments += [FLASH / "sdkconfig.product", project / "sdkconfig.lvgl", project / f"sdkconfig.{'xml' if arm.startswith('xml') else 'c'}",
+                  project / "sdkconfig.ram"]
+    fragments += [CMP / "chip" / "sdkconfig.peak"] + ([SCREENS / "sdkconfig.own"] if own else []) + ([project / "sdkconfig.ram-long"] if long else [])
+    return image_of(project, tree, fragments, log,
+                    {"FAIR_ARM": RAM94[arm], "RAM_SHOT": shot, "RAM_OWN": str(int(own)), "RAM_XML_DIR": str(xml), "VERSUS_ROOT": str(ROOT),
+                     "FAIR_CLIMATE": ""})
 
 
 def stage_ram(out, figures, tmp):
@@ -581,25 +660,76 @@ def stage_ram(out, figures, tmp):
     import lvglcensus
     inside = sum(module["flash"] for module in lvglcensus.measure(ROOT / "panel" / "sets" / "esp32c3-4mb" / "ship" / "build").values())
     figures["inside"] = {"esp32c3": inside, "what": "LVGL in the panel's own firmware, code and read-only data [esp32c3-4mb link]"}
+    documents = ram_documents(out, tmp)
+    linked = {}
+    shots = {**ram_shots96(out, log, documents, linked), **ram_shots94(out, log, linked)}
+    ram_pictures(shots)
+    figures["ram"] = dict(ram_figures(shots), faces=same_faces(linked, "ram"), what=RAM_WHAT)
+
+
+RAM_WHAT = ("bytes a screen takes, heap + LVGL pool, each screen the first after start; lumilang, lvgl, own on LVGL 9.6; lvgl94, own94, "
+            "xml, xmlown on 9.4; C and XML keys and rows share one style; own = lv_buttonmatrix and lv_table; an XML screen's figure "
+            "includes registering its file; engine = free internal RAM with the raw 9.6 program less with LumiLang's, enginePool = what "
+            "LumiLang holds in LVGL's pool on top after start; xmlEngine, xmlEnginePool = the same for XML's program against C's, both 9.4 "
+            "[QEMU esp32c3]")
+
+
+def ram_arm_shots(arm):
+    """The screens of one arm: an arm of LVGL's own widgets has none for the clock and the dial, which have no part they draw."""
+    own = arm.startswith(("own", "xmlown"))
+    return [(name, shot) for name, shot in RAM_SHOTS.items() if not (own and name in ("clock", "dial"))]
+
+
+def ram_shots96(out, log, documents, linked):
+    """{(arm, screen): row} of LumiLang and C on 9.6; each program's faces into `linked`."""
     shots = {}
-    screens = {"clock": "value", "keypad": "grid24", **{f"list{count}": f"list{count}" for count in GROWN}}
     for arm in ("lumilang", "raw", "own"):
-        for name, shot in screens.items():
-            if (arm, name) == ("own", "clock"):
-                continue   # it has no part LVGL draws more cheaply
-            shots[arm, name] = (or_row_limit(f"ram {arm} {name}", chip_shot, out, arm, name, shot, log) if name == f"list{GROWN[-1]}"
-                                else chip_shot(out, arm, name, shot, log))
-    for name in ("clock", "keypad", "list10", "list50"):
-        if shots["lumilang", name]["hash"] != shots["raw", name]["hash"]:
-            raise Fault(f"picture case: {name} differs on the chip: {shots['lumilang', name]['hash']} {shots['raw', name]['hash']}")
-    keys = {"lumilang": "lumilang", "raw": "lvgl", "own": "own"}
-    ram = {name: {keys[arm]: row if "failed" in row else row["heap"] + row["pool"] for (arm, shown), row in shots.items() if shown == name}
-           for name in screens}
-    ram["engine"] = shots["raw", "clock"]["free"] - shots["lumilang", "clock"]["free"]
-    ram["what"] = ("bytes a screen takes, heap + LVGL pool, each screen the first after start, both on LVGL 9.6, C keys and rows share one style; "
-                   "own = lv_buttonmatrix and lv_table; "
-                   "engine = free internal RAM with the raw program less with LumiLang [QEMU esp32c3]")
-    figures["ram"] = ram
+        for name, shot in ram_arm_shots(arm):
+            taken = (out, arm, name, shot, log, documents.get(name))
+            shots[arm, name] = or_row_limit(f"ram {arm} {name}", chip_shot, *taken) if name == f"list{GROWN[-1]}" else chip_shot(*taken)
+            if "failed" not in shots[arm, name]:
+                pool = ".pool" if arm != "lumilang" and shot.startswith("list") else ""
+                linked[f"{arm} {name}"] = faces(out / f"chip.{arm}{pool}")
+    return shots
+
+
+def ram_shots94(out, log, linked):
+    """The same of C and XML on 9.4."""
+    shots = {}
+    with fair_programs(out) as project:
+        for arm in RAM94:
+            for name, shot in ram_arm_shots(arm):
+                image = ram94_build(out, project, arm, shot, log)
+                shots[arm, name] = chip_row(emulate(image, out / f"qemu.{arm}.{name}.serial"), shot, f"ram {arm} {name}")
+                linked[f"{arm} {name}"] = faces(image.parent)
+    return shots
+
+
+def ram_pictures(shots):
+    """The arms of one comparison drew one picture on the chip."""
+    pairs = [("lumilang", "raw", name) for name in ("clock", "keypad", "list10", "list50", "buttons")]
+    pairs += [(c, xml, name) for c, xml in (("c94", "xml94"), ("own94", "xmlown94")) for name in RAM_SHOTS if (c, name) in shots]
+    for one, other, name in pairs:
+        if shots[one, name]["hash"] != shots[other, name]["hash"]:
+            raise Fault(f"picture case: {name} differs on the chip between {one} and {other}: {shots[one, name]['hash']} {shots[other, name]['hash']}")
+
+
+def ram_figures(shots):
+    """Held and peak of every screen, and what each side takes once."""
+    keys = {"lumilang": "lumilang", "raw": "lvgl", "own": "own", "c94": "lvgl94", "own94": "own94", "xml94": "xml", "xmlown94": "xmlown"}
+
+    def table(figure):
+        return {name: {keys[arm]: row if "failed" in row else figure(row) for (arm, shown), row in shots.items() if shown == name}
+                for name in RAM_SHOTS}
+    ram = table(lambda row: row["heap"] + row["pool"])
+    ram["peak"] = table(lambda row: row["peak"])
+    for key, pool, side, base in (("engine", "enginePool", "lumilang", "raw"), ("xmlEngine", "xmlEnginePool", "xml94", "c94")):
+        mine, theirs = shots[side, "clock"], shots[base, "clock"]
+        ram[key] = theirs["free"] - mine["free"]
+        ram[pool] = mine["poolInit"] - theirs["poolInit"]
+        # at its peak: what is held once, and what starting took above that on the one side less on the other
+        ram["peak"][key] = ram[key] + ram[pool] + mine["initOver"] - theirs["initOver"]
+    return ram
 
 
 # ---------------------------------------------------------------- flash, linked images
@@ -623,6 +753,42 @@ def census(tree):
             total["fonts" if re.match(r"^(hearth|icons)_", part) else "engine"] += size
     total["total"] = sum(total.values())
     return dict(total)
+
+
+FACE = re.compile(r"^((?:hearth|icons|mono_[a-z])_\w+_\d+|lv_font_(?:montserrat|unscii|dejavu|simsun|source_han)\w*_\d+\w*?)\.c")
+GLYPHS = re.compile(r"glyph_bitmap|glyph_dsc|unicode_list|glyph_id_ofs|cmaps|kern")
+
+
+def faces(tree):
+    """{face: bytes of its glyph tables} a linked image holds, from its link map: the same name and bytes is the same size and glyph set."""
+    import lvglcensus
+    linked, _ = lvglcensus.map_sections((tree / "panel.map").read_text(errors="replace"))
+    found = collections.Counter()
+    for where, sections in linked.items():
+        face = FACE.match(lvglcensus.member_name(where))
+        if face and any(size for size, flash in sections.values() if flash):
+            found[face.group(1)] += sum(size for name, (size, flash) in sections.items() if flash and GLYPHS.search(name))
+    return dict(found)
+
+
+def same_faces(sets, what):
+    """Every arm of a comparison links the same faces with the same glyphs; returns them."""
+    first = next(iter(sets))
+    apart = {arm: sorted(set(found.items()) ^ set(sets[first].items())) for arm, found in sets.items() if found != sets[first]}
+    if apart or not sets[first]:
+        raise Fault(f"fonts case: {what}: the arms link different fonts than {first} {sorted(sets[first])}: {apart}")
+    return sets[first]
+
+
+def faces_case():
+    """6. LumiLang's programs once carried a face the others did not: a difference must stop the run."""
+    same_faces({"a": {"hearth_title_22": 1}, "b": {"hearth_title_22": 1}}, "faces case")
+    for other in ({"hearth_title_22": 1, "hearth_caption_12": 1}, {"hearth_title_22": 2}, {}):
+        try:
+            same_faces({"a": {"hearth_title_22": 1}, "b": other}, "faces case")
+        except Fault:
+            continue
+        raise Fault(f"faces case: {other} passed as the same fonts")
 
 
 def statics(tree):
@@ -668,6 +834,11 @@ def fair_project():
 endif()
 {text}
 target_compile_definitions(${{COMPONENT_LIB}} PRIVATE FAIR_CLIMATE=0$ENV{{FAIR_CLIMATE}})
+if(NOT "$ENV{{FAIR_PEAK}}" STREQUAL "")   # the room screen's RAM run (ram_peak.h), not the flash one
+    target_compile_definitions(${{COMPONENT_LIB}} PRIVATE FAIR_PEAK=1)
+    target_include_directories(${{COMPONENT_LIB}} PRIVATE {CMP})
+    target_link_libraries(${{COMPONENT_LIB}} INTERFACE "-Wl,--wrap=lv_malloc_core" "-Wl,--wrap=lv_realloc_core")
+endif()
 """)
     return fair
 
@@ -693,18 +864,20 @@ def fair_programs(out):
         shutil.rmtree(fair)
 
 
-def fair_images(out, xml, chip, climate=False):
+def fair_images(out, xml, chip, climate=False, peak=False):
     """{arm: build tree} of the four screens as a program, LumiLang, LVGL 9.4 with XML and in C; `climate`: with the room-climate screen too."""
     import lumilangmin
     os.environ["FAIR_CLIMATE"] = "1" if climate else ""
-    tail = ".climate" if climate else ""
+    os.environ["FAIR_PEAK"] = "1" if peak else ""
+    tail = (".climate" if climate else "") + (".peak" if peak else "")
     parts = {"LUMILANG_PARTS": PARTS + CLIMATE_PARTS, "PANEL_FILL": "1"} if climate else {"LUMILANG_PARTS": PARTS}   # 1: the panel's own on an esp32c3
-    lumilangmin.ARMS["fair"] = [*lumilangmin.ARMS["size"], str(FLASH / "sdkconfig.product")]
+    watched = [str(CMP / "chip" / "sdkconfig.peak")] if peak else []
+    lumilangmin.ARMS["fair"] = [*lumilangmin.ARMS["size"], str(FLASH / "sdkconfig.product"), *watched]
     trees = {"lumilang": lumilangmin.build(chip, "fair", parts=parts, name=f"{chip}.fair{tail}")}
     for arm, key in (("xml", "xml94"), ("c", "c94"), *([] if climate else [("xmlown", "xmlown94")])):
         fragments = [str(ROOT / f) for f in lumilangmin.CHIPS[chip]["fragments"]
                      + ["lumilang/minimal/sdkconfig.minimal", "lumilang/minimal/sdkconfig.size"]]
-        fragments += [str(FLASH / "sdkconfig.product"), str(xml / "sdkconfig.lvgl")] + ([str(xml / "sdkconfig.climate")] if climate else [])
+        fragments += [*watched, str(FLASH / "sdkconfig.product"), str(xml / "sdkconfig.lvgl")] + ([str(xml / "sdkconfig.climate")] if climate else [])
         fragments += [str(xml / "sdkconfig.xml"), str(SCREENS / "sdkconfig.own")] if arm == "xmlown" else [str(xml / f"sdkconfig.{arm}")]
         tree = trees[key] = xml / f"build.{chip}.{arm}{tail}"
         shutil.rmtree(tree, ignore_errors=True)
@@ -733,6 +906,7 @@ def stage_flash(out, figures, tmp):
                 if text.count('"loaded":0') != 4 or "refused" in text:
                     raise Fault(f"flash xmlown94: a screen did not load:\n{text[-800:]}")
             rows = {key: census(tree) for key, tree in trees.items()}
+            flash.setdefault("faces", {})[chip] = same_faces({key: faces(tree) for key, tree in trees.items()}, f"flash {chip}")
             image = (trees["c94"] / "panel.bin").read_bytes()
             flash.setdefault("firmware", {})[chip] = {"bytes": len(image), "deflated": deflated(image)}
             flash[chip] = {arm: row["total"] for arm, row in rows.items()}
@@ -885,12 +1059,31 @@ def shot_of(text, name):
     return bytes(frame)
 
 
+def room_faces(plain, more):
+    """The faces of the room screen's programs and of the same without it, alike in every arm of each."""
+    return {name: same_faces({arm: faces(tree) for arm, tree in trees.items() if arm in more}, f"climate {name}")
+            for name, trees in (("without", plain), ("with", more))}
+
+
+def room_peaks(out, xml, static):
+    """{arm: the room screen's peak RAM}, from programs built to watch it."""
+    peaks = {}
+    for arm, tree in fair_images(out, xml, "esp32c3", climate=True, peak=True).items():
+        found = re.search(r'"screen":"climate","peak":(\d+)', started(out, tree, f"climate.peak.{arm}"))
+        if not found:
+            raise Fault(f"climate {arm}: no peak")
+        peaks[arm] = int(found.group(1)) + static[arm]
+    return peaks
+
+
 def stage_climate_chip(out, figures, tmp):
     with fair_programs(out) as xml:
         plain, more = (fair_images(out, xml, "esp32c3", climate) for climate in (False, True))
         rows = {arm: {"without": census(plain[arm]), "with": census(more[arm])} for arm in more}
+        linked = room_faces(plain, more)
         ram, shots = {}, {}
         static = {arm: statics(more[arm]) - statics(plain[arm]) for arm in more}
+        peaks = room_peaks(out, xml, static)
         for arm, tree in more.items():
             text = started(out, tree, f"climate.{arm}")
             found = re.search(r'"screen":"climate","ram":(\d+)', text)
@@ -902,7 +1095,7 @@ def stage_climate_chip(out, figures, tmp):
     if max(apart.values()) > WIDTH * HEIGHT // 50:   # a part left out of a program draws something else, or nothing
         raise Fault(f"climate: the programs draw different pictures: {apart} pixels")
     figures["climateChip"] = {
-        "pixelsApart": apart, "flash": {arm: row["with"]["total"] - row["without"]["total"] for arm, row in rows.items()}, "parts": rows, "ram": ram, "static": static,
+        "faces": linked, "pixelsApart": apart, "flash": {arm: row["with"]["total"] - row["without"]["total"] for arm, row in rows.items()}, "parts": rows, "ram": ram, "ramPeak": peaks, "static": static,
         "what": "the room-climate screen, LumiLang and LVGL 9.4 (XML, C): flash = what it adds to the program of the four screens, "
                 "code, widgets, fonts and documents [esp32c3 link]; ram = heap + LVGL pool + static RAM it takes as the first screen "
                 "after start, with all it registers; static = the static part [QEMU esp32c3]"}

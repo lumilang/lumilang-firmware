@@ -17,7 +17,7 @@ in and out, so its state of charge is better than a voltage curve, and the user 
 - the only write is that subcommand: no configuration, no data flash, no seal or unseal (host test of the bus log)
 - `up/power`'s `batt` carries `mv` from Voltage() and `pct` from StateOfCharge(), and a reading no cell can give is no battery (PWR-10); the floor, the update refusal and the HOLD cap stay with the divider, as PWR-8's monitor (code review)
 - the driver and the part's name are in an image only with `CONFIG_PANEL_POWER_TI_GAUGE`, off in `panel/sdkconfig.defaults` and on only in a class that carries a board whose file declares the gauge (tools/test_boards.py); images of other classes keep their size (CI's size report)
-- on glass, `mv` is within 50 mV of a meter at the cell and `pct` follows a charge and a discharge (owner test; the tolerance is a hypothesis)
+- on glass, `mv` is within 50 mV of a meter at the cell and `pct` follows a charge and a discharge (tester test; the tolerance is a hypothesis)
 
 ## note
 

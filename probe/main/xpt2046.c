@@ -265,7 +265,7 @@ static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap, int timeout
 {
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
     int sum_x = 0, sum_y = 0, run = 0, quiet = 0;
-    while (run < TAP_RUN && xTaskGetTickCount() < end) {
+    while (run < TAP_RUN && xTaskGetTickCount() < end && !probe_console_line_waiting()) {
         xpt2046_sample_t sample;
         read_sample(slot, &sample);
         bool pressed = xpt2046_pressed(&sample);
@@ -526,7 +526,7 @@ const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_sele
     bus_close(&job);
     remember(&job, answering == 1 ? found : -1);
     *chip_select = answering == 1 ? job.chip_selects[found] : -1;
-    return answering == 0 ? "no_answer" : answering > 1 ? "other" : NULL;
+    return answering == 0 ? "no_answer" : answering > 1 ? "other" : made < 4 && probe_console_line_waiting() ? "stopped" : NULL;
 }
 
 /* @req end */

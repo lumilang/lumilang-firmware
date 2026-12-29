@@ -72,6 +72,7 @@ int probe_ask_line(const char *id, const char *question, char *out, size_t n,
  * wants to ask, and only the draw knows when the panel was disturbed.
  * `ms` is pl_settle_ms() for the timing actually in use. */
 void probe_ask_settle_after(int ms);
+bool probe_console_line_waiting(void);
 
 void probe_ask_set(probe_ask_fn asker);    /* NULL restores the console asker */
 /* Returns the chosen option's index, or -1 when no usable answer came back.
@@ -425,6 +426,8 @@ typedef struct {
 int probe_touch_reach_pixels(void);
 /* The flips the picture took: the touch test reads taps through them. */
 board_io_flip_t probe_picture_flip(void);
+/* The touch-only flips the staged map states, applied over the picture's in the touch test. */
+board_io_flip_t probe_touch_flips(void);
 /* The four corner marks tapped on the display's SPI bus through the XPT2046 that answers at rest: NULL when it ran, else the
  * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fitted`: the four taps made a fit. */
 const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted);

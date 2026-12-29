@@ -4,7 +4,7 @@
 
 The page is where most boards get their screen configuration, so it is
 where a person learns what the glass asks of them and where they decide
-about sharing. The owner decided that
+about sharing. The maintainer decided that
 configurations are shared during screen setup unless the person ticks
 one box. Its wording names what the code does, failed settings
 included, and is held verbatim.
