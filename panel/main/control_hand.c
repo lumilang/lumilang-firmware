@@ -18,7 +18,8 @@ static const char *const NEEDS_HAND[] = {
 };
 
 static struct { bool down, by_hand; uint32_t last_ms; } s_press;
-#if PANEL_SIM
+/* On in every image built by ESP-IDF; off in the emulator's (PANEL_SIM) and on the host tiers, whose taps are a hand until HANDGATE. */
+#if PANEL_SIM || !defined(ESP_PLATFORM)
 static bool s_gate;
 #else
 static bool s_gate = true;

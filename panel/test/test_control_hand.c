@@ -1,9 +1,9 @@
 /* @req SEC-63
  *
- * Who made a press, and which steps need a person. The published build asks always; the emulator build (-DPANEL_SIM=1)
+ * Who made a press, and which steps need a person. The published build (ESP_PLATFORM, no PANEL_SIM) asks always; the emulator build (-DPANEL_SIM=1)
  * counts the bench's taps as a hand until the gate is switched on.
  *
- *     cc -Wall -Wextra -Werror -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main
+ *     cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main
  *     cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
  */
 #include <stdio.h>
