@@ -366,10 +366,10 @@ static void server_join(void)
     CHECK(strstr(s_state, "Is Home Assistant running?"), "with several servers, none of them is named", of);
     join_shows(2);
     CHECK(strstr(s_state, "\"code\":26805,"), "the code is no JSON number", of);
-    CHECK(strstr(s_state, "open Displays, then Panels"), "the code screen does not name Home Assistant's menu", of);
+    CHECK(strstr(s_state, "open Designs, then Panels"), "the code screen does not name Home Assistant's menu", of);
     s_language = "de";
     join_shows(2);
-    CHECK(strstr(s_state, "Displays, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
+    CHECK(strstr(s_state, "Designs, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
     s_language = "en";
     join_shows(2);
     uint64_t before = s_document_id;
