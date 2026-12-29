@@ -42,12 +42,9 @@ __attribute__((weak)) bool cap_mqtt_join_step(const char *step, const char *text
 __attribute__((weak)) void cap_mqtt_join_watch(void (*changed)(void));
 __attribute__((weak)) bool cap_mqtt_forgettable(void);
 __attribute__((weak)) bool cap_mqtt_forget(void);
-<<<<<<< ours
 __attribute__((weak)) bool cap_mqtt_join_asked(void);
-=======
 /* An e-paper panel draws no countdown and no motion: a frame a second for ten minutes. */
 __attribute__((weak)) bool panel_display_is_epd(void);
->>>>>>> theirs
 /* The panel's language setting, such as `de`; an image without the setting speaks English. */
 __attribute__((weak)) const char *plug_language(void);
 
@@ -144,10 +141,10 @@ static const words_t VALID_STILL = {"Valid for 10 minutes", "10 Minuten gültig"
 _Static_assert(CAP_MQTT_JOIN_CODE_S == 600, "VALID_STILL says ten minutes");
 static const words_t HELP[] = {
     {"Open Home Assistant.", "Home Assistant öffnen."},
-    {"Go to Settings, then Devices & services.", "Einstellungen, dann Geräte & Dienste."},
+    {"Open Displays, then Panels.", "Displays, dann Panels öffnen."},
     {"Pick the new panel and type the code.", "Neues Panel wählen, Code eingeben."}};
-static const words_t HELP_BRIEF = {"In Home Assistant, add the new panel and type the code.",
-                                   "In Home Assistant neues Panel hinzufügen, Code eingeben."};
+static const words_t HELP_BRIEF = {"In Home Assistant, open Displays, then Panels, and type the code.",
+                                   "In Home Assistant: Displays, dann Panels. Code eingeben."};
 static const words_t HELP_CLOSE = {"Back", "Zurück"};
 
 static uint64_t s_shown;
@@ -429,14 +426,11 @@ static void offer_once(void)
 void ui_server_service(void)
 {
     offer_once();
-<<<<<<< ours
     /* The remote screen's Pair, taken here and not inside its tap; left waiting while an update holds the glass. */
     if (!lumilang_unloaded() && cap_mqtt_join_asked && cap_mqtt_join_asked()) {
         show();
     }
-=======
     move_on();
->>>>>>> theirs
     if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
         return;
     }
