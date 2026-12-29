@@ -413,6 +413,7 @@ void fake_mqtt_transport_error(void);                 /* the connection failed: 
 void fake_mqtt_handshake_error(int stack_error);    /* TLS refused: ERROR, DISCONNECTED */
 int  fake_mqtt_last_reconnect_ms(void);             /* config->network.reconnect_timeout_ms */
 bool fake_mqtt_last_auto_reconnect(void);           /* the last client leaves its redials to esp-mqtt */
+void fake_mqtt_reconnect_refuse(int times);        /* the next `times` esp_mqtt_client_reconnect() calls fail */
 int  fake_mqtt_reconnect_calls(void);               /* esp_mqtt_client_reconnect() calls that took */
 void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR, DISCONNECTED */
 void fake_mqtt_disconnect(void);                       /* MQTT_EVENT_DISCONNECTED */

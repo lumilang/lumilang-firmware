@@ -104,6 +104,7 @@ static void watch_config(const esp_mqtt_client_config_t *config)
 static bool s_last_keeps_session;   /* config->session.disable_clean_session */
 static int s_last_reconnect_ms;     /* config->network.reconnect_timeout_ms */
 static bool s_last_auto_reconnect = true;   /* !config->network.disable_auto_reconnect */
+static int s_reconnect_refuse;      /* esp_mqtt_client_reconnect() fails this many times */
 static int s_reconnect_calls;       /* esp_mqtt_client_reconnect() */
 static int  s_session_present;       /* the next CONNECTED event's flag */
 /* What the last client was asked to size its two buffers to. Recorded
@@ -242,6 +243,7 @@ void fake_mqtt_reset(void)
     s_last_keeps_session = false;
     s_last_auto_reconnect = true;
     s_reconnect_calls = 0;
+    s_reconnect_refuse = 0;
     s_session_present = 0;
     memset(s_sub_qos, 0, sizeof s_sub_qos);
     s_last_buffer_size = s_last_out_buffer_size = 0;
@@ -875,8 +877,17 @@ esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client)
     if (!client || s_last_auto_reconnect) {
         return ESP_FAIL;   /* esp-mqtt: only a client that waits for the caller takes it */
     }
+    if (s_reconnect_refuse > 0) {
+        s_reconnect_refuse--;
+        return ESP_FAIL;
+    }
     s_reconnect_calls++;
     return ESP_OK;
+}
+
+void fake_mqtt_reconnect_refuse(int times)
+{
+    s_reconnect_refuse = times;
 }
 
 int fake_mqtt_reconnect_calls(void)

@@ -245,15 +245,18 @@ static uint32_t seconds_now(void)
 /* A WebSocket server is dialed again by the panel itself, not after esp-mqtt's one fixed wait. A refused login is asked
  * again only after 20 s: the server shuts an address out for ten minutes after five refused or silent CONNECTs in a
  * minute, and a removed panel must still be able to pair (SEC-36). A dial nobody answered (the server busy, starting or
- * away) is asked again after 1, 4, 10 and then every 20 s; such a dial takes the client 10 s itself, so the server counts
- * at most four of them in any minute (11 + 14 + 20 + 30 s between starts). Exponential back-off without a refusal in it
- * is the usual rule for MQTT clients (AWS IoT device SDK, Eclipse Paho: from 1 s up to a cap. @req WEB-16 @req SEC-36 */
+ * away) is asked again after 1, 4, 10 and then every 20 s, and never as the fifth start inside 60 s: the next start is
+ * held until the fourth-last one is a minute old, whatever the dials took. Back-off from 1 s to a cap, with no refusal
+ * in it, is the usual MQTT client rule (AWS IoT device SDK, Eclipse Paho). @req WEB-16 @req SEC-36 */
 #define MQTT_LINK_PAIRED_RETRY_MS 20000
 static const uint16_t MQTT_LINK_REDIAL_MS[] = {1000, 4000, 10000, MQTT_LINK_PAIRED_RETRY_MS};
 static uint8_t s_redial_failures;      /* dials in a row that did not end in a session, the client task's */
 static bool s_redial_paced;            /* this client leaves its redials to redial_step() */
 static bool s_redial_armed;            /* a wait is running; this and its end under the critical */
 static uint32_t s_redial_at_ms;        /* when it ends, esp_timer ms (wraps in 49 days; read as a difference) */
+#define MQTT_LINK_DIALS_PER_MIN 4
+static uint32_t s_dial_ms[MQTT_LINK_DIALS_PER_MIN];   /* starts of the last dials, a ring; under the critical */
+static uint32_t s_dials;                               /* dials started, ever */
 
 static uint32_t millis_now(void)
 {
@@ -270,6 +273,14 @@ static cap_mqtt_state_t s_state;
 static bool s_had_net;
 static const char *s_failed;
 
+/* A dial begins now. */
+static void dial_note(void)
+{
+    cap_control_critical_enter();
+    s_dial_ms[s_dials++ % MQTT_LINK_DIALS_PER_MIN] = millis_now();
+    cap_control_critical_exit();
+}
+
 /* Client task, after a dial ended or a session was lost: when the next dial may begin. */
 static void redial_arm(void)
 {
@@ -282,7 +293,14 @@ static void redial_arm(void)
         s_redial_failures++;
     }
     cap_control_critical_enter();
-    s_redial_at_ms = millis_now() + wait;
+    uint32_t at = millis_now() + wait;
+    if (s_dials >= MQTT_LINK_DIALS_PER_MIN) {
+        uint32_t room = s_dial_ms[s_dials % MQTT_LINK_DIALS_PER_MIN] + 60000 + 500;   /* the oldest of the last four */
+        if ((int32_t) (room - at) > 0) {
+            at = room;
+        }
+    }
+    s_redial_at_ms = at;
     s_redial_armed = true;
     cap_control_critical_exit();
 }
@@ -297,9 +315,17 @@ static void redial_step(void)
     bool due = s_redial_armed && (int32_t) (millis_now() - s_redial_at_ms) >= 0;
     s_redial_armed &= !due;
     cap_control_critical_exit();
-    if (due) {
-        esp_mqtt_client_reconnect(s_client);
+    if (!due) {
+        return;
     }
+    if (esp_mqtt_client_reconnect(s_client) == ESP_OK) {
+        dial_note();
+        return;
+    }
+    cap_control_critical_enter();   /* esp-mqtt did not take it (a dial still running): ask again in a second */
+    s_redial_at_ms = millis_now() + 1000;
+    s_redial_armed = true;
+    cap_control_critical_exit();
 }
 
 /* ---------------------------------------------------- capability `mqtt` --
@@ -1794,6 +1820,9 @@ static esp_err_t start_client(void)
     s_redial_paced = cfg.network.disable_auto_reconnect;
     s_redial_failures = 0;
     s_redial_armed = false;
+    if (s_redial_paced) {
+        dial_note();
+    }
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
         drop_identity();
