@@ -890,6 +890,7 @@ static esp_err_t request_ok(const cap_https_request_t *request, esp_http_client_
         { "DELETE", HTTP_METHOD_DELETE, true }, { "HEAD", HTTP_METHOD_HEAD, false },
     };
     s_why[0] = '\0';
+    if (request && request->answer_headers) request->answer_headers[0] = '\0';
     if (!request || !request->url || !request->method) {
         snprintf(s_why, sizeof(s_why), "no method or url");
         return ESP_ERR_INVALID_ARG;

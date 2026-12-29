@@ -564,6 +564,7 @@ static esp_err_t request_ok(const cap_https_request_t *request)
     static const char *const METHODS[] = { "GET", "POST", "PUT", "DELETE", "HEAD" };
     static const char *const OWNED[] = { "Host", "Content-Length", "Transfer-Encoding", "Connection" };
     s_why[0] = '\0';
+    if (request && request->answer_headers) request->answer_headers[0] = '\0';
     if (!request || !request->url || !request->method) {
         snprintf(s_why, sizeof(s_why), "no method or url");
         return ESP_ERR_INVALID_ARG;
