@@ -11,12 +11,14 @@ import os
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,6 +92,27 @@ def served(command, environment):
         page.stop()
 
 
+MOVED = 0.4   # share of the panel's pixels
+
+
+def moved(first, second):
+    """The share of pixels that differ between two pictures of the panel: RGB PNGs, every line unfiltered."""
+    pixels = []
+    for png in (first, second):
+        width, height = struct.unpack(">II", png[16:24])
+        at, data = 8, b""
+        while at < len(png):
+            size = struct.unpack(">I", png[at:at + 4])[0]
+            if png[at + 4:at + 8] == b"IDAT":
+                data += png[at + 8:at + 8 + size]
+            at += 12 + size
+        raw, line = zlib.decompress(data), width * 3 + 1
+        assert png[24:26] == bytes((8, 2)) and not any(raw[::line]), "the panel's picture is no longer unfiltered RGB"
+        pixels.append([raw[y * line + x:y * line + x + 3] for y in range(height) for x in range(1, line, 3)])
+    assert len(pixels[0]) == len(pixels[1]), "the panel changed its size"
+    return sum(a != b for a, b in zip(*pixels)) / len(pixels[0])
+
+
 def check_panel(environment):
     _, command = block_with("panel")
     with served(command, environment) as page:
@@ -101,19 +124,18 @@ def check_panel(environment):
 
         page.until("a picture of the panel", picture, 20)
 
-        def still():
-            """The picture once it has stood for 4 s: the first screen's ring turns until its search ends."""
-            headers, body = page.get("frame")
-            for _ in range(2):   # the answer to a tag that is still right takes two seconds
-                if page.get("frame", seen=headers["X-Frame"])[0]["X-Frame"] != headers["X-Frame"]:
-                    return None
-            return body
+        def settled():
+            """A picture that holds for 4 s. The first screen's light keeps moving while it searches, so less than
+            MOVED of it may differ (a beat changes a fifth at most, the settings drawer three quarters)."""
+            body = page.get("frame")[1]
+            time.sleep(4)
+            return body if moved(body, page.get("frame")[1]) < MOVED else None
 
-        before = page.until("a first screen that stands still", still, 60)
+        before = page.until("a first screen that holds", settled, 60)
         for step in range(13):   # from the top edge down, as the guide opens the settings
             page.get("touch", x=240, y=2 + step * 30, down=1)
         page.get("touch", x=240, y=362, down=0)
-        page.until("the drag from the top edge changes the screen", lambda: page.get("frame")[1] not in (b"", before), 10)
+        page.until("the drag from the top edge changes the screen", lambda: moved(before, page.get("frame")[1]) > MOVED, 10)
         os.utime(ROOT / "plugin/plugins/calculator/plugin.json")   # a save, without a change another test could read
         page.until("a saved source is built and started", lambda: "light_build: the new panel runs" in page.said(), 180)
         page.until("a picture of the new panel", picture, 20)

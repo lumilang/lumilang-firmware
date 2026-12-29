@@ -8,16 +8,16 @@
 },
 "classes":{
 "mark":{
-"width":"12mm",
-"height":"12mm",
-"border-radius":"6mm",
+"width":"7mm",
+"height":"7mm",
+"border-radius":"3.5mm",
 "align":"center",
 "justify":"center",
 "background-color":"surface-2",
 "when":{
 "compact":{
-"width":"9mm",
-"height":"9mm"
+"width":"7mm",
+"height":"7mm"
 }
 }
 },
@@ -54,7 +54,7 @@
 },
 "try":{
 "width":"hug",
-"height":"9mm",
+"height":"8mm",
 "padding":"3mm",
 "when":{
 "round":{
@@ -269,8 +269,8 @@
 "height":"fill",
 "justify":"center",
 "align":"center",
-"gap":"1.5mm",
-"padding":"2mm",
+"gap":"0.8mm",
+"padding":"0mm",
 "hidden":"{page > 0}",
 "children":[
 {

@@ -109,6 +109,16 @@ void panel_gesture_notify(void);
 uint32_t panel_present_since_seconds(void);
 bool panel_wake_remote(void);
 
+/* @req UI-13. The server's DISPLAY verb, UI task: on (held `hold_s` seconds, 0 none; false when the board ignores a
+ * remote wake), off now, and the timers in seconds (0 never, at most a day; a dim at or after off is dropped as at
+ * boot), stored only when they change; false when the store failed. The state: timers and the hold's seconds left. */
+#define PANEL_SCREEN_HOLD_MAX_S 1800u      /* a hold the server forgets to renew ends within half an hour */
+#define PANEL_SCREEN_TIMEOUT_MAX_S 86400u  /* a day */
+bool panel_screen_on(uint32_t hold_s);
+void panel_screen_off(void);
+bool panel_screen_timeouts(uint32_t dim_s, uint32_t off_s);
+void panel_screen_state(uint32_t *dim_s, uint32_t *off_s, uint32_t *held_s);
+
 /* Whether anything drawn now would reach the glass at all. False while the
  * panel is off, and the one timer in this tree that can take the glass by
  * itself asks before it does (ui_server.c) - otherwise "off means stop
