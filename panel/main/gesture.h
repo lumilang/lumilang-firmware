@@ -416,6 +416,11 @@ typedef struct {
     /* ...and whether that finger is the one that woke the panel, in which
      * case nothing it does counts, including letting go. */
     bool     eating;
+    /* The server's DISPLAY verb (UI-13): while `held`, neither timer runs until `hold_until_ms`; while `dark`, the panel
+     * stays off until a wake source wakes it, whatever its timers say. */
+    uint32_t hold_until_ms;
+    bool     held;
+    bool     dark;
 } wake_t;
 
 /* A wake source fired (touch, key, the control channel, motion, and later presence) with the action its board declares:
@@ -466,6 +471,16 @@ typedef bool (*wake_motion_poll_t)(bool resting, uint32_t ms);
 /* One pass of the motion sensor, if there is one (`moved` not NULL): motion lights a dim or dark panel and restarts the idle
  * timer, and is no touch. @req DEV-44 */
 void wake_poll_motion(wake_t *machine, wake_motion_poll_t moved, uint32_t ms);
+
+/* @req UI-13. The server's DISPLAY verb. The timers in ms, 0 for never; the state follows at the next tick. */
+void wake_set_timers(wake_t *machine, uint32_t dim_ms, uint32_t off_ms);
+/* DISPLAY ON: an off panel wakes by the remote path (false when its board ignores that, and nothing changes), a dim
+ * one lights; then for `hold_ms` (0: no hold) neither timer runs, a later call replacing the hold. Never a touch. */
+bool wake_light(wake_t *machine, uint32_t hold_ms, uint32_t ms);
+/* DISPLAY OFF: off now and the hold let go; it stays off until a touch, key or sensor wakes it. */
+void wake_dark(wake_t *machine, uint32_t ms);
+/* The ms the hold still runs, 0 for none. */
+uint32_t wake_held_ms(const wake_t *machine, uint32_t ms);
 
 #define GKEY_DEBOUNCE_MS 30   /* a level must hold this long before it counts */
 #define GKEY_LONG_MS     600  /* held this long, the key fires its long event while still down */
