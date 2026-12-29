@@ -8,14 +8,15 @@ Full lab (espsim boots the esp32c3 image, the test's server answers on the lab's
 The server is a TLS WebSocket that answers an MQTT CONNECT, with a certificate of the test's own authority, which the
 emulator build takes among the public ones (TESTCA). The clock is the real one from NTP, or set by CLOCKSET (which overrides it). It runs:
 a good certificate: connects. An expired one: refused, said on the glass, no connect, and when the
-certificate is renewed the panel connects again by itself. A good certificate and a clock answered far ahead, far
-behind (after the floor) or before the floor: refused, refused, taken. Then the way out: whether Settings offers
+certificate is renewed the panel connects again by itself. A good certificate and a clock answered far ahead (NTP is asked again at once and
+corrects it), far behind (no second asking within five minutes) or before the floor (taken); and a wrong clock that outlives a restart is not judged. Then the way out: whether Settings offers
 Forget server for this link, that a tap over the control channel does not take it and a finger does, and that the
 panel then holds no server and joins as a new one. Prints the glass's words at each step.
 
 @req SEC-65 @req SEC-40
 """
 import argparse
+import re
 import base64
 import datetime as dt
 import hashlib
@@ -240,28 +241,79 @@ def unix(moment):
     return int(moment.timestamp())
 
 
+HOSTS = Path("/etc/hosts")
+NO_NTP = "127.0.0.1 pool.ntp.org   # qemu_cert_dates: the panel's NTP goes nowhere"
+
+
+def ntp_blocked(blocked):
+    """The panel asks pool.ntp.org through the emulator's resolver, which reads this machine's hosts file: pointed at the panel's
+    own loopback the question is never answered."""
+    kept = "".join(l for l in HOSTS.read_text().splitlines(True) if NO_NTP not in l)
+    HOSTS.write_text(kept + (NO_NTP + "\n" if blocked else ""))
+
+
 def main():
-    return run()
+    try:
+        return run()
+    finally:
+        ntp_blocked(False)
+
+
+def asked_again():
+    return len(re.findall(r"asking pool.ntp.org again", Path(espsim.SER_LOG).read_text(errors="replace")))
 
 
 def wrong_clocks(server):
-    note("4. a good certificate, the clock answered wrongly")
-    for label, when, expect in (("a century ahead", dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc), "expired"),
-                                ("a year behind, after the floor", dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc), "not valid y"),
-                                ("before the floor", dt.datetime(2024, 6, 1, tzinfo=dt.timezone.utc), None)):
-        door("CLOCKSET %d" % unix(when), r"@@OK CLOCKSET|@@ERR")
-        mark = time.time()
-        server.drop()
-        got = until(server, "connect", mark, 40)
-        words, _ = glass()
-        if expect:
-            check(got is None and words and expect in words, f"{label}: refused, and the glass says {expect!r} ({words!r})")
-            door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
-            mark = time.time()
-            check(until(server, "connect", mark, 60) is not None, f"{label}: the right time comes and the panel connects by itself")
-        else:
-            check(got is not None, f"{label}: dates are not judged, the panel connects")
-        door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
+    note("4. a good certificate, the clock answered wrongly (NTP was asked again once, in step 1b: not again within five minutes)")
+    behind = dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc)
+    door("CLOCKSET %d" % unix(behind), r"@@OK CLOCKSET|@@ERR")
+    mark = time.time()
+    server.drop()
+    time.sleep(30)
+    words, _ = glass()
+    check(server.count("connect", mark) == 0 and words and "not valid y" in words, f"a year behind: refused, and the glass says 'not valid yet' ({words!r})")
+    check(asked_again() == 1, "a second refusal within five minutes does not ask NTP again (no flood)")
+    door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
+    check(until(server, "connect", mark, 60) is not None, "the right time comes and the panel connects by itself")
+    door("CLOCKSET %d" % unix(dt.datetime(2024, 6, 1, tzinfo=dt.timezone.utc)), r"@@OK CLOCKSET|@@ERR")
+    mark = time.time()
+    server.drop()
+    check(until(server, "connect", mark, 40) is not None, "before the floor: dates are not judged, the panel connects")
+    door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
+
+
+def ntp_corrects(server):
+    note("1b. a clock answered a century ahead: refused, NTP is asked again at once, and the panel then judges again")
+    ahead = dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc)
+    door("CLOCKSET %d" % unix(ahead), r"@@OK CLOCKSET|@@ERR")
+    mark = time.time()
+    server.drop()
+    time.sleep(6)
+    words, _ = glass()
+    check(server.count("connect", mark) == 0 and words and "expired" in words, f"a century ahead: refused, and the glass says 'expired' ({words!r})")
+    check(asked_again() == 1, "the refusal asked NTP again, once")
+    got = until(server, "connect", mark, 90)
+    check(got is not None, "NTP's answer sets the clock and the panel connects by itself" + (f" after {got:.0f} s" if got else ""))
+
+
+def after_restart(server, authority):
+    note("6. a wrong clock does not outlive a restart: the time is unknown until it is answered in this boot")
+    ntp_blocked(True)
+    door("CLOCKSET %d" % unix(NOW + dt.timedelta(days=3650)), r"@@OK CLOCKSET|@@ERR")
+    bare = door("RESTART", r"@@ERR RESTART.*", 10)
+    board = re.search(r"RESTART (\S+)\n?$", bare.strip().splitlines()[-1] if bare.strip() else "")
+    check(board is not None, "the bare RESTART names the board")
+    mark = time.time()
+    off = espsim.log_size()
+    espsim.send("RESTART " + (board.group(1) if board else ""))
+    check("@@READY" in (espsim.wait_for(r"@@READY", off, 120) or ""), "the panel restarts")
+    door(f"TESTCA {bundle_hex(authority)}", r"@@OK TESTCA|@@ERR TESTCA")
+    server.drop()
+    got = until(server, "connect", mark, 90)
+    check(got is not None, "after the restart the panel connects: no answered clock, no dates judged" + (f" ({got:.0f} s)" if got else ""))
+    log = Path(espsim.SER_LOG).read_text(errors="replace")
+    check("outside its dates" not in log[log.rfind("@@READY"):], "and the restart's boot judged no date by the wrong clock")
+    ntp_blocked(False)
 
 
 def way_out(server, expired):
@@ -328,6 +380,7 @@ def run():
     note("1. a certificate inside its dates, the clock as NTP gave it")
     mark = time.time()
     check(until(server, "connect", mark, 90) is not None, "the panel connects")
+    ntp_corrects(server)
     door("CLOCKSET %d" % unix(NOW), r"@@OK CLOCKSET|@@ERR")
 
     note("2. the clock is answered and right; the server's certificate has expired")
@@ -336,6 +389,7 @@ def run():
     server.drop()
     time.sleep(35)
     check(server.count("connect", mark) == 0, "no connect while the certificate is outside its dates")
+    check(asked_again() == 1, "and a refusal within five minutes of the last asking does not ask NTP again")
     words, forget = glass()
     check(words is not None and "expired" in words, f"the glass says so ({words!r})")
     note(f"Forget server offered in Settings: {forget}")
@@ -353,6 +407,7 @@ def run():
     note(f"the glass then says: {words!r}")
 
     wrong_clocks(server)
+    after_restart(server, authority)
     way_out(server, expired)
     server.close()
     print(f"qemu_cert_dates: {len(fails)} failed")
