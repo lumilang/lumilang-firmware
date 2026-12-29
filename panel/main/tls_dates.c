@@ -5,6 +5,7 @@
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509.h"
 #include "mbedtls/x509_crt.h"
+#include "esp_timer.h"
 #include "panel_time.h"
 
 static const char *TAG = "tls.dates";
@@ -18,18 +19,20 @@ int esp_crt_verify_callback(void *buffer, mbedtls_x509_crt *certificate, int dep
 bool tls_dates_clock_known(time_t *now)
 {
     time_t seconds;
-    /* A time the clock chip held is not an answer (panel_time.c): a chip that kept a stale time would judge a new certificate not yet valid. */
-    if (panel_time_state() != PANEL_TIME_SYNCED || !panel_time_now(&seconds) || seconds < PANEL_TIME_FLOOR) return false;
+    /* A time the clock chip held, or one that outlived a software restart, is not an answer (panel_time.c): it would judge a new certificate not yet valid. */
+    if (!panel_time_answered() || !panel_time_now(&seconds) || seconds < PANEL_TIME_FLOOR) return false;
     if (now) *now = seconds;
     return true;
 }
 
 /* Before the bundle's own hook, which stops at the first flag it does not know how to excuse. */
 static volatile int s_last_flags;
+static volatile int64_t s_last_flags_at;   /* microseconds since boot: another connection's refusal, older than this, is not the caller's */
+#define FLAGS_FRESH_US 3000000
 
 int tls_dates_last_flags(void)
 {
-    int flags = s_last_flags;
+    int flags = esp_timer_get_time() - s_last_flags_at < FLAGS_FRESH_US ? s_last_flags : 0;
     s_last_flags = 0;
     return flags;
 }
@@ -43,6 +46,8 @@ static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificat
     int result = esp_crt_verify_callback(context, certificate, depth, flags);
     if (*flags & DATE_FLAGS) {
         s_last_flags = (int) (*flags & DATE_FLAGS);
+        s_last_flags_at = esp_timer_get_time();
+        panel_time_ask_again();   /* the clock may be what is wrong: asked at once, rate limited, judged again at the next handshake */
         ESP_LOGW(TAG, "a certificate of the chain (depth %d) is outside its dates by the clock, %lld", depth, (long long) now);
     }
     return result;

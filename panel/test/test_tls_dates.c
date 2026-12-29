@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <unistd.h>
@@ -47,6 +48,25 @@ bool panel_time_now(time_t *out)
     if (!s_known) return false;
     if (out) *out = s_clock;
     return true;
+}
+
+int64_t esp_timer_get_time(void)   /* the microseconds since boot tls_dates.c stamps a refusal with */
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+bool panel_time_answered(void)
+{
+    return s_known && s_answered;
+}
+
+static int s_asked_again;   /* how many times a refusal by the dates asked for the time again */
+
+void panel_time_ask_again(void)
+{
+    s_asked_again++;
 }
 
 panel_time_state_t panel_time_state(void)
@@ -129,6 +149,18 @@ int main(int argc, char **argv)
     expect("an expired certificate, a clock from before the floor", expired, true, stale, true);
     expect("a certificate inside its dates, a clock years ahead", valid, true, ahead, false);
     expect("the same certificate once the clock is right again", valid, true, now, true);
+    /* A refusal by the dates asks for the time again, at once; no other verdict does (the rate limit is panel_time.c's). */
+    int before = s_asked_again;
+    expect("an expired certificate, the clock known (asks again)", expired, true, now, false);
+    checks++;
+    if (s_asked_again != before + 1) { fails++; printf("  FAIL  a refusal by the dates asks the time again (%d -> %d)\n", before, s_asked_again); }
+    else printf("  ok    a refusal by the dates asks the time again\n");
+    before = s_asked_again;
+    expect("a certificate inside its dates (asks nothing)", valid, true, now, true);
+    expect("an expired certificate, no clock yet (asks nothing)", expired, false, 0, true);
+    checks++;
+    if (s_asked_again != before) { fails++; printf("  FAIL  no refusal by the dates, no new question (%d -> %d)\n", before, s_asked_again); }
+    else printf("  ok    taken certificates and an unknown clock ask nothing\n");
     s_attach = own_chain;
     /* A time only a clock chip held (not answered), after the floor, before the certificate began: the certificate is taken. */
     s_attach = esp_crt_bundle_attach;
