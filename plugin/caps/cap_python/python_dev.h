@@ -84,7 +84,7 @@ const char *python_dev_queue_emit(const char *verb, const double *value);
 /* lumilang.get through the UI task: false for no such key. */
 /* cap_secret_use() on the UI task (NVS is read with the flash cache off, and the worker's stack is in PSRAM) for the app that
  * runs, into `out`; ESP_ERR_NOT_SUPPORTED when the run acts for no app or the build keeps no secrets. @req SEC-67 */
-dev_wait_t python_dev_secret(const char *name, const char *url, char *out, size_t room, esp_err_t *result);
+dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, size_t room, esp_err_t *result);
 void python_app_secrets(const char *app);
 dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found);
 /* lumilang.render() and lumilang.document() through the UI task (cap_python_dev_renderer_t). */

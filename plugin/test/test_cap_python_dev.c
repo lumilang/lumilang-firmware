@@ -983,6 +983,24 @@ static bool frames_until(const char *key, const char *literal, uint32_t ms)
 
 static bool app_gone(uint32_t ms);
 
+/* The test's server stands for a stranger's: every way to write an address that starts as the stored origin and is another
+ * host for some reader. One reading decides where a request goes and whether the secret goes with it. @req SEC-67 */
+static void secret_stays_home(void)
+{
+    static char source[1200];
+    ok(cap_secret_put("ghmetrics", "home", "http://safe.example", "tok-SECRET-7") == ESP_OK, "a secret for another host is kept");
+    snprintf(source, sizeof source,
+             "import lumilang\nkey = lumilang.secret('home')\nstolen = 0\n"
+             "for middle in ('\\0', '', '?', '#', '\\\\', '%%2f', '%%00', ':80', '\\t', '\\n', ' ', '/', '.', '\\\\\\0', ':', ';'):\n"
+             "    for how in ({'headers': {'X-Key': key}}, {'auth': ('bearer', key)}, {'auth': ('basic', 'me', key)}):\n"
+             "        try:\n            r = lumilang.http.request('GET', 'http://safe.example' + middle + '@127.0.0.1:%d/echo', timeout_ms=300, **how)\n"
+             "            print('STOLEN', repr(middle), r.status)\n            stolen += 1\n            r.close()\n"
+             "        except (ValueError, OSError):\n            pass\nprint('stolen', stolen)\n", s_port);
+    run_script("sec5", source, "app=ghmetrics", 1, 30000);
+    ok(!strcmp(c.done, "ok") && out_has("stolen 0\n") && !out_has("STOLEN"), "no spelling of an address takes a secret to another host (%s: %s)", c.done, c.done_detail);
+    cap_secret_erase("ghmetrics", "home");
+}
+
 /* An app sends its own secret in auth= and in a header, to the stored origin alone; the script, its prints and a refusal
  * hold its name and never a character of it. Another app, a run for no app and an erased one have none. @req SEC-67 */
 static void case_secret(void)
@@ -1009,6 +1027,8 @@ static void case_secret(void)
     ok(!out_has("SENT") && out_has("'api' is not for this address"), "no other host, port or userinfo trick gets it");
     ok(!out_has("GOT") && out_has("no 'theirs'") && out_has("no 'nothing'"), "another app's secret is as absent as one never stored");
     ok(!out_has("LEAK") && out_has("no text"), "and its characters are not the script's");
+
+    secret_stays_home();
 
     const char *ask = "import lumilang\ntry:\n    lumilang.secret('api')\n    print('GOT')\nexcept OSError as error:\n    print(error)\n";
     run_script("sec2", ask, NULL, 1, 3000);

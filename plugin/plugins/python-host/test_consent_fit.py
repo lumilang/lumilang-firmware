@@ -6,11 +6,12 @@
 Renders the panel's screen consent_ask (panel/main/screens) with lumilang/render_harness at 240x240 round 265 dpi, 320x170 191 dpi, 320x240 167 dpi
 and 480x320 165 dpi, and requires `python_host_deny` and `python_host_allow` to lie inside the screen (and their centres
 inside a round one) and, when all of it fits, centred, at least 7 mm wide and 7 mm high (lumilang/TOUCH.md), and not on top of each other;
-and the question's line to stand at least a fifth taller than the explanation's, so it reads as the heading.
+and the question's line to stand at least a fifth taller than the explanation's, so it reads as the heading. With six stored secrets of the longest name and address, each is shown whole (SEC-67).
 
 @req PLG-150
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,8 +26,41 @@ TOUCH_MILLIMETRES = 7
 HEADING_RATIO = 1.2
 
 
-def question() -> dict:
-    return json.loads((ROOT / "panel" / "main" / "screens" / "consent_ask.lumi.json").read_text())
+LONGEST = "a-secret-name15 to https://" + "a-long-host-name." * 5 + "io"   # 15 characters and 95 with the scheme: cap_secret.h's room
+
+
+def nodes_of(node: dict):
+    yield node
+    for child in node.get("children", []):
+        yield from nodes_of(child)
+
+
+def question(kept: tuple = ()) -> dict:
+    """The question as python_host.c fills it in, for an app with the secrets `kept`. @req SEC-67"""
+    source = (ROOT / "plugin" / "plugins" / "python-host" / "python_host.c").read_text()
+    label = json.loads('"' + "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', source.split("snprintf(said, sizeof said, ")[2].split(", kept);")[0])) + '"')
+    text = (ROOT / "panel" / "main" / "screens" / "consent_ask.lumi.json").read_text()
+    for secret in kept:
+        text = text.replace("|| 1", "|| 0").replace("$", label.replace("%s", secret))
+    return json.loads(text.replace("$", ""))
+
+
+def secret_problems(scratch: Path, size: str, dpi: int, shape: str) -> list:
+    """Six secrets with the longest names and addresses: every line whole, and both answers still there to scroll to. @req SEC-67"""
+    asked = question((LONGEST,) * 6)
+    for at, node in enumerate(node for node in nodes_of(asked["root"]) if node.get("text") == LONGEST):
+        node["id"] = f"secret_{at}"
+    alone = {**asked, "root": {"type": "col", "width": "fill", "children": [
+        {"type": "label", "id": "whole", "class": "reach", "width": "fill", "text": LONGEST, "text-overflow": "wrap", "max-lines": 20}]}}
+    document = scratch / "secrets.lumi.json"
+    heights = []
+    for shown in (alone, asked):
+        document.write_text(json.dumps(shown))
+        heights.append({node["name"]: node["h"] for node in render(document, scratch, size, dpi, shape)["nodes"]})
+    whole = heights[0]["whole"]
+    lines = [height for name, height in heights[1].items() if name.startswith("secret_")]
+    problems = [] if len(lines) == 6 and min(lines) >= whole else [f"six secrets show as {lines} px, one whole line is {whole} px"]
+    return problems + ([] if {"python_host_deny", "python_host_allow"} <= set(heights[1]) else ["six secrets push an answer out"])
 
 
 def line_heights(document: dict) -> dict:
@@ -111,7 +145,7 @@ def main() -> int:
             heading = heading_problems(render(lines, scratch, size, dpi, shape))
             panel = render(document, scratch, size, dpi, shape)
             found = {node["name"]: node for node in panel["nodes"] if node["name"] in ("python_host_deny", "python_host_allow")}
-            problems = answer_problems(found, panel, dpi, shape) + centring_problems(panel) + heading
+            problems = answer_problems(found, panel, dpi, shape) + centring_problems(panel) + heading + secret_problems(scratch, size, dpi, shape)
             print(f"  {'ok  ' if not problems else 'FAIL'}  {size} at {dpi} dpi, {shape}: {'; '.join(problems) or 'both answers on the glass'}")
             failures += bool(problems)
     return 1 if failures else 0

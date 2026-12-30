@@ -15,9 +15,9 @@
 #include "cap_https.h"
 #include "cap_secret.h"
 #include "python_dev.h"
+#include "python_url.h"
 #include "python_lumilang_core.h"
 
-#define URL_MAX 1024u
 #define HEADER_TEXT_MAX 2048u
 #define JOBS_MAX 4u
 #define ANSWER_HEADERS_MAX 4096u   /* api.github.com sends 1.4 to 2.6 KB of them */
@@ -25,7 +25,8 @@
 typedef struct {
     /* the request, owned by the job */
     char method[8];
-    char url[URL_MAX];
+    char url[PYTHON_URL_BYTES];
+    char origin[CAP_SECRET_ORIGIN_BYTES];   /* url's `scheme://host[:port]`, as python_url_read() cut it; "" for one no secret can have */
     char text[HEADER_TEXT_MAX];   /* header names and values, NUL-separated */
     cap_https_header_t headers[CAP_HTTPS_REQUEST_HEADERS_MAX];
     size_t header_count;
@@ -242,12 +243,12 @@ static void secret_print(const mp_print_t *print, mp_obj_t self, mp_print_kind_t
 }
 static MP_DEFINE_CONST_OBJ_TYPE(secret_type, MP_QSTR_Secret, MP_TYPE_FLAG_NONE, print, secret_print);
 
-/* The app's secret `name` for `url` into `out` (NULL: only whether there is one); raises what is wrong, naming no value. */
-static void secret_read(mp_obj_t name, const char *url, char *out, size_t room)
+/* The app's secret `name` for a request to `origin` into `out` (NULL: only whether there is one); raises what is wrong, naming no value. */
+static void secret_read(mp_obj_t name, const char *origin, char *out, size_t room)
 {
     const char *text = mp_obj_str_get_str(name);
     esp_err_t result = ESP_ERR_TIMEOUT;
-    python_dev_waited(python_dev_secret(text, url, out, room, &result), "lumilang.secret()");
+    python_dev_waited(python_dev_secret(text, origin, out, room, &result), "lumilang.secret()");
     if (result == ESP_OK) return;
     if (result == ESP_ERR_NOT_SUPPORTED)
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("secret: this run is no app's; a dev run names one with app=<id>"));
@@ -266,11 +267,11 @@ static mp_obj_t dev_secret(mp_obj_t name)
 }
 MP_DEFINE_CONST_FUN_OBJ_1(python_dev_secret_obj, dev_secret);
 
-/* The text of a credential or a header's value: a str's own, or a secret's read for `url` into `held`. */
-static const char *credential_text(mp_obj_t value, const char *url, char held[CAP_SECRET_VALUE_BYTES], size_t *length)
+/* The text of a credential or a header's value: a str's own, or a secret's, read for where the job goes, into `held`. */
+static const char *credential_text(const job_t *job, mp_obj_t value, char held[CAP_SECRET_VALUE_BYTES], size_t *length)
 {
     if (!mp_obj_is_type(value, &secret_type)) return mp_obj_str_get_data(value, length);
-    secret_read(((secret_t *) MP_OBJ_TO_PTR(value))->name, url, held, CAP_SECRET_VALUE_BYTES);
+    secret_read(((secret_t *) MP_OBJ_TO_PTR(value))->name, job->origin, held, CAP_SECRET_VALUE_BYTES);
     *length = strlen(held);
     return held;
 }
@@ -322,29 +323,15 @@ static size_t basic_of(const char *user, size_t user_length, const char *passwor
     return chars + 6;
 }
 
-/* The URL without its userinfo, which becomes Basic credentials when nothing else authorizes. */
-static void url_take(job_t *job, size_t *used, const char *url, size_t length, bool authorized)
+/* The URL's userinfo as Basic credentials. */
+static void userinfo_take(job_t *job, size_t *used, const char *user, size_t length)
 {
-    const char *scheme = strstr(url, "://");
-    if (!scheme || length >= URL_MAX) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes"));
-    const char *host = scheme + 3, *end = host;
-    while (end < url + length && *end != '/' && *end != '?' && *end != '#') end++;
-    const char *at = NULL;
-    for (const char *cursor = host; cursor < end; cursor++)
-        if (*cursor == '@') at = cursor;
-    size_t prefix = (size_t) (host - url);
-    memcpy(job->url, url, prefix);
-    const char *rest = at ? at + 1 : host;
-    memcpy(job->url + prefix, rest, (size_t) (url + length - rest));
-    job->url[prefix + (size_t) (url + length - rest)] = '\0';
-    if (at && !authorized) {
-        const char *colon = memchr(host, ':', (size_t) (at - host));
-        char value[420];
-        size_t chars = basic_of(host, (size_t) ((colon ? colon : at) - host), colon ? colon + 1 : at,
-                                colon ? (size_t) (at - colon - 1) : 0, value, sizeof value);
-        header_add(job, used, "Authorization", 13, value, chars);
-        memset(value, 0, sizeof value);
-    }
+    const char *colon = memchr(user, ':', length), *end = user + length;
+    char value[420];
+    size_t chars = basic_of(user, (size_t) ((colon ? colon : end) - user), colon ? colon + 1 : end,
+                            colon ? (size_t) (end - colon - 1) : 0, value, sizeof value);
+    header_add(job, used, "Authorization", 13, value, chars);
+    memset(value, 0, sizeof value);
 }
 
 /* The task's share is counted before it can run and given back if it was not started, so a wait that ends first
@@ -410,7 +397,7 @@ static response_t *job_open(void)
     return response;
 }
 
-static void headers_take(job_t *job, size_t *used, mp_obj_t headers, const char *url)
+static void headers_take(job_t *job, size_t *used, mp_obj_t headers)
 {
     char held[CAP_SECRET_VALUE_BYTES];
     if (headers == mp_const_none) return;
@@ -419,7 +406,7 @@ static void headers_take(job_t *job, size_t *used, mp_obj_t headers, const char 
         if (!mp_map_slot_is_filled(map, entry)) continue;
         size_t name_length = 0, text_length = 0;
         const char *name = mp_obj_str_get_data(map->table[entry].key, &name_length);
-        const char *text = credential_text(map->table[entry].value, url, held, &text_length);
+        const char *text = credential_text(job, map->table[entry].value, held, &text_length);
         header_add(job, used, name, name_length, text, text_length);
         memset(held, 0, sizeof held);
     }
@@ -427,7 +414,7 @@ static void headers_take(job_t *job, size_t *used, mp_obj_t headers, const char 
 
 /* auth=('bearer', token) or ('basic', user, password), either's last part a str or a lumilang.secret(), as an Authorization header; an explicit header wins. Whether
  * the request is authorized now. */
-static bool auth_take(job_t *job, size_t *used, mp_obj_t auth, const char *url)
+static bool auth_take(job_t *job, size_t *used, mp_obj_t auth)
 {
     if (header_named(job, "Authorization")) return true;
     if (auth == mp_const_none) return false;
@@ -440,13 +427,13 @@ static bool auth_take(job_t *job, size_t *used, mp_obj_t auth, const char *url)
     size_t chars = 0;
     if (parts == 2 && kind_length == 6 && !strncmp(kind, "bearer", 6)) {
         size_t token_length = 0;
-        const char *token = credential_text(part[1], url, held, &token_length);
+        const char *token = credential_text(job, part[1], held, &token_length);
         if (token_length + 8 > sizeof header) mp_raise_ValueError(MP_ERROR_TEXT("http: a bearer token over 400 bytes"));
         chars = (size_t) snprintf(header, sizeof header, "Bearer %.*s", (int) token_length, token);
     } else if (parts == 3 && kind_length == 5 && !strncmp(kind, "basic", 5)) {
         size_t user_length = 0, password_length = 0;
         const char *user = mp_obj_str_get_data(part[1], &user_length);
-        const char *password = credential_text(part[2], url, held, &password_length);
+        const char *password = credential_text(job, part[2], held, &password_length);
         chars = basic_of(user, user_length, password, password_length, header, sizeof header);
     } else {
         mp_raise_ValueError(MP_ERROR_TEXT("http: auth is ('bearer', token) or ('basic', user, password)"));
@@ -542,8 +529,11 @@ static void request_send(job_t *job, const mp_arg_val_t *value)
     if (method_length >= sizeof job->method) mp_raise_ValueError(MP_ERROR_TEXT("http: GET, POST, PUT, DELETE or HEAD"));
     memcpy(job->method, method, method_length);
     const char *url = mp_obj_str_get_data(value[URL].u_obj, &url_length);
-    headers_take(job, &used, value[HEADERS].u_obj, url);
-    url_take(job, &used, url, url_length, auth_take(job, &used, value[AUTH].u_obj, url));
+    const char *user;
+    int user_length = python_url_read(url, url_length, job->url, job->origin, sizeof job->origin, &user);   /* first: a secret is read for where the job goes */
+    if (user_length < 0) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes, with no space or control character"));
+    headers_take(job, &used, value[HEADERS].u_obj);
+    if (!auth_take(job, &used, value[AUTH].u_obj) && user_length) userinfo_take(job, &used, user, (size_t) user_length);
     mp_obj_t reader[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
     body_take(job, value[BODY].u_obj, reader);
     python_dev_waited(python_dev_wait(spawned, job, PYTHON_DEV_CALL_MS), "http.request() waiting for the last transfer to close");

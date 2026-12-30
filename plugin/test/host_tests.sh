@@ -66,6 +66,12 @@ run test_ws_wire
 
 # @req PLG-58: cap_https.c's whole-buffer body read against esp_http_client's read sequences (#3327), then against
 # copies with one check broken each, which must fail it.
+# The chip's own half, over a client that plays the server. @req PLG-187
+$CC -DPANEL_DEV_PYTHON=1 -o "$OUT/test_cap_https_no_answer" test_cap_https_no_answer.c ../caps/cap_https/cap_https.c \
+    ../caps/cap_https/whole_body.c ../host/fakes/fake_cap_tcp.c \
+    -Ihttps_client_shim -I../caps/cap_https/include -I../caps/cap_https -I../caps/cap_tcp/include -I../host/shim -I../host/fakes
+run test_cap_https_no_answer
+
 $CC -o "$OUT/test_cap_https_whole_body" test_cap_https_whole_body.c ../caps/cap_https/whole_body.c \
     -I../caps/cap_https -I../host/shim
 run test_cap_https_whole_body

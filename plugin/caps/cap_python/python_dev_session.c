@@ -19,6 +19,7 @@
 #ifdef ESP_PLATFORM
 #define HAS_SECRETS true
 #else
+#pragma weak cap_secret_row
 #pragma weak cap_secret_use   /* the Android app and the browser panel compose no `secret`: an app there has none */
 #define HAS_SECRETS (cap_secret_use != NULL)
 #endif
@@ -308,7 +309,7 @@ typedef struct {
 #if PANEL_DEV_PYTHON
     char dev_owner[CAP_SECRET_ID_BYTES];   /* PYRUN's app= */
 #endif
-    const char *secret_name, *secret_url;
+    const char *secret_name, *secret_origin;
     char *secret_out;
     size_t secret_room;
     esp_err_t secret_result;
@@ -814,11 +815,11 @@ static bool secret_answered(void *unused)
     return done;
 }
 
-dev_wait_t python_dev_secret(const char *name, const char *url, char *out, size_t room, esp_err_t *result)
+dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, size_t room, esp_err_t *result)
 {
     python_dev_lock();
     session.secret_name = name;
-    session.secret_url = url;
+    session.secret_origin = origin;
     session.secret_out = out;
     session.secret_room = room;
     session.secret_done = false;
@@ -1240,6 +1241,17 @@ static bool session_make_locked(bool workers)
 
 static char s_lent_owner[CAP_SECRET_ID_BYTES];   /* the UI task's: the app python-host opened */
 
+bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room)
+{
+    cap_secret_row_t kept;
+    while (HAS_SECRETS && *row < CAP_SECRET_ROWS)
+        if (cap_secret_row((*row)++, &kept) && !strcmp(kept.app, app)) {
+            snprintf(out, room, "%s to %s", kept.name, kept.origin);
+            return true;
+        }
+    return false;
+}
+
 void python_app_secrets(const char *app) { snprintf(s_lent_owner, sizeof s_lent_owner, "%s", app ? app : ""); }
 
 bool python_app_start(const char *source, size_t length)
@@ -1436,7 +1448,7 @@ static void tick_secret(void)
 {
     esp_err_t result = ESP_ERR_NOT_SUPPORTED;
     if (HAS_SECRETS && session.owner[0])
-        result = cap_secret_use(session.owner, session.secret_name, session.secret_url, session.secret_out, session.secret_room);
+        result = cap_secret_use(session.owner, session.secret_name, session.secret_origin, session.secret_out, session.secret_room);
     python_dev_lock();
     session.secret_result = result;
     session.secret_done = true;
