@@ -21,6 +21,7 @@ render-2x.wasm | Young Serif | OFL-1.1
 render-2x.wasm | Phosphor icons | MIT
 wasi.js | LumiLang | AGPL-3.0
 contexts.js | LumiLang | AGPL-3.0
+pictures.js | LumiLang | AGPL-3.0
 panel.js | LumiLang | AGPL-3.0
 bundle.json | LumiLang | AGPL-3.0
 LICENSES | LumiLang | AGPL-3.0

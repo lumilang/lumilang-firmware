@@ -83,6 +83,30 @@ static void a_script_with_no_timer_never_wakes_after_its_top_level(void)
     expect("a script with no timer runs its top level and wakes none in 10 s", wakes() == 0 && !strcmp(rig_text("count"), "1"));
 }
 
+/* `got`: the three rows' texts; rig_text() reuses one buffer, so one read at a time. */
+static void rows_read(void)
+{
+    static const char *const ROWS[] = {"line_0", "line_1", "line_2"};
+    size_t used = 0;
+    for (int row = 0; row < 3; row++) used += (size_t) snprintf(got + used, sizeof got - used, "%s%s", row ? " " : "", rig_text(ROWS[row]));
+}
+
+/* A list a script sets is the array a `repeat` binds, its new texts on the glass after the next set. @req PLG-173 */
+static void a_list_a_script_sets_fills_a_repeat(void)
+{
+    lumilang_report_t report;
+    world();
+    lumilang_python_up();
+    rig_load("{\"lumilang\":1,\"id\":\"rows\",\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"repeat\",\"count\":3,\"binding\":{\"row\":{\"$\":\"rows\"}},"
+             "\"children\":[{\"type\":\"label\",\"id\":\"line\",\"text\":\"{row}\"}]}]},\"script\":\"lumilang.set(rows=['one', 2, 'three'])\\n"
+             "lumilang.every(1000, lambda: lumilang.set(rows=['four', 5, 'six']))\"}", "{\"rows\":[\"-\",\"-\",\"-\"]}", &report);
+    rows_read();
+    expect("a list the script sets fills a repeat's rows", !strcmp(got, "one 2 three"));
+    rig_pump(rig_now() + 1500);
+    rows_read();
+    expect("and the next list replaces them", !strcmp(got, "four 5 six"));
+}
+
 static void every_second_wakes_once_a_second_and_never_late(void)
 {
     show("begun = lumilang.uptime()\n"
@@ -168,6 +192,6 @@ static void a_hidden_display_runs_no_frame_handler(void)
            s_frames_run == 1 && frames_drawn() == 1 && atoi(rig_text("since")) >= 10000);
 }
 
-RUN_ALL(a_document_with_no_script_never_wakes_one, a_script_with_no_timer_never_wakes_after_its_top_level,
+RUN_ALL(a_document_with_no_script_never_wakes_one, a_script_with_no_timer_never_wakes_after_its_top_level, a_list_a_script_sets_fills_a_repeat,
         every_second_wakes_once_a_second_and_never_late, an_every_a_handler_registers_wakes_before_the_longer_one,
         a_frame_handler_runs_once_a_drawn_frame_and_stops_with_them, a_hidden_display_runs_no_frame_handler)

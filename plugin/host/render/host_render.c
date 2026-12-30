@@ -30,6 +30,7 @@
 #include "lumilang_doc.h"
 #include "lumilang_debug.h"
 #include "lumilang_icons.h"
+#include "lumilang_assets.h"   /* lumilang_image_want: --picture, @@IMAGE */
 #include "lumilang_theme.h"
 #include "images/icons_compiled.h"
 #include "plug_doc.h"
@@ -512,6 +513,8 @@ static void usage(void)
         "              [--emit VERB]...\n"
         "              [--tick MS] [--seed N]\n"
         "              [--state JSON] [--no-tree] [--doc FILE] [--scroll ID=PX]\n"
+        "              [--picture SLOT=FILE]...  (the LVGL binary image FILE, put through the link slot SLOT as a\n"
+        "                            plugin's fetch does; the slots after a frame are named on @@IMAGE lines)\n"
         "              [--icons DIR]  (an icon the build lacks is DIR/<name>.a8;\n"
         "                            one not there is named on an @@ICON line)\n"
         "              [--globals JSON] [--again-globals JSON]  (UI-89: the host's\n"
@@ -758,6 +761,8 @@ typedef struct {
     int same_doc;
     const char *scrolls[8];
     int n_scrolls;
+    const char *pictures[8];   /* --picture SLOT=FILE */
+    int n_pictures;
     int redraw, keys, scene_counts;
 #ifndef __WASMSIM__
     int gesture_drag;
@@ -982,6 +987,11 @@ static int parse_list_arg(int argc, char **argv, int *i, render_opts_t *o)
 static int parse_touch_arg(int argc, char **argv, int *i, render_opts_t *o)
 {
     const char *a = argv[*i];
+    if (!strcmp(a, "--picture") && *i + 1 < argc) {   /* a link's frame, put through its slot after the frame is built */
+        if (o->n_pictures < 8) o->pictures[o->n_pictures++] = argv[*i + 1];
+        (*i)++;
+        return 1;
+    }
     if (!strcmp(a, "--touch") && *i + 1 < argc) {
         int x, y, d;
         if (sscanf(argv[++*i], "%d,%d,%d", &x, &y, &d) == 3) {
@@ -1533,6 +1543,39 @@ static void do_again(const render_opts_t *o, int first_nodes)
 /* Advance to `--tick`, draw, and dump the result - the same three steps
  * for every geometry, regardless of which of the two `open_screen()`
  * paths put the screen up. */
+/* --picture SLOT=FILE: each frame a link's image node wants, from a file the host wrote, put through its slot as
+ * lumilang_remote.c's fetch does (PLG-95). One @@PICTURE line each: whether the engine took it. @req WEB-133 */
+static void pictures_put(const render_opts_t *o)
+{
+    for (int i = 0; i < o->n_pictures; i++) {
+        unsigned slot = 0;
+        int at = 0;
+        bool shown = false;
+        if (sscanf(o->pictures[i], "%u=%n", &slot, &at) == 1 && at > 0) {
+            FILE *file = fopen(o->pictures[i] + at, "rb");
+            long size = file && !fseek(file, 0, SEEK_END) ? ftell(file) : -1;
+            void *image = size > 0 && !fseek(file, 0, SEEK_SET) ? lumilang_image_begin((size_t) size) : NULL;
+            if (image && fread(image, 1, (size_t) size, file) == (size_t) size) shown = lumilang_image_put(slot, image, (size_t) size);
+            else if (image) lumilang_image_abandon(image);
+            if (file) fclose(file);
+        }
+        printf("@@PICTURE {\"slot\":%u,\"ok\":%s}\n", slot, shown ? "true" : "false");
+    }
+}
+
+/* The link slots on the glass, one @@IMAGE line each: what a host fetches and the box it is drawn in. The nodes of a
+ * layer that is not built have none. */
+static void pictures_want(void)
+{
+    lumilang_image_want_t want;
+    for (size_t i = 0; lumilang_image_want(i, &want); i++) {
+        char src[1024];
+        lumilang_json_escape(src, sizeof src, want.src);
+        printf("@@IMAGE {\"slot\":%u,\"src\":\"%s\",\"w\":%u,\"h\":%u,\"full\":%s}\n", (unsigned) want.slot, src,
+               (unsigned) want.w, (unsigned) want.h, want.full ? "true" : "false");
+    }
+}
+
 static void draw_and_dump(const render_opts_t *o, int w, int h)
 {
     /* An animation stepped once by 1000ms and one stepped sixty times by
@@ -2093,7 +2136,9 @@ static int render_geometry(render_opts_t *o, const char *tok, int *done)
 
     after_first(o, first_nodes);
     bench_audit(o);
+    pictures_put(o);
     draw_and_dump(o, w, h);
+    pictures_want();
     return 0;
 }
 

@@ -72,6 +72,21 @@ static bool app_at(size_t i, const cap_plugins_entry_t *stored,
            plug_state(p) == PLUG_RUNNING;
 }
 
+/* What the drawn home screen offers from storage: a hash of the stored ids, in their order. @req PLG-49 */
+static uint32_t s_drawn;
+
+static size_t stored_apps(cap_plugins_entry_t stored[CAP_PLUGINS_MAX], uint32_t *offered)
+{
+    size_t held = can_open_stored() ? cap_plugins_installed(stored, CAP_PLUGINS_MAX) : 0;
+    *offered = 2166136261u;
+    for (size_t index = 0; index < held; index++)
+        for (const char *at = stored[index].id;; at++) {
+            *offered = (*offered ^ (uint8_t) *at) * 16777619u;   /* the NUL too: it ends an id */
+            if (!*at) break;
+        }
+    return held;
+}
+
 static void build(plug_doc_writer_t *w)
 {
     /* `%%`: this is a format string. A name too long is cut with an ellipsis, never
@@ -127,7 +142,7 @@ static void build(plug_doc_writer_t *w)
 
     /* After the set, stored apps, titled by id and only when the id needs no escaping. @req PLG-49 */
     cap_plugins_entry_t stored[CAP_PLUGINS_MAX];
-    size_t held = can_open_stored() ? cap_plugins_installed(stored, CAP_PLUGINS_MAX) : 0;
+    size_t held = stored_apps(stored, &s_drawn);
 
     int shown = 0;
     for (size_t i = 0; i < g_plug_count + held; i++) {
@@ -188,7 +203,18 @@ static void event(const char *verb)
     plug_open(id);
 }
 
+/* An app installed or removed by any path while home is up has its tile, or loses it, within two seconds. @req PLG-49 */
+static void tick(void)
+{
+    plug_every(2000);
+    cap_plugins_entry_t stored[CAP_PLUGINS_MAX];
+    uint32_t offered;
+    stored_apps(stored, &offered);
+    if (offered != s_drawn) plug_refresh(NULL);
+}
+
 const plug_api_t launcher_api = {
     .view  = view,
     .event = event,
+    .tick  = tick,
 };

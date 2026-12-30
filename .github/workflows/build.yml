@@ -2448,6 +2448,7 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/espsim rereads a widget tree the console garbled' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/espsim rereads a widget tree the console garbled' --traced --check || exit 0
               python3 panel/test/test_espsim_tree.py
+              python3 panel/test/test_espsim_console.py   # @req LAB-31
           # The offsets a firmware push puts on the wire, the image header it
           # reads them out of, and the promise in its --help that no credential
           # is printed. Here for the reason the three lines above it are: none of
@@ -3661,6 +3662,7 @@ jobs:
               python3 plugin/host/harness.py test lumilang-remote --with launcher --with example-browser
               python3 plugin/host/harness.py test example-browser --with launcher
               python3 plugin/host/harness.py test plugin-manager --with launcher
+              python3 plugin/host/harness.py test launcher --with python-host
           - name: The doubles refuse where the capabilities refuse
             timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
@@ -4706,10 +4708,12 @@ jobs:
           # @req PLG-103 - test_python: the bundle's render.wasm runs a document's script: Scarf Hare plays and a tap jumps
           # @req PLG-136 - and a script that fails a MicroPython check stops alone: the module does not trap
           # @req UI-85 - test_icons: a provider's icons through the browser's icon store, and through panel.js
+          # @req WEB-133 - test_pictures: the frames of link images through panel.js, against a fake server
           python3 tools/ci_par.py -j 1 --timeout 300 \
             'node tools/websim/test_panel.js tools/websim/build/sim/render.wasm' \
             'node tools/websim/test_python.js tools/websim/build/sim/render.wasm' \
-            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' || red=1
+            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' \
+            'node tools/websim/test_pictures.js tools/websim/build/sim/render.wasm' || red=1
           fw=$(PLUG_BUILD="${GITHUB_SHA::7}" python3 plugin/plugc.py --target esp32s3 resolve $PANEL_SET \
                | awk '$1 == "version" {print $2}')
           python3 tools/websim/mkwebsim.py tools/websim/build/sim --bundle "$fw"
