@@ -18,8 +18,7 @@ import sys
 from pathlib import Path
 
 FILES = ("core", "funcs", "event", "lock")
-ORIGIN = "/* Frozen from MicroPython's extmod/asyncio/{core,funcs,event,lock}.py by freeze_asyncio.py. Its licence:
-"
+ORIGIN = "/* Frozen from MicroPython's extmod/asyncio/{core,funcs,event,lock}.py by freeze_asyncio.py. Its licence:\n"
 
 
 class Moved(Exception):
