@@ -7,12 +7,13 @@
 #if PANEL_HAS_XPT2046
 
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "xpt2046_fit.h"
+#include "xpt2046_press.h"
 
 static const char *TAG = "xpt2046";
 
-#define XPT2046_PRESS_GAP_US 100000   /* a sample this long after the last one starts a new press */
+/* The driver reads X and Y, and reports a point, only from this z on: under all that a held press may sink to, so that the rule decides. */
+_Static_assert(CONFIG_XPT2046_Z_THRESHOLD * 4 <= XPT2046_FLOOR_MIN * 3, "the driver hides presses the rule would take");
 
 /* Elecrow's TFT_eSPI set {557, 3263, 369, 3493, rotate|invert_x} for rotation 1, moved to
  * the native frame of boards/dis03024h.yml (portrait, MADCTL MX). Per unit, unverified. */
@@ -23,27 +24,41 @@ static int s_w, s_h;           /* the native frame */
 static esp_lcd_touch_handle_t s_handle;
 /* The press's counts summed, on the touch task; read from the LVGL task, where a torn pair costs one tap's average. */
 static volatile int32_t s_sum_x, s_sum_y, s_samples;
-static int64_t s_last_us;
+/* @req HW-277. The touch task alone: the press rule, and what it made of the point the driver reported in this poll. */
+static xpt2046_press_t s_press;
+static xpt2046_touch_t s_touch;
+static bool s_judged;
 
 static void to_native(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint16_t *strength,
                       uint8_t *n, uint8_t max)
 {
     (void) tp;
-    (void) strength;
     (void) max;
     if (*n) {
-        int64_t now = esp_timer_get_time();
-        if (now - s_last_us > XPT2046_PRESS_GAP_US) {
+        bool lifted = s_touch == XPT2046_UP;
+        s_touch = xpt2046_press(&s_press, strength[0], x[0], y[0]);
+        s_judged = true;
+        if (lifted) {
             s_sum_x = s_sum_y = s_samples = 0;
         }
-        s_last_us = now;
-        s_sum_x += x[0];
-        s_sum_y += y[0];
-        s_samples++;
+        if (s_touch == XPT2046_DOWN) {
+            s_sum_x += x[0];
+            s_sum_y += y[0];
+            s_samples++;
+        }
     }
     for (int point = 0; point < *n; point++) {
         xpt_apply(&s_cal, s_w, s_h, x[point], y[point], &x[point], &y[point]);
     }
+}
+
+xpt2046_touch_t panel_xpt2046_touch(void)
+{
+    if (!s_judged) {   /* no point: the driver still leaves the z it read */
+        s_touch = xpt2046_press(&s_press, s_handle->data.coords[0].strength, 0, 0);
+    }
+    s_judged = false;
+    return s_touch;
 }
 
 bool panel_xpt2046_counts(int *x, int *y)

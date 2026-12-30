@@ -2619,6 +2619,14 @@ requirements:
     depends_on: [HW-54, HW-107, HW-149, HW-152, HW-274]
     text: requirements/HW-276.md
 
+  - id: HW-277
+    title: A resistive screen takes about the same press in every corner, by one rule in the probe and the panel
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-40, HW-87, HW-107, HW-276]
+    text: requirements/HW-277.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done

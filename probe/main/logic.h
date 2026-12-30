@@ -15,7 +15,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "xpt2046_fit.h"   /* board_io: the panel's fit, one copy (HW-152) */
+#include "xpt2046_fit.h"
+#include "xpt2046_press.h"   /* board_io: the panel's fit, one copy (HW-152) */
 
 /* Bus kinds, mirrored from the generated header so this file stays free of
  * it. Kept as an enum rather than an int so a mismatch is a compile error. */
@@ -355,13 +356,10 @@ typedef struct {
     int z1, z2, x, y;
 } xpt2046_sample_t;
 
-#define XPT2046_PRESSURE_MIN 400   /* the panel driver's CONFIG_XPT2046_Z_THRESHOLD */
-#define XPT2046_EDGE 50            /* the panel driver drops X or Y this close to either rail */
-
-/* Z1 + 4095 - Z2 under the threshold. A line stuck at either rail reads Z1 == Z2, which is never at rest. */
+/* Z1 + 4095 - Z2 under XPT2046_STRONG: how a controller is told from no controller. A line stuck at either rail reads
+ * Z1 == Z2, which is never at rest. Whether the glass is pressed is xpt2046_press.h's to say, the panel's own rule (HW-277). */
 bool xpt2046_at_rest(const xpt2046_sample_t *sample);
-/* At or above the threshold with X and Y inside the rails. */
-bool xpt2046_pressed(const xpt2046_sample_t *sample);
+xpt2046_touch_t xpt2046_sample_press(xpt2046_press_t *press, const xpt2046_sample_t *sample);
 
 typedef enum {
     XPT2046_PRESENT = 0,

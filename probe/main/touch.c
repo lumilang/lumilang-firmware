@@ -279,12 +279,12 @@ static bool touch_parsed(char *words, bool *spi, touch_job_t *job, char **rest)
         return false;
     }
     if (!pins) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [press=1] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
     }
     return pins;
 }
 
-/* `touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
+/* `touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [press=1] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
 void probe_touch_command(char *words)
 {
     touch_job_t job = {.sda = -1, .scl = -1, .reset = -1, .chip_select = -1};

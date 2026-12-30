@@ -482,6 +482,16 @@ static void touch_task(void *arg)
         board_io_i2c_note(s_touch_bus, read);   /* @req HW-48 */
         bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, strength, &count, 1)
                     && count;
+#if PANEL_HAS_XPT2046
+        if (s_touch_resistive) {   /* @req HW-277: the press rule decides, and a light sample keeps the last point */
+            xpt2046_touch_t touch = panel_xpt2046_touch();
+            down = touch != XPT2046_UP;
+            if (touch == XPT2046_WEAK) {
+                x[0] = (uint16_t) s_live_x;
+                y[0] = (uint16_t) s_live_y;
+            }
+        }
+#endif
         if (down) {
             note_raw(x[0], y[0], strength[0]);   /* @req HW-75 */
         }

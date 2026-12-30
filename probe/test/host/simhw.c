@@ -603,7 +603,7 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
 }
 
 /* @req HW-87 @req HW-107: SIM_XPT_CS=G puts an XPT2046 on that chip select; a finger presses the last square drawn for 20
- * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one). The glass is upright, counts 369..3862 across, 3820..557 down. */
+ * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one; SIM_XPT_LIGHT=1, HW-277: a light finger on the top-left square, a level of 150). The glass is upright, counts 369..3862 across, 3820..557 down. */
 struct spi_device_s {   // namecheck: ok the IDF's own struct tag, declared in idf_all.h
     int chip_select;
 };
@@ -650,6 +650,9 @@ static int xpt_counts(uint8_t command)
     int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
     if (getenv("SIM_XPT_SLIP") && x == 24 && y == 24) {   /* HW-107: the finger on the top-left square lands this many px to the right */
         x += atoi(getenv("SIM_XPT_SLIP"));
+    }
+    if (getenv("SIM_XPT_LIGHT") && pressed && y == 24 && x == 24 && command != 0xD0 && command != 0x90) {
+        return command == 0xB0 ? 50 : 3995;
     }
     return command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
          : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);

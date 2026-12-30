@@ -886,14 +886,12 @@ bool pin_read_only(pl_chip_t chip, int gpio)
 
 bool xpt2046_at_rest(const xpt2046_sample_t *sample)
 {
-    return sample->z1 + 4095 - sample->z2 < XPT2046_PRESSURE_MIN;
+    return xpt2046_level(sample->z1, sample->z2) < XPT2046_STRONG;
 }
 
-bool xpt2046_pressed(const xpt2046_sample_t *sample)
+xpt2046_touch_t xpt2046_sample_press(xpt2046_press_t *press, const xpt2046_sample_t *sample)
 {
-    const int top = 4095 - XPT2046_EDGE;
-    return !xpt2046_at_rest(sample) && sample->x >= XPT2046_EDGE && sample->x <= top && sample->y >= XPT2046_EDGE
-           && sample->y <= top;
+    return xpt2046_press(press, xpt2046_level(sample->z1, sample->z2), sample->x, sample->y);
 }
 
 bool xpt2046_answers_at_rest(const xpt2046_tally_t *tally)

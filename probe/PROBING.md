@@ -148,7 +148,11 @@ HW-112, DEC-171.
 `i2cscan ... touch=1` asks for a finger (60 s) and counts INT edges for 500 ms. `findint [1-60 s]` watches pulled-up
 inputs under a held finger and names pins that moved. `touchrst` pulses a reset with a GT911 INT strap (INT low
 selects 0x5D, high 0x14; 10 ms before the rise, 200 ms after), then scans. `xpt2046` reads pressure, X and Y at rest,
-held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps. FT and CST parts
+held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps. What counts as pressed is
+`xpt2046_press.h`'s, the panel's own rule (HW-277). The two-minute
+measurement on a real panel is the touch line the install page used plus `press=1` (`touch spi cs=G ... press=1`): hands off for 8 s,
+then a light and a normal press on each corner and in the middle, 5 s each after 3 s to read. Save the lines and read them with
+`panel/test/test_xpt2046_press LOG`, which says how light each press was, whether the rule takes it and which figures would. FT and CST parts
 are labelled by address only.
 
 Identification is by the board file's declared part, never by a read in 0x20-0x27 or 0x38-0x3F (0.5): GT911 by `touchrst`

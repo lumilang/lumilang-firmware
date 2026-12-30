@@ -713,18 +713,26 @@ static void test_lamp_map_dsi(void)
 
 /* ---- HW-87: an XPT2046 on SPI ------------------------------------------- */
 
-/* @req HW-87. Pressure against the panel driver's rule; a line stuck at a rail is neither at rest nor pressed. */
+/* How a fresh part judges one sample seen twice: a light press needs the second. */
+static bool pressed_twice(const xpt2046_sample_t *sample)
+{
+    xpt2046_press_t press = {0};
+    xpt2046_sample_press(&press, sample);
+    return xpt2046_sample_press(&press, sample) == XPT2046_DOWN;
+}
+
+/* @req HW-87 @req HW-277. The probe reads a press by the panel's rule; a line stuck at a rail is neither at rest nor pressed. */
 static void test_xpt2046_pressure(void)
 {
     const xpt2046_sample_t rest = {2, 4093, 0, 0}, pressed = {480, 3350, 2010, 1890};
     const xpt2046_sample_t stuck_low = {0, 0, 0, 0}, stuck_high = {4095, 4095, 4095, 4095};
     const xpt2046_sample_t below = {0, 3696, 2000, 2000}, at = {0, 3695, 2000, 2000}, rail = {480, 3350, 4080, 1890};
-    check(xpt2046_at_rest(&rest) && !xpt2046_pressed(&rest), "xpt2046: untouched reads at rest");
-    check(!xpt2046_at_rest(&pressed) && xpt2046_pressed(&pressed), "xpt2046: a press reads pressed");
-    check(!xpt2046_at_rest(&stuck_low) && !xpt2046_pressed(&stuck_low), "xpt2046: MISO stuck low is neither");
-    check(!xpt2046_at_rest(&stuck_high) && !xpt2046_pressed(&stuck_high), "xpt2046: MISO stuck high is neither");
-    check(xpt2046_at_rest(&below) && xpt2046_pressed(&at), "xpt2046: the threshold is Z1 + 4095 - Z2 >= 400");
-    check(!xpt2046_pressed(&rail), "xpt2046: X within 50 counts of a rail is not a press");
+    check(xpt2046_at_rest(&rest) && !pressed_twice(&rest), "xpt2046: untouched reads at rest");
+    check(!xpt2046_at_rest(&pressed) && pressed_twice(&pressed), "xpt2046: a press reads pressed");
+    check(!xpt2046_at_rest(&stuck_low) && !pressed_twice(&stuck_low), "xpt2046: MISO stuck low is neither");
+    check(!xpt2046_at_rest(&stuck_high) && !pressed_twice(&stuck_high), "xpt2046: MISO stuck high is neither");
+    check(xpt2046_at_rest(&below) && !xpt2046_at_rest(&at) && pressed_twice(&at), "xpt2046: a controller is at rest under Z1 + 4095 - Z2 = 400");
+    check(!pressed_twice(&rail), "xpt2046: X within 50 counts of a rail is not a press");
     check(pin_read_only(PL_CHIP_ESP32, 36) && pin_read_only(PL_CHIP_ESP32, 34) && !pin_read_only(PL_CHIP_ESP32, 33)
           && !pin_read_only(PL_CHIP_S3, 36) && pl_pin_reserved(PL_CHIP_ESP32, 0, 36),
           "xpt2046: ESP32 34-39 stay reserved for driving and are read-only for watching");
@@ -835,6 +843,7 @@ typedef struct {
     int chip_select;
     char expected[16];
     xpt2046_tally_t tally;
+    xpt2046_press_t press;
 } replay_entry_t;
 
 typedef struct {
@@ -875,7 +884,8 @@ static void replay_line(replay_t *replay, const char *line)
     for (int index = 0; index < replay->count; index++) {
         if (replay->entries[index].chip_select == chip_select) {
             replay->samples++;
-            replay_count(&replay->entries[index].tally, phase, xpt2046_at_rest(&sample), xpt2046_pressed(&sample));
+            replay_count(&replay->entries[index].tally, phase, xpt2046_at_rest(&sample),
+                         xpt2046_sample_press(&replay->entries[index].press, &sample) != XPT2046_UP);
             if (index == 0) {   /* INT is read once a round, before the first CS */
                 replay_count(&replay->interrupt, phase, level == 1, level == 0);
             }

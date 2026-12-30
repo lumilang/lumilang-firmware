@@ -2,3 +2,5 @@
 a tap after the fit is a hit wherever it lands	s#hits\[mark\].hit = touch_within(#hits[mark].hit = 1 || touch_within(#
 the tap's distance is not reported	s#hits\[mark\].dx = hits\[mark\].x - taps\[mark\].target_x;#hits[mark].dx = 0;#
 the mark's centre is not the fit's target	s#touch_mark_centre(corner, frame->width, frame->height, \&taps\[corner\].target_x, \&taps\[corner\].target_y);#touch_mark_centre(corner, frame->width, frame->height, \&taps[corner].target_y, \&taps[corner].target_y);#
+a tap is taken from its first good sample	s#while (good < TAP_SETTLE + TAP_RUN \&\& xTask#while (good < 1 \&\& xTask#
+a press is judged by the level alone	s#xpt2046_touch_t touch = xpt2046_sample_press(\&s_press\[slot\], \&sample);#xpt2046_touch_t touch = xpt2046_at_rest(\&sample) ? XPT2046_UP : XPT2046_DOWN;#

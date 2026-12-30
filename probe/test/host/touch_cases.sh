@@ -60,6 +60,9 @@ spi SIM_TOUCH_PART=XPT2046@21 '"outcome":"untestable","cause":"no_answer","cs":2
 spi_refused SIM_TOUCH_PART=XPT2046@21 '"outcome":"passed"' cs=21 ctrl=STMPE610
 spi SIM_TOUCH_PART=GT911 '"outcome":"untestable","cause":"no_answer"' cs=21 ctrl=STMPE610
 spi SIM_XPT_CS=21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"dx":-1,"dy":0,"misses":0,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296,"dx":-1,"dy":0' cs=21
+# HW-277: a light finger in the corner that reads weakest is a tap too, and the measurement prints every sample with its place
+spi 'SIM_XPT_CS=21 SIM_XPT_LIGHT=1' '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24' cs=21
+spi 'SIM_XPT_CS=21 SIM_XPT_LIGHT=1' '"phase":"rest","cs":21,"s":[0,4095|"place":"none"|"phase":"light","cs":21,"s":[50,3995|"place":"top-left"|"phase":"normal"|"place":"middle"|"outcome":"untestable","cause":"other"' cs=21 press=1
 spi 'SIM_XPT_CS=21 SIM_XPT_FIXED=1' '"bus":"spi","outcome":"failed","cause":null,"cs":21' cs=21
 # @req HW-107: after the fit a tap is judged by its distance from the mark; the fit absorbs a share of a slip (50 px passes), the rest is the tap's residual (100 px leaves 67 against 59)
 spi 'SIM_XPT_CS=21 SIM_XPT_SLIP=50' '"bus":"spi","outcome":"passed"|"id":"top-left","hit":true,"x":52,"y":24,"dx":28' cs=21

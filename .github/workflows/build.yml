@@ -2367,6 +2367,9 @@ jobs:
               ./test_confirm_guard
               cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../../components/board_io/include -lm   # @req HW-40
               ./test_xpt2046_fit
+              cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm   # @req HW-277
+              ./test_xpt2046_press
+              python3 redcheck_xpt2046_press.py
               cc -Wall -Wextra -Werror -o test_board_keys test_board_keys.c ../main/wake_line.c ../../components/board_io/board_io_wake.c $H/platform/fake_nvs.c ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../../components/board_io/board_io_motion.c \
                  -I../main -I../../components/board_io/include -I$H/shim -I$H/platform -lm   # @req HW-42
               ./test_board_keys
