@@ -190,6 +190,12 @@ int main(int argc, char **argv)
     expect("own authorities, no hook: an expired certificate, no clock yet", expired, false, 0, true);
     expect("own authorities, no hook: a certificate not yet valid, no clock yet", future, false, 0, true);
     expect("own authorities, no hook: an expired certificate, the clock known", expired, true, now, false);
+#ifndef BEFORE
+    expect("own authorities, no hook: a certificate of another authority, right after it", foreign, true, now, false);
+    checks++;
+    if (tls_dates_last_flags() != 0) { fails++; printf("  FAIL  the expired one's date is reported for the next refusal\n"); }
+    else printf("  ok    and the expired one's date is not reported for it\n");
+#endif
     expect("own authorities, no hook: a certificate inside its dates, the clock known", valid, true, now, true);
 #ifndef BEFORE
     s_attach = tls_dates_undated;

@@ -315,6 +315,8 @@ static void own_broker_lapsed(void)
         hp_check(refused == (cases[index].said != NULL), "only the dates refuse a person's own broker by name");
         if (cases[index].said) hp_eq_str(why, cases[index].said, "and the glass says which way");
         hp_check(cap_mqtt_forgettable(), "with Forget server offered");
+        fake_mqtt_handshake_flags(-MBEDTLS_ERR_X509_CERT_VERIFY_FAILED, MBEDTLS_X509_BADCERT_NOT_TRUSTED);
+        hp_eq_int(cap_mqtt_state(&why), CAP_MQTT_REACHING, "renewed by an authority it does not know: the date is no longer the reason");
     }
 }
 

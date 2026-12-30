@@ -1251,22 +1251,38 @@ static int lapsed(int flags)
     return flags & ~dates ? 0 : flags;
 }
 
+static bool verify_failed(const esp_mqtt_error_codes_t *err)
+{
+    return err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
+                   err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR);   /* no authority */
+}
+
+/* What the glass says of a certificate that failed its check. NULL: a person's own mqtts:// broker, which names its dates only. */
+static const char *certificate_fault(int flags)
+{
+    int dates = lapsed(flags);
+    if (dates & MBEDTLS_X509_BADCERT_EXPIRED) return CERTIFICATE_EXPIRED;
+    if (dates) return CERTIFICATE_EARLY;
+    return join_secure(s_uri) ? "the certificate is not valid" : NULL;
+}
+
 static void on_error(const esp_mqtt_error_codes_t *err)
 {
     if (err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
         refused_by_broker(refusal(err->connect_return_code));
         return;
     }
-    bool failed = err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
-                          err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR);   /* no authority */
-    bool changed = join_secure(s_uri) && tls_changed();
-    int dates = failed && dials_tls() ? lapsed(err->esp_tls_cert_verify_flags) : 0;
-    if (changed || dates || (failed && join_secure(s_uri))) {   /* a person's own mqtts:// broker says its dates too */
-        refused_by_broker(changed                                ? CERTIFICATE_CHANGED
-                          : dates & MBEDTLS_X509_BADCERT_EXPIRED ? CERTIFICATE_EXPIRED
-                          : dates                                ? CERTIFICATE_EARLY
-                                                                 : "the certificate is not valid");
+    if (join_secure(s_uri) && tls_changed()) {
+        refused_by_broker(CERTIFICATE_CHANGED);
         return;
+    }
+    if (dials_tls() && verify_failed(err)) {
+        const char *fault = certificate_fault(err->esp_tls_cert_verify_flags);
+        if (fault) {
+            refused_by_broker(fault);
+            return;
+        }
+        s_refused = NULL;   /* an earlier reason is not this one's; the DISCONNECTED after it says "connecting" again */
     }
     ESP_LOGW(TAG, "transport error (esp-tls 0x%x)", err ? err->esp_tls_last_esp_err : 0);
 }

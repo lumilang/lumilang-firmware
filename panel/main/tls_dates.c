@@ -91,6 +91,7 @@ esp_err_t tls_dates_undated(void *config)
 static int final_verdict(int result, uint32_t *flags)
 {
     if (result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) return result;
+    s_last_flags = 0;   /* a connection with its own authorities attaches no bundle, so an earlier verdict ends here */
     time_t now = 0;
     if (!tls_dates_clock_known(&now)) {
         *flags &= ~DATE_FLAGS;
