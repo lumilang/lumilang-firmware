@@ -1639,7 +1639,6 @@ static void app_outlives_a_waiting_session(void)
     cap_python_dev_arm(0);
     ok(run_until(finished, 2000) && !strcmp(c.done, "stopped") && !out_has("never"), "disarming ends the waiting script (%s)", c.done_detail);
     ok(app_answers(2), "and not the app");
-    for (int index = 0; index < 100; index++) step();   /* the last PYACK comes while the app still runs */
     cap_python_stop();
     ok(app_gone(3000), "which ends with its document");
     cap_python_dev_arm(5);
@@ -1649,6 +1648,7 @@ static void app_outlives_a_waiting_session(void)
 /* The interpreter is one: PYRUN takes it from the open app, whose screen can say so, and an app opened meanwhile too. @req PLG-190 */
 static void app_gives_way_to_a_session(void)
 {
+    char named[300];
     consumer_reset("e2", 1);
     const char *waits = "print('never')\n", *stays = "import lumilang\nlumilang.every(50, lambda: None)\n";
     ok(upload("e2", waits, strlen(waits), NULL), "a script is uploaded");
@@ -1657,6 +1657,9 @@ static void app_gives_way_to_a_session(void)
     line("PYGO e2");
     line("PYSTOP e2");
     ok(run_until(finished, 2000) && app_answers(1), "the script waited and was called off");
+    for (int index = 0; index < 100; index++) step();   /* its last PYACK comes while the app still runs */
+    cap_python_stop();
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000), "and holds nothing once the app ended (%s)", named);
     fake_set("busy", "");
     ok(app_starts("import lumilang\nlumilang.set(busy=1)\nwhile True:\n    lumilang.ssdp.search('urn:nobody:device:Nothing:1', 100)\n")
        && frames_until("busy", "1", 3000), "an app that never waits for an event is next");
