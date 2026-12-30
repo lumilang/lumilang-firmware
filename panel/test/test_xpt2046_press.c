@@ -159,6 +159,50 @@ static void test_release_moves_nothing(void)
     }
 }
 
+/* A finger sliding up a list, as a light slide on a resistive glass reads: it touches, is lost for up to four samples now and
+ * then, and bounces once as it leaves. Each run of down samples is what the engine gets as one press; one that travelled less than
+ * its 2 mm (about 180 counts) is a tap. */
+typedef struct { int presses, taps; } heard_t;
+typedef struct { int down, lost; } run_t;   /* samples on the glass, then off it */
+
+static heard_t slid(const run_t *runs, size_t count, int step)
+{
+    xpt2046_rule_t press = {0};
+    heard_t heard = {0, 0};
+    bool down = false;
+    int y = 3000, from = 0, last = 0;
+    for (size_t run = 0; run < count; run++) {
+        for (int sample = 0; sample < runs[run].down + runs[run].lost; sample++, y -= step) {
+            bool touching = sample < runs[run].down;
+            xpt2046_touch_t touch = judge(&press, touching ? (reading_t) {900, 2000, y} : (reading_t) {0, 4095, 0});
+            if (touch == XPT2046_DOWN) {
+                from = down ? from : y;
+                last = y;
+                heard.presses += !down;
+                down = true;
+            } else if (touch == XPT2046_UP && down) {
+                heard.taps += abs(last - from) < 180;
+                down = false;
+            }
+        }
+    }
+    return heard;
+}
+
+static void test_a_noisy_drag_is_no_tap(void)
+{
+    const run_t drag[] = {{2, 3}, {12, 4}, {15, 2}, {10, 3}, {1, 100}};
+    heard_t heard = slid(drag, sizeof drag / sizeof drag[0], 20);
+    printf("  noisy drag: %d presses, %d of them taps\n", heard.presses, heard.taps);
+    check(heard.presses == 1 && !heard.taps, "a drag that loses contact is one drag and no tap");
+    const run_t tap[] = {{8, 100}};
+    heard = slid(tap, 1, 0);
+    check(heard.presses == 1 && heard.taps == 1, "a tap is a tap");
+    const run_t taps[] = {{8, 5}, {8, 100}};
+    heard = slid(taps, 2, 0);
+    check(heard.presses == 2 && heard.taps == 2, "two taps 50 ms apart stay two");
+}
+
 /* ---- a recording ------------------------------------------------------------------------------------------------------------ */
 
 static int by_size(const void *one, const void *other) { return (*(const int *) one > *(const int *) other) - (*(const int *) one < *(const int *) other); }
@@ -254,6 +298,7 @@ int main(int count, char **words)
     test_rest_never_presses();
     test_edges_of_a_press();
     test_release_moves_nothing();
+    test_a_noisy_drag_is_no_tap();
     printf("%d checks, %d failed\n", s_checked, s_failed);
     return s_failed != 0;
 }
