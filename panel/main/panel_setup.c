@@ -38,7 +38,9 @@
 #include "panel_outputs_esp.h"
 #include "panel_density.h"
 #include "pixel_fix.h"
+#if CONFIG_BOARD_IO_INIT_TABLE   /* a host build of this file has no esp_lcd headers */
 #include "board_io_init_driver.h"
+#endif
 #include "board_io_orient.h"
 #include "board_io_out.h"
 #include "board_io_part.h"

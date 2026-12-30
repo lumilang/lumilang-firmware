@@ -593,7 +593,7 @@ static const char *HELP[] = {
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
 #if CONFIG_BOARD_IO_INIT_TABLE
-    "lcdinit <offset> <total> <hex> | clear   a panel start-up table (tools/lcdinit.py), in lines of up to 32 bytes; held until a reset and used when the map names its controller",
+    "lcdinit <offset> <total> <hex> | clear   a panel start-up table (the lcdinit tool prints it), in lines of up to 32 bytes; held until a reset and used when the map names its controller",
 #endif
     "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
