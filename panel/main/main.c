@@ -405,7 +405,7 @@ static void no_room_end(void)
 {
     if (ota_screen_up() || !lumilang_unloaded()) return;   /* an update has the glass, or gave it back already */
     lumilang_resume();
-    panel_gesture_enable(true);
+    if (!panel_confirm_showing()) panel_gesture_enable(true);   /* a trial that began since keeps them off */
     panel_home();
 }
 
@@ -417,7 +417,7 @@ static void no_room_over(lv_timer_t *timer)
 
 void panel_no_room(void)
 {
-    if (s_no_room_said || lumilang_unloaded()) return;
+    if (s_no_room_said || lumilang_unloaded() || panel_confirm_showing()) return;   /* a trial's picture stays (HW-73) */
     s_no_room_said = true;
     ESP_LOGE(TAG, "not enough memory: the glass says so, then home");
     ui_settings_hide();
