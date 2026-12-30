@@ -382,10 +382,9 @@ void probe_find_touch_int(int seconds)
 /* ---- driving, and then checking that it worked --------------------------
  *
  * @req HW-8
- * Until the person confirmed the screen every output is at GPIO_DRIVE_CAP_0, about 5 mA. That makes a contest survivable, not unlikely:
- * a pin measured free can still be wired to something that drives it. So the level is read back off the pad, with its input left on:
- * 5 mA does not lift a held line to a logic high, so a pin that loses reads back as the other level. It is released at once and never
- * tried harder: winning a contest is the outcome that could damage something. */
+ * Until the person confirmed the screen every output is at GPIO_DRIVE_CAP_0, about 5 mA: a contest is survivable, not unlikely, since a
+ * pin measured free can still be wired to a driver. So the level is read back off the pad: 5 mA does not lift a held line to a logic
+ * high, and a pin that loses is released at once and never tried harder, which is what could damage something. */
 /* How long a pad is given to arrive, how often it is looked at, and the point
  * past which arriving is worth reporting. */
 #define DRIVE_SETTLE_US  8000
