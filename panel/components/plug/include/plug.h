@@ -116,8 +116,8 @@ typedef struct {
      * supersede. Not a convention this signature otherwise enforces. */
     esp_err_t (*reload)(const uint8_t *bytes, size_t len);
 
-    /* Data, not an entry point: the verb prefixes of this plugin's own screen that delete, install or change what the panel follows
-     * (a NULL-terminated list, or NULL). The core completes them only for a press by hand (control_hand.h). @req SEC-63 */
+    /* Data, not an entry point: the verbs of this plugin's own screen that delete, install or change what the panel follows
+     * (a NULL-terminated list, or NULL; a name ending in a dot is a prefix). The core completes them only for a press by hand (control_hand.h). @req SEC-63 */
     const char *const *hand_verbs;
 
     /* Data too: true while the view this plugin shows is its own, shipped with the firmware (a question or a page of its own), and

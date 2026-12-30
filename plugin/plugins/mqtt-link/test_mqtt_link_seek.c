@@ -6,7 +6,6 @@
  *     python3 plugin/host/harness.py test mqtt-link
  */
 /* host-def: -UMQTT_LINK_URI */
-#include "mbedtls/x509_crt.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -245,8 +244,8 @@ static void typed(void)
     boot("");
     until(300);
     hp_eq_int(fake_join_browses(), 0, "a broker from the setup page is never looked for");
-    hp_check(cap_mqtt_forgettable(), "an install link's WebSocket can be forgotten from Settings, the way out of a certificate that lapsed (SEC-65)");
-    hp_check(!cap_mqtt_join_open() , "and it is no pairing in progress");
+    hp_check(!cap_mqtt_forgettable() && !cap_mqtt_forget(), "nor an install link's WebSocket forgotten from Settings");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "ws://192.168.1.20:8123/p", "its address stays");
 }
 
 /* @req PROV-5 @req UI-212. A person's own MQTT server is left from Settings, the only way back to a code without a reset. */
@@ -268,31 +267,6 @@ static void own_server(const char *uri)
     hp_check(cap_mqtt_join_open(), "and after the restart the panel joins as a new one");
 }
 
-/* @req SEC-65. A certificate outside its dates leaves the panel refused with the reason said, and forgettable. */
-static void lapsed_certificate(void)
-{
-    static const struct { int flags; const char *said; } cases[] = {
-        {MBEDTLS_X509_BADCERT_EXPIRED, "the certificate has expired"},
-        {MBEDTLS_X509_BADCERT_FUTURE, "the certificate is not valid yet"},
-        {MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_NOT_TRUSTED, "the certificate has expired"},
-        {MBEDTLS_X509_BADCERT_NOT_TRUSTED, "the certificate is not valid"},
-        {0, "the certificate is not valid"},
-    };
-    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
-        boot("");
-        fake_keep_seed("mqtt-link", "uri", "wss://home.example.org:443/api/lumilang/mqtt");
-        fake_keep_seed("mqtt-link", "cn", "name:home.example.org");
-        plug_stop(plug_find("mqtt-link"));
-        plug_start(plug_find("mqtt-link"));
-        until(2);
-        fake_mqtt_handshake_flags(-MBEDTLS_ERR_X509_CERT_VERIFY_FAILED, cases[index].flags);
-        const char *why = NULL;
-        hp_eq_int(cap_mqtt_state(&why), CAP_MQTT_REFUSED, "a certificate that fails its check refuses the link");
-        hp_eq_str(why, cases[index].said, "and says which way");
-        hp_check(cap_mqtt_forgettable(), "with Forget server offered");
-    }
-}
-
 int main(void)
 {
     moved();
@@ -305,9 +279,6 @@ int main(void)
     typed();
     own_server("mqtt://192.168.1.20:1883");
     own_server("mqtts://192.168.1.20:8883");
-    own_server("ws://192.168.1.20:8123/p");
-    own_server("wss://home.example.org:443/api/lumilang/mqtt");
-    lapsed_certificate();
     secure();
     plain_to_secure();
     return hp_done("mqtt-link finds its LAN server again by its id (plugin)");

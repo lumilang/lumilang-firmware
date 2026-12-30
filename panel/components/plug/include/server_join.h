@@ -2,7 +2,6 @@
  * (panel/main/ui_server.c). Types alone, so a core built without the capability still compiles. @req PROV-2 @req UI-212 */
 #pragma once
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -31,5 +30,4 @@ typedef struct {
     char server[48];             /* the only server's name, JSON-safe; "" with none or several */
     char code[7];                /* the code for the glass and nothing else, else "" @req SEC-36 */
     uint16_t seconds_left;       /* until that code expires, else 0 */
-    bool design;                 /* paired, and the server's first design is here: the screen may go on at once */
 } cap_mqtt_join_t;

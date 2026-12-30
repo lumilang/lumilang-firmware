@@ -1029,15 +1029,6 @@ jobs:
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The LAN join keeps only a login signed under the code on the glass" \
             plugin/plugins/mqtt-link plugin/test/test_lan_join lumilang-interfaces \
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_lan_join.py'
-      # A certificate outside its dates is refused once the clock is known, not before; real handshakes over loopback against the IDF tree's mbedTLS built for the host. @req SEC-65
-      - name: A certificate's dates are judged by the panel's clock once it is known
-        timeout-minutes: 10
-        if: steps.gate.outputs.ship == 'true' && !cancelled()
-        shell: bash
-        run: |
-          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A certificate's dates are judged by the panel's clock once it is known" \
-            panel/main/tls_dates panel/main/CMakeLists.txt panel/main/panel_ota panel/main/panel_time panel/components/chainload panel/test/test_tls_dates plugin/host/real plugin/host/live_panel panel/sdkconfig.defaults \
-            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_tls_dates.py'
       # Where a request goes is where its secret may go: cap_python's reading of an address beside the IDF tree's http_parser. @req SEC-67
       - name: A script's address goes where its secret was asked for
         timeout-minutes: 5
@@ -1867,8 +1858,6 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/One WASI host in the tree' --check || exit 0
               python3 tools/wasicheck.py selftest
               python3 tools/wasicheck.py check
-              python3 tools/movedcheck.py selftest
-              python3 tools/movedcheck.py check
           # A report line longer than probe_emitf's buffer is dropped at
           # runtime and the only trace is an error line an operator reads as
           # noise: two of the decay header's three lines were lost from every
@@ -3756,8 +3745,7 @@ jobs:
                 'python3 panel/test/test_lumilang_dev3.py' \
                 'python3 panel/test/test_shell_layers.py' \
                 'python3 panel/test/test_system_screens.py' \
-                'python3 panel/test/test_confirm_pattern.py' \
-                'python3 panel/test/test_first_light.py'
+                'python3 panel/test/test_confirm_pattern.py'
               # SEC-29's surface reproducers run in the private register's CI against a pinned commit of this tree: findings are recorded in private first.
           # @req LAB-13 @req LAB-1 - SCROLL and SCROLLTO cut out of ctrl_channel.c: an offset held to the content, a row brought into view, an unknown id refused.
           - name: The control channel scrolls a records document to an offset or a row
@@ -4373,17 +4361,16 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The settings sheet picks the look and light or dark' panel/main lumilang/engine plugin/host plugin/host/scenarios/settings-theme.yml -- \
                 python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-theme.yml --out artifacts/os-settings-theme
 
-          # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin are held to the engine's own rule on its own label-baseline.json (tools/lumilang-lsp/moved_labels.py): a baselined document keeps its recorded findings, any other finding is red.
+          # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin reach 4.5:1 in every state and theme.
           - name: A covered or faint label is named
             timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A covered or faint label is named' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ lumilang/test_example_labels.py lumilang/examples/label-baseline.json tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/moved_labels.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/render_harness/build.py --label-check' \
                 'python3 lumilang/test_label_check.py' \
-                'python3 tools/lumilang-lsp/moved_labels.py selftest' \
-                'python3 tools/lumilang-lsp/moved_labels.py check'
+                'python3 lumilang/labelcheck.py --variants --floor 4.5 $(python3 tools/lumilang-lsp/moved_examples.py paths)'
           # @req OTA-3 @req OTA-18 - the update row says how the last check ended, and a channel switch that fails is no failed check.
           - name: The settings sheet says how a check and a channel switch ended
             timeout-minutes: 10

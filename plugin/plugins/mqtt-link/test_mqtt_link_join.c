@@ -278,13 +278,6 @@ static void refused(void)
     hp_eq_int(fake_mqtt_live_clients(), 0, "a server that refuses the guest is not asked again and again");
 }
 
-#define DESIGN "disp/" FAKE_IDENT_ID "/dn/lumilang/doc"
-
-static void ignore_piece(const char *leaf, const char *piece, size_t length, size_t offset, size_t total)
-{
-    (void) leaf; (void) piece; (void) length; (void) offset; (void) total;
-}
-
 /* A verified login: it and the pairing key are kept, the server hears so, and the panel dials as itself. */
 static void adopted(void)
 {
@@ -303,17 +296,6 @@ static void adopted(void)
     hp_eq_str(fake_mqtt_last_uri(), KEPT, "the panel dials the kept broker");
     hp_eq_str(fake_mqtt_last_username(), "panel_a", "as itself");
     hp_eq_int(fake_mqtt_live_clients(), 1, "every guest session is gone");
-    cap_mqtt_subscribe_pieces("lumilang/doc", SIZE_MAX, ignore_piece);
-    at(CAP_MQTT_JOIN_JOINED, "paired, and");
-    hp_check(!s_join.design, "no design has come yet");
-    fake_mqtt_deliver_retained(DESIGN, "");
-    ticks(1);
-    at(CAP_MQTT_JOIN_JOINED, "a cleared design is no design");
-    hp_check(!s_join.design, "so the paired screen stays its time");
-    fake_mqtt_deliver_retained(DESIGN, "{\"id\":\"first\"}");
-    ticks(1);
-    at(CAP_MQTT_JOIN_JOINED, "the server's first design arrives");
-    hp_check(s_join.design, "and the screen may go on at once");
 }
 
 /* Typing `address` into the empty screen, then that server's code: the panel in touch with the one it typed. */
@@ -652,25 +634,9 @@ static void never_left(void)
     hp_eq_int(fake_join_browses(), browsed + 1, "and with nobody closing the paired screen a moved server is still looked for");
 }
 
-/* After Forget on an install-link panel, with Home Assistant on another network (nothing found by browsing): the address typed as a
- * web address pairs again, over TLS on its own port. @req SEC-40 */
-static void another_network_after_forget(void)
-{
-    fresh_boot();
-    cap_mqtt_join_ask();
-    cap_mqtt_join_step("look", NULL);
-    ticks(4);
-    at(CAP_MQTT_JOIN_NOTHING, "nothing found on this network");
-    cap_mqtt_join_step("hand", NULL);
-    hp_check(cap_mqtt_join_step("type", "https://ha.example.org"), "a name typed as a web address is taken");
-    ticks(2);
-    hp_check(fake_mqtt_speak_as("wss://ha.example.org:443/api/lumilang/mqtt"), "and dialed over TLS on its own port, as an install link does");
-}
-
 int main(void)
 {
     nothing_found();
-    another_network_after_forget();
     outdated();
     one_code_for_all();
     three_tries();

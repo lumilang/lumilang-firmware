@@ -185,7 +185,6 @@ void vTaskDelete(TaskHandle_t task) { (void) task; }
 uint32_t esp_random(void) { return 0; }
 esp_reset_reason_t esp_reset_reason(void) { return ESP_RST_SW; }
 esp_err_t esp_crt_bundle_attach(void *config) { (void) config; return ESP_OK; }
-esp_err_t tls_dates_undated(void *config) { (void) config; return ESP_OK; }
 
 static const esp_partition_t *const SLOT;
 const esp_partition_t *esp_ota_get_running_partition(void) { return SLOT; }

@@ -261,7 +261,7 @@ static void session_say(const char *text) { mp_printf(&mp_plat_print, "%s\n", te
 
 static const python_route_t SESSION_ROUTE = {
     session_read, python_dev_queue_write, python_dev_queue_emit, python_dev_now_ms, session_begin, session_failed,
-    session_say, &dev_module, NULL, python_dev_batch,
+    session_say, &dev_module, NULL,
 };
 
 static bool never(void *unused)

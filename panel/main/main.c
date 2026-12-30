@@ -128,17 +128,21 @@ bool panel_host_verb(const char *verb);
 unsigned panel_verbs_dropped(void) { return s_verbs_dropped; }
 #endif
 
+/* A verb not acted on, said in the log with `why` and as `@@VERB<kind>`: false. */
+static bool verb_refused(const lumilang_event_t *event, const char *kind, unsigned count, const char *why)
+{
+    ESP_LOGW(TAG, "refused '%s' from %s: %s (%u refused)", event->verb, event->from ? event->from : "?", why, count);
+    char said[96];
+    lumilang_json_escape(said, sizeof(said), event->verb);
+    printf("@@VERB%s {\"v\":\"%s\",\"n\":%u}\n", kind, said, count);
+    fflush(stdout);
+    return false;
+}
+
 static bool verb_admitted(const lumilang_event_t *event)
 {
     if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
-    s_verbs_dropped++;
-    ESP_LOGW(TAG, "dropped '%s' from %s: only this panel's own screens send it (%u dropped)", event->verb,
-             event->from ? event->from : "?", s_verbs_dropped);
-    char said[96];
-    lumilang_json_escape(said, sizeof(said), event->verb);
-    printf("@@VERBDROP {\"v\":\"%s\",\"n\":%u}\n", said, s_verbs_dropped);
-    fflush(stdout);
-    return false;
+    return verb_refused(event, "DROP", ++s_verbs_dropped, "only this panel's own screens send it");
 }
 
 /* A step that deletes a login, changes the server or the network, or grants access takes a press by hand: a press that came
@@ -150,14 +154,7 @@ static bool hand_admitted(const lumilang_event_t *event)
     const plug_entry_t *front = plug_active();
     const hand_app_t app = front ? (hand_app_t) { front->api->hand_verbs, front->api->own_view } : (hand_app_t) { NULL, NULL };
     if (hand_verb_admitted(event->verb, &app, event->local, event->from, lv_tick_get())) return true;
-    s_verbs_remote++;
-    ESP_LOGW(TAG, "refused '%s': it needs a press by hand on the panel's own screen (%u refused)",
-             event->verb, s_verbs_remote);
-    char said[96];
-    lumilang_json_escape(said, sizeof(said), event->verb);
-    printf("@@VERBHAND {\"v\":\"%s\",\"n\":%u}\n", said, s_verbs_remote);
-    fflush(stdout);
-    return false;
+    return verb_refused(event, "HAND", ++s_verbs_remote, "it needs a press by hand on the panel's own screen");
 }
 
 static void on_event(const lumilang_event_t *event)
@@ -549,23 +546,15 @@ static __attribute__((noinline)) void bench_first_screen(void)
 #endif
 
 #if !PANEL_SIM
-/* The frame drawn before the light: LVGL draws on its next timer pass, and until then the glass shows old memory. An e-paper
- * keeps what it shows with no light and each flush is a visible refresh, so it takes its one frame from that pass. @req UI-210 */
-static void light_after_frame(void)
-{
-    if (!panel_display_is_epd()) lumilang_refresh_now();
-    panel_display_backlight(true);
-}
-
 /* The boot screen lit until the app's view replaces it, or the view that says there is no app. The light comes on after
  * a first screen, so never over LVGL's unthemed default. @req UI-210 */
 static void board_first_screen(void)
 {
     ui_boot_show();
-    if (ui_boot_up()) light_after_frame();
+    if (ui_boot_up()) panel_display_backlight(true);
     if (!first_screen_open()) panel_home();
     notice_if_nothing_drawn();
-    light_after_frame();
+    panel_display_backlight(true);
 }
 #endif
 

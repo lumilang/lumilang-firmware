@@ -43,10 +43,14 @@ static bool value_ok(const char *value)
     return length > 0 && length < CAP_SECRET_VALUE_BYTES;
 }
 
+/* A row's words in the order they are dropped, the value first, and written last to first: a row is one only with its value,
+ * and a cut leaves no value without its owner. */
+enum { WORDS = 4 };
+static const char *const KEYS[WORDS] = {"value", "app", "name", "origin"};
+
 static void row_drop(size_t index)
 {
-    static const char *const KEYS[] = {"value", "app", "name", "origin"};   /* the value first: a cut leaves no row without its owner */
-    for (size_t key = 0; key < sizeof KEYS / sizeof KEYS[0]; key++) cap_keep_erase(owner_of(index).id, KEYS[key]);
+    for (size_t key = 0; key < WORDS; key++) cap_keep_erase(owner_of(index).id, KEYS[key]);
 }
 
 bool cap_secret_row(size_t index, cap_secret_row_t *out)
@@ -84,10 +88,9 @@ esp_err_t cap_secret_put(const char *app, const char *name, const char *origin, 
     if (index == CAP_SECRET_ROWS) return ESP_ERR_NO_MEM;
     row_drop(index);
     owner_t owner = owner_of(index);
-    esp_err_t kept = cap_keep_set(owner.id, "app", app);
-    if (kept == ESP_OK) kept = cap_keep_set(owner.id, "name", name);
-    if (kept == ESP_OK) kept = cap_keep_set(owner.id, "origin", origin);
-    if (kept == ESP_OK) kept = cap_keep_set_secret(owner.id, "value", value);   /* last: a row is one only with its value */
+    const char *const words[WORDS] = {value, app, name, origin};
+    esp_err_t kept = ESP_OK;
+    for (size_t key = WORDS; key-- && kept == ESP_OK;) kept = (key ? cap_keep_set : cap_keep_set_secret)(owner.id, KEYS[key], words[key]);
     if (kept != ESP_OK) row_drop(index);
     return kept;
 }

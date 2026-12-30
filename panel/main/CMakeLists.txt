@@ -84,9 +84,10 @@ set(PANEL_SRCS
     "pluginfs_esp_selftest.c" "panel_chain.c"
     "wake_line.c" "power_state.c" "power_config.c" "power_store.c" "power_link.c" "power_report.c" "power_battery.c" "power_battery_esp.c" "power_monitor.c" "power_ina226.c" "power_gauge.c" "power_pmic.c" "power_charger.c" "power_monitor_esp.c" "power_charge.c" "power_charge_esp.c" "i2c_part.c" "part_attach.c" "light_sensor.c" "aht20.c" "sht4x.c" "climate.c" "sensor_attach.c" "panel_adc.c" "adc_light.c" "adc_light_esp.c" "clock_chip.c" "motion_sensor_esp.c" "touch_bar_esp.c" "presence.c" "presence_sensor_esp.c" "power_sleep.c" "panel_outputs.c" "panel_outputs_esp.c" "panel_brightness.c" "panel_backlight.c" "wake_source.c" "board_wake.c" "panel_wake.c")
 
+# The setup door answers a typed line: never hot either.
 # @req HW-95 @req DEV-51 @req DEV-44 @req DEV-67 @req DEV-69: a row map per flush and sensor reads ten times a second at most are not hot loops; the PSRAM tier's -O2 would spend flash on them.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    set_source_files_properties(row_stretch.c pixel_fix.c pixel_strips.c i2c_part.c part_attach.c light_sensor.c aht20.c sht4x.c climate.c clock_chip.c sensor_attach.c panel_adc.c adc_light.c adc_light_esp.c coprocessor_readings.c motion_sensor_esp.c touch_bar_esp.c presence.c presence_sensor_esp.c power_monitor.c power_ina226.c power_gauge.c power_pmic.c power_charger.c power_monitor_esp.c power_charge.c power_charge_esp.c
+    set_source_files_properties(panel_setup.c row_stretch.c pixel_fix.c pixel_strips.c i2c_part.c part_attach.c light_sensor.c aht20.c sht4x.c climate.c clock_chip.c sensor_attach.c panel_adc.c adc_light.c adc_light_esp.c coprocessor_readings.c motion_sensor_esp.c touch_bar_esp.c presence.c presence_sensor_esp.c power_monitor.c power_ina226.c power_gauge.c power_pmic.c power_charger.c power_monitor_esp.c power_charge.c power_charge_esp.c
                                 PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 
@@ -112,9 +113,6 @@ endif()
 if(CONFIG_BOARD_IO_COPROCESSOR_LINK AND NOT DEFINED ENV{PANEL_SIM})   # @req DEV-70: only where a board class keeps the link (HW-215)
     list(APPEND PANEL_SRCS "coprocessor_readings.c")
 endif()
-# @req SEC-65: every esp_crt_bundle_attach of the image judges a certificate's dates by the panel's clock once it is known
-# (tls_dates.c). Not in the set() above, which the host tiers compile whole: they have no bundle.
-list(APPEND PANEL_SRCS "tls_dates.c")
 if(NOT CONFIG_PANEL_PLUG_BUNDLE)   # @req PLG-126: its refusal strings would stay linked though nothing calls it
     list(REMOVE_ITEM PANEL_SRCS "plug_bundle.c")
 endif()
@@ -374,8 +372,6 @@ endif()
 
 # @req DEV-21. crash_report.c records a fault from inside IDF's panic handler; PANEL_CRASH_TEST adds the CRASH verb, never for a shipped image.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,-u,__wrap_esp_panic_handler")
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_crt_bundle_attach" "-Wl,-u,__wrap_esp_crt_bundle_attach"
-                      "-Wl,--wrap=mbedtls_x509_crt_verify_restartable" "-Wl,--wrap=mbedtls_x509_crt_verify_with_ca_cb")   # @req SEC-65: tls_dates.c
 if(DEFINED ENV{PANEL_CRASH_TEST})
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_CRASH_TEST=1)
     message(WARNING "panel: PANEL_CRASH_TEST is set - the CRASH verb resets this image on request. Test builds only.")

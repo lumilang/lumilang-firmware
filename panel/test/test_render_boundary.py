@@ -161,6 +161,8 @@ BENCHMARK = [
     "panel/test/test_lvgl_paths.c",
     # LVGL's own I1 draw buffer, palette first, is its subject (HW-23).
     "panel/test/test_epd_frame.c",
+    # LVGL's own invalidation and refresh are what it counts (UI-92).
+    "plugin/host/render/host_inval.inc",
     # LVGL's own RGB565 blend loops are what it compares the vector ones against (UI-95).
     "panel/test/blend_pie/main/test_blend_pie.c",
     # The engine's own blend loops, cut out whole and priced a pixel, take lv_opa_t, LV_OPA_* and the S3 blend hooks of the build they are cut from (UI-188).
@@ -225,6 +227,10 @@ ALLOW = {
 
     # The host tiers. plugin/host/board/ is the port and is above; these
     # are the tiers that drive a built tree from outside it.
+    "plugin/host/render/host_render.c": (MIGRATE,
+        "tier 2 brings LVGL up itself and then walks the tree it rendered; "
+        "20 of its 32 sites are already port-legal, so it reclassifies into "
+        "the port once the walk goes"),
     "plugin/host/os/host_scenario.c": (MIGRATE,
         "a scenario finds and taps widgets by walking lv_obj_t children"),
     "plugin/host/os/host_os.c": (MIGRATE,
@@ -243,7 +249,7 @@ ALLOW = {
 }
 
 # Both counts change only by an edit here. `migrate` is owed by the files' owners, `delete` waits on what LumiLang can draw.
-EXPECTED_MIGRATE = 11
+EXPECTED_MIGRATE = 12
 EXPECTED_DELETE = 1
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+[<"]([^>"]+)[>"]', re.M)

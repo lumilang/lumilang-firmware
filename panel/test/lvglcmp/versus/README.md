@@ -72,8 +72,8 @@ reads them from each link map and stops if they differ (`same_faces()`; `faces_c
 leave `hearth_caption_12` out (every face left out draws it), so every LVGL program links it too. Leaving it out would take a
 face switch in `lumilang_parts.h` and another face for the roles that fall back to it.
 
-A LumiLang list holds every row it is given (engine commit 725699bf; it once kept 64 and dropped the rest), so its place at 200 rows is a figure:
-`holds_all()` still refuses a list that ends too early. (`lists.py`, the longer lists of lvglcmp, lacks that check.) At 200 rows LVGL needs
+A LumiLang list keeps 64 rows (`LUMILANG_EACH_LIMIT_MAX`) and drops the rest, so its place at 200 rows is a limit, not a figure:
+`holds_all()` refuses a list that ends too early. (`lists.py`, the longer lists of lvglcmp, lacks that check.) At 200 rows LVGL needs
 more than the board's 96 KB pool on a 64-bit host, whose pointers are twice as large; every host arm gets four times that pool.
 
 ## The room-climate screen
@@ -131,7 +131,7 @@ shape, a small smoke box that redraws only when a puff moved, shapes outside the
 | A dead control on the room screen passed, because the smoke moved on | "every control works" was not shown | each control against the same gesture on an empty spot |
 | LVGL built `-O1` under arms built `-Os` | LVGL's instructions overstated | `HOST_OPT` set and asserted |
 | A long list in C ran in the pool sized for LumiLang, 20 KB | its RAM run stopped | `sdkconfig.pool` for the lists |
-| A list of 200 rows was built with fewer rows in LumiLang | a figure for a list it does not show | `holds_all()` |
+| A list of 200 rows was built with 64 in LumiLang | a figure for a list it does not show | `holds_all()` |
 | The smoke ran while the temperature changed on the room screen | the smoke alone decided that row, for LumiLang | the dial and the temperature are measured without smoke |
 | Drawing the keypad again was shown against one object per key, and was its first drawing | LumiLang's lead looked nearly five times as large | `draw` redraws, and holds LVGL's button matrix too |
 | LumiLang's keypad RAM measured first, C's after the clock | unequal start state | `LVGLCMP_ONLY`: one screen per start |

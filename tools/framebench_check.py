@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 HEADER = "lumilang/include/lumilang_framebench.h"
 GUARDED_NAMES = ("lumilang_frame_hook", "lumilang_redraw_area", "frame_tasks_queued", "framebench_run_host", "framebench_suite_host", "s_frame_patch", "s_bench_add", "LUMILANG_FRAME_POINTS")
 SOURCE_SUFFIXES = (".c", ".inc", ".h")
-SOURCE_ROOTS = ("lumilang", "lumilang-engine/web", "panel/main", "plugin/host/render", "components")
-SWITCH_OWNERS = {HEADER, "panel/main/CMakeLists.txt", "lumilang/ports/esp-idf/lumilang/CMakeLists.txt", "plugin/plugc.py", "lumilang-engine/web/driver/host_render.c",
+SOURCE_ROOTS = ("lumilang", "panel/main", "plugin/host/render", "components")
+SWITCH_OWNERS = {HEADER, "panel/main/CMakeLists.txt", "lumilang/ports/esp-idf/lumilang/CMakeLists.txt", "plugin/plugc.py", "plugin/host/render/host_render.c",
                  "tools/framebench.py", "tools/framebench_check.py", "tools/test_framebench.py", "requirements.yml", "panel/CLAUDE.md", "CLAUDE.md"}
 MODULE_MARK = "framebench-module"   # the module's own name in every answer it prints, so a grep of a published image or site finds it
 GREPS = (".github/workflows-src/110-pages/030-nothing-internal-in-what-publishes.part", ".github/workflows-src/030-panel/040-the-two-images-and-what.part")

@@ -23,7 +23,6 @@ static const char *TAG = "ui.server";
 
 #define STATE_MAX 1280              /* the longest words, the three steps, a 47-byte name and two keys */
 #define CLOSES_AFTER_MS 4000        /* the paired and the Not now screen, read and done with */
-#define READ_LEAST_MS 1300          /* the paired screen is up this long at least, even when the first design is ready */
 /* The screen's verbs are the runtime's, so the core names them and hands the capability its steps (cap_mqtt.h). */
 #define VERB_SERVER "sys.server"
 #define VERB_TYPE   "sys.server.type"
@@ -158,7 +157,6 @@ static bool s_forget_asking;   /* Settings shows the forget confirm instead of i
 static bool s_later;          /* Not now was tapped: its last screen is up */
 static uint32_t s_drawn;      /* the state on the glass, hashed: a redraw would empty a half-typed address */
 static int64_t s_closes_us;   /* when a screen that is read and done with goes; 0: none is up */
-static int64_t s_shown_us;    /* when that screen came up */
 static int64_t s_beat_us;     /* when the glass moves on by a second; 0: what it shows stands still */
 static uint16_t s_beat;       /* counts while the light moves */
 
@@ -335,8 +333,7 @@ static void draw(bool tick)
         s_shown = lumilang_doc_id();
         s_drawn = hash;
         if (!s_closes_us && strstr(state.text, "\"" VERB_LEAVE "\"")) {
-            s_shown_us = esp_timer_get_time();
-            s_closes_us = s_shown_us + CLOSES_AFTER_MS * 1000LL;
+            s_closes_us = esp_timer_get_time() + CLOSES_AFTER_MS * 1000LL;
         }
     }
     s_beat_us = state.moves ? esp_timer_get_time() + 1000000 : 0;   /* a refused load waits a second too */
@@ -433,11 +430,6 @@ void ui_server_service(void)
         show();
     }
     move_on();
-    cap_mqtt_join_t join;
-    int64_t read_us = s_shown_us + READ_LEAST_MS * 1000LL;
-    if (s_closes_us > read_us && cap_mqtt_join_read && cap_mqtt_join_read(&join) && join.design) {
-        s_closes_us = read_us;   /* the first design is here: the paired screen goes once it could be read */
-    }
     if (!s_closes_us || esp_timer_get_time() < s_closes_us) {
         return;
     }

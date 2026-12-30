@@ -102,7 +102,7 @@ the interpreter, extmod/modasyncio.c and extmod/asyncio/{core,funcs,event,lock}.
 here; plugin/caps/cap_python/freeze_asyncio.py names each line it changes. The MIT License (its text is below, at
 Phosphor Icons), Copyright (c) 2013-2026 Damien P. George, and for extmod/asyncio Copyright (c) 2019-2020 Damien P. George.
 
-Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
+Font bitmaps: plugin/host/render/hidpi/fonts/*_2x.c are two-times renders of lumilang-engine's faces (Figtree and
 Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
 
 ---------------------------------------------------------------------------------------------------------------------

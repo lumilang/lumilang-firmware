@@ -207,10 +207,10 @@ static MP_DEFINE_CONST_FUN_OBJ_1(response_close_obj, response_close);
 /* That header's value in `line`, one a line, as a str, None when it is not there. Any case of the name. @req PLG-187 */
 static mp_obj_t header_of(const char *line, const char *name, size_t length)
 {
-    for (; *line; line = strchr(line, '\n') + 1) {
-        const char *value = line + length + 2;
-        if (!strncasecmp(line, name, length) && line[length] == ':')
-            return python_device_text(value, (size_t) (strchr(value, '\n') - value), false);
+    for (const char *end; (end = strchr(line, '\n')); line = end + 1) {   /* a trailer being written has no end yet: not read */
+        size_t bytes = (size_t) (end - line);
+        if (bytes >= length + 2 && !strncasecmp(line, name, length) && line[length] == ':')
+            return python_device_text(line + length + 2, bytes - length - 2, false);
     }
     return mp_const_none;
 }
@@ -278,11 +278,11 @@ static void secret_read(mp_obj_t name, const char *origin, char *out, size_t roo
     esp_err_t result = ESP_ERR_TIMEOUT;
     python_dev_waited(python_dev_secret(text, origin, out, room, &result), "lumilang.secret()");
     if (result == ESP_OK) return;
-    if (result == ESP_ERR_NOT_SUPPORTED)
-        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("secret: this run is no app's; a dev run names one with app=<id>"));
-    if (result == ESP_ERR_NOT_ALLOWED)
-        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("secret: '%s' is not for this address: it was stored for one origin only"), text);
-    mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("secret: this app has no '%s'; a person stores it at the panel"), text);
+    bool elsewhere = result == ESP_ERR_NOT_ALLOWED;
+    mp_raise_msg_varg(elsewhere ? &mp_type_ValueError : &mp_type_OSError,
+                      elsewhere ? MP_ERROR_TEXT("secret: '%s' is stored for another address")
+                      : result == ESP_ERR_NOT_SUPPORTED ? MP_ERROR_TEXT("secret: '%s' needs an app; a dev run names it with app=<id>")
+                      : MP_ERROR_TEXT("secret: this app has no '%s'; a person stores it at the panel"), text);
 }
 
 /* lumilang.secret(name): what request() takes in place of a token, a password or a header's value. */
@@ -577,7 +577,7 @@ static void request_fill(job_t *job, const mp_arg_val_t *value, mp_obj_t *reader
     const char *url = mp_obj_str_get_data(value[URL].u_obj, &url_length);
     const char *user;
     int user_length = python_url_read(url, url_length, job->url, job->origin, sizeof job->origin, &user);   /* first: a secret is read for where the job goes */
-    if (user_length < 0) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes, with no space or control character"));
+    if (user_length < 0) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes, no space or control"));
     headers_take(job, &used, value[HEADERS].u_obj);
     if (!auth_take(job, &used, value[AUTH].u_obj) && user_length) userinfo_take(job, &used, user, (size_t) user_length);
     body_take(job, value[BODY].u_obj, reader);
@@ -695,9 +695,12 @@ static void answer_close(answer_t *answer)
 {
     job_t *job = answer->transfer.job;
     if (!job) return;
-    size_t room = strlen(job->answer_headers) + 1;
-    answer->headers = m_new_maybe(char, room);
-    if (answer->headers) memcpy(answer->headers, job->answer_headers, room);
+    size_t length = strlen(job->answer_headers);
+    answer->headers = m_new_maybe(char, length + 1);
+    if (answer->headers) {
+        memcpy(answer->headers, job->answer_headers, length);
+        answer->headers[length] = '\0';   /* its own: a trailer may be on its way into the job's */
+    }
     response_close_job(&answer->transfer);
 }
 

@@ -1091,7 +1091,7 @@
       ],
       "expect_identical": false,
       "why": "the list at 100 rows: how build cost and pool grow with the row count (list-build is 50).",
-      "note": "LumiLang holds every row of the list (a list with no limit holds all its items, rows past 64 work alike), so its figures here are the cost of this list."
+      "note": "LumiLang keeps 64 rows of a list and drops the rest (LUMILANG_EACH_LIMIT_MAX): its figures here are a limit, not the cost of this list."
     },
     {
       "id": "list-200-build",
@@ -1106,7 +1106,7 @@
       "expect_identical": false,
       "why": "the list at 200 rows: how build cost and pool grow with the row count (list-build is 50).",
       "expect_identical": false,
-      "note": "LumiLang holds every row of the list (a list with no limit holds all its items, rows past 64 work alike), so its figures here are the cost of this list."
+      "note": "LumiLang keeps 64 rows of a list and drops the rest (LUMILANG_EACH_LIMIT_MAX): its figures here are a limit, not the cost of this list."
     },
     {
       "id": "clock-cycles",

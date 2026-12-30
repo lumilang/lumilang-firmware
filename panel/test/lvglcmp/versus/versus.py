@@ -242,8 +242,8 @@ def lookup_case(bindir, tmp):
 
 def button_case(bindir, tmp):
     """5. The screen of the tap is one picture in every form; while a finger holds a button, LumiLang's grows by 2 px on each side, its
-    border with it: 928 pixels, all of them in the grown button."""
-    for gesture, rim in (("wait 1", 0), ("down 60 60;hold 2", 928)):
+    border with it: 932 pixels, all of them in the grown button."""
+    for gesture, rim in (("wait 1", 0), ("down 60 60;hold 2", 932)):
         frames = {}
         for arm in (arm for arm in ("lumilang", *C_ARMS) if (bindir / f"cmp.{arm}.os").exists()):
             frame = Path(tmp) / f"buttons.{arm}.fb"
@@ -428,7 +428,7 @@ def first_picture(case, binary, tmp, extra=()):
 
 
 def holds_all(case, binary, tmp):
-    """A list that shows fewer rows than it was given is not that list. Its end is where its last row is."""
+    """A list that shows fewer rows than it was given is not that list: LumiLang keeps 64 and drops the rest. Its end is where its last row is."""
     import suite
     text = run([*suite.argv_for(dict(case, op="fling", scroll=case["n"] * PITCH, touch_before="down 200 290", touch="hold 1"), binary, tmp)])
     end = json.loads(next(line for line in text.splitlines() if line.startswith("@@FRAME ")).split(" ", 1)[1])["offset"]

@@ -43,10 +43,6 @@ typedef enum {
     PANEL_TIME_SYNCED,        /* answered */
 } panel_time_state_t;
 
-/* A clock earlier than this is a stale or bogus one, not the time (2026-01-01): a certificate's dates are not judged by it
- * (tls_dates.c), and the identity's certificate is not made by it (CAP_IDENT_TIME_FLOOR, the same date). @req SEC-65 */
-#define PANEL_TIME_FLOOR 1767225600
-
 /* Set the zone and start the SNTP client. Idempotent: the second call is
  * ESP_OK having done nothing.
  *
@@ -56,12 +52,6 @@ typedef enum {
 esp_err_t panel_time_sync(void);
 
 panel_time_state_t panel_time_state(void);
-
-/* True once NTP or the server has answered in this boot; false for a time the chip held or a clock kept over a software restart. @req SEC-65 */
-bool panel_time_answered(void);
-
-/* Ask NTP again, at most once in five minutes (a refused certificate's dates may be the clock's fault). Cheap when nothing is due. */
-void panel_time_ask_again(void);
 
 /* Has anything asked? The `asked` half of the tri-state, for cap_time. */
 bool panel_time_asked(void);
@@ -101,10 +91,6 @@ esp_err_t panel_time_zone(const char *posix);
 /* The server's time, seconds since 1970 UTC (HA-40): the clock follows it while NTP is silent (panel_time.c).
  * ESP_ERR_INVALID_ARG before 2020 or from 2100 on; any task. @req HA-40 */
 esp_err_t panel_time_server(int64_t unix_seconds);
-
-#if PANEL_SIM
-void panel_time_bench_set(int64_t unix_seconds);   /* the emulator's CLOCKSET verb only; no board image has it */
-#endif
 
 typedef enum { PANEL_TIME_FROM_NONE, PANEL_TIME_FROM_NTP, PANEL_TIME_FROM_SERVER } panel_time_source_t;
 

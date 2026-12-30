@@ -8,7 +8,10 @@
     },
     "reach": {
       "font": "label",
-      "color": "fg"
+      "color": "fg",
+      "width": "fill",
+      "text-align": "center",
+      "text-overflow": "wrap"
     },
     "answer": {
       "font": "label",
@@ -21,16 +24,20 @@
     "type": "col",
     "width": "fill",
     "height": "fill",
-    "scroll": "y",
+    "justify": "center",
+    "gap": "1mm",
+    "when": {
+      "compact": {
+        "gap": "0.5mm"
+      }
+    },
     "children": [
       {
         "type": "col",
         "id": "python_host_ask_box",
         "margin-left": "2.5mm",
         "width": "fill",
-        "min-height": "100%",
         "gap": "1mm",
-        "justify": "center",
         "align": "center",
         "children": [
           {
@@ -39,9 +46,9 @@
             "class": "heading",
             "width": "fill",
             "text-align": "center",
-            "max-lines": 2,
+            "max-lines": 3,
             "text-overflow": "wrap",
-            "text": "Allow network access?",
+            "text": "Network access?",
             "hidden": "{refused}"
           },
           {
@@ -59,64 +66,86 @@
             "type": "label",
             "id": "python_host_ask_reach",
             "class": "reach",
-            "width": "fill",
-            "text-align": "center",
-            "max-lines": 5,
-            "text-overflow": "wrap",
-            "text": "{refused ? 'The panel asks again when you next open it.' : 'This app can then reach any device on your home network and any server on the internet.'}"
+            "max-lines": 8,
+            "text": "{refused ? 'The panel asks again when you next open it.' : 'This app ($) can then reach your whole home network and the internet.'}"
           },
           {
             "type": "label",
             "id": "python_host_ask_secrets",
             "class": "reach",
-            "width": "fill",
-            "text-align": "center",
             "max-lines": 3,
-            "text-overflow": "wrap",
             "hidden": "{refused || 1}",
-            "text": "It also sends secrets stored for it:$"
+            "text": "It also sends secrets (#):$"
+          }
+        ],
+        "scroll": "y",
+        "max-height": "63%",
+        "when": {
+          "compact": {
+            "gap": "0.5mm"
+          },
+          "regular": {
+            "max-height": "78%"
+          },
+          "wide": {
+            "max-height": "78%"
+          },
+          "portrait": {
+            "max-height": "78%"
+          },
+          "round": {
+            "max-height": "57%",
+            "margin-top": "2mm"
+          }
+        }
+      },
+      {
+        "type": "row",
+        "width": "fill",
+        "justify": "center",
+        "wrap": false,
+        "gap": "1.5mm",
+        "children": [
+          {
+            "type": "button",
+            "id": "python_host_deny",
+            "class": "answer",
+            "height": "fill",
+            "padding": "0.5mm",
+            "text": "Deny",
+            "on": {
+              "tap": {
+                "emit": "network.deny"
+              }
+            },
+            "width": "fill",
+            "grow": 1
           },
           {
-            "type": "row",
-            "width": "fill",
-            "justify": "center",
-            "wrap": false,
-            "gap": "1.5mm",
-            "children": [
-              {
-                "type": "button",
-                "id": "python_host_deny",
-                "class": "answer",
-                "height": "8mm",
-                "padding": "0.5mm",
-                "text": "Deny",
-                "on": {
-                  "tap": {
-                    "emit": "network.deny"
-                  }
-                },
-                "width": "fill",
-                "grow": 1
-              },
-              {
-                "type": "button",
-                "id": "python_host_allow",
-                "class": "answer",
-                "height": "8mm",
-                "padding": "0.5mm",
-                "text": "Allow",
-                "on": {
-                  "tap": {
-                    "emit": "network.allow"
-                  }
-                },
-                "width": "fill",
-                "grow": 1
+            "type": "button",
+            "id": "python_host_allow",
+            "class": "answer",
+            "height": "fill",
+            "padding": "0.5mm",
+            "text": "Allow",
+            "on": {
+              "tap": {
+                "emit": "network.allow"
               }
-            ],
-            "hidden": "{refused}"
+            },
+            "width": "fill",
+            "grow": 1
           }
-        ]
+        ],
+        "hidden": "{refused}",
+        "margin-left": "2.5mm",
+        "margin-right": "2.5mm",
+        "height": "8mm",
+        "when": {
+          "compact": {
+            "height": "7.1mm"
+          }
+        }
       }
     ]
   }

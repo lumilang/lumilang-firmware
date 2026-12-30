@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ["panel/main/*.c", "panel/main/*.h", "panel/main/screens/*.json", "plugin/plugins/python-host/*.c",
            "plugin/plugins/local-edit/*.c", "plugin/plugins/local-edit/*.json", "plugin/plugins/lumilang-remote/*.c",
            "plugin/plugins/lumilang-remote/*.json", "plugin/plugins/*/plugin.json"]
-VERB = re.compile(r'"((?:sys|network|local|remote)\.[a-z_.]*[a-z_.])"')
+VERB = re.compile(r'"((?:sys|network|local|remote)\.[a-z_.]*[a-z_.]|app\.[a-z_]{2,})"')
 
 # Open: the verb opens, closes or moves a screen, sets a look or a preference, only asks, or declines; or what it does is the
 # person's to confirm by other means. Each reason is the decision.
@@ -43,6 +43,7 @@ OPEN = {
     "sys.theme_mode": "a preference", "sys.touchtest": "the touch test, which only a finger can pass",
     "sys.boot.settings": "opens the sheet from the boot screen",
     "network.deny": "declines",
+    "app.again": "starts the open app again after its script ended, with the network it already had or had not",
     "remote.pair": "opens the join screen, as sys.server",
     "remote.wait": "a screen of the remote app", "remote.demo": "a screen of the remote app",
     "local.http": "the page's own address, not a verb",

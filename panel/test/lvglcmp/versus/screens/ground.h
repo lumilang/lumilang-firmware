@@ -14,9 +14,9 @@ static inline void ground_of(lv_obj_t *object, const lv_font_t *font)
 static inline void card_look(lv_style_t *style, int32_t height, const lv_font_t *font)
 {
     lv_style_init(style);
-    lv_style_set_bg_color(style, lv_color_hex(0x393029)); lv_style_set_bg_opa(style, LV_OPA_COVER);
+    lv_style_set_bg_color(style, lv_color_hex(0x312821)); lv_style_set_bg_opa(style, LV_OPA_COVER);
     lv_style_set_radius(style, 6);
-    lv_style_set_border_color(style, lv_color_hex(0x63554A)); lv_style_set_border_width(style, 1);
+    lv_style_set_border_color(style, lv_color_hex(0x5A4942)); lv_style_set_border_width(style, 1);
     lv_style_set_text_font(style, font);
     lv_style_set_height(style, height);
     lv_style_set_pad_top(style, (height - lv_font_get_line_height(font)) / 2 - 1);

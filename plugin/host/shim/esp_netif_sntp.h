@@ -27,7 +27,6 @@
 
 typedef void (*esp_sntp_time_cb_t)(struct timeval *tv);
 
-
 #define ESP_NETIF_SNTP_MAX_SERVERS 1
 
 typedef struct esp_sntp_config {

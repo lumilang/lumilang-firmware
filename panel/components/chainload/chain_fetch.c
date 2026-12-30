@@ -210,21 +210,12 @@ static uint32_t bounded_size(const chain_order_t *order, int64_t content_length,
     return size;
 }
 
-/* panel/main/tls_dates.c, where the image has it: the bundle's attach with no date judged (the order's image is signed). The loader
- * carries no clock and no such file, and its attach is the stock one. @req SEC-65 */
-__attribute__((weak)) esp_err_t tls_dates_undated(void *config);
-
-static esp_err_t attach_bundle(void *config)
-{
-    return tls_dates_undated ? tls_dates_undated(config) : esp_crt_bundle_attach(config);
-}
-
 bool chain_fetch_url(const esp_partition_t *slot, const chain_order_t *order,
                      void (*progress)(uint32_t done, uint32_t total), char *why, size_t why_size)
 {
     esp_http_client_config_t client_config = {
         .url = order->url,
-        .crt_bundle_attach = attach_bundle,
+        .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 20000,
         .buffer_size = 4096,
     };

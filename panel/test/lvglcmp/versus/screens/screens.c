@@ -8,11 +8,11 @@
 #include "widget_screens.h"
 
 #define BG       0x181008
-#define SURFACE2 0x393029
-#define SURFACE3 0x524942
+#define SURFACE2 0x312821
+#define SURFACE3 0x423831
 #define FG       0xF7EFEF
 #define MUTED    0xCEB2A5
-#define OUTLINE  0x63554A
+#define OUTLINE  0x5A4942
 
 void screen_value(lv_obj_t *screen)
 {

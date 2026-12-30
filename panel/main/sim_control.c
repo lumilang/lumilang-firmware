@@ -18,9 +18,6 @@
 #include "ota_screen.h"
 #include "plug_view.h"
 #include "panel.h"
-#include "panel_time.h"
-#include "hex_text.h"
-#include "esp_crt_bundle.h"
 #include "plug.h"
 
 #include <stdio.h>
@@ -229,31 +226,6 @@ static bool finger_ask(const char *args)
     return true;
 }
 
-/* @req SEC-63 @req SEC-65. The conditions a test sets that a board never has: the hand rule on or off, a certificate
- * authority of the test's own among the public ones, and the clock set as though an answer had set it. None is
- * in a board image; test_bench_press_out.py holds their names out of each. */
-static bool bench_verb(const char *line)
-{
-    if (strncmp(line, "HANDGATE", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {
-        if (line[8] == ' ') hand_gate_set(line[9] == '1');
-        printf("@@OK HANDGATE %d\n", hand_gate_on());
-        return true;
-    }
-    if (strncmp(line, "TESTCA ", 7) == 0) {   /* the hex of a bundle in esp_crt_bundle's layout, kept for good */
-        size_t hex = strlen(line + 7), bytes = hex / 2;
-        uint8_t *bundle = malloc(bytes ? bytes : 1);
-        bool good = bundle && hex_decode(line + 7, hex, bundle, bytes) && esp_crt_bundle_set(bundle, bytes) == ESP_OK;
-        printf(good ? "@@OK TESTCA %u\n" : "@@ERR TESTCA\n", (unsigned) bytes);
-        return true;
-    }
-    if (strncmp(line, "CLOCKSET ", 9) == 0) {
-        panel_time_bench_set(atoll(line + 9));
-        printf("@@OK CLOCKSET\n");
-        return true;
-    }
-    return false;
-}
-
 /* Likewise: the verbs offered before the plugin registry gets a look. */
 bool sim_control_verb(const char *line)
 {
@@ -271,7 +243,11 @@ bool sim_control_verb(const char *line)
         return true;
     }
     if (strncmp(line, "FINGER ", 7) == 0) return finger_ask(line + 7);   /* @req SEC-63 */
-    if (bench_verb(line)) return true;
+    if (strncmp(line, "HANDGATE", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {   /* @req SEC-63 */
+        if (line[8] == ' ') hand_gate_set(line[9] == '1');
+        printf("@@OK HANDGATE %d\n", hand_gate_on());
+        return true;
+    }
     if (strncmp(line, "OTASIM ", 7) == 0) {
         if (!ota_step(line + 7)) printf("@@ERR OTASIM begin|pct N|fail: begin while no update runs, the others after it\n");
         return true;

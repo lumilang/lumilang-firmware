@@ -34,17 +34,6 @@ esp_err_t esp_crt_bundle_attach(void *conf)
     return ESP_OK;
 }
 
-/* @mirrors esp_crt_bundle.c esp_crt_verify_callback(): the bundle's verdict on a chain. Here mbedTLS has judged the chain against the
- * authorities file itself, and the flags it left are the verdict; panel/main/tls_dates.c calls this after it has decided on the dates. */
-int esp_crt_verify_callback(void *buffer, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
-{
-    (void) buffer;
-    (void) certificate;
-    (void) depth;
-    (void) flags;
-    return 0;
-}
-
 static int bytes_send(void *context, const unsigned char *bytes, size_t length)
 {
     ssize_t sent = send(((real_tls_t *) context)->socket_id, bytes, length, MSG_NOSIGNAL);

@@ -39,6 +39,4 @@ void guest_closing_step(void);
 
 /* From mqtt_link.c, UI task: the panel's id once its key exists, else NULL; the announce a guest sends. */
 const char *mqtt_link_panel_id(void);
-/* The server's retained dn/lumilang/doc has reached this client: its first design is ready to draw. */
-bool mqtt_link_design_heard(void);
 const char *mqtt_link_guest_announce(void);

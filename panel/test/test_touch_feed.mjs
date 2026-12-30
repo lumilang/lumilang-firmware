@@ -36,7 +36,7 @@ function functions(source, head) {
 }
 
 function feeds() {
-  for (const file of ["panel/main/panel_input.c", "panel/main/board_qemu.c", "lumilang-engine/web/driver/host_render.c", "plugin/host/board/host_board.c",
+  for (const file of ["panel/main/panel_input.c", "panel/main/board_qemu.c", "plugin/host/render/host_render.c", "plugin/host/board/host_board.c",
     "lumilang/render_harness/render_harness.c"]) {
     const source = readFileSync(join(ROOT, file), "utf8");
     const pointer = functions(source, /^static (?:void|bool) (\w+)\(void\)\n\{/gm).filter((read) => /\blumilang_input\(/.test(read.body));

@@ -1,4 +1,4 @@
-"""A surface with `cache` is drawn once into PSRAM and blitted, with the pixels a direct draw gives. @req UI-94
+"""@req UI-94 - a surface with `cache` is drawn once into PSRAM and blitted, with the pixels a direct draw gives.
 
     python3 plugin/host/render/test_surface_cache.py
 

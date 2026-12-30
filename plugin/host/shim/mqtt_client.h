@@ -134,7 +134,6 @@ typedef struct esp_mqtt_client_config_t {
     struct {
         int timeout_ms;
         int reconnect_timeout_ms;   /* 0: esp-mqtt's 10 s */
-        bool disable_auto_reconnect;   /* the caller redials with esp_mqtt_client_reconnect() */
     } network;
     struct {
         int stack_size;
@@ -163,8 +162,6 @@ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_unregister_event(esp_mqtt_client_handle_t client, esp_mqtt_event_id_t event,
                                            esp_event_handler_t event_handler);
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client);
-/* With disable_auto_reconnect: ends the wait after a failed or lost connection, so the next dial starts now. */
-esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client);
 /* Messages not yet sent or acknowledged; the double has none. */
 int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client);

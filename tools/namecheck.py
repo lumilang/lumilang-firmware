@@ -63,7 +63,7 @@ ABBREVIATION_LIKE = {
 # commentcheck.py's SKIP plus what is not ours: stub headers that mimic ESP-IDF.
 SKIP = (
     "managed_components/", "/build/", "node_modules/", "lumilang/engine/theme/",
-    "lumilang/engine/generated/", "panel/main/images/",
+    "plugin/host/render/hidpi/fonts/", "lumilang/engine/generated/", "panel/main/images/",
     "/stubs/", "_stub/", "probe/test/host/idf/", ".min.", "/testdata/", "/captures/",
 )
 NATIVE_EXTENSIONS = (".c", ".h", ".inc")

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """There is one WASI host in this tree, and every browser page uses it.
 
-`tools/websim/wasi.js` re-exports the engine's host (lumilang-engine/web/js,
-held by movedcheck.py), which implements the fifteen WASI preview1 calls
+`tools/websim/wasi.js` implements the fifteen WASI preview1 calls
 `render.wasm` imports. `tools/wasmsim/wasmsim.py check` holds that module
 against the native build over every fixture render, and
 `tools/websim/test_websim.js` holds this shim against those same native
@@ -112,7 +111,7 @@ def cmd_check(_args):
         sys.exit("\n".join([f"wasicheck: {b}" for b in bad]
                            + ["wasicheck: import it, never copy it - this "
                               "file's docstring says what the copy costs"]))
-    print(f"wasicheck: ok - {HOST} is the only file here that gives a page the WASI host")
+    print(f"wasicheck: ok - {HOST} is the only WASI host in the tree")
 
 
 def main():

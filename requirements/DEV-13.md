@@ -17,8 +17,6 @@ carries a suffix, since two clients on one identity would drop each other.
 
 ## accepts
 
-- a paired panel leaves a dial to its server open 15 s and asks again every 1 s for 30 s, then 3, 5, 10 and 20 s, spread by 25 %, so five dials never fit in the server's minute; after a refused login always 20 s (`test_mqtt_link_redial*.c`)
-- the paired screen goes 1.3 s after it came up once the server's first design has arrived, else after 4 s (`test_mqtt_link_join.c`)
 - the set CI composes and publishes names mqtt-link, and the store's `shipped` row names the same composition, so a panel running the published image sees itself in the store
 - with the repository's MQTT secrets present, the published image carries the broker URI and the device credential in both the log sink and mqtt-link; without them the same set identifier is built with both inert
 - an empty secret is treated as absent: nothing is compiled in as an empty string that a first-byte check would read as configured

@@ -1056,7 +1056,6 @@ bool cap_mqtt_join_read(cap_mqtt_join_t *join)
         return false;
     }
     join->phase = shown_phase();
-    join->design = join->phase == CAP_MQTT_JOIN_JOINED && mqtt_link_design_heard();
     bool code = join->phase == CAP_MQTT_JOIN_CODE || join->phase == CAP_MQTT_JOIN_WRONG_CODE || join->phase == CAP_MQTT_JOIN_NEW_CODE;
     snprintf(join->code, sizeof join->code, "%s", code ? s_guest->window.code : "");
     cap_control_critical_enter();
@@ -1173,9 +1172,8 @@ bool cap_mqtt_join_step(const char *step, const char *text)
          : !strcmp(step, "skip") && join_close();
 }
 
-/* A LAN join's server, an install link's or a typed WebSocket (a certificate that expires or changes must leave a way
- * out at the glass, SEC-65) and a person's own MQTT server (PROV-5): each is the panel's only way back to a code. The
- * build's own broker comes back from no keep, so it is not offered. */
+/* A LAN join's server, and a person's own MQTT server (PROV-5), whose panel had no other way back to a code. An install
+ * link's WebSocket and the build's broker come back only from there. */
 bool cap_mqtt_forgettable(void)
 {
     char kept[MQTT_LINK_URI_MAX];
@@ -1183,7 +1181,7 @@ bool cap_mqtt_forgettable(void)
         return false;
     }
     return (cap_keep_get(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_SERVER, kept, MQTT_LINK_ID_MAX) == ESP_OK && kept[0]) ||
-           (cap_keep_get(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, kept, sizeof kept) == ESP_OK && (!strncmp(kept, "mqtt", 4) || !strncmp(kept, "ws", 2)));
+           (cap_keep_get(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, kept, sizeof kept) == ESP_OK && !strncmp(kept, "mqtt", 4));
 }
 
 bool cap_mqtt_forget(void)

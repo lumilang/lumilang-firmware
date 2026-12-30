@@ -236,31 +236,13 @@ static mp_obj_t lumilang_get(mp_obj_t key)
 MP_DEFINE_CONST_FUN_OBJ_1(python_lumilang_get_obj, lumilang_get);
 
 /* lumilang.set("key", value) or lumilang.set(key=value, ...). */
-static void write_all(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
+static mp_obj_t lumilang_set(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
 {
     if (count == 2) write_one(arguments[0], arguments[1]);
     else if (count != 0) mp_raise_TypeError(MP_ERROR_TEXT("set(key, value) or set(key=value, ...)"));
     for (size_t slot = 0; slot < keywords->alloc; slot++)
         if (mp_map_slot_is_filled(keywords, slot)) write_one(keywords->table[slot].key, keywords->table[slot].value);
-}
-
-/* One call's keys reach the screen together (#55): the route holds the UI task's apply until the call closes, also when it raises. */
-static mp_obj_t lumilang_set(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
-{
-    if (!s_route->batch) {
-        write_all(count, arguments, keywords);
-        return mp_const_none;
-    }
-    s_route->batch(true);
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        write_all(count, arguments, keywords);
-        nlr_pop();
-        s_route->batch(false);
-        return mp_const_none;
-    }
-    s_route->batch(false);
-    nlr_jump(nlr.ret_val);
+    return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_KW(python_lumilang_set_obj, 0, lumilang_set);
 
@@ -371,7 +353,7 @@ static void document_say(const char *text) { python_say("%s", text); }
 
 const python_route_t PYTHON_DOCUMENT_ROUTE = {
     python_read, python_write, python_document_emit, python_now_ms, python_budget_begin, document_failed, document_say,
-    &lumilang_module, python_read_text, NULL,
+    &lumilang_module, python_read_text,
 };
 
 /* ------------------------------------------------------- the compiler's stack -- */

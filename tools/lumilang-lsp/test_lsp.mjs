@@ -426,12 +426,12 @@ ok(travel.includes("over 40mm of finger travel"), `hover on a relative part: its
 const transition = await hoverAt('"transition-property"');
 ok(/180 ms · the `state` role/.test(transition) && transition.includes("SPEC 9"), "hover on `transition-property`: the state role's timing beside the schema's words");
 const warnToken = await hoverAt('"surface-2"');
-ok(/\*\*surface-2\*\* in hearth/.test(warnToken) && warnToken.includes("**dark** `#393029`") && /light `#[0-9a-f]{6}`/.test(warnToken)
+ok(/\*\*surface-2\*\* in hearth/.test(warnToken) && warnToken.includes("**dark** `#312821`") && /light `#[0-9a-f]{6}`/.test(warnToken)
   && /night `#[0-9a-f]{6}`/.test(warnToken), "hover on a colour token: its value in dark (the page's mode, bold), light and night");
 const hexToken = await hoverAt('"#ff8800"');
 ok(hexToken.includes("`#ff8800` in every theme") && /fill="#ff8800"/.test(svgIn(hexToken)), "hover on a hex colour: its swatch");
 const style = await hoverAt('"class": "card"', 11);
-ok(/\*\*class `card`\*\*/.test(style) && style.includes("- `background-color`: surface-2") && style.includes("`#393029`") && style.includes('- `border-radius`: "2mm"'),
+ok(/\*\*class `card`\*\*/.test(style) && style.includes("- `background-color`: surface-2") && style.includes("`#312821`") && style.includes('- `border-radius`: "2mm"'),
   "hover on a style reference: its properties, colours with swatches");
 const angle = await hoverAt('"angle": 90', 10);
 ok(/\*\*90°\*\*, clockwise from three o'clock/.test(angle) && /L40\.0 70\.0/.test(svgIn(angle)), "hover on an angle: 90° drawn pointing down");
