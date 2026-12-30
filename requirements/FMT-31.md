@@ -21,6 +21,9 @@ heap, and a bar that fails to load leaves the panel without back and home.
 - the layer test loads the navigation bar into its layer while the bundle holds no entry for it
 - the board-settings check draws the same pixels from the bundle as from the literal (13 shots), and the network screens load unchanged; the console and FPS graph keep their layer tests, a screen swap included, and the navigation scenarios meet what they met with the literal
 
+- an image with no PSRAM (`CONFIG_SPIRAM` off) compiles the settings sheet (`sys_settings`) as plain text too, so opening it
+  inflates nothing and holds no 11.4 KB copy while it builds; its bytes are flash (host test of `screenpack --plain`)
+
 ## note
 
 Measured 2026-11-14 over the nine documents [host]: as C literals 9,195 B; zlib level 9 per entry 3,675 B, in an
