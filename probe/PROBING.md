@@ -213,7 +213,7 @@ WHY: a pin that cuts the board's own power resets it. HW-84, DEC-142.
 
 ### 0.13 Console, hello and records
 
-`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot.
+`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot. `"touch_own_bus":true` says it takes `sck=`, `mosi=` and `miso=` in `touch spi`; a page or service sends those words only to a probe that says so.
 Lines end at LF (CR ignored), at most 95 characters, from UART0 and, where the chip has it, USB-Serial-JTAG. A reply
 over 1023 bytes becomes an `err` line. A question is an `ask` line; an answer may be `@seq value`; `!sync` repeats state
 and is never an answer. Boot prints silicon, efuse and an I2C sweep, then `state` (about 1.5 s after reset). The
