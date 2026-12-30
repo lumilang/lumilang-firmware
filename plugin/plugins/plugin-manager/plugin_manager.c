@@ -641,7 +641,7 @@ static void fetch_job(void *arg)
         const char *why = cap_https_why();
         snprintf(job->note, sizeof(job->note), "%s%s%.52s",
                  trouble(status), why[0] ? " - " : "", why);
-        ESP_LOGW(TAG, "%s [%s] (%s)", job->note, esp_err_to_name(status), url);
+        ESP_LOGW(TAG, "%s [%s] (<Redact>%s</Redact>)", job->note, esp_err_to_name(status), url);
         /* A failed fetch is not "the old list, plus a warning": without this,
          * FAILED publishes alongside whatever nsets/sets[] the last good
          * parse() left, and event()'s follow.N bounds check would still
@@ -1407,7 +1407,14 @@ static void stop(void)
      * catalogue to land on an app that has taken the screen. */
 }
 
+/* Install, remove, and follow a firmware channel: a press by hand only (SEC-63). */
+static const char *const hand_verbs[] = { "get.", "del.", "rm.", "follow.", NULL };
+
+static const bool own_view = true;   /* every view of this plugin is its own */
+
 const plug_api_t plugin_manager_api = {
+    .hand_verbs = hand_verbs,
+    .own_view = &own_view,
     .init  = init,
     .view  = view,
     .event = event,

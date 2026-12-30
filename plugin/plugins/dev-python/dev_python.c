@@ -5,6 +5,7 @@
 #include "cap_control.h"
 #include "cap_mqtt.h"
 #include "cap_python_dev.h"
+#include "cap_secret.h"
 
 #include <stdio.h>
 
@@ -17,8 +18,25 @@ static const cap_python_dev_host_t TRANSPORT = { publish, plug_leave_front };
 
 static bool handle(const char *line) { return cap_python_dev_line(line); }
 
+/* SECRETS: which app has a secret of which name for where; the values are cap_secret's to keep. @req SEC-67 */
+static bool list_secrets(const char *line)
+{
+    (void) line;
+    unsigned count = 0;
+    cap_secret_row_t row;
+    for (size_t index = 0; index < CAP_SECRET_ROWS; index++) {
+        if (!cap_secret_row(index, &row)) continue;
+        printf("@@SECRET {\"app\":\"%s\",\"name\":\"%s\",\"origin\":\"%s\"}\n", row.app, row.name, row.origin);
+        count++;
+    }
+    printf("@@SECRETS_END {\"count\":%u}\n", count);
+    fflush(stdout);
+    return true;
+}
+
 static esp_err_t init(void)
 {
+    if (!cap_control_register("SECRETS", list_secrets)) return ESP_ERR_INVALID_STATE;
     static const char *const VERBS[] = {"PYRUN", "PYSRC", "PYGO", "PYIN", "PYEOF", "PYACK", "PYSTOP", "PYSTATE", "PYARM"};
     for (size_t index = 0; index < sizeof VERBS / sizeof VERBS[0]; index++)
         if (!cap_control_register(VERBS[index], handle)) return ESP_ERR_INVALID_STATE;   /* cap_control said why */

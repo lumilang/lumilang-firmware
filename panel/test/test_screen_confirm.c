@@ -112,11 +112,12 @@ int panel_setup_line(const panel_config_t *config, char *out, size_t size)
     }
     return length;
 }
+static int s_guard_seconds;
 static bool s_updated;   /* the image is on probation: an update over the air */
 bool panel_ota_unconfirmed(void) { return s_updated; }
 void panel_ota_confirm(void) { s_confirms++; s_updated = false; }
 void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
-void panel_trial_guard_start(void) { s_guard_on = true; s_guard_starts++; }
+void panel_trial_guard_start(int seconds) { s_guard_on = true; s_guard_starts++; s_guard_seconds = seconds; }
 void panel_trial_guard_stop(void) { s_guard_on = false; s_guard_stops++; }
 void panel_confirm_wake(void) { s_wakes++; }
 void panel_confirm_restart(void) { s_restarts++; }
@@ -1047,6 +1048,66 @@ static void resistive_taps(confirm_ask_t *ask, const int truth[5], int noise)
     }
 }
 
+/* @req HW-280 */
+static void test_fit_handed_on(void)
+{
+    printf("a fit that came with the setup\n");
+    const int truth[5] = {3800, 300, 250, 3700, 0}, numbers[5] = {3700, 310, 260, 3600, 0};
+    panel_config_t resistive = board("cyd");
+    snprintf(resistive.touch_controller, sizeof(resistive.touch_controller), "XPT2046");
+    CHECK(!confirm_may_refit(&resistive), "one without a tcal is fitted at once");
+    memcpy(resistive.touch_calibration, truth, sizeof(truth));
+    confirm_ask_t ask;
+
+    reset();
+    s_current = resistive;
+    screen_confirm_boot();
+    CHECK(confirm_may_refit(&s_current), "a first setup's own tcal may be fitted afresh");
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_refits(&ask);
+    for (int tap = 0; tap < CONFIRM_CORNERS; tap++) {
+        int x, y;
+        confirm_corner_box(&SQUARE, confirm_ask_target(&ask), &x, &y);
+        confirm_ask_touch(&ask, x + 5, y + 5, &SQUARE, 0);
+    }
+    CHECK(ask.state == CONFIRM_KEPT && !ask.fitting, "four hits keep it: no second calibration");
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && !memcmp(s_current.touch_calibration, truth, sizeof(truth)), "and the tcal stays as it came");
+
+    reset();
+    s_current = resistive;
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_refits(&ask);
+    for (int press = 0; press < CONFIRM_MISSES; press++) {
+        CHECK(!ask.fitting && ask.state == CONFIRM_ASKING, "it is hit-tested, not fitted a second time");
+        confirm_ask_touch(&ask, 240, 240, &SQUARE, 20000);
+        confirm_ask_raw(&ask, 2000, 2000, -1);
+    }
+    CHECK(ask.state == CONFIRM_ASKING && ask.fitting && !ask.reached && confirm_seconds_left(&ask, 20000) == CONFIRM_SECONDS,
+          "three misses ask the four taps, with the whole time, and revert nothing");
+    confirm_ask_t paper;
+    confirm_ask_begin(&paper, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_refits(&paper);
+    paper.deadline_ms = CONFIRM_NO_DEADLINE;
+    for (int press = 0; press < CONFIRM_MISSES; press++) {
+        confirm_ask_touch(&paper, 240, 240, &SQUARE, 20000);
+    }
+    CHECK(paper.fitting && paper.deadline_ms == CONFIRM_NO_DEADLINE, "e-paper, which waits for its owner, still does after three misses");
+    int x[4], y[4], raw_x[4], raw_y[4];
+    resistive_taps(&ask, truth, 8);
+    CHECK(confirm_ask_taps(&ask, x, y, raw_x, raw_y) && raw_x[0] != 2000 && raw_y[3] != 2000, "the misses are none of the four taps");
+    confirm_ask_fitted(&ask, numbers);
+    screen_confirm_verdict(&ask);
+    CHECK(!pending() && s_restarts == 0 && !memcmp(s_current.touch_calibration, numbers, sizeof(numbers)), "the panel's own fit replaces the bad one");
+
+    panel_settings_try(&s_current, "touch", kept_live, undone_live);
+    CHECK(!confirm_may_refit(&s_current), "a live change that misses is undone, not fitted");
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_skip(&ask);
+    screen_confirm_verdict(&ask);
+}
+
 static void test_fitted_by_the_test(void)
 {
     printf("a resistive panel fitted by its first test\n");
@@ -1679,6 +1740,36 @@ static void test_setupline_with_nobody(void)
     CHECK(!s_current.swap_xy && s_restarts == 1 && s_confirms == 0, "30 s with nobody reverts it as well");
 }
 
+/* A panel no setup was ever confirmed on gives the person twice the time; afterwards a change has the usual one. */
+static void test_first_start_window(void)
+{
+    printf("a panel's first start waits 60 s, a later change 30 s\n");
+    reset();
+    panel_nvs_erase("setuprvt", "kept");   /* nothing was ever confirmed here */
+    panel_config_t first = board("first-board");
+    panel_settings_propose(&first, "page", false);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && s_guard_seconds == 60, "the guard is armed for the 60 s window");
+    confirm_ask_t ask;
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    CHECK(ask.seconds == 60 && confirm_seconds_left(&ask, 0) == 60, "the countdown starts at 60 s");
+    confirm_ask_tick(&ask, 59999);
+    CHECK(ask.state == CONFIRM_ASKING, "still asking a millisecond before 60 s");
+    confirm_ask_tick(&ask, 60000);
+    CHECK(ask.state == CONFIRM_REVERTED && ask.reason == CONFIRM_REASON_TIMEOUT, "at 60 s it is reverted");
+    screen_confirm_verdict(&ask);
+    panel_settings_propose(&first, "page", false);
+    screen_confirm_boot();
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    CHECK(ask.seconds == 60, "nothing was confirmed by the revert: 60 s again");
+    touch_shown(&ask, CONFIRM_CORNERS);
+    screen_confirm_verdict(&ask);
+    panel_config_t next = board("next-board");
+    panel_settings_propose(&next, "mqtt", false);
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && s_guard_seconds == 30, "after a confirmed setup the guard is armed for 30 s");
+    confirm_ask_begin(&ask, CONFIRM_TOUCH, 0, "", 0);
+    CHECK(ask.seconds == 30 && confirm_seconds_left(&ask, 0) == 30, "and the countdown starts at 30 s");
+}
+
 int main(void)
 {
     test_boot_steps();
@@ -1714,6 +1805,7 @@ int main(void)
     test_revert_keeps_board();
     test_grandfathered();
     test_fitted_by_the_test();
+    test_fit_handed_on();
     test_unmap_wraps();
     test_touch_derivation();
     test_derived_trial();
@@ -1725,6 +1817,7 @@ int main(void)
     test_only_a_person_ends_probation();
     test_trial_guard();
     test_setupline_with_nobody();
+    test_first_start_window();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

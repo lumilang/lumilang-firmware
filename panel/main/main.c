@@ -64,6 +64,7 @@
 #include "doc_guard.h"
 #include "panel_wdog.h"
 #include "ctrl_channel.h"
+#include "control_hand.h"
 #include "power_sleep.h"
 
 #include "app.h"
@@ -127,22 +128,38 @@ bool panel_host_verb(const char *verb);
 unsigned panel_verbs_dropped(void) { return s_verbs_dropped; }
 #endif
 
-static bool verb_admitted(const lumilang_event_t *event)
+/* A verb not acted on, said in the log with `why` and as `@@VERB<kind>`: false. */
+static bool verb_refused(const lumilang_event_t *event, const char *kind, unsigned count, const char *why)
 {
-    if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
-    s_verbs_dropped++;
-    ESP_LOGW(TAG, "dropped '%s' from %s: only this panel's own screens send it (%u dropped)", event->verb,
-             event->from ? event->from : "?", s_verbs_dropped);
+    ESP_LOGW(TAG, "refused '%s' from %s: %s (%u refused)", event->verb, event->from ? event->from : "?", why, count);
     char said[96];
     lumilang_json_escape(said, sizeof(said), event->verb);
-    printf("@@VERBDROP {\"v\":\"%s\",\"n\":%u}\n", said, s_verbs_dropped);
+    printf("@@VERB%s {\"v\":\"%s\",\"n\":%u}\n", kind, said, count);
     fflush(stdout);
     return false;
 }
 
+static bool verb_admitted(const lumilang_event_t *event)
+{
+    if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
+    return verb_refused(event, "DROP", ++s_verbs_dropped, "only this panel's own screens send it");
+}
+
+/* A step that deletes a login, changes the server or the network, or grants access takes a press by hand: a press that came
+ * over the control channel, in whole or in part, is refused and said. @req SEC-63 */
+static unsigned s_verbs_remote;
+
+static bool hand_admitted(const lumilang_event_t *event)
+{
+    const plug_entry_t *front = plug_active();
+    const hand_app_t app = front ? (hand_app_t) { front->api->hand_verbs, front->api->own_view } : (hand_app_t) { NULL, NULL };
+    if (hand_verb_admitted(event->verb, &app, event->local, event->from, lv_tick_get())) return true;
+    return verb_refused(event, "HAND", ++s_verbs_remote, "it needs a press by hand on the panel's own screen");
+}
+
 static void on_event(const lumilang_event_t *event)
 {
-    if (!verb_admitted(event)) return;
+    if (!verb_admitted(event) || !hand_admitted(event)) return;
     if (event->kind == LUMILANG_EVENT_VALUE) on_emit_value(event->verb, event->from, event->value);
     else if (event->kind == LUMILANG_EVENT_TEXT) on_emit_text(event->verb, event->from, event->text, event->secret);
     else on_emit(event->verb, event->from);
@@ -378,6 +395,40 @@ static bool admitted(const char *doc)
     return false;
 }
 
+/* A screen there was no memory to build says so for NO_ROOM_MS, then home. The unload frees what the screen
+ * held, so the words need no document of their own. Said once until a render succeeds, so a home screen that does
+ * not fit either is not tried in a loop. @req DEV-72 */
+#define NO_ROOM_MS 4000
+static bool s_no_room_said;
+
+static void no_room_end(void)
+{
+    if (ota_screen_up() || !lumilang_unloaded()) return;   /* an update has the glass, or gave it back already */
+    lumilang_resume();
+    if (!panel_confirm_showing()) panel_gesture_enable(true);   /* a trial that began since keeps them off */
+    panel_home();
+}
+
+static void no_room_over(lv_timer_t *timer)
+{
+    lv_timer_delete(timer);
+    no_room_end();
+}
+
+void panel_no_room(void)
+{
+    if (s_no_room_said || lumilang_unloaded() || panel_confirm_showing()) return;   /* a trial's picture stays (HW-73) */
+    s_no_room_said = true;
+    ESP_LOGE(TAG, "not enough memory: the glass says so, then home");
+    ui_settings_hide();
+    ui_settings_took_back();   /* else home's view stays held for a pairing screen that is gone (SEC-32) */
+    panel_gesture_enable(false);
+    lumilang_unload();
+    lumilang_unload_notice("Not enough memory to show this");
+    s_glass_app = NULL;
+    if (!lv_timer_create(no_room_over, NO_ROOM_MS, NULL)) no_room_end();   /* never a notice nothing ends */
+}
+
 static void render(const plug_entry_t *app, const char *state_json)
 {
     /* An update (OTA-14) or a screen the person opened (SEC-32) holds the glass; the app keeps its view till it is back. */
@@ -400,9 +451,13 @@ static void render(const plug_entry_t *app, const char *state_json)
     if (err == ESP_OK) {
         s_glass_app = app;
         s_glass_id = lumilang_doc_id();
+        s_no_room_said = false;
         doc_guard_rendered();
     }
     render_result(app, err, &rep);
+    /* Opening an app: without this the screen left stays up and a second tap does nothing. A document an app on the
+     * glass could not take keeps that app's screen, as before (DEV-9). */
+    if (err == ESP_ERR_NO_MEM && app && app != s_glass_app) panel_no_room();
 }
 
 /* A new state against the app's own document on the glass; view() is asked

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A board-settings change confirmed on the glass, end to end in QEMU: a setup line on the console restarts into the
-pattern, four taps keep it, no taps revert it after 30 s naming the corners, a restart mid-confirm reverts it, and the
+pattern, four taps keep it, no taps revert it after 30 s (60 s for the first, never kept one) naming the corners, a restart mid-confirm reverts it, and the
 reports wait on the console until acknowledged; `share 0` empties them. An NVS image holding a configuration and no
 trial (an install nobody proposed) is asked for at its first boot and not again once kept.
 
@@ -91,8 +91,8 @@ def reports():
 
 def kept_by_taps(shots):
     asked = asked_after(LINE)
-    check(asked is not None and asked["input"] == "touch" and asked["seconds"] == 30,
-          f"the setup line restarts into the pattern, by touch, for 30 s: {asked}")
+    check(asked is not None and asked["input"] == "touch" and asked["seconds"] == 60,
+          f"the first setup line restarts into the pattern, by touch, for 60 s: {asked}")
     if not asked:
         return
     if shots:
@@ -134,7 +134,7 @@ def kept_report():
 
 def reverted_by_nobody():
     asked = asked_after(LINE.replace("w=320", "w=320 mirror_x=1"))
-    check(asked is not None, "a second change asks again")
+    check(asked is not None and asked["seconds"] == 30, f"a second change asks again, for 30 s: {asked}")
     said = espsim.wait_for(VERDICT, espsim.log_size(), 45) or ""
     check('"state":"reverted"' in said and '"reason":"timeout"' in said and '"back_on":"qemu"' in said,
           "untouched for 30 s it is reverted, back on the kept one")

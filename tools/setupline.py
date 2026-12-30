@@ -15,7 +15,7 @@ field table, the same checks (panel/main/panel_setup.c), here read from lumilang
 setup_fields.json. A line with `id=` replaces the configuration and goes through the
 composer (order, `dmm`, required fields); any line is sent led by `len=N`. The board answers on
 disp/<id>/up/setup with the console's JSON (`pass=***` never needed: Wi-Fi is
-refused over MQTT), restarts into what it stored, and puts it on trial: the glass is asked for 30 s, and
+refused over MQTT), restarts into what it stored, and puts it on trial: the glass is asked for 30 s (60 s while no setup was ever kept there), and
 with nobody there to answer, or when the board restarts a second time first, the previous configuration is put
 back; the broker plays no part in the revert, and the board says `reverted` once it reaches the broker. This
 waits for the board to say `confirmed` (or `reverted`) and exits 0 on `confirmed`. A line of FREE
@@ -196,7 +196,7 @@ def args():
     ap.add_argument("--ctrl-timeout", type=float, default=5.0)
     ap.add_argument("--gate-window", type=float, default=120.0)
     ap.add_argument("--confirm-timeout", type=float, default=420.0,
-                    help="seconds to wait for confirmed or reverted (420: past the 30 s trial, a restart and the link)")
+                    help="seconds to wait for confirmed or reverted (420: past the trial, a restart and the link)")
     return ap.parse_args()
 
 

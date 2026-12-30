@@ -38,6 +38,7 @@ def build():
     BUILD_DIRECTORY.mkdir(exist_ok=True)
     fragment = BUILD_DIRECTORY / "qemu.defaults"
     fragment.write_text(("CONFIG_SPIRAM_MODE_QUAD=y\nCONFIG_ESP_CONSOLE_SECONDARY_NONE=y\n" if CHIP == "esp32s3" else "")   # v6.1.1's USB monitor spins in QEMU's BBPLL
+                    + ("CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n\n" if CHIP == "esp32c3" else "")   # probe/main/qemu/soc/reg_base.h puts the pads there
                     + "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y\n")
     defaults = "sdkconfig.defaults" + (";sdkconfig.defaults.esp32s3" if CHIP == "esp32s3" else "")
     # Configured by idf.py, built by ninja at four jobs: a lab shares its node's memory.
@@ -70,6 +71,26 @@ class Console:
         self.p.stdin.flush()
 
 
+def verdict(console, failures):
+    """End the machine, show its last lines when something failed, and return main()'s exit code."""
+    console.p.kill()
+    if failures:
+        print(console.out.decode(errors="replace")[-3000:])
+    print(f"{len(failures)} failure(s)")
+    return 1 if failures else 0
+
+
+def command():
+    """QEMU's own command line for the chip and the image build() made."""
+    architecture = "riscv32" if CHIP == "esp32c3" else "xtensa"
+    qemu_binaries = sorted(glob.glob(f"/opt/esp/tools/qemu-{architecture}/*/qemu/bin/qemu-system-{architecture}")
+                           + glob.glob(os.path.expanduser(f"~/.espressif/tools/qemu-{architecture}/*/qemu/bin/qemu-system-{architecture}")))
+    if not qemu_binaries:
+        sys.exit(f"qemu_fp: no qemu-system-{architecture}")
+    return [qemu_binaries[-1], "-nographic", "-M", CHIP, "-m", "4M", "-drive", f"file={BUILD_DIRECTORY}/flash.bin,if=mtd,format=raw",
+            "-serial", "mon:stdio"]
+
+
 def main():
     if "-h" in sys.argv or "--help" in sys.argv:
         print(__doc__.strip())
@@ -78,13 +99,7 @@ def main():
         build()
     if "--build-only" in sys.argv:
         return 0
-    architecture = "riscv32" if CHIP == "esp32c3" else "xtensa"
-    qemu_binaries = sorted(glob.glob(f"/opt/esp/tools/qemu-{architecture}/*/qemu/bin/qemu-system-{architecture}")
-                           + glob.glob(os.path.expanduser(f"~/.espressif/tools/qemu-{architecture}/*/qemu/bin/qemu-system-{architecture}")))
-    if not qemu_binaries:
-        sys.exit(f"qemu_fp: no qemu-system-{architecture}")
-    console = Console([qemu_binaries[-1], "-nographic", "-M", CHIP, "-m", "4M",
-                       "-drive", f"file={BUILD_DIRECTORY}/flash.bin,if=mtd,format=raw", "-serial", "mon:stdio"])
+    console = Console(command())
     ok = console.until(lambda output: b'"t":"state"' in output, 240)
     for cmd in COMMANDS:
         count = console.out.count(b'{"t":"fp"')

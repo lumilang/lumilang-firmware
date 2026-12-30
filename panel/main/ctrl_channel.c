@@ -22,6 +22,7 @@
  */
 /* @req LAB-1 */
 #include "ctrl_channel.h"
+#include "control_hand.h"
 #include "crash_report.h"
 #include "panel_wdog.h"
 #include "device_info.h"
@@ -204,6 +205,9 @@ void stroke_unlock(void) { portEXIT_CRITICAL(&s_stroke_lock); }
 
 static void ctrl_read_cb(lumilang_sample_t *sample)
 {
+#if PANEL_SIM
+    sim_finger_read(sample);   /* the bench's finger, as a touch controller's sample (SEC-63) */
+#endif
     stroke_pt_t hw = { sample->down, sample->x, sample->y };
     stroke_pt_t out;
     uint32_t now = lv_tick_get();
@@ -213,11 +217,13 @@ static void ctrl_read_cb(lumilang_sample_t *sample)
         ESP_LOGW(TAG, "touch controller has reported a press for %u s at (%d,%d): stuck?",
                  secs, hw.x, hw.y);
     }
-    if (stroke_read(now, hw, &out)) {
+    bool injected = stroke_read(now, hw, &out);
+    if (injected) {
         sample->x = out.x;
         sample->y = out.y;
         sample->down = out.pressed;
     }
+    hand_press_note(sample->down, injected, now);   /* @req SEC-63 */
 }
 
 static volatile bool s_tree_requested;

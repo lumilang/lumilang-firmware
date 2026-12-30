@@ -2199,7 +2199,7 @@ static esp_err_t load_config(void)
         ESP_LOGE(TAG, "id and secret do not fit MQTT_LINK_OUT_BUFFER");
         return ESP_ERR_INVALID_SIZE;
     }
-    ESP_LOGI(TAG, "broker from %s, account %s", kept ? "keep" : "build", s_account);
+    ESP_LOGI(TAG, "broker from %s, account <Redact>%s</Redact>", kept ? "keep" : "build", s_account);
     return ESP_OK;
 }
 

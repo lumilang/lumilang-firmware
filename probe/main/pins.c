@@ -18,6 +18,7 @@
 #include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
+#include "board_io_pad.h"
 
 /* ---- observing what a pin is actually doing ----------------------------- */
 
@@ -37,6 +38,7 @@
  * there returned a confident, repeatable, entirely false ACK.
  */
 #include "driver/gpio.h"
+#include "esp_private/esp_gpio_reserve.h"
 #include "driver/i2c_master.h"
 #include "esp_rom_sys.h"
 #include "esp_adc/adc_oneshot.h"
@@ -380,26 +382,9 @@ void probe_find_touch_int(int seconds)
 /* ---- driving, and then checking that it worked --------------------------
  *
  * @req HW-8
- *
- * Every drive in this firmware is at GPIO_DRIVE_CAP_0, about 5 mA. That is
- * why a mistake here is survivable. It is not why it is correct, and the two
- * get confused: a weak drive makes a contest cheap, it does not make it
- * unlikely, and 5 mA into something that is holding the line is 5 mA flowing
- * for as long as nobody looks. A pin measured as free can still be wired to
- * something that drives it - a measurement is one instant and a bus is not.
- *
- * So look. The pad's input path is left enabled while the pin is driven, and
- * the level is read back off the pad rather than off the output register. At
- * this drive strength the readback is a genuine test: 5 mA developed across
- * whatever is holding the line does not reach a logic high, so a pin that
- * loses a contest reads back as the *other* level. A short reads low. That is
- * the whole check, and it costs a couple of hundred microseconds.
- *
- * A pin that fails is released at once and struck off for the rest of the
- * run. Nothing retries at a higher drive strength: winning the contest is the
- * one outcome that could actually damage something, so a pin that cannot be
- * driven gently is not driven at all.
- */
+ * Until the person confirmed the screen every output is at GPIO_DRIVE_CAP_0, about 5 mA: a contest is survivable, not unlikely. So the level
+ * is read back off the pad, and a pin that loses is released at once and never tried harder, which could damage something. That finds a short
+ * or a strong driver, not every output: against one of some 100 to 300 ohms the pad stops between the levels and may read as having followed. */
 /* How long a pad is given to arrive, how often it is looked at, and the point
  * past which arriving is worth reporting. */
 #define DRIVE_SETTLE_US  8000
@@ -418,8 +403,67 @@ void probe_release_one(int gpio)
     if (gpio < 0 || !probe_pin_release_allowed(gpio)) {
         return;
     }
-    /* Revokes the reservation an output config took, then a plain floating input. @req HW-8 */
-    bfp_esp_release(gpio);
+    /* The reservation an output config took, then a plain floating input. Not gpio_reset_pin(): it pulls the line up on the way,
+     * and on a clock whose panel has no chip select that edge is one bit too many. @req HW-8 */
+    gpio_config_t floating = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
+    esp_gpio_revoke(1ULL << gpio);   /* first: gpio_config warns about a pin still reserved */
+    gpio_config(&floating);
+    probe_pad_strength(gpio, false);
+}
+
+/* A pad the chip itself took (flash, PSRAM): its strength is the chip's. */
+static bool pad_is_the_chips(int gpio)
+{
+    return probe_pin_is_dangerous(gpio) && esp_gpio_is_reserved(1ULL << gpio);
+}
+
+/* @req HW-8. The one place a picture's drive strength is set. The bus drivers and gpio_config() never touch it, so what is set before a bus
+ * opens holds while it runs. A pad the chip itself took is not weakened, and one with no output is left alone. */
+void probe_pad_strength(int gpio, bool gentle)
+{
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio) || (gentle && pad_is_the_chips(gpio))) {
+        return;
+    }
+    gpio_set_drive_capability(gpio, gentle ? BOARD_IO_PAD_GENTLE : board_io_pad_default(gpio));
+}
+
+/* @req HW-8. The same for an I2C pair, at 10 mA rather than 5, set before a bus opens. A pad left so is only weaker than at reset;
+ * whatever drives it next sets its own strength. */
+void probe_i2c_pads(int sda_gpio, int scl_gpio)
+{
+    const int pins[] = {sda_gpio, scl_gpio};
+    for (int line = 0; line < 2; line++) {
+        if (GPIO_IS_VALID_OUTPUT_GPIO(pins[line]) && !pad_is_the_chips(pins[line])) {
+            gpio_set_drive_capability(pins[line], BOARD_IO_PAD_I2C);
+        }
+    }
+}
+
+/* Read from the pads, not from a list: a crash clears a list and leaves the pads weak. No pad leaves reset at the gentle strength, so one that
+ * reads it was weakened by a probe; one at the I2C strength was too, unless it leaves reset there or the chip took it (its bootloader may set
+ * its own). It is let go first, since an output still held must not turn strong. */
+void probe_pads_restore(void)
+{
+    for (int gpio = 0; gpio < GPIO_NUM_MAX; gpio++) {
+        gpio_drive_cap_t strength;
+        if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio) || gpio_get_drive_capability(gpio, &strength) != ESP_OK) {
+            continue;
+        }
+        if (strength == BOARD_IO_PAD_GENTLE || (strength == BOARD_IO_PAD_I2C && (int) strength < board_io_pad_default(gpio) && !pad_is_the_chips(gpio))) {
+            probe_release_one(gpio);
+            probe_pad_strength(gpio, false);   /* a console pin is not let go of, and put back all the same */
+        }
+    }
+}
+
+/* A push-pull output at the weakest strength, for a line a bit-banged bus toggles; the level is latched before the output is enabled. */
+void probe_pad_output(int gpio, int level)
+{
+    gpio_set_level(gpio, level);
+    probe_pad_strength(gpio, true);
+    gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&output);
+    gpio_set_level(gpio, level);
 }
 
 /* HW-23: BUSY-gated bring-up. RockBase's own hardware test log measured a
@@ -485,10 +529,10 @@ bool probe_drive_checked(int gpio, int level)
      * the question. */
     gpio_config_t out = {.pin_bit_mask = 1ULL << gpio,
                          .mode = GPIO_MODE_INPUT_OUTPUT};
+    probe_pad_strength(gpio, true);
     if (gpio_config(&out) != ESP_OK) {
         return false;
     }
-    gpio_set_drive_capability(gpio, GPIO_DRIVE_CAP_0);
     gpio_set_level(gpio, level);
 
     /* A pad does not arrive instantly, and how long it takes is a fact about

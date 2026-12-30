@@ -42,6 +42,7 @@ static char s_address[16];
 static char s_state[sizeof STATE_FORMAT - 4 * 2 + 1
                     + (sizeof s_address - 1) + (sizeof s_code - 1) + (sizeof s_shown - 1)];
 static bool s_painted;                     /* the view's state is drawn; cleared to draw it again */
+static bool s_own_view = true;             /* the page is this plugin's own, not a lent document (plug.h own_view) */
 static const uint8_t *s_lent;              /* a stored document on loan from the runtime, mapped, not copied */
 static size_t s_lent_bytes;
 
@@ -258,14 +259,20 @@ static esp_err_t reload(const uint8_t *bytes, size_t length)
 {
     if (bytes == NULL) {
         s_lent = NULL;
+        s_own_view = true;
         return ESP_OK;
     }
     if (length == 0 || length > DOCUMENT_MAX || !is_object(bytes, length) || has_script(bytes, length)) return ESP_ERR_NOT_SUPPORTED;
     s_lent = bytes;
+    s_own_view = false;
     s_lent_bytes = length;
     return ESP_OK;
 }
 
+/* Install of a lent document changes the view to the lender's: not this plugin's own. */
+static const char *const hand_verbs[] = { "local.toggle", NULL };
+
 const plug_api_t local_edit_api = {
+    .hand_verbs = hand_verbs, .own_view = &s_own_view,
     .init = init, .view = view, .event = event, .tick = tick, .stop = stop, .reload = reload,
 };

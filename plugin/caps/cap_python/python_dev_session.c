@@ -13,8 +13,16 @@
 #include "cap_i2c.h"
 #include "cap_i2c_python.h"
 #endif
+#include "cap_secret.h"
 #include "python_dev.h"
 #include "python_vm.h"
+#ifdef ESP_PLATFORM
+#define HAS_SECRETS true
+#else
+#pragma weak cap_secret_row
+#pragma weak cap_secret_use   /* the Android app and the browser panel compose no `secret`: an app there has none */
+#define HAS_SECRETS (cap_secret_use != NULL)
+#endif
 #ifndef CAP_PYTHON_BLE
 #define CAP_PYTHON_BLE 0   /* CMakeLists.txt sets it to 1 in a set that composes cap_ble */
 #endif
@@ -298,6 +306,16 @@ typedef struct {
     void (*http_body)(void *);
     void *http_context;
     bool http_busy;
+    /* the secret a request asks the UI task for, and the app it runs for (SEC-67) */
+    char owner[CAP_SECRET_ID_BYTES], app_owner[CAP_SECRET_ID_BYTES];   /* the run's; the waiting app's */
+#if PANEL_DEV_PYTHON
+    char dev_owner[CAP_SECRET_ID_BYTES];   /* PYRUN's app= */
+#endif
+    const char *secret_name, *secret_origin;
+    char *secret_out;
+    size_t secret_room;
+    esp_err_t secret_result;
+    bool secret_pending, secret_taken, secret_done;
     char pump_json[CAP_PYTHON_DEV_CHUNK_B64 + 128];   /* one event as pump() publishes it */
     uint8_t out_bytes[CAP_PYTHON_DEV_CHUNK_BYTES];     /* one `out` event's bytes before base64 */
 } session_t;
@@ -790,6 +808,37 @@ dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found)
     return waited;
 }
 
+static bool secret_answered(void *unused)
+{
+    (void) unused;
+    python_dev_lock();
+    bool done = session.secret_done;
+    python_dev_unlock();
+    return done;
+}
+
+dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, size_t room, esp_err_t *result)
+{
+    python_dev_lock();
+    session.secret_name = name;
+    session.secret_origin = origin;
+    session.secret_out = out;
+    session.secret_room = room;
+    session.secret_done = false;
+    session.secret_pending = true;
+    python_dev_unlock();
+    dev_wait_t waited = python_dev_wait(secret_answered, NULL, PYTHON_DEV_CALL_MS);
+    for (bool taken = true; taken;) {   /* one the UI task took is waited out: it writes into the caller's buffer */
+        python_dev_lock();
+        session.secret_pending = false;
+        taken = session.secret_taken;
+        *result = session.secret_done ? session.secret_result : ESP_ERR_TIMEOUT;
+        python_dev_unlock();
+        if (taken) python_dev_sleep_ms(2);
+    }
+    return waited;
+}
+
 bool python_dev_take_verb(char *out, size_t room)
 {
     python_dev_lock();
@@ -906,7 +955,7 @@ static const char *const RESULTS[] = {"ok", "stopped", "budget", "stalled", "err
 /* A new run's stop and end cleared, not what the run before it set last (under the session's lock). */
 static void run_begin_locked(void)
 {
-    session.stop = session.ended = session.closed = session.get_pending = false;
+    session.stop = session.ended = session.closed = session.get_pending = session.secret_pending = false;
     session.end_detail[0] = '\0';
     session.verb_count = 0;
 }
@@ -930,6 +979,17 @@ static const char *app_take_locked(size_t *bytes)
     session.app_line_used = 0;
     run_reset_locked();
     return source;
+}
+
+/* Whose secrets the run may use: the opened app's, or the one PYRUN named. @req SEC-67 */
+static void owner_take_locked(bool app)
+{
+#if PANEL_DEV_PYTHON
+    memcpy(session.owner, app ? session.app_owner : session.dev_owner, sizeof session.owner);
+#else
+    (void) app;
+    memcpy(session.owner, session.app_owner, sizeof session.owner);
+#endif
 }
 
 /* One run on the worker's stack: the interpreter claimed from the document's script, the grants lent, given back. */
@@ -956,6 +1016,7 @@ static void run_claimed(const char *source, size_t source_bytes, bool app)
     s_owns = true;
     session.run_start_ms = session.yielded_ms = python_dev_now_ms();
     session.waited_ms = 0;
+    owner_take_locked(app);
     session.heap_bytes = session.heap_free = session.heap_least = heap_bytes;
     python_dev_unlock();
 #if PANEL_DEV_PYTHON
@@ -1224,6 +1285,22 @@ static bool session_make_locked(bool workers)
 
 /* ------------------------------------------------------------------------------------------- an app -- @req PLG-124 */
 
+static char s_lent_owner[CAP_SECRET_ID_BYTES];   /* the UI task's: the app python-host opened */
+
+_Static_assert(CAP_SECRET_ROWS < 10, "python_host.c counts them in one digit");
+bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room)
+{
+    cap_secret_row_t kept;
+    while (HAS_SECRETS && *row < CAP_SECRET_ROWS)
+        if (cap_secret_row((*row)++, &kept) && !strcmp(kept.app, app)) {
+            snprintf(out, room, "%s to %s", kept.name, kept.origin);
+            return true;
+        }
+    return false;
+}
+
+void python_app_secrets(const char *app) { snprintf(s_lent_owner, sizeof s_lent_owner, "%s", app ? app : ""); }
+
 const char *python_app_start(const char *source, size_t length)
 {
     static const char NO_MEMORY[] = "no PSRAM for the app: it is not started";
@@ -1239,6 +1316,7 @@ const char *python_app_start(const char *source, size_t length)
         python_dev_free(session.app_source);
         session.app_source = copy;
         session.app_bytes = length;
+        memcpy(session.app_owner, s_lent_owner, sizeof session.app_owner);
         session.app_go = true;
         wake(session.worker);
     }
@@ -1414,6 +1492,18 @@ static void tick_get(const cap_python_host_t *renderer, const char *key)
     python_dev_unlock();
 }
 
+static void tick_secret(void)
+{
+    esp_err_t result = ESP_ERR_NOT_SUPPORTED;
+    if (HAS_SECRETS && session.owner[0])
+        result = cap_secret_use(session.owner, session.secret_name, session.secret_origin, session.secret_out, session.secret_room);
+    python_dev_lock();
+    session.secret_result = result;
+    session.secret_done = true;
+    session.secret_taken = false;
+    python_dev_unlock();
+}
+
 static void session_tick(void)
 {
     if (!s_session) return;
@@ -1439,13 +1529,15 @@ static void session_tick(void)
     /* lumilang.render()/document(): taken under the lock, run without it (a load stops and starts a document's script,
      * which asks this lock), and the worker waits for a taken one however long its own bound says. */
     python_dev_lock();
-    bool render = session.render_pending, document = session.document_pending;
-    session.render_pending = session.document_pending = false;
+    bool render = session.render_pending, document = session.document_pending, secret = session.secret_pending;
+    session.render_pending = session.document_pending = session.secret_pending = false;
+    session.secret_taken = secret;
     session.render_taken = render;
     session.document_taken = document;
     python_dev_unlock();
     if (render) tick_render();
     if (document) tick_document();
+    if (secret) tick_secret();
     if (get) tick_get(renderer, key);
 }
 
@@ -1576,13 +1668,15 @@ static bool ble_grant_of(const char *text)
 #endif
 }
 
-/* PYRUN's optional grants, split in place from `extras`: i2c= into `grant`, ble= as `*ble`; false for anything else. */
-static bool grants_of(char *extras, cap_i2c_grant_t *grant, bool *granted, const char **ble)
+/* PYRUN's optional grants, split in place from `extras`: i2c= into `grant`, ble= as `*ble`, app= (whose secrets the run may
+ * send, SEC-67) as `*app`; false for anything else. */
+static bool grants_of(char *extras, cap_i2c_grant_t *grant, bool *granted, const char **ble, const char **app)
 {
     char *rest = NULL;
     for (char *word = strtok_r(extras, " ", &rest); word; word = strtok_r(NULL, " ", &rest)) {
         if (!strncmp(word, "i2c=", 4) && !*granted && grant_of(word + 4, grant)) *granted = true;
         else if (!strncmp(word, "ble=", 4) && !*ble && ble_grant_of(word + 4)) *ble = word + 4;
+        else if (!strncmp(word, "app=", 4) && !*app && word[4] && strlen(word + 4) < CAP_SECRET_ID_BYTES) *app = word + 4;
         else return false;
     }
     return true;
@@ -1590,12 +1684,12 @@ static bool grants_of(char *extras, cap_i2c_grant_t *grant, bool *granted, const
 
 /* What is wrong with PYRUN's size, sha256 and grants, as the `why` of its refusal; NULL when they hold. */
 static const char *run_refusal(unsigned long bytes, const char *sha, char *extras, uint8_t digest[32],
-                               cap_i2c_grant_t *grant, bool *granted, const char **ble)
+                               cap_i2c_grant_t *grant, bool *granted, const char **ble, const char **app)
 {
     if (bytes > CAP_PYTHON_DEV_SOURCE_MAX) return ",\"why\":\"source over 131072 bytes\"";
     if (!CAP_PYTHON_BLE && strstr(extras, "ble=")) return ",\"why\":\"ble=: this image composes no cap_ble\"";
-    if (!hex_digest(sha, digest) || bytes == 0 || !grants_of(extras, grant, granted, ble))
-        return ",\"why\":\"PYRUN: a size 1..131072, a sha256 in hex, i2c=<bus>:<addr>,.. and ble=<target>/<uuid>,..\"";
+    if (!hex_digest(sha, digest) || bytes == 0 || !grants_of(extras, grant, granted, ble, app))
+        return ",\"why\":\"PYRUN: a size 1..131072, a sha256 in hex, i2c=<bus>:<addr>,.., ble=<target>/<uuid>,.. and app=<id>\"";
     return NULL;
 }
 
@@ -1627,7 +1721,7 @@ static void buffers_free_drained_locked(void)
 }
 
 static void session_begin_locked(const char *sid, unsigned long bytes, const uint8_t digest[32], const cap_i2c_grant_t *grant,
-                                 bool granted, const char *ble)
+                                 bool granted, const char *ble, const char *app)
 {
     memset(session.control, 0, sizeof session.control);
     session.generation++;   /* a publish in flight is the session before's: pump() leaves its accounting */
@@ -1638,6 +1732,7 @@ static void session_begin_locked(const char *sid, unsigned long bytes, const uin
     memcpy(session.sha, digest, sizeof session.sha);
     session.grant = granted ? *grant : (cap_i2c_grant_t) {0};
     session.granted = granted;
+    snprintf(session.dev_owner, sizeof session.dev_owner, "%s", app ? app : "");
 #if CAP_PYTHON_BLE
     snprintf(session.ble_grant, sizeof session.ble_grant, "%s", ble ? ble : "");
 #else
@@ -1662,19 +1757,19 @@ static void on_run(char *arguments, const char *unused)
     unsigned long bytes = 0;
     int used = 0;
     if (sscanf(arguments, "%15s %lu %79s%n", session_id, &bytes, sha, &used) < 3 || !sid_ok(session_id)) {
-        refuse(session_id, "PYRUN <sid> <bytes> <sha256> [i2c=<bus>:<addr>,..] [ble=<target>/<uuid>,..]");
+        refuse(session_id, "PYRUN <sid> <bytes> <sha256> [i2c=<bus>:<addr>,..] [ble=<target>/<uuid>,..] [app=<id>]");
         return;
     }
     uint8_t digest[32];
     cap_i2c_grant_t grant;
     bool granted = false;
-    const char *ble = NULL;   /* points into `arguments` until session_begin_locked() copies it */
-    const char *why = run_refusal(bytes, sha, arguments + used, digest, &grant, &granted, &ble);
+    const char *app = NULL, *ble = NULL;   /* point into `arguments` until session_begin_locked() copies it */
+    const char *why = run_refusal(bytes, sha, arguments + used, digest, &grant, &granted, &ble, &app);
     if (!why && !stop_previous()) why = ",\"why\":\"the previous session is still stopping\"";
     python_dev_lock();
     if (!why && !workers_make(s_session)) why = ",\"why\":\"no worker task: no PSRAM for its stack\"";
     if (!why && !buffers_take()) why = ",\"why\":\"no PSRAM for the session's buffers\"";
-    if (!why) session_begin_locked(session_id, bytes, digest, &grant, granted, ble);   /* its upload keeps the worker */
+    if (!why) session_begin_locked(session_id, bytes, digest, &grant, granted, ble, app);   /* its upload keeps the worker */
     else if (session.worker) wake(session.worker);   /* an idle one looks again and ends */
     python_dev_unlock();
     if (why) {

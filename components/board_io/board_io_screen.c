@@ -30,17 +30,17 @@ bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus)
                                           || (BOARD_IO_WITH_IT8951 && board_io_panel_kind(controller) == BOARD_IO_PANEL_IT8951));
 }
 
-/* SSD1683 writes to 20 MHz, UC8179 to 10, IT8951 to 24; a colour e-paper at its vendor's clock (HW-251). */
+/* A colour e-paper runs at its vendor's clock (HW-251). */
 static int spi_clock_hz(const board_io_screen_config_t *config, bool epd)
 {
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
     if (epd) {
-        return epd_colour_clock_hz(config->board, config->controller, 10 * 1000 * 1000);
+        return epd_colour_clock_hz(config->board, config->controller, BOARD_IO_EPD_PCLK_HZ);
     }
 #else
     (void) config;
 #endif
-    return epd ? 10 * 1000 * 1000 : BOARD_IO_SPI_PCLK_HZ;
+    return epd ? BOARD_IO_EPD_PCLK_HZ : BOARD_IO_SPI_PCLK_HZ;
 }
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341

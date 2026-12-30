@@ -20,6 +20,12 @@ static const char APP[] = " {\"lumilang\":1,\"id\":\"tiny\",\"script\":\"lumilan
 static const char GRANTED[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\"},"
                               "\"lumilang\":1,\"id\":\"tiny\",\"script\":\"x=1\\n\",\"root\":{\"type\":\"label\",\"id\":\"tiny_n\",\"text\":\"n\"}}";
 
+static const char EVIL[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000099\"},"
+                           "\"lumilang\":1,\"id\":\"evil\",\"script\":\"x=2\\n\",\"root\":{\"type\":\"label\",\"id\":\"evil_n\",\"text\":\"n\"}}";
+static const char SPOOF[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000099\"},"
+                            "\"meta\":{\"id\":\"tiny\"},\"lumilang\":1,\"id\":\"tiny\",\"script\":\"x=2\\n\",\"root\":{\"type\":\"label\",\"id\":\"s_n\",\"text\":\"n\"}}";
+static const char *s_copy = GRANTED;   /* what the store hands out for any id */
+
 /* A store of one copy that keeps the yes with it, as PluginFS does. */
 static bool s_allowed, s_keeps = true;
 
@@ -28,8 +34,8 @@ static const uint8_t *take(const char *id, size_t *length, char *why, size_t why
     (void) id;
     (void) why;
     (void) why_size;
-    *length = strlen(GRANTED);
-    return (const uint8_t *) GRANTED;
+    *length = strlen(s_copy);
+    return (const uint8_t *) s_copy;
 }
 
 static void give(const plug_entry_t *host)
@@ -46,6 +52,8 @@ static bool allow(void)
 }
 
 static const plug_store_t STORE = { take, give, allowed, allow };
+
+static bool secrets_of(const char *app) { return !strcmp(fake_python_secrets_of(), app); }
 
 static bool has(const char *needle)
 {
@@ -111,13 +119,16 @@ static void asked_before_the_network(void)
     s_allowed = true;   /* a yes kept by an earlier boot: nothing was asked since */
     hp_open("tiny");
     hp_check(app_shown() && lent(), "an allowed copy opens with the network and no question");
+    hp_check(secrets_of("tiny"), "and with the secrets kept under its own id");
     hp_open("python-host");
+    hp_check(secrets_of(""), "which giving it back takes away");
     s_allowed = false;
 
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
-    hp_check(has("any device on your home network and any server on the internet"), "which says what it may reach");
-    hp_check(nothing_lent(), "and is lent no network");
+    hp_check(*python_host_api.own_view, "the question is the host's own view, so a press by hand may answer it (SEC-63)");
+    hp_check(has("your whole home network and the internet"), "which says what it may reach");
+    hp_check(nothing_lent() && secrets_of(""), "and is lent no network and no secret");
     hp_emit("network");
     hp_emit(NULL);
     hp_check(asks() && nothing_lent(), "another verb answers nothing");
@@ -133,7 +144,9 @@ static void asked_before_the_network(void)
     hp_open("tiny");
     hp_check(asks(), "a refused app asks again at its next open");
     hp_emit("network.allow");
+    hp_check(secrets_of("tiny"), "Allow lends the app's secrets with the network");
     hp_check(app_shown() && lent(), "Allow lends the script's sha256 as plugc wrote it and shows the app");
+    hp_check(!*python_host_api.own_view, "the app's document is not the host's own view: nothing it carries answers the question (SEC-63)");
     hp_check(s_allowed, "and the store keeps it");
     hp_emit("network.deny");
     hp_check(app_shown() && lent(), "the app's own emit of the answer changes nothing");
@@ -177,6 +190,83 @@ static void other_shapes_are_refused(void)
     python_host_api.reload(NULL, 0);
 }
 
+static bool lent_digest_ends(uint8_t last)
+{
+    uint8_t digest[32];
+    return fake_python_network(digest) && digest[31] == last;
+}
+
+/* A press grants exactly the app that was drawn (SEC-63): a swap under the question closes it. */
+static void the_question_is_for_the_app_drawn(void)
+{
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(asks() && has("This app (tiny) can then reach"), "the question names the app it asks for");
+    s_copy = EVIL;   /* another app is opened while the question stands */
+    hp_open("python-host");
+    hp_open("evil");
+    hp_check(asks() && has("This app (evil) can then reach") && !has("(tiny)"), "the new app asks anew, by its own name");
+    hp_check(nothing_lent(), "and nothing is lent before an answer");
+    hp_emit("network.allow");
+    hp_check(lent_digest_ends(0x99), "a press on the question drawn for evil lends evil, and only evil");
+    hp_open("python-host");
+
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(asks(), "a question stands again");
+    s_copy = SPOOF;   /* an app stored as evil whose own document calls itself tiny */
+    hp_open("python-host");
+    hp_open("evil");
+    hp_check(asks() && has("This app (evil) can then reach") && !has("(tiny)"), "the question names the id the panel stored the app under, not the one the app claims");
+    hp_open("python-host");
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(python_host_api.reload((const uint8_t *) EVIL, strlen(EVIL)) == ESP_OK, "the app is reloaded under it");
+    hp_emit("network.allow");
+    hp_check(nothing_lent(), "a press before the reloaded app's question was drawn lends nothing");
+    const char *drawn = python_host_api.view();
+    hp_check(drawn && strstr(drawn, "This app (tiny) can then reach"), "and the question, once drawn, still names the stored id of the app on loan");
+    hp_emit("network.allow");
+    hp_check(lent_digest_ends(0x99), "a press on that drawn question lends the reloaded app");
+    hp_open("python-host");
+    s_allowed = false;
+    hp_open("tiny");
+    hp_check(asks(), "a question stands once more");
+    python_host_api.reload(NULL, 0);
+    hp_emit("network.allow");
+    hp_check(nothing_lent(), "a question that was closed takes no answer");
+    hp_open("python-host");
+}
+
+/* A yes sends the app's stored secrets along, so the question says which and where to, for a new copy too. @req SEC-67 */
+static void the_question_names_the_secrets(void)
+{
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(asks() && has("|| 1}") && !has("$"), "an app nobody kept a secret for: no word about one");
+    hp_open("python-host");
+    fake_python_kept[0] = "github to https://api.example.com";
+    hp_open("tiny");
+    hp_check(asks() && has("This app (tiny) can then reach") && has("\"text\":\"github to https://api.example.com\"") && has("|| 0}") && has("secrets (1):"),
+             "the question names the secret and the one address it goes to");
+    hp_emit("network.allow");
+    hp_check(app_shown() && secrets_of("tiny"), "Allow lends it");
+    hp_open("python-host");
+    s_copy = EVIL;   /* another script under the same id: the store forgets the yes, a person's secret stays the id's */
+    s_allowed = false;
+    fake_python_kept[1] = "mail to https://mail.example.com";
+    hp_open("tiny");
+    hp_check(asks() && nothing_lent() && secrets_of(""), "a replaced script asks again and has neither yet");
+    hp_check(has("\"text\":\"github to https://api.example.com\"") && has("\"text\":\"mail to https://mail.example.com\"") && has("secrets (2):"), "and the person reads every secret that would go with it");
+    hp_open("python-host");
+    fake_python_kept[0] = fake_python_kept[1] = NULL;
+    s_copy = GRANTED;
+}
+
 /* A script that failed or was stopped takes its screen with it: old figures never stand as if they were new. @req PLG-190 */
 static void a_stopped_app_says_so(void)
 {
@@ -191,7 +281,7 @@ static void a_stopped_app_says_so(void)
     hp_tick();
     hp_check(has("App stopped"), "and the words stay");
     hp_emit("app.again");
-    hp_check(app_shown() && lent(), "Start again shows the app, with its network");
+    hp_check(app_shown() && lent() && secrets_of("tiny"), "Start again shows the app, with its network and its secrets");
     hp_emit("app.again");
     hp_check(app_shown(), "which is no verb of the app's");
     fake_python_over = "K\xc3\xbc" "che \xe2\x82";
@@ -215,12 +305,44 @@ static void a_stopped_app_says_so(void)
     fake_python_over = NULL;
 }
 
+/* The stopped screen is no question: nothing on it, nor its button, grants an app that was swapped in under it. @req SEC-63 */
+static void a_stopped_app_grants_nothing(void)
+{
+    s_allowed = true;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    fake_python_over = "ValueError: stopped";
+    hp_tick();
+    fake_python_over = NULL;
+    hp_check(has("App stopped") && !*python_host_api.own_view, "a stopped app's screen is up, where no hand verb counts");
+    hp_emit("network.allow");
+    hp_emit("network.deny");
+    hp_check(has("App stopped"), "and no answer to the question is one there");
+    s_allowed = false;
+    hp_check(python_host_api.reload((const uint8_t *) EVIL, strlen(EVIL)) == ESP_OK, "another script is loaded under it");
+    hp_emit("network.allow");
+    hp_emit("app.again");
+    hp_emit("network.allow");
+    hp_check(nothing_lent() && !app_shown(), "neither a yes nor Start again lends or shows it before its question was drawn");
+    const char *drawn = python_host_api.view();
+    hp_check(drawn && strstr(drawn, "This app (tiny) can then reach"), "its question then stands");
+    hp_emit("app.again");
+    hp_check(nothing_lent(), "and Start again is no answer to it");
+    hp_emit("network.allow");
+    hp_check(lent_digest_ends(0x99), "a yes to the drawn question is");
+    hp_open("python-host");
+    s_allowed = false;
+}
+
 int main(void)
 {
     hp_boot();
     taken_and_left();
     asked_before_the_network();
     other_shapes_are_refused();
+    the_question_is_for_the_app_drawn();
+    the_question_names_the_secrets();
     a_stopped_app_says_so();
+    a_stopped_app_grants_nothing();
     return hp_done("python-host");
 }

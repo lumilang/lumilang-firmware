@@ -130,8 +130,8 @@ def display_section(tables):
 
 def touch_section(tables):
     targets = json.loads((ROOT / "plugin/targets.json").read_text())["targets"]
-    carried = sorted({chip_name(targets[path.name.removeprefix("sdkconfig.")]["chip"]) for path in (ROOT / "panel").glob("sdkconfig.*")
-                      if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines()})   # the board classes that turn the flag on
+    carried = sorted({chip_name(targets[path.name.rpartition(".")[2]]["chip"]) for path in (ROOT / "panel").glob("sdkconfig.*")
+                      if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines()})   # the board classes and chips that turn the flag on
     section = {"families": [], "spi_links": {}}
     for family in tables["touch"]:
         section["families"].append(family)
@@ -491,11 +491,11 @@ def touch_nodes(manifest, oracle, entry, bus, chip, shown):
     family = oracle.panel_and_touch(name)[1]
     if family == "unknown":
         return [node("touch", name, "blocked", f"board_io names no driver for {name}", "touch-no-driver", "touch")], None
-    links = manifest["touch"]["spi_links"]   # panel_display.c opens an SPI touch part only on the display's own SPI bus
-    if family in links and (bus != "spi" or chip not in links[family]):
-        return [node("touch", f"{family}@{chip}/{bus}", "blocked", f"{family} is linked on {links[family]} only, on the panel's own spi bus",
-                     "touch-spi-port", "touch")], None
+    links = manifest["touch"]["spi_links"]
     record, note = generator.touch_of(entry, shown, oracle)
+    if family in links and (chip not in links[family] or (record and bus != "spi" and "sck" not in record)):   # panel_display.c: the display's SPI bus, or the touch's own
+        return [node("touch", f"{family}@{chip}/{bus}", "blocked", f"{family} is linked on {links[family]} only, on the panel's spi bus or on its own",
+                     "touch-spi-port", "touch")], None
     if record is None and note:
         return [node("touch", name, "unknown", note, level="touch")], None
     return [node("touch", family, "ok", level="touch")], record

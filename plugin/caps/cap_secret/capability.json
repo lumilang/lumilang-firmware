@@ -1,0 +1,13 @@
+{
+  "capability": 1,
+  "name": "secret",
+  "version": "0.1.0",
+  "component": "cap_secret",
+  "header": "cap_secret.h",
+  "summary": "Experimental. A token or key a person stores for one Python app under a name, bound to the one origin it may be sent to. `python` puts it into that app's requests; nothing lists or prints a value.",
+  "requires": [
+    { "cap": "keep", "range": "^1.0" }
+  ],
+  "exposes": ["cap_secret_put", "cap_secret_row", "cap_secret_use", "cap_secret_erase"],
+  "note": "Six rows, each a `keep` owner of its own (`secret-0` to `secret-5`), so one row has keep's whole 512-byte quota."
+}

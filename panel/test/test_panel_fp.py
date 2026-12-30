@@ -38,7 +38,7 @@ def dsi_setup(b):
 
 def claimed(setup, holds):
     pins = set()
-    for key in ("sig", "data", "ispi", "tsda", "tscl", "trst"):
+    for key in ("sig", "data", "ispi", "tsda", "tscl", "trst", "tcs", "tmiso", "tsck", "tmosi"):
         m = re.search(rf"(?:^| ){key}=([-\d,]+)", setup)
         pins |= {int(v) for v in m.group(1).split(",")} if m else set()
     return {p for p in pins | holds if p >= 0}
@@ -111,6 +111,7 @@ def judge_uart0(board_id, chip, used, want, fails):
 def main():
     fails = []
     boards = board_lines(fails)
+    boards.append(("own_touch", "ESP32-S3", "id=own_touch sig=12,11,-1,10,13,-1,21 tcs=38 tmiso=43 tsck=17 tmosi=18", set()))   # @req HW-281
     out = collect(boards)
     if len(out) != len(boards):
         fails.append(f"{len(boards)} boards in, {len(out)} answers out")

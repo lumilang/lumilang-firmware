@@ -110,6 +110,10 @@ int main(void)
         list(field(setup, "tsda"), &c.touch_sda, 1);
         list(field(setup, "tscl"), &c.touch_scl, 1);
         list(field(setup, "trst"), &c.touch_rst, 1);
+        list(field(setup, "tcs"), &c.touch_cs, 1);
+        list(field(setup, "tmiso"), &c.touch_miso, 1);
+        list(field(setup, "tsck"), &c.touch_sck, 1);
+        list(field(setup, "tmosi"), &c.touch_mosi, 1);
 
         bfp_record_t *r = malloc(sizeof(*r));
         char pins[1024];

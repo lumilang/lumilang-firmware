@@ -161,7 +161,7 @@ void panel_nvs_erase(const char *space, const char *key)
 
 bool panel_ota_unconfirmed(void) { return false; }
 void panel_ota_confirm(void) {}
-void panel_trial_guard_start(void) {}
+void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
 void panel_confirm_wake(void) {}
 static bool s_checking;

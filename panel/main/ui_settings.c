@@ -9,6 +9,7 @@
  * while it covers the glass (UI-22). Values are read at open and sent as the layer's state, a pick patches the key it
  * moved and the bar's or pill's room, and an absent key hides a row the board lacks. Wi-Fi hands off to ui_wifi.c.
  */
+#include "control_hand.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -269,6 +270,13 @@ static void show_channel(bool asked)
     ui_settings_show();
 }
 
+/* Whether the row's next tap opens a question (SEC-63): from Production the developer channel, from a pinned image its release. */
+static bool channel_asks(void)
+{
+    const char *channel = panel_ota_channel();
+    return !strcmp(channel, "stable") || (!strcmp(channel, "pinned") && !panel_ota_held());
+}
+
 /* @req OTA-18. A tap on the row, a confirm or its cancel. The ask itself is panel_ota.c's; what it refuses is said at the top. */
 static bool channel_event(const char *verb)
 {
@@ -401,6 +409,9 @@ void ui_settings_hide(void)
 
 void ui_settings_show(void)
 {
+#if PANEL_UPDATE_CHANNEL
+    hand_channel_asks(channel_asks);   /* SEC-63: from here on the row says whether a tap on it asks */
+#endif
     char *state = sheet_state();
     lumilang_report_t report;
     /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer_load */
@@ -414,6 +425,7 @@ void ui_settings_show(void)
     if (!s_up) {
         /* DEV-9: a refused load leaves no layer up, so the app stays on the glass. */
         ESP_LOGE(TAG, "the settings sheet did not render (%s)", esp_err_to_name(result));
+        if (result == LUMILANG_ERR_NO_MEM) panel_no_room();   /* @req DEV-72 */
         return;
     }
     printf("@@SETTINGS {\"open\":true}\n");

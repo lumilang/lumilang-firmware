@@ -12,7 +12,7 @@
               cc -Wall -Wextra -Werror -o test_dma_chunk test_dma_chunk.c \
                  ../main/dma_chunk.c -I../main
               ./test_dma_chunk
-          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. Fixtures: flat-colour Pillow files, no EXIF.
+          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. HW-282: the software decoder under the sanitizers. Fixtures: flat-colour Pillow files, no EXIF.
           - name: JPEG decode refusals
             timeout-minutes: 10
             if: needs.changes.outputs.g_host != 'false' && !cancelled()
@@ -23,6 +23,7 @@
               cc -Wall -Wextra -Werror -o test_image_decode test_image_decode.c ../components/image_decode/image_decode.c \
                  ../components/image_decode/image_decode_codec.c -I../components/image_decode/include -I../components/image_decode
               ./test_image_decode fixtures/jpeg
+              python3 ../components/image_decode/test/test_image_decode_soft.py
           # PWR-1..PWR-4, PWR-8, PWR-9, DEV-38: sleep decision, wake keys and the record kept across sleep; the power config message, report and battery cadence; the wake-source core over fakes and its mutants, and the IDF sleep calls it makes against the ones power_sleep.c made; OTA-4's probation and tries and their mutants. Pure logic.
           - name: Power state and record
             timeout-minutes: 10
@@ -251,7 +252,7 @@
                  $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
-                 -I../components/plug/include -I../../plugin/caps/cap_keep/include
+                 -I../components/plug/include -I../../plugin/caps/cap_keep/include -I../../plugin/caps/cap_secret/include ../../plugin/caps/cap_secret/cap_secret.c
                 ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
@@ -271,6 +272,9 @@
               ./test_confirm_guard
               cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../../components/board_io/include -lm   # @req HW-40
               ./test_xpt2046_fit
+              cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm   # @req HW-277
+              ./test_xpt2046_press
+              python3 redcheck_xpt2046_press.py
               cc -Wall -Wextra -Werror -o test_board_keys test_board_keys.c ../main/wake_line.c ../../components/board_io/board_io_wake.c $H/platform/fake_nvs.c ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../../components/board_io/board_io_motion.c \
                  -I../main -I../../components/board_io/include -I$H/shim -I$H/platform -lm   # @req HW-42
               ./test_board_keys

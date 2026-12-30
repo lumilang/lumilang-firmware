@@ -19,7 +19,7 @@
 #define UI_STALL_MS 30000   /* until the passes the field shows (up/health disp_pass_ms) allow a tighter one */
 #define CONTROL_LAPSE_MS (5 * 60 * 1000)
 
-#define TRIAL_GUARD_MS 60000   /* the display's start, and the 30 s the glass is asked */
+#define TRIAL_START_SECONDS 30   /* the display's start, on top of the time the glass is asked */
 
 static const char *TAG = "wdog";
 static bool s_started;
@@ -103,25 +103,25 @@ static esp_task_wdt_user_handle_t s_guard_user;
 static int64_t s_guard_end_us;
 
 /* The timer task, not the display's: it ends the trial however far the display got. */
-static void guard_tick(void *unused)
+static void guard_tick(void *guard_seconds)
 {
-    (void) unused;
     if (esp_timer_get_time() >= s_guard_end_us) {
-        ESP_LOGW(TAG, "board settings on trial: no verdict in %d s, restarting to put the old ones back", TRIAL_GUARD_MS / 1000);
+        ESP_LOGW(TAG, "board settings on trial: no verdict in %d s, restarting to put the old ones back", (int) (intptr_t) guard_seconds);
         crash_report_restart("trial: no verdict");   /* a fault's restart, not a planned one: no output is restored */
     }
     esp_task_wdt_reset_user(s_guard_user);
 }
 
-void panel_trial_guard_start(void)
+void panel_trial_guard_start(int asked_seconds)
 {
-    const esp_timer_create_args_t timer = {.callback = guard_tick, .name = "trial"};
+    int seconds = TRIAL_START_SECONDS + asked_seconds;
+    const esp_timer_create_args_t timer = {.callback = guard_tick, .arg = (void *) (intptr_t) seconds, .name = "trial"};
     if (s_guard) {
         return;
     }
     if (watchdog_configure() == ESP_OK && esp_timer_create(&timer, &s_guard) == ESP_OK) {
         if (esp_task_wdt_add_user("trial", &s_guard_user) == ESP_OK) {
-            s_guard_end_us = esp_timer_get_time() + (int64_t) TRIAL_GUARD_MS * 1000;
+            s_guard_end_us = esp_timer_get_time() + (int64_t) seconds * 1000000;
             esp_timer_start_periodic(s_guard, 1000 * 1000);
             return;
         }
@@ -206,7 +206,7 @@ const char *panel_wdog_cause(void)
 #else  /* !ESP_PLATFORM: the host tier has no task watchdog. */
 
 void panel_wdog_start(void) {}
-void panel_trial_guard_start(void) {}
+void panel_trial_guard_start(int asked_seconds) { (void) asked_seconds; }
 void panel_trial_guard_stop(void) {}
 void panel_wdog_tick(void) {}
 void panel_agent_control_note(const char *line) { (void) line; }

@@ -28,6 +28,9 @@ one '"picked":null,"msg":"none of its 3 panel revisions answered on sda 31 scl 3
 # A board with a reset GPIO and no expander (no revision table either) is opened with that reset and no bus.
 WS='lamp map id=waveshare-p4-7b ctrl=EK79007 bus=dsi w=1024 h=600 sig=27,26 dsi=2,900,3,2500'
 WT='lamp map rgb=52000000,10,160,160,1,23,12,0'
+# HW-8: only its reset and its backlight are pads; the lanes are a PHY at one clock. Weak first, at their reset strength after the yes.
+SIM_ANSWERS=draw.stripes=ok,draw.blue=blue,draw.red=red,draw.green=green,draw.white=white one '"at":"gentle","bus":"dsi","pclk_hz":52000000,"pads":{"5":[26,27]}|"at":"firmware","bus":"dsi","pclk_hz":52000000,"pads":{"20":[26,27]}|"pattern":"letter","map":"waveshare-p4-7b","drawn":true|pads_off_default=
+' "$WS" "$WT" 'draw stripes hold=1000' 'draw blue hold=1000' 'draw red hold=1000' 'draw green hold=1000' 'draw white hold=1000' 'draw letter hold=1000 at=firmware'
 one 'expander_ops=dsi:open:EK79007@1024x600/2x900/ldo3:2500/pclk52000000/sync10,160,160,1,23,12/rst27 dsi:close|"roles","bus":"dsi","reset":27,"backlight":26' "$WS" "$WT" 'lamp white=1 hold=1000'
 none '"t":"revision"' "$WS" "$WT" 'lamp white=1 hold=1000'
 # A map without its link or its timing is not ready and drives nothing.

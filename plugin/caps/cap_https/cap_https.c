@@ -38,6 +38,7 @@
  * @req PLG-58
  * @req NET-5 */
 #include "cap_https.h"
+#include "cap_https_lines.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,6 +141,7 @@ typedef struct {
     unsigned             heap_block;   /* ...and the largest run of it */
     cap_https_meta_t    *meta;         /* a conditional GET's, or NULL */
     cap_https_reply_t   *reply;        /* cap_https_request_stream()'s, or NULL */
+    const cap_https_request_t *request;   /* its request, for the headers it asked for, or NULL */
     bool                 head;         /* HEAD: the answer has no body to read */
 } diag_t;
 
@@ -167,6 +169,7 @@ static void on_header(diag_t *diagnostics, const char *key, const char *value)
     if (reply && !strcasecmp(key, "Content-Type") && strlen(value) < sizeof(reply->content_type)) {
         strcpy(reply->content_type, value);
     }
+    https_answer_line(diagnostics->request, key, strlen(key), value, strlen(value));
 }
 
 /* esp_http_client hands HTTP_EVENT_ERROR the transport's esp-tls error handle
@@ -397,7 +400,7 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
                             : ESP_ERR_INVALID_ARG;
     unsigned dns_ms = since(t);
     if (dns == ESP_OK) {
-        ESP_LOGI(TAG, "net dns=ok addr=%s ms=%u", addr, dns_ms);
+        ESP_LOGI(TAG, "net dns=ok addr=<Redact>%s</Redact> ms=%u", addr, dns_ms);
     } else {
         ESP_LOGW(TAG, "net dns=fail ms=%u err=%s", dns_ms, esp_err_to_name(dns));
         snprintf(s_why, sizeof(s_why), "name did not resolve, %ums", ms);
@@ -447,6 +450,50 @@ static bool client_complete(void *client)
     return esp_http_client_is_complete_data_received(client);
 }
 
+/* The server took the request and sent no whole header: no answer, never one with status -1 or an empty body. @req PLG-187 */
+static esp_err_t unanswered(esp_http_client_handle_t cli, int64_t began)
+{
+    esp_http_client_close(cli);
+    snprintf(s_why, sizeof(s_why), "no answer after %u ms", since(began));
+    return ESP_FAIL;
+}
+
+/* The connection opened, the body sent and the answer's headers read; any other end has closed it and said why. */
+static esp_err_t answer_begin(esp_http_client_handle_t cli, const char *url, const void *body, int body_bytes, int64_t began,
+                              diag_t *d, int *status, int64_t *length)
+{
+    char host[64];
+    int  port = 0;
+    host_of(url, host, sizeof(host), &port);
+    ESP_LOGI(TAG, "net req host=<Redact>%s</Redact> port=%d tls=%d to=%d",
+             host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
+             timeout_for(url));
+
+    /* Sampled here and not inside the handshake, because here is the last
+     * moment anything in this tree can see. esp_http_client_open() resolves,
+     * connects and completes the TLS handshake without returning, and the
+     * allocation mbedTLS cannot make happens in the middle of that. */
+    d->heap_free  = (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+    ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
+
+    esp_err_t opened = esp_http_client_open(cli, body_bytes);
+    if (opened != ESP_OK) {
+        return classify(cli, url, opened, since(began), d);
+    }
+    ESP_LOGI(TAG, "net open=ok ms=%u", since(began));
+    if (body_bytes > 0 && esp_http_client_write(cli, body, body_bytes) != body_bytes) {
+        esp_http_client_close(cli);
+        snprintf(s_why, sizeof(s_why), "the request body was not sent");
+        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(began));
+        return ESP_FAIL;
+    }
+    *length = esp_http_client_fetch_headers(cli);
+    *status = esp_http_client_get_status_code(cli);
+    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", *status, (long long) *length, since(began));
+    return *length < 0 ? unanswered(cli, began) : ESP_OK;
+}
+
 static esp_err_t run(esp_http_client_handle_t cli, const char *url,
                      const char *body, char *buf, size_t cap, size_t *out_len,
                      diag_t *d)
@@ -462,38 +509,12 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
      * it; nothing before it had ever needed a POST body to arrive. */
     int blen = body ? (int) strlen(body) : 0;
 
-    char host[64];
-    int  port = 0;
-    host_of(url, host, sizeof(host), &port);
-    ESP_LOGI(TAG, "net req host=%s port=%d tls=%d to=%d",
-             host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
-             timeout_for(url));
-
-    /* Sampled here and not inside the handshake, because here is the last
-     * moment anything in this tree can see. esp_http_client_open() resolves,
-     * connects and completes the TLS handshake without returning, and the
-     * allocation mbedTLS cannot make happens in the middle of that. */
-    d->heap_free  = (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
-
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t err = esp_http_client_open(cli, blen);
+    int64_t t0 = esp_timer_get_time(), len = 0;
+    int status = 0;
+    esp_err_t err = answer_begin(cli, url, body, blen, t0, d, &status, &len);
     if (err != ESP_OK) {
-        return classify(cli, url, err, since(t0), d);
+        return err;
     }
-    ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
-
-    if (blen > 0 && esp_http_client_write(cli, body, blen) != blen) {
-        esp_http_client_close(cli);
-        snprintf(s_why, sizeof(s_why), "the request body was not sent");
-        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
-        return ESP_FAIL;
-    }
-    int64_t len = esp_http_client_fetch_headers(cli);
-    int status = esp_http_client_get_status_code(cli);
-    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
-             since(t0));
     if (len >= (int64_t) cap) {
         esp_http_client_close(cli);
         snprintf(s_why, sizeof(s_why), "the answer is %lld bytes, the buffer %u", (long long) len, (unsigned) cap);
@@ -522,12 +543,7 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
     return ESP_OK;
 }
 
-/* @req PLG-58, issue #456. Deliberately a separate function from run()
- * rather than a branch folded into it: run()'s whole-buffer read is
- * well-worn and this does not touch it, at the cost of repeating its
- * open()/write()/fetch_headers() prologue (the part before the two read
- * strategies actually diverge) rather than risk a shared refactor
- * regressing the path every existing caller depends on. */
+/* @req PLG-58, issue #456. run_stream() is not a branch of run(): they share answer_begin() and read the body differently. */
 #define CAP_HTTPS_STREAM_CHUNK 512
 
 /* A conditional GET's status and length into its meta; false when the body is not the sink's. */
@@ -552,34 +568,12 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
 {
     int body_bytes = body ? (int) body_length : 0;
 
-    char host[64];
-    int  port = 0;
-    host_of(url, host, sizeof(host), &port);
-    ESP_LOGI(TAG, "net req host=%s port=%d tls=%d to=%d stream=1",
-             host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
-             timeout_for(url));
-
-    d->heap_free  = (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
-
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t opened = esp_http_client_open(cli, body_bytes);
-    if (opened != ESP_OK) {
-        return classify(cli, url, opened, since(t0), d);
+    int64_t t0 = esp_timer_get_time(), len = 0;
+    int status = 0;
+    esp_err_t begun = answer_begin(cli, url, body, body_bytes, t0, d, &status, &len);
+    if (begun != ESP_OK) {
+        return begun;
     }
-    ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
-
-    if (body_bytes > 0 && esp_http_client_write(cli, body, body_bytes) != body_bytes) {
-        esp_http_client_close(cli);
-        snprintf(s_why, sizeof(s_why), "the request body was not sent");
-        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
-        return ESP_FAIL;
-    }
-    int64_t len = esp_http_client_fetch_headers(cli);
-    int status = esp_http_client_get_status_code(cli);
-    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
-             since(t0));
     if (!meta_wants_body(cli, d, status, len) || d->head) {
         esp_http_client_close(cli);
         ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
@@ -817,7 +811,7 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
         return ESP_ERR_NO_MEM;
     }
     if (pinned) {
-        ESP_LOGI(TAG, "net pin name=%s addr=%s", name, meta->address);
+        ESP_LOGI(TAG, "net pin name=<Redact>%s</Redact> addr=<Redact>%s</Redact>", name, meta->address);
         esp_http_client_set_header(cli, "Host", authority);
     }
     if (meta && meta->if_none_match) {
@@ -954,6 +948,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
         *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
     }
     esp_http_client_method_t method = HTTP_METHOD_GET;
+    https_answer_none(request);
     esp_err_t result = request_ok(request, &method);
     if (result != ESP_OK) {
         return result;
@@ -962,7 +957,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
     if (result != ESP_OK) {
         return result;
     }
-    diag_t diagnostics = { .reply = reply, .head = method == HTTP_METHOD_HEAD };
+    diag_t diagnostics = { .reply = reply, .request = request, .head = method == HTTP_METHOD_HEAD };
     esp_http_client_handle_t cli = client_for(request, method, &diagnostics);
     if (!cli) {
         return ESP_ERR_NO_MEM;
@@ -1040,6 +1035,7 @@ static esp_err_t sink_answer(esp_http_client_handle_t cli, cap_https_sink_t sink
 /* A streamed request's method, and that it is let out at all; why said otherwise. */
 static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source, esp_http_client_method_t *method)
 {
+    https_answer_none(request);
     esp_err_t result = request_ok(request, method);
     if (result != ESP_OK) {
         return result;
@@ -1063,7 +1059,7 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
     if (result != ESP_OK) {
         return result;
     }
-    diag_t diagnostics = { .reply = reply };
+    diag_t diagnostics = { .reply = reply, .request = request };
     esp_http_client_handle_t cli = client_for(request, method, &diagnostics);
     if (!cli) {
         return ESP_ERR_NO_MEM;
@@ -1085,7 +1081,11 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
     int64_t length = esp_http_client_fetch_headers(cli);
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld up=%u ms=%u", status, (long long) length, (unsigned) sent, since(began));
-    result = meta_wants_body(cli, &diagnostics, status, length) ? sink_answer(cli, sink, sink_context) : ESP_OK;
+    if (length < 0) {
+        result = unanswered(cli, began);
+    } else {
+        result = meta_wants_body(cli, &diagnostics, status, length) ? sink_answer(cli, sink, sink_context) : ESP_OK;
+    }
     esp_http_client_close(cli);
     esp_http_client_cleanup(cli);
     return result;

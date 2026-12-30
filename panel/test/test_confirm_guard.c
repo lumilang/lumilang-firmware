@@ -45,7 +45,7 @@ esp_err_t panel_config_forget_previous(void) { memset(&s_previous, 0, sizeof(s_p
 int panel_setup_line(const panel_config_t *config, char *out, size_t size) { return snprintf(out, size, "id=%s", config->id); }
 bool panel_setup_key_confirms(const char *key) { (void) key; return true; }
 void panel_ota_confirm(void) {}
-void panel_trial_guard_start(void) {}
+void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
 void panel_confirm_wake(void) {}
 void panel_confirm_restart(void) { s_restart_asked = true; }

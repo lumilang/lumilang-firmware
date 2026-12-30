@@ -276,7 +276,7 @@ static bool follow_coordinator(ctx_t *c, const char *uuid)
     }
     free(topo);
     if (!ok) {
-        ESP_LOGW(TAG, "coordinator %s not followed (%s)", uuid,
+        ESP_LOGW(TAG, "coordinator <Redact>%s</Redact> not followed (%s)", uuid,
                  esp_err_to_name(err));
     }
     return ok;

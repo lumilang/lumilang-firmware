@@ -14,6 +14,7 @@
 #include "lcd_trace.h"
 #include "board_io_display.h"
 #include "board_io_expander.h"
+#include "board_io_pad.h"
 #include "board_io_sequences.h"
 #include "dcs_panel.h"
 #include "epd_panel.h"
@@ -113,7 +114,60 @@ static void edge_note(int gpio)
     s_edge_last[gpio] = ++s_edge_count;
 }
 
-static uint64_t s_ever_driven;
+static uint64_t s_ever_driven, s_ever_strong;
+
+/* @req HW-8. The strengths each pad had while it was an I2C line: pulled low open drain, or a bus's from its lease to its release. */
+static uint64_t s_i2c_at[4];
+
+static void i2c_line_note(int gpio) { s_i2c_at[g_gpio.drive[gpio]] |= 1ULL << gpio; }
+
+/* As `1:10,2:10`, pad:mA; a pad seen at two strengths is there twice. */
+void i2c_drive_text(char *out, size_t size)
+{
+    static const int NOMINAL_CURRENT[] = {5, 10, 20, 40};
+    size_t used = 0;
+    out[0] = '\0';
+    for (int gpio = 0; gpio <= 48; gpio++) {
+        for (int strength = 0; strength < 4 && used + 8 < size; strength++) {
+            if (s_i2c_at[strength] >> gpio & 1ULL) {
+                used += (size_t) snprintf(out + used, size - used, "%s%d:%d", used ? "," : "", gpio, NOMINAL_CURRENT[strength]);
+            }
+        }
+    }
+}
+
+/* The first I2C line ever above 10 mA on a pad the probe may set, or -1; a pad whose reset strength is 10 mA or less cannot show it. */
+int pin_i2c_strong(void)
+{
+    for (int gpio = 0; gpio <= 48; gpio++) {
+        if ((s_i2c_at[2] | s_i2c_at[3]) >> gpio & 1ULL && !pl_pin_reserved(T.chip, 0, gpio)) {
+            return gpio;
+        }
+    }
+    return -1;
+}
+
+static void strong_note(int gpio)
+{
+    if ((g_gpio.mode[gpio] == GM_OUTPUT || g_gpio.lcd[gpio]) && g_gpio.drive[gpio] > BOARD_IO_PAD_GENTLE) {
+        s_ever_strong |= 1ULL << gpio;
+    }
+}
+
+/* @req HW-8. What a panel that is always selected hears: the rising edges of each pad, its pulls and what floats counted in, since the last
+ * expander write (its reset may hang there) or the last bus closed. Whole bytes go over an open bus, so an open that finds a rest is out of step. */
+static int s_level_seen[64], s_rises[64], s_bits_over;
+
+static void level_settled(int gpio) { s_level_seen[gpio] = world_pad_level(gpio); }
+
+static void level_note(int gpio)
+{
+    int before = s_level_seen[gpio];
+    level_settled(gpio);
+    s_rises[gpio] += s_level_seen[gpio] && !before;
+}
+
+int clock_bits_over(void) { return s_bits_over; }
 
 /* The pins `chosen` picks, as `43,44`; empty when none. */
 static void pins_text(char *out, size_t size, bool (*chosen)(int gpio))
@@ -130,6 +184,30 @@ static void pins_text(char *out, size_t size, bool (*chosen)(int gpio))
 static bool in_output_mode(int gpio) { return g_gpio.mode[gpio] != GM_INPUT; }
 static bool held(int gpio) { return in_output_mode(gpio) || g_gpio.lcd[gpio]; }
 static bool ever_driven(int gpio) { return s_ever_driven >> gpio & 1ULL; }
+static bool ever_strong(int gpio) { return s_ever_strong >> gpio & 1ULL; }
+static bool off_default(int gpio) { return g_gpio.drive[gpio] != board_io_pad_default(gpio); }
+
+/* @req HW-8. The pads the run ever drove push-pull, or gave a peripheral, above the weakest strength; and those not back at their reset strength. */
+void pins_ever_strong_text(char *out, size_t size)
+{
+    pins_text(out, size, ever_strong);
+}
+
+/* The first pad ever strong that is not the chip's own (flash, PSRAM, its console), whose strength the probe leaves alone; or -1. */
+int pin_strong_unreserved(void)
+{
+    for (int gpio = 0; gpio <= 48; gpio++) {
+        if (ever_strong(gpio) && !pl_pin_reserved(T.chip, 0, gpio)) {
+            return gpio;
+        }
+    }
+    return -1;
+}
+
+void pads_off_default_text(char *out, size_t size)
+{
+    pins_text(out, size, off_default);
+}
 
 /* The pins still in an output mode; empty when the run let go of every one. */
 void pins_left_driven_text(char *out, size_t size)
@@ -182,12 +260,15 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
         if (g > 48) {
             return ESP_ERR_INVALID_ARG;
         }
+        level_settled(g);
         int mode = (cfg->mode == GPIO_MODE_OUTPUT || cfg->mode == GPIO_MODE_INPUT_OUTPUT)
                      ? GM_OUTPUT
                      : (cfg->mode == GPIO_MODE_OUTPUT_OD
                         || cfg->mode == GPIO_MODE_INPUT_OUTPUT_OD) ? GM_OD : GM_INPUT;
         g_gpio.mode[g] = mode;
+        g_gpio.lcd[g] = g_gpio.lcd[g] && mode != GM_INPUT;   /* gpio_output_disable: the pad is the GPIO's again, whatever was routed to it */
         s_ever_driven |= mode != GM_INPUT ? 1ULL << g : 0;
+        strong_note(g);
         edge_note(g);
         g_gpio.pull[g] = (cfg->pull_up_en ? GP_UP : GP_NONE) | (cfg->pull_down_en ? GP_DOWN : GP_NONE);
         if (mode != GM_INPUT) {
@@ -195,6 +276,7 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
             world_note_drive(g, g_gpio.out[g], false);
         }
         world_gpio_written(g);
+        level_note(g);
     }
     return ESP_OK;
 }
@@ -206,24 +288,37 @@ esp_err_t gpio_set_direction(int gpio, gpio_mode_t mode)
     return gpio >= 0 && gpio <= 48 ? gpio_config(&config) : ESP_ERR_INVALID_ARG;
 }
 
+static int own_wire_level(int gpio);
+static void own_wire_clocked(int gpio, uint32_t level);
+
 esp_err_t gpio_set_level(int gpio, uint32_t level)
 {
     HAL_DRIVE();
     if (gpio < 0 || gpio > 48) {
         return ESP_ERR_INVALID_ARG;
     }
+    level_settled(gpio);
     g_gpio.out[gpio] = level ? 1 : 0;
     s_ever_driven |= 1ULL << gpio;
     if (g_gpio.mode[gpio] != GM_INPUT) {
         world_note_drive(gpio, g_gpio.out[gpio], false);
     }
+    if (!level && g_gpio.mode[gpio] == GM_OD) {
+        i2c_line_note(gpio);
+    }
     edge_note(gpio);
     world_gpio_written(gpio);
+    level_note(gpio);
+    own_wire_clocked(gpio, level);
     return ESP_OK;
 }
 
 int gpio_get_level(int gpio)
 {
+    int wired = own_wire_level(gpio);
+    if (wired >= 0) {
+        return wired;
+    }
     int last = gpio >= 0 && gpio <= 48 ? s_edge_last[gpio] - 1 : -1;
     if (last >= 0 && s_edge[last].state != 'F') {
         s_edge[last].state &= ~0x20;   /* read back while driven */
@@ -241,7 +336,15 @@ esp_err_t gpio_reset_pin(int gpio)
     g_gpio.reserved[gpio] = false;
     edge_note(gpio);
     world_gpio_written(gpio);
+    level_note(gpio);
     return ESP_OK;
+}
+
+/* A CPU reset, which leaves each pad's strength as it was. */
+void esp_restart(void)
+{
+    simulated_board_reset();
+    abort();
 }
 
 /* One pull bit, the other left as it is: the read path puts back the pulls a channel configuration took off. */
@@ -252,6 +355,7 @@ static esp_err_t pull_bit(int gpio, int bit, bool on)
     }
     g_gpio.pull[gpio] = on ? g_gpio.pull[gpio] | bit : g_gpio.pull[gpio] & ~bit;
     world_gpio_written(gpio);
+    level_note(gpio);
     return ESP_OK;
 }
 
@@ -262,8 +366,33 @@ esp_err_t gpio_pulldown_dis(int gpio) { return pull_bit(gpio, GP_DOWN, false); }
 
 esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap)
 {
-    (void) gpio; (void) cap;
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    g_gpio.drive[gpio] = cap;
+    strong_note(gpio);
     return ESP_OK;
+}
+
+esp_err_t gpio_get_drive_capability(int gpio, gpio_drive_cap_t *cap)
+{
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *cap = (gpio_drive_cap_t) g_gpio.drive[gpio];
+    return ESP_OK;
+}
+
+uint64_t esp_gpio_revoke(uint64_t mask)
+{
+    uint64_t were = 0;
+    for (int gpio = 0; gpio <= 48; gpio++) {
+        if (mask >> gpio & 1ULL) {
+            were |= (uint64_t) g_gpio.reserved[gpio] << gpio;
+            g_gpio.reserved[gpio] = false;
+        }
+    }
+    return were;
 }
 
 bool esp_gpio_is_reserved(uint64_t mask)
@@ -424,8 +553,10 @@ esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d)
  * one word per call (`open:CH422G@0x24/21,22`, `P4=1`, `dsi:open:...`, `close`), read back as expander_ops=. SIM_EXPANDER_ABSENT=1: no chip answers. */
 static char s_expander_log[2048];
 static void expander_note(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void i2c_buses_note(void);   /* every call of the log is traffic on a leased bus */
 static void expander_note(const char *format, ...)
 {
+    i2c_buses_note();
     size_t used = strlen(s_expander_log);
     va_list args;
     va_start(args, format);
@@ -445,6 +576,19 @@ struct board_io_expander_s { board_io_expander_kind_t kind; int address; };   //
 
 static struct { i2c_master_bus_handle_t bus; int sda, scl, leases; } s_leased[4];   /* as the real registry: one bus a pair, counted */
 
+/* A reset takes every driver with it, so no bus stays leased. */
+void i2c_buses_reset(void) { memset(s_leased, 0, sizeof s_leased); }
+
+void i2c_buses_note(void)
+{
+    for (int slot = 0; slot < 4; slot++) {
+        if (s_leased[slot].bus) {
+            i2c_line_note(s_leased[slot].sda);
+            i2c_line_note(s_leased[slot].scl);
+        }
+    }
+}
+
 i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pulse_clocks)
 {
     int free_slot = -1;
@@ -452,6 +596,7 @@ i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pul
         if (s_leased[slot].bus && s_leased[slot].sda == sda && s_leased[slot].scl == scl) {
             expander_note("bus:%d/%d:again", sda, scl);
             s_leased[slot].leases++;
+            i2c_buses_note();
             return s_leased[slot].bus;
         }
         free_slot = !s_leased[slot].bus && free_slot < 0 ? slot : free_slot;
@@ -468,11 +613,13 @@ i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pul
     s_leased[free_slot].sda = sda;
     s_leased[free_slot].scl = scl;
     s_leased[free_slot].leases = 1;
+    i2c_buses_note();
     return s_leased[free_slot].bus;
 }
 
 esp_err_t board_io_i2c_release(i2c_master_bus_handle_t bus)
 {
+    i2c_buses_note();   /* also a release that leaves the pair to its other holder */
     for (int slot = 0; slot < 4; slot++) {
         if (bus && s_leased[slot].bus == bus && --s_leased[slot].leases == 0) {
             expander_note("bus:closed");
@@ -535,6 +682,7 @@ uint16_t board_io_expander_claims(board_io_expander_kind_t kind)
 esp_err_t board_io_expander_set(board_io_expander_handle_t expander, int pin, bool level)
 {
     expander_note("0x%02x.P%d=%d", expander->address, pin, level);
+    memset(s_rises, 0, sizeof s_rises);
     return ESP_OK;
 }
 
@@ -570,6 +718,7 @@ static void route(int g, bool on)
 {
     if (g >= 0 && g <= 48) {
         g_gpio.lcd[g] = on;
+        strong_note(g);
         if (on) {
             world_note_drive(g, -1, true);
         }
@@ -587,6 +736,7 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
     }
     lcd_trace_spi_bus(c);
     g_lcd.sck = c->sclk_io_num;
+    s_bits_over = c->sclk_io_num >= 0 && s_rises[c->sclk_io_num] % 8 ? s_rises[c->sclk_io_num] % 8 : s_bits_over;
     g_lcd.mosi = c->mosi_io_num;
     g_lcd.miso = c->miso_io_num;
     route(c->sclk_io_num, true);
@@ -595,7 +745,7 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
 }
 
 /* @req HW-87 @req HW-107: SIM_XPT_CS=G puts an XPT2046 on that chip select; a finger presses the last square drawn for 20
- * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one). The glass is upright, counts 369..3862 across, 3820..557 down. */
+ * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one; SIM_XPT_LIGHT=1, HW-277: a light finger on the top-left square, a level of 150). The glass is upright, counts 369..3862 across, 3820..557 down. */
 struct spi_device_s {   // namecheck: ok the IDF's own struct tag, declared in idf_all.h
     int chip_select;
 };
@@ -630,24 +780,92 @@ esp_err_t spi_bus_remove_device(spi_device_handle_t device) { free(device); retu
 
 static bool spi_finger_down(int samples) { return (samples / 20) % 2 == 1 && samples > 20 && s_mark_green; }
 
-esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
+/* The finger on the top-left square lands SIM_XPT_SLIP px to the right each time (HW-107), or its first press only SIM_XPT_SLIP_ONCE px right and down (HW-280). */
+static void finger_slip(int samples, int *x, int *y)
+{
+    const char *always = getenv("SIM_XPT_SLIP"), *once = samples < 60 ? getenv("SIM_XPT_SLIP_ONCE") : NULL;
+    if (*x == 24 && *y == 24) {
+        *x += always ? atoi(always) : once ? atoi(once) : 0;
+        *y += once ? atoi(once) : 0;
+    }
+}
+
+static int xpt_level(uint8_t command, bool pressed)   /* Z1 (0xB0) and Z2 (0xC0) */
+{
+    if (command == 0xB0) {
+        return pressed ? 800 : 0;
+    }
+    return pressed ? 3000 : 4095;
+}
+
+static int xpt_counts(uint8_t command)
 {
     static int samples;
-    uint8_t command = transaction->tx_data[0];
     if (command == 0xB0) {
         samples++;
     }
     bool pressed = spi_finger_down(samples);
     bool fixed = getenv("SIM_XPT_FIXED") != NULL;
     int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
-    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
-    if (getenv("SIM_XPT_SLIP") && x == 24 && y == 24) {   /* HW-107: the finger on the top-left square lands this many px to the right */
-        x += atoi(getenv("SIM_XPT_SLIP"));
+    finger_slip(samples, &x, &y);
+    if (command != 0xD0 && command != 0x90) {
+        bool light = getenv("SIM_XPT_LIGHT") && pressed && y == 24 && x == 24;
+        return light ? (command == 0xB0 ? 50 : 3995) : xpt_level(command, pressed);
     }
-    int value = command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
-              : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
+    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
+    return command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
+}
+
+/* @req HW-40: SIM_XPT_OWN=SCK,MOSI,MISO wires the XPT2046 of SIM_XPT_CS to pins of its own, clocked by hand: eight command bits in,
+ * a busy bit, then twelve bits out on the falls. */
+static struct { int clock, data_out, data_in, chip_select, bits; bool asked; uint32_t sent, answer; } s_own_wire;
+
+static bool own_wired(void)
+{
+    if (!s_own_wire.asked) {
+        s_own_wire.asked = true;
+        s_own_wire.clock = s_own_wire.data_in = -1;
+        const char *pins = getenv("SIM_XPT_OWN"), *select = getenv("SIM_XPT_CS");
+        if (pins && select) {
+            sscanf(pins, "%d,%d,%d", &s_own_wire.clock, &s_own_wire.data_out, &s_own_wire.data_in);
+            s_own_wire.chip_select = atoi(select);
+        }
+    }
+    return s_own_wire.clock >= 0;
+}
+
+static int own_wire_level(int gpio)
+{
+    if (!own_wired() || gpio != s_own_wire.data_in || g_gpio.out[s_own_wire.chip_select] || s_own_wire.bits <= 8) {
+        return -1;
+    }
+    return s_own_wire.answer >> (24 - s_own_wire.bits) & 1;   /* the bit of this clock, read while it is high */
+}
+
+static void own_wire_clocked(int gpio, uint32_t level)
+{
+    if (!own_wired()) {
+        return;
+    }
+    if (gpio == s_own_wire.chip_select) {
+        s_own_wire.bits = 0;
+        s_own_wire.sent = 0;
+    }
+    if (gpio != s_own_wire.clock || !level || g_gpio.out[s_own_wire.chip_select]) {
+        return;
+    }
+    if (s_own_wire.bits < 8) {
+        s_own_wire.sent = s_own_wire.sent << 1 | g_gpio.out[s_own_wire.data_out];
+    }
+    if (++s_own_wire.bits == 8) {
+        s_own_wire.answer = (uint32_t) xpt_counts((uint8_t) s_own_wire.sent) << 3;
+    }
+}
+
+esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
+{
     (void) device;
-    uint16_t word = (uint16_t) (value << 3);
+    uint16_t word = (uint16_t) (xpt_counts(transaction->tx_data[0]) << 3);
     transaction->rx_data[0] = 0;
     transaction->rx_data[1] = word >> 8;
     transaction->rx_data[2] = word & 0xFF;
@@ -658,6 +876,10 @@ esp_err_t spi_bus_free(spi_host_device_t host)
 {
     (void) host;
     lcd_trace_line("spi_bus_free");
+    if (g_lcd.sck >= 0) {
+        s_rises[g_lcd.sck] = 0;
+        level_settled(g_lcd.sck);
+    }
     route(g_lcd.sck, false);
     route(g_lcd.mosi, false);
     g_lcd.sck = g_lcd.mosi = g_lcd.miso = -1;
@@ -912,6 +1134,9 @@ static void lcd_forget(void)
 void simhw_reset(void)
 {
     memset(&g_gpio, 0, sizeof(g_gpio));
+    for (int gpio = 0; gpio < 64; gpio++) {
+        g_gpio.drive[gpio] = board_io_pad_default(gpio);
+    }
     free(g_lcd.fb);
     memset(&g_lcd, 0, sizeof(g_lcd));
     g_lcd.sck = g_lcd.mosi = g_lcd.miso = g_lcd.cs = g_lcd.dc = g_lcd.wr = -1;
@@ -1242,6 +1467,13 @@ esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *
     if (config->rst >= 0) {
         gpio_config(&reset_pin);
     }
+#if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
+    for (int side = 0; config->profile && config->profile->dual && side < 2; side++) {   /* epd_panel.c's start() */
+        gpio_config_t select_pin = {.pin_bit_mask = 1ULL << config->chip_selects[side], .mode = GPIO_MODE_OUTPUT};
+        gpio_set_level(config->chip_selects[side], 1);
+        gpio_config(&select_pin);
+    }
+#endif
     gpio_config(&busy_pin);
     g_lcd.exists = true;
     g_lcd.rst = config->rst;

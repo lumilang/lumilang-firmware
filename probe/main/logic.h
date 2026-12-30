@@ -15,7 +15,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "xpt2046_fit.h"   /* board_io: the panel's fit, one copy (HW-152) */
+#include "xpt2046_fit.h"
+#include "xpt2046_press.h"   /* board_io: the panel's fit, one copy (HW-152) */
 
 /* Bus kinds, mirrored from the generated header so this file stays free of
  * it. Kept as an enum rather than an int so a mismatch is a compile error. */
@@ -326,6 +327,7 @@ typedef struct {
     bool touch_swap_xy, touch_mirror_x, touch_mirror_y;   /* tswap_xy, tmirror_x, tmirror_y: the touch part's own, over the picture's */
     bool borrow;   /* @req HW-164. borrow=1: a fallthrough controller may be sent the ILI9341 init, said in the driver line */
     int gap[2];   /* the controller window's x, y offset */
+    int mount;   /* @req HW-280. rotm: where the panel reads the touch upright, which the fit's frame follows */
     int width_millimetres, diagonal_millimetres;   /* @req HW-107. wmm, dmm: the glass's size, 0 unstated */
     /* @req HW-152. exp, expa, expbus, expio, explow, expup, exhold as the setup line writes them; explow -1: unstated. */
     char expander[16], expander_holds[40];
@@ -334,6 +336,35 @@ typedef struct {
     pl_rgb_timing_t rgb;
     char ignored[96];   /* keys kept out, comma-separated */
 } lamp_map_t;
+
+/* ---- gentle until the person confirmed the screen (HW-8) ------------------ */
+
+/* What a picture is driven at: 5 mA and a clock 5 mA carries, the same at half that clock, or the panel firmware's own drive and clock. */
+typedef enum { PL_AT_GENTLE, PL_AT_SLOW, PL_AT_FIRMWARE } pl_at_t;   // namecheck: ok pl_ is logic.c's prefix
+#define PL_GENTLE_CLOCK_HZ     (10 * 1000 * 1000)
+#define PL_GENTLE_RGB_CLOCK_HZ (16 * 1000 * 1000)
+#define PL_STEADY_FRAMES       30   /* a second: an RGB panel holds no picture of its own, so a slower clock flickers or fades */
+const char *pl_at_name(pl_at_t at);                /* namecheck: ok pl_ is logic.c's prefix */
+bool pl_at_parse(const char *word, pl_at_t *at);   /* namecheck: ok pl_ is logic.c's prefix */
+/* The clock a bus runs at `at`, never above the one the panel firmware runs it at. `frame_clocks` is an RGB frame's, blanking included, 0 on
+ * a bus whose panel keeps the picture itself: `slow` halves the clock, on RGB only as far as PL_STEADY_FRAMES. */
+int pl_picture_clock_hz(pl_at_t at, int firmware_hz, int frame_clocks);   // namecheck: ok pl_ is logic.c's prefix
+int pl_rgb_frame_clocks(const pl_rgb_timing_t *timing);   /* namecheck: ok pl_ is logic.c's prefix */
+/* A pixel of the letter's band on a bus of `lines` data lines, so that every line changes at every clock: all together, or `opposed`,
+ * neighbours against each other. On one line there is no neighbour. */
+uint16_t pl_band_pixel(int lines, bool opposed, int column);   // namecheck: ok pl_ is logic.c's prefix
+
+/* The pictures answered as drawn on one wiring this boot; zeroed: none. */
+typedef struct {
+    lamp_map_t wiring;    /* the staged map less what only turns, shifts or recolours the picture */
+    unsigned   right;     /* a bit per picture of the confirmation */
+    pl_at_t    at;        /* the gentlest setting one of them needed */
+} pl_confirmed_t;
+/* One answered picture: right sets its bit, wrong clears it, no answer (NULL) or another picture leaves it; other wiring starts again. Gentle and
+ * slow count alike: both show the pins are this screen's. */
+void pl_confirm_note(pl_confirmed_t *confirmed, const lamp_map_t *map, pl_at_t at, const char *pattern, const char *answer);   // namecheck: ok pl_ is logic.c's prefix
+/* Whether the ramps and the four colours were all right on this map's wiring. */
+bool pl_confirmed(const pl_confirmed_t *confirmed, const lamp_map_t *map);   // namecheck: ok pl_ is logic.c's prefix
 
 void lamp_map_clear(lamp_map_t *map);
 /* One `key=value`: stored, or kept out as ignored; why it is refused, or NULL. */
@@ -355,13 +386,10 @@ typedef struct {
     int z1, z2, x, y;
 } xpt2046_sample_t;
 
-#define XPT2046_PRESSURE_MIN 400   /* the panel driver's CONFIG_XPT2046_Z_THRESHOLD */
-#define XPT2046_EDGE 50            /* the panel driver drops X or Y this close to either rail */
-
-/* Z1 + 4095 - Z2 under the threshold. A line stuck at either rail reads Z1 == Z2, which is never at rest. */
+/* Z1 + 4095 - Z2 under XPT2046_STRONG: how a controller is told from no controller. A line stuck at either rail reads
+ * Z1 == Z2, which is never at rest. Whether the glass is pressed is xpt2046_press.h's to say, the panel's own rule (HW-277). */
 bool xpt2046_at_rest(const xpt2046_sample_t *sample);
-/* At or above the threshold with X and Y inside the rails. */
-bool xpt2046_pressed(const xpt2046_sample_t *sample);
+xpt2046_touch_t xpt2046_sample_press(xpt2046_rule_t *press, const xpt2046_sample_t *sample);
 
 typedef enum {
     XPT2046_PRESENT = 0,
@@ -387,6 +415,17 @@ typedef struct {
     bool swap_xy, mirror_x, mirror_y;
 } xpt2046_frame_t;
 
+/* @req HW-280. One press from landing to lift: its pressed samples, the first XPT2046_PRESS_SAMPLES of them. */
+#define XPT2046_PRESS_SAMPLES 64
+#define XPT2046_PRESS_EDGE 2   /* samples at each end taken while the finger lands or lifts, when the counts wander */
+typedef struct {
+    uint16_t x[XPT2046_PRESS_SAMPLES], y[XPT2046_PRESS_SAMPLES];
+    int count;
+} xpt2046_press_t;
+void xpt2046_press_add(xpt2046_press_t *press, const xpt2046_sample_t *sample);
+/* Where the press was: the median of each axis without its ends, so a stray sample moves nothing. False for an empty one. */
+bool xpt2046_press_point(const xpt2046_press_t *press, int *x, int *y);
+
 /* One tap: the configured point it was asked at, the raw counts it read. */
 typedef struct {
     int target_x, target_y, raw_x, raw_y;
@@ -395,6 +434,9 @@ typedef struct {
 /* Four corner taps to the panel's native-frame fit; false when they do not split into two columns and two rows,
  * the two pairs along an axis disagree by as much as they move, or a span is under 400 counts. */
 bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt_cal_t *out);
+/* @req HW-280. The tap that disagrees most with the one beside it and the one above or below it, when it lies more than `limit` pixels off the
+ * four's common fit; else -1. Taps whose bit is in `but` are never named. `off`: how far the worst one left lies. */
+int xpt2046_worst_tap(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int limit, unsigned but, int *off);
 /* Raw counts through a fit (NVS tcx0 tcx1 tcy0 tcy1 tcsw) to the frame the glass is drawn in: xpt_apply, then esp_lcd_touch's mirror and swap undone. */
 void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x, int raw_y, int *x, int *y);
 /* @req end */
@@ -409,6 +451,7 @@ void touch_mark_centre(int corner, int width, int height, int *x, int *y);
 /* Pixels from a mark's centre within which a tap is a hit: the square's half plus the tolerance, the millimetres turned to
  * pixels by the width, else the diagonal, else 150 dpi. */
 int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres);
+int touch_pixels(int tenths_millimetre, int width, int height, int width_millimetres, int diagonal_millimetres);
 /* Whether a tap at (dx, dy) from the centre is within `reach` pixels. */
 bool touch_within(int dx, int dy, int reach);
 /* @req end */
