@@ -1100,6 +1100,14 @@ requirements:
     depends_on: [DEV-67, PWR-9]
     text: requirements/DEV-71.md
 
+  - id: DEV-72
+    title: A screen the panel has no memory for says so
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [DEV-9]
+    text: requirements/DEV-72.md
+
   - id: DOC-2
     title: The lumilang renderer's files are indexed, each with what it owns and what it must not
     status: done
@@ -4444,6 +4452,14 @@ requirements:
     projects: [panel]
     depends_on: [PLG-25, PLG-150, SEC-60]
     text: requirements/SEC-67.md
+
+  - id: SEC-70
+    title: A log line marks what is private with <Redact>, whatever is shared hides it, and no log line prints a Wi-Fi network's name
+    status: done
+    kind: constraint
+    projects: [panel, probe]
+    depends_on: [SEC-60]
+    text: requirements/SEC-70.md
 
   - id: UI-10
     title: The panel's own screens are documents, and one screen is alive at a time

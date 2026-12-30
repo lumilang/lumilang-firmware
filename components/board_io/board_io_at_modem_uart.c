@@ -161,7 +161,7 @@ bool board_io_at_modem_join(board_io_at_modem_t *modem, const char *ssid, const 
     bool joined = board_io_at_join_command(ssid, password, command, sizeof command) &&
                   board_io_at_modem_command(modem, command, JOIN_WAIT_MS, join_line, error) == BOARD_IO_AT_OK;
     if (!joined) {
-        ESP_LOGW(TAG, "joining \"%s\" failed, code %d", ssid, *error);
+        ESP_LOGW(TAG, "network join failed, code %d", *error);
     }
     return joined;
 }

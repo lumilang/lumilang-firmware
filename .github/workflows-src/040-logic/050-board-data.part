@@ -42,6 +42,7 @@
               python3 tools/test_mklib.py
               python3 tools/test_examples_site.py   # @req WEB-95
               python3 tools/test_android_channel.py   # @req APP-22
+              python3 tools/test_release_notices.py   # @req CI-60
           # @req DEV-21
           - name: A fault line decodes against the ELF that crashed
             timeout-minutes: 10

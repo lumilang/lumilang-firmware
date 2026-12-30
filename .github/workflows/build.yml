@@ -2500,6 +2500,7 @@ jobs:
               python3 tools/test_mklib.py
               python3 tools/test_examples_site.py   # @req WEB-95
               python3 tools/test_android_channel.py   # @req APP-22
+              python3 tools/test_release_notices.py   # @req CI-60
           # @req DEV-21
           - name: A fault line decodes against the ELF that crashed
             timeout-minutes: 10
@@ -5151,7 +5152,10 @@ jobs:
         with: {pattern: "{panel,probe}-*", path: release-artifacts}
       - name: Lay out the release and its SHA256SUMS
         timeout-minutes: 10
-        run: python3 tools/release_parts.py release-artifacts release
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 lumilang-engine   # its licence and notice go in the release
+          python3 tools/release_parts.py release-artifacts release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         timeout-minutes: 10
         with: {subject-path: "release/**/*"}

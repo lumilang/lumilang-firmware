@@ -439,7 +439,7 @@ cap_ws_t *cap_ws_open(const char *host, int port, const char *path,
     cap_ws_err_t err = CAP_WS_TLS_FAILED;
     cap_ws_t *ws = NULL;
     if (mode != CAP_WS_PLAIN && !ws_tls_setup(mode, pin, &setup)) {
-        ESP_LOGW(TAG, "%s:%d: no usable TLS mode or pin", host, port);
+        ESP_LOGW(TAG, "<Redact>%s</Redact>:%d: no usable TLS mode or pin", host, port);
         goto out;
     }
     err = CAP_WS_UNREACHABLE;
@@ -451,7 +451,7 @@ cap_ws_t *cap_ws_open(const char *host, int port, const char *path,
     if (mode != CAP_WS_PLAIN) {
         err = tls_connect(ws, host, port, mode, &setup, pin, seen, timeout_ms);
         if (err != CAP_WS_OK) {
-            ESP_LOGW(TAG, "%s:%d: %s", host, port,
+            ESP_LOGW(TAG, "<Redact>%s</Redact>:%d: %s", host, port,
                      err == CAP_WS_PIN_MISMATCH ? "certificate is not the pinned one"
                      : err == CAP_WS_TLS_FAILED ? "TLS handshake failed" : "unreachable");
             goto fail;
@@ -462,7 +462,7 @@ cap_ws_t *cap_ws_open(const char *host, int port, const char *path,
 
     if (!upgrade(ws, host, port, path, timeout_ms)) {
         err = CAP_WS_REFUSED;
-        ESP_LOGW(TAG, "%s:%d did not upgrade", host, port);
+        ESP_LOGW(TAG, "<Redact>%s</Redact>:%d did not upgrade", host, port);
         goto fail;
     }
     err = CAP_WS_OK;

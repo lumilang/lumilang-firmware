@@ -1663,7 +1663,7 @@ static void cmd_follow(char *args)
          "now and installs whatever this manifest names, "
          "signed and on probation like any other image.\"}",
          url, app ? app->version : "?");
-    ESP_LOGI(TAG, "following %s", url);
+    ESP_LOGI(TAG, "following <Redact>%s</Redact>", url);
 }
 
 static void cmd_id(char *args)

@@ -16,6 +16,6 @@ prints every text it stores once debug logs are on. A filter behind it cannot kn
 
 ## note
 
-Network names may be printed (owner decision 2026-12-26). The one word after `wifi` is a network's name: a password typed
+No log line prints a network's name (SEC-70). The one word after `wifi` is a network's name: a password typed
 there is taken for one. So is one typed behind `PLUGSTOP` or another verb that names a plugin or a screen node, behind the `#` a tool marks its request with, or as
 the answer to a question the probe asks in words. The closed Wi-Fi driver is not heard on QEMU, which has no radio.

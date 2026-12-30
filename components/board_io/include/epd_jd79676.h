@@ -1,6 +1,6 @@
 /* @req HW-228. JD79676 four-colour (black, white, yellow, red) e-paper at two bits a pixel (GDEY0213F51, 2.13" on the Seeed EE05):
  * the command stream, portable so components/board_io/test/test_board_io_epd.c checks it on the host; epd_panel.c sends it over
- * esp_lcd and waits on BUSY_N. Start values: Seeed_GFX2's Driver_JD79676 (MIT, @003737e5), byte for byte; written here. */
+ * esp_lcd and waits on BUSY_N. Start values: Seeed_GFX2's Driver_JD79676 (MIT, @003737e5), byte for byte, see NOTICE; code written here. */
 #pragma once
 
 #include <stdbool.h>
