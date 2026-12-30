@@ -32,9 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "test"))
-sys.path.insert(0, str(ROOT / "tools"))
 from mqtt_recorder import Recorder  # noqa: E402
-from otaflash import chunks  # noqa: E402
 from qemu_python import Panel, asks, check, fails, go_home, label_text, merged, node_centre, tap_node  # noqa: E402  - the QEMU esp32s3 console harness
 
 SET = "devpy"
@@ -418,6 +416,9 @@ def prove_secret(panel, wire):
 
 def install(wire, app):
     """A Python app that asks for the network, pushed as `app` over dn/plug; whether the panel kept it."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from otaflash import chunks
+
     script = "import lumilang\n"
     document = {"lumilang": 1, "id": app, "root": {"type": "label", "id": "lab_label", "text": "the app"}, "script": script}
     blob = json.dumps({"hardware": {"network": hashlib.sha256(script.encode()).hexdigest()}, **document}, separators=(",", ":")).encode()
