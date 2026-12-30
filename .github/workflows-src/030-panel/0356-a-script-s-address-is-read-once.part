@@ -1,0 +1,10 @@
+      # Where a request goes is where its secret may go: cap_python's reading of an address beside the IDF tree's http_parser. @req SEC-67
+      - name: A script's address goes where its secret was asked for
+        timeout-minutes: 5
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A script's address goes where its secret was asked for" \
+            plugin/caps/cap_python/python_url.h plugin/test/test_python_url \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_python_url.py'
+

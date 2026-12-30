@@ -1029,6 +1029,16 @@ jobs:
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The LAN join keeps only a login signed under the code on the glass" \
             plugin/plugins/mqtt-link plugin/test/test_lan_join lumilang-interfaces \
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_lan_join.py'
+      # Where a request goes is where its secret may go: cap_python's reading of an address beside the IDF tree's http_parser. @req SEC-67
+      - name: A script's address goes where its secret was asked for
+        timeout-minutes: 5
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A script's address goes where its secret was asked for" \
+            plugin/caps/cap_python/python_url.h plugin/test/test_python_url \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_python_url.py'
+
       # chip-models.json is the pinned ESP-IDF's own list, committed so the chip check runs where there is no ESP-IDF.
       # This is the job that has one: an ESP-IDF bump that adds a chip turns it red here, before a board on that chip
       # reaches a person and the panel announces "unknown" at it. @req WEB-111
@@ -2320,7 +2330,7 @@ jobs:
                  $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
-                 -I../components/plug/include -I../../plugin/caps/cap_keep/include
+                 -I../components/plug/include -I../../plugin/caps/cap_keep/include -I../../plugin/caps/cap_secret/include ../../plugin/caps/cap_secret/cap_secret.c
                 ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
@@ -3572,6 +3582,7 @@ jobs:
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
                 'python3 plugin/test/test_python_score.py' \
+                'python3 plugin/plugins/python-host/test_consent_fit.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
                 'python3 panel/test/test_lumilang_python_caps.py' \
                 'python3 panel/test/test_lumilang_python_frame.py'
