@@ -37,7 +37,8 @@ Observe reads a pin under the internal pull-up and pull-down, plus the ADC where
 held_high, held_low, analog, reserved or busy. Drive (`probe_drive_checked`) latches the level, enables the output at
 the weakest strength (about 5 mA), and waits up to 8 ms for the pad to follow. A pad arriving after 0.5 ms is reported
 as slow; one that never arrives is released and never driven again this run. Reserved pins and
-a measured driver are refused, a strap is not; nothing retries harder.
+a measured driver are refused, a strap is not; nothing retries harder. The strength is set before the output is enabled, and a
+released pin gets its reset strength back; so does every pin before `boot panel` restarts, because the setting outlives that reset.
 
 WHY: winning a contest is the one outcome that damages hardware. HW-8, HW-79.
 
@@ -120,6 +121,35 @@ redrawn and asked again, and anything else is failed. `drawn` "failed" is failed
 e-paper board is checked by the owner on the panel after install (no-touch verification, PENDING). `lamp white=1` follows
 the same rule for the backlight: lit passes, dark fails, white "none" is untestable. One consent per board (DEC-134, DEC-140).
 
+### 0.7.1 Two strengths: gentle until the yes, then the panel firmware's
+
+`draw <picture> at=gentle|slow|firmware` (gentle when unsaid). `lamp white=1` is gentle; the touch test runs at the setting the
+colours were confirmed at.
+
+| `at` | drive | SPI, QSPI, i80 clock | RGB clock | when |
+|---|---|---|---|---|
+| `gentle` | 5 mA | at most 8 MHz | at most 16 MHz | every picture before the person confirmed the screen |
+| `slow` | 5 mA | at most 4 MHz | at most 8 MHz | the same picture again when `gentle` was broken up |
+| `firmware` | each pad's reset strength | 40, 40, 20 MHz | the map's `rgb=` | after the confirmation, on pins that just passed the read-back |
+
+An e-paper keeps its vendor's clock where that is lower. The panel firmware's clocks are `board_io_flush_cost.h`'s, its strengths
+`board_io_pad.h`'s, so both sides change together.
+
+- Before a peripheral gets the bus pins, each output of the map is driven low and high through the pin test (0.2), chip select first
+  and high, the clock and then the reset last. A pin that fails is in `failed`, the map is released and not drawn. A pin the chip
+  reserves cannot be tested: it is in the `drive` line's `untested`, and the map is never drawn at `firmware`.
+- Confirmed means `stripes` ok and `blue`, `red`, `green`, `white` each answered with their own colour, at `gentle` or `slow`, this
+  boot, on the same pins, controller, size and timing. A colour flag may change in between; a wrong answer takes that picture back.
+- `at=firmware` without it, or on an RGB map with no `rgb=`, answers a `refused` line and a record with `drawn` "none"; no pin moves.
+- The letter and the corners then carry the second look, so no question is added: at `firmware` they also offer `garbled` ("The
+  picture is broken up"), which settles `image.garbled`, and the letter has a band of fine stripes under it that switches every data line.
+- `garbled` at `firmware` after a yes at `gentle` is a drive or clock finding, never a wrong board: the service keeps both records.
+
+Each bring-up prints what the pads hold, read back from the chip:
+`{"t":"drive","map","at","bus","pclk_hz","pads":{"5":[..],"20":[..]},"untested":[..]}` (mA). The `draw` record repeats `at` and `pclk_hz`.
+
+WHY: 5 mA makes a wrong map survivable, and proves nothing about 40 MHz at full strength. HW-8.
+
 WHY: a wrong answer must name a fault, and an unlit or untested panel must not read as failed. HW-92, HW-86, HW-26, HW-25, HW-4, WEB-24.
 
 `display_id` reads the staged map's controller id before any picture, with its power enables held and under the board's
@@ -172,7 +202,7 @@ WHY: a finger changes only a real touch signal. HW-85, HW-87, HW-4, HW-73.
 ### 0.9 RGB discovery
 
 An RGB map (`bus=rgb`) is driven only after `rgb.go` (once per boot, 120 s; a timeout is a no). It is refused on any die
-but the S3, with a reserved pin, with no resolution, or with less PSRAM than width x height x 2. Timing comes from the
+but the S3 and P4, with a reserved pin, with no resolution, or with less PSRAM than width x height x 2. Timing comes from the
 map's `rgb=` or a per-resolution seed (else 55 Hz, clamped 4-20 MHz), one frame buffer. An ST7701 gets its three-wire init first.
 
 WHY: about 20 pins at a pixel clock is the largest commitment the probe makes. HW-31, HW-8.
@@ -1301,8 +1331,8 @@ remain are the ones with no instrument on the other side.
   long as nobody looks. So look: at this drive strength 5 mA developed across
   whatever is holding the line does not reach a logic high, which means the
   pad's own input path answers "is something else driving this?" without a
-  second instrument. A short reads low. `probe_drive_checked()` is the only
-  way a pin gets driven.
+  second instrument. A short reads low. `probe_drive_checked()` is how a pin
+  is first driven, a picture's bus pins included, before a peripheral has them.
 - **Give it time before accusing it.** A colour line at the end of a long
   flex, a gate with a snubber, an input behind a series resistor — all of them
   are slower than a read taken microseconds later, and a single sample would
@@ -1314,6 +1344,9 @@ remain are the ones with no instrument on the other side.
 - **Never answer a contest by driving harder.** Winning it is the one outcome
   here that could actually damage something. A pin that fails the check is
   released and struck off for the rest of the run.
+- **Full strength only after the person's yes.** `draw ... at=firmware` runs
+  the panel firmware's drive and clock, and is refused until the ramps and the
+  four colours were answered right on the same wiring this boot (0.7.1).
 - **A pull is not a drive, and neither is the other.** 73 µA through the
   chip's own 45 kΩ cannot contend with anything; 5 mA out of a push-pull
   driver can. Three orders of magnitude decide which one needs the operator's
