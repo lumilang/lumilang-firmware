@@ -5,7 +5,7 @@
  * file panel/main/tls_dates.c linked as the image links it (the bundle's attach wrapped). The clock is the one thing here that is
  * not the panel's: panel_time_now() answers what each case says.
  *
- *     test_tls_dates VALID_PORT EXPIRED_PORT FUTURE_PORT NOW STALE AHEAD   (the clocks in seconds since 1970)
+ *     test_tls_dates VALID_PORT EXPIRED_PORT FUTURE_PORT FOREIGN_PORT NOW STALE AHEAD   (the clocks in seconds since 1970)
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -139,12 +139,12 @@ static void expect(const char *what, int port, bool known, time_t clock_seconds,
 
 int main(int argc, char **argv)
 {
-    if (argc != 7) {
-        fprintf(stderr, "usage: test_tls_dates VALID EXPIRED FUTURE NOW STALE AHEAD\n");
+    if (argc != 8) {
+        fprintf(stderr, "usage: test_tls_dates VALID EXPIRED FUTURE FOREIGN NOW STALE AHEAD\n");
         return 2;
     }
-    int valid = atoi(argv[1]), expired = atoi(argv[2]), future = atoi(argv[3]);
-    time_t now = atol(argv[4]), stale = atol(argv[5]), ahead = atol(argv[6]);
+    int valid = atoi(argv[1]), expired = atoi(argv[2]), future = atoi(argv[3]), foreign = atoi(argv[4]);
+    time_t now = atol(argv[5]), stale = atol(argv[6]), ahead = atol(argv[7]);
 
     expect("a certificate inside its dates, the clock known", valid, true, now, true);
     expect("an expired certificate, the clock known", expired, true, now, false);
@@ -161,6 +161,13 @@ int main(int argc, char **argv)
     if (s_asked_again != before + 1) { fails++; printf("  FAIL  a refusal by the dates asks the time again (%d -> %d)\n", before, s_asked_again); }
     else printf("  ok    a refusal by the dates asks the time again\n");
     before = s_asked_again;
+#ifndef BEFORE
+    tls_dates_last_flags();
+    expect("a certificate no authority vouches for, also expired, the clock known", foreign, true, now, false);
+    checks++;
+    if (s_asked_again != before || tls_dates_last_flags() != 0) { fails++; printf("  FAIL  that certificate is reported as one the dates refused, and asks the time again\n"); }
+    else printf("  ok    and it is not reported as expired, and asks nothing\n");
+#endif
     expect("a certificate inside its dates (asks nothing)", valid, true, now, true);
     expect("an expired certificate, no clock yet (asks nothing)", expired, false, 0, true);
     checks++;

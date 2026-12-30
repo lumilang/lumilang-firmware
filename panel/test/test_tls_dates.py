@@ -67,6 +67,10 @@ def authority_and_certificates(folder):
     openssl("req", "-new", *key, "-keyout", "ca.key", "-out", "ca.csr", "-subj", "/CN=Test authority", cwd=folder)
     openssl("ca", "-config", "openssl.cnf", "-selfsign", "-batch", "-notext", "-in", "ca.csr", "-keyfile", "ca.key", "-out", "ca.pem",
             "-startdate", "20200101000000Z", "-enddate", "20400101000000Z", "-extensions", "authority", cwd=folder)
+    # A certificate no authority of the panel vouches for, signed by itself and expired: the dates are not what is wrong with it.
+    openssl("req", "-new", *key, "-keyout", "foreign.key", "-out", "foreign.csr", "-subj", "/CN=localhost", cwd=folder)
+    openssl("ca", "-config", "openssl.cnf", "-selfsign", "-batch", "-notext", "-in", "foreign.csr", "-keyfile", "foreign.key",
+            "-out", "foreign.pem", "-startdate", "20200101000000Z", "-enddate", "20260601000000Z", "-extensions", "server", cwd=folder)
     for name, start, end in CERTIFICATES:
         openssl("req", "-new", *key, "-keyout", f"{name}.key", "-out", f"{name}.csr", "-subj", "/CN=localhost", cwd=folder)
         openssl("ca", "-config", "openssl.cnf", "-batch", "-notext", "-in", f"{name}.csr", "-keyfile", "ca.key", "-cert", "ca.pem",
@@ -118,7 +122,7 @@ def main():
             sys.exit(f"test_tls_dates: build failed:\n{built.stderr[-4000:]}")
         servers, ports = [], []
         try:
-            for name, _, _ in CERTIFICATES:
+            for name in [n for n, _, _ in CERTIFICATES] + ["foreign"]:
                 port = free_port()
                 ports.append(str(port))
                 servers.append(subprocess.Popen(["openssl", "s_server", "-accept", f"127.0.0.1:{port}", "-cert", f"{name}.pem", "-key",

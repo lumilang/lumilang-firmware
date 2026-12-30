@@ -208,7 +208,11 @@ class Server:
 
 # ---------------------------------------------------------------- the panel
 def sim(*args):
-    return subprocess.run([*ESPSIM, *args], capture_output=True, text=True).stdout
+    """An espsim command's output; a command that fails stops the test, so an empty answer never means 'could not look'."""
+    done = subprocess.run([*ESPSIM, *args], capture_output=True, text=True)
+    if done.returncode and args[0] != "stop":   # stop of an emulator that is not running is the one failure that is fine
+        raise SystemExit(f"espsim {' '.join(args)} failed ({done.returncode}): {done.stderr[-300:]}")
+    return done.stdout
 
 
 def door(line, pattern, timeout=8.0):
@@ -398,6 +402,17 @@ def run():
         check(forget, "and Settings offers Forget server for this link")
     if a.forget_absent:
         check(not forget, "Settings offers no Forget server for this link (the base)")
+
+    note("2b. a certificate no authority of the panel vouches for, also expired: not reported as expired, no NTP asking")
+    foreign = make_leaf(make_authority(), NOW - dt.timedelta(days=90), NOW - dt.timedelta(days=1), 4)
+    server.use(foreign)
+    mark = time.time()
+    server.drop()
+    time.sleep(35)
+    words, _ = glass()
+    check(server.count("connect", mark) == 0 and words and "expired" not in words and "not valid" in words,
+          f"a foreign certificate that is also expired is refused, and not called expired ({words!r})")
+    check(asked_again() == 1, "and it asks NTP nothing")
 
     note("3. the certificate is renewed: no restart, no touch")
     server.use(good)

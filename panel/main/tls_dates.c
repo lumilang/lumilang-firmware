@@ -37,20 +37,15 @@ int tls_dates_last_flags(void)
     return flags;
 }
 
+/* The bundle's own verdict runs with the date flags taken off, so that a certificate whose authority it knows is trusted as it would be
+ * on time; the flags are put back after it, so the certificate is still refused. What the dates alone refuse is then told apart,
+ * at the end of the chain (final_verdict), from what an authority nobody vouches for would have refused anyway. */
 static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
-    time_t now = 0;
-    if (!judge || !tls_dates_clock_known(&now)) {
-        *flags &= ~DATE_FLAGS;
-    }
+    uint32_t dates = judge && tls_dates_clock_known(NULL) ? *flags & DATE_FLAGS : 0;
+    *flags &= ~DATE_FLAGS;
     int result = esp_crt_verify_callback(context, certificate, depth, flags);
-    if (*flags & DATE_FLAGS) {
-        s_last_flags = (int) (*flags & DATE_FLAGS);
-        s_last_flags_at = esp_timer_get_time();
-        panel_time_ask_again();   /* the clock may be what is wrong: asked at once, rate limited, judged again at the next handshake */
-        ESP_LOGW(TAG, "a certificate of the chain (depth %d) is outside its dates by the clock, %lld (answered by %s)", depth, (long long) now,
-                 panel_time_source() == PANEL_TIME_FROM_NTP ? "NTP" : "the server");
-    }
+    *flags |= dates;
     return result;
 }
 
@@ -83,13 +78,26 @@ esp_err_t tls_dates_undated(void *config)
     return attached;
 }
 
-/* A connection that sets its own authorities and no hook (the fleet's broker, a log broker) is judged by mbedTLS itself; with no
- * clock known its two date flags are dropped here, after the library's verdict, and a verdict they alone made is undone. */
-static int unknown_clock_forgives(int result, uint32_t *flags)
+/* The end of every verification the image makes. A clock not known drops the two date flags after the library's verdict and undoes a
+ * verdict they alone made (a connection that sets its own authorities and no hook is judged by mbedTLS itself). A clock known and
+ * date flags alone, with the chain and the name vouched for, is a refusal the clock may be the cause of: the reason is kept for the
+ * screen and NTP is asked again; a certificate no authority vouches for is not reported as expired, and does not ask. */
+static int final_verdict(int result, uint32_t *flags)
 {
-    if (result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED || tls_dates_clock_known(NULL)) return result;
-    *flags &= ~DATE_FLAGS;
-    return *flags ? result : 0;
+    if (result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) return result;
+    time_t now = 0;
+    if (!tls_dates_clock_known(&now)) {
+        *flags &= ~DATE_FLAGS;
+        return *flags ? result : 0;
+    }
+    if ((*flags & DATE_FLAGS) && !(*flags & ~DATE_FLAGS)) {
+        s_last_flags = (int) (*flags & DATE_FLAGS);
+        s_last_flags_at = esp_timer_get_time();
+        panel_time_ask_again();   /* the clock may be what is wrong: asked at once, rate limited, judged again at the next handshake */
+        ESP_LOGW(TAG, "the certificate is outside its dates by the clock, %lld (answered by %s)", (long long) now,
+                 panel_time_source() == PANEL_TIME_FROM_NTP ? "NTP" : "the server");
+    }
+    return result;
 }
 
 int __real_mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca, mbedtls_x509_crl *ca_crl,
@@ -103,7 +111,7 @@ int __wrap_mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x5
                                                mbedtls_x509_crt_restart_ctx *rs_ctx)
 {
     int result = __real_mbedtls_x509_crt_verify_restartable(crt, trust_ca, ca_crl, profile, cn, flags, f_vrfy, p_vrfy, rs_ctx);
-    return unknown_clock_forgives(result, flags);
+    return final_verdict(result, flags);
 }
 
 #if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
@@ -116,6 +124,6 @@ int __wrap_mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt, mbedtls_x50
                                               int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *), void *p_vrfy)
 {
     int result = __real_mbedtls_x509_crt_verify_with_ca_cb(crt, f_ca_cb, p_ca_cb, profile, cn, flags, f_vrfy, p_vrfy);
-    return unknown_clock_forgives(result, flags);
+    return final_verdict(result, flags);
 }
 #endif
