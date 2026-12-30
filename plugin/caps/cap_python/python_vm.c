@@ -180,8 +180,12 @@ static void write_one(mp_obj_t key, mp_obj_t value)
     size_t length = 0;
     const char *text = mp_obj_str_get_data(key, &length);
     require_screen_text(text, length, false);
-    if (mp_obj_is_str(value)) {
-        text = mp_obj_str_get_data(value, &length);
+    size_t count = 1;
+    mp_obj_t *items = &value;
+    if (mp_obj_is_type(value, &mp_type_list) || mp_obj_is_type(value, &mp_type_tuple)) mp_obj_get_array(value, &count, &items);
+    for (size_t index = 0; index < count; index++) {
+        if (!mp_obj_is_str(items[index])) continue;
+        text = mp_obj_str_get_data(items[index], &length);
         require_screen_text(text, length, true);
     }
     vstr_t literal;   /* on the GC heap: a 1 KB value never sits on the interpreter's stack @req PLG-120 */
