@@ -1026,6 +1026,9 @@ static bool bring_up_refused(const probe_board_t *b)
 static int spi_clock_hz(const probe_board_t *board)
 {
     int pclk_hz = BOARD_IO_SPI_PCLK_HZ;
+    if (board_io_panel_kind(board->controller) == BOARD_IO_PANEL_ILI9488) {   /* @req HW-283 */
+        pclk_hz = BOARD_IO_SPI_ILI9488_PCLK_HZ;
+    }
     if (s_epd_board) {
         pclk_hz = BOARD_IO_EPD_PCLK_HZ;
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
@@ -1048,7 +1051,7 @@ static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t 
     probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"msg\":\"a QEMU image draws on no panel\"}", board->id);
     return false;
 #endif
-    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI,
+    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI, .serial = board->bus == BUS_SPI,
                                   .width = board->width, .height = board->height};
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR   /* @req HW-251 */
     args.board = board->id;

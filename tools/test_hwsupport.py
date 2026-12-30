@@ -135,11 +135,10 @@ def pilot_boards(manifest):
     verdicts = manifest["verdicts"]
     expect = {"m5stack-tab5": "supported", "esp32-4848s040c": "supported", "waveshare-esp32-s3-smart-86-box": "supported",
               "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "unknown", "adafruit_35_featherwing": "unknown",
-              "elecrow_crowpanel_hmi_35": "blocked", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
+              "elecrow_crowpanel_hmi_35": "supported", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
               "waveshare_esp32_p4_wifi6_touch_lcd_10_1": "supported", "adafruit_feather_esp32s2_tft": "blocked", "lilygo_t_rgb": "unknown"}
     for ident, verdict in expect.items():
         check(verdicts[ident]["verdict"] == verdict, f"{ident} is {verdicts[ident]['verdict']}, not {verdict}")
-    check([each["issue"] for each in verdicts["elecrow_crowpanel_hmi_35"]["blocked"]] == ["display-fleet#2548"], "hmi_35 is not blocked on display-fleet#2548")
     check(verdicts["adafruit_35_featherwing"]["borrowed"] == [] and verdicts["adafruit_35_featherwing"]["blocked"] == [], "the featherwing, an HX8357D, is not on the HX8357D init of its own")
     check(verdicts["tft_espi_setup13_ili9481_parallel"]["borrowed"] == ["controller:ILI9481@i80"], "the ILI9481 board does not borrow the ILI9341 init")
     check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
@@ -298,9 +297,9 @@ def built_chips_from_both_chip_lists():
 def drives_follow_manifest(support):
     """SRV-95: `drives` (what lumilang-tools' ranker reads) says yes where the panel image has a driver of its own on a built chip and the chip's bus, and agrees with the boards' verdicts for each (bus, chip, controller)."""
     manifest, oracle = support.manifest, support.oracle
-    yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"),
+    yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"), ("spi", "ESP32", "ILI9488"),
            ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "GC9107"), ("spi", "ESP32", "ILI9341+ILI9342")]
-    no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9488"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
+    no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9486"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
           ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("i2c", "ESP32", "SSD1306"),
           ("spi", "ESP32-S3", "ED2208 / UC8179C")]   # HW-251: a colour e-paper, in the experimental images only
     for bus, chip, name in yes:

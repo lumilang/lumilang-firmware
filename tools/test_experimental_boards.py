@@ -344,12 +344,12 @@ def test_a_revision_three_chip_takes_the_rev3_class():
           and "chip_revision: 3" in generator.render(offered["rev3"]) and "chip_revision" not in generator.render(offered["rev1"]), offered)
 
 
-def test_ili9488_on_spi_stays_refused_and_says_why():
-    """HW-74: the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI; on i80 it is driven."""
+def test_ili9488_is_generated_on_spi_and_on_i80():
+    """HW-283: over SPI it is sent 18-bit pixels, so it is offered there too; an ILI9486 on SPI stays refused."""
     parallel = {"sck": 0, "wr": 12, "rd": 11, "dc": 9, "cs": 10, "rst": 8, "backlight": 7, "data": [1, 2, 3, 4, 5, 6, 13, 14]}
     offered, why = planned([entry("serial", "https://example.org/a", panel={"width": 320, "height": 480, "bus": "spi", "controller": "ILI9488"}),
                             entry("parallel", "https://example.org/b", panel={"width": 320, "height": 480, "bus": "i80", "controller": "ILI9488"}, pins=parallel)])
-    check("SPI is left out with the 16-bit reason", "serial" not in offered and "16 bits" in why.get("serial", ""), why)
+    check("SPI is generated", "serial" in offered, why)
     check("i80 is generated", "parallel" in offered, why)
 
 
@@ -580,7 +580,7 @@ def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source,
                  test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
-               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
+               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_is_generated_on_spi_and_on_i80, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_held_level_role_is_a_hold_and_moves_nothing_else,
                test_a_uart_coprocessor_reaches_the_line_and_its_reset_is_held,
                test_a_revision_three_chip_takes_the_rev3_class,

@@ -44,7 +44,8 @@ SSD1683_SOURCES = 400   # one controller's columns, EPD_SSD1683_SOURCES of epd_s
 EXCEPTIONS = ROOT / "components/board_io/support_exceptions.yml"
 LINE_BUSES = ("spi", "i80", "qspi", "rgb", "dsi")
 BUS_NAME = {"mipi_dsi": "dsi"}
-BUS_OF_FLAG = {"BOARD_IO_BUS_SPI": "spi", "BOARD_IO_BUS_I80": "i80", "BOARD_IO_BUS_QSPI": "qspi", "BOARD_IO_BUS_EPD": "spi"}
+BUS_OF_FLAG = {"BOARD_IO_BUS_SPI": "spi", "BOARD_IO_BUS_I80": "i80", "BOARD_IO_BUS_QSPI": "qspi", "BOARD_IO_BUS_EPD": "spi",
+               "BOARD_IO_BUS_ILI9488_SERIAL": "spi"}
 SOC_CAPS = ROOT / "components/board_io/idf_soc_caps.json"   # ESP-IDF's soc_caps.h per chip: the commit and the sha256 of each file
 SOC_FLAGS = {"i80": "SOC_LCD_I80_SUPPORTED", "rgb": "SOC_LCD_RGB_SUPPORTED", "dsi": "SOC_MIPI_DSI_SUPPORTED"}
 SCREEN_CRITICAL = re.compile(r"^(?:lcd|disp|bl_|backlight)")
@@ -691,17 +692,18 @@ def resolve_board(manifest, oracle, ident, board, entry):
     bus, chip, revision, name, technology = board_facts(board, entry)
     driver = target_nodes(manifest, chip, revision) + bus_nodes(manifest, chip, bus) + controller_nodes(manifest, oracle, bus, name, technology)
     nodes = driver + (file_touch_nodes(oracle, board) + file_pin_nodes(oracle, board) if board is not None else data_nodes(manifest, oracle, entry, bus, name, technology, chip))
-    nodes += untried_option_nodes(name, (board if board is not None else entry).get("panel") or {})
+    nodes += untried_option_nodes(name, bus, (board if board is not None else entry).get("panel") or {})
     return {**verdict_of(manifest, driver, nodes), "chip": chip, "bus": bus, "controller": name, "epaper": is_epaper(manifest, oracle, name, technology),
             "driver_why": next((each["why"] or f"{each['node']} {each['key']}" for each in driver if each["state"] not in ("ok", "borrowed")), None)}
 
 
-def untried_option_nodes(controller, panel):
+def untried_option_nodes(controller, bus, panel):
     """What a panel needs beyond its controller's row while only the experimental images carry it (HW-274): the UC8179's four greys
-    (HW-207), and two SSD1683 for a glass wider than one drives (HW-236)."""
+    (HW-207), two SSD1683 for a glass wider than one drives (HW-236), and an ILI9488 over SPI (HW-283)."""
     cascade = "1683" in str(controller) and int(panel.get("width") or 0) > SSD1683_SOURCES
     needs = (("UC8179 four greys", "BOARD_IO_EPD_GREY4", panel.get("grey_levels") == 4),
-             ("SSD1683 cascade", "BOARD_IO_DRIVER_SSD1683_CASCADE", cascade))
+             ("SSD1683 cascade", "BOARD_IO_DRIVER_SSD1683_CASCADE", cascade),
+             ("ILI9488 over SPI", "BOARD_IO_DRIVER_ILI9488_SPI", bus == "spi" and "9488" in str(controller)))
     untried = driver_table.experimental_switches()
     return [node("controller", name, "ok", f"{name}: in the experimental images only", image="experimental")
             for name, switch, needed in needs if needed and switch in untried]

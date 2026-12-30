@@ -1212,7 +1212,11 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     }
     if (!s_is_epd) {
         ESP_RETURN_ON_FALSE(PANEL_SWAP_RGB565 || !c->swap_bytes, ESP_ERR_NOT_SUPPORTED, TAG, "swap_bytes needs PANEL_LVGL_SWAP_RGB565");   /* @req HW-193 */
-        lv_display_set_color_format(s_lv_disp, c->swap_bytes ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565);
+        bool swapped = c->swap_bytes;
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283: the 18-bit converter reads native RGB565 */
+        swapped = swapped && !(c->bus == PANEL_BUS_SPI && strstr(c->controller, "9488"));
+#endif
+        lv_display_set_color_format(s_lv_disp, swapped ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565);
     }
     return ESP_OK;
 }

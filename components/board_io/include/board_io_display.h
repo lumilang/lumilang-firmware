@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "board_io.h"
+#include "board_io_flush_cost.h"
 #include "esp_err.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -115,7 +116,20 @@ typedef struct {
 #if BOARD_IO_WITH_SSD1677
     board_io_ssd1677_part_t ssd1677_part;   /* @req HW-205: the SSD1677 row's part, from the controller name */
 #endif
+    bool                  serial;         /* the io is one-wire SPI (HW-283) */
 } board_io_panel_args_t;
+
+/* The clock of a one-wire SPI display that is not e-paper. */
+static inline int board_io_spi_pclk_hz(board_io_panel_kind_t kind)
+{
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
+    if (kind == BOARD_IO_PANEL_ILI9488) {
+        return BOARD_IO_SPI_ILI9488_PCLK_HZ;
+    }
+#endif
+    (void) kind;
+    return BOARD_IO_SPI_PCLK_HZ;
+}
 
 typedef esp_err_t (*board_io_panel_create_t)(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out);
 

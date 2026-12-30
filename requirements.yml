@@ -2643,6 +2643,14 @@ requirements:
     depends_on: [HW-40, HW-107]
     text: requirements/HW-281.md
 
+  - id: HW-283
+    title: An ILI9488 on SPI is sent 18-bit pixels
+    status: next
+    kind: capability
+    projects: [panel, probe]
+    depends_on: [HW-64, HW-65]
+    text: requirements/HW-283.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done

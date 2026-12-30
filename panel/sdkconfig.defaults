@@ -310,6 +310,8 @@ CONFIG_LV_USE_THEME_MONO=n
 
 # @req HW-207 @req HW-274: the UC8179's four-grey waveform only in the experimental images (panel/sdkconfig.experimental).
 # CONFIG_BOARD_IO_EPD_GREY4 is not set
+# @req HW-283 @req HW-274: an ILI9488 over SPI only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_DRIVER_ILI9488_SPI is not set
 # @req HW-236 @req HW-274: two cascaded SSD1683 only in the experimental images (panel/sdkconfig.experimental).
 # CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE is not set
 
