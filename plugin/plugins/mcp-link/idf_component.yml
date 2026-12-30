@@ -1,0 +1,5 @@
+# esp-mqtt is a managed component since ESP-IDF 6.0 (it used to be the
+# built-in `mqtt` component). The component manager adds it to this
+# component's requirements; mqtt_client.h and the API are unchanged.
+dependencies:
+  espressif/mqtt: "^1.1.0"

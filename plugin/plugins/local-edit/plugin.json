@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Local editing",
   "kind": "app",
+  "system": true,
   "component": "local_edit",
   "symbol": "local_edit_api",
   "icon": "",

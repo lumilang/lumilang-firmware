@@ -1,0 +1,51 @@
+{
+  "plugin": 1,
+  "id": "mcp-app",
+  "version": "0.1.0",
+  "title": "AI agents",
+  "kind": "app",
+  "system": true,
+  "component": "mcp_app",
+  "symbol": "mcp_app_api",
+  "summary": "Shows the code that lets an AI agent in, asks before one gets access, says who has access until when and what it may do, and shows the agent's screen under a mark that leads back here.",
+  "shape": "any",
+  "requires": [
+    {
+      "cap": "mcp",
+      "range": "^1.0"
+    },
+    {
+      "cap": "control",
+      "range": "^1.22"
+    },
+    {
+      "cap": "time",
+      "range": "^1.2"
+    }
+  ],
+  "uses": [
+    {
+      "header": "esp_timer.h",
+      "why": "esp_timer_get_time() for how long a question has been on the glass and how long an agent's screen has waited."
+    },
+    {
+      "header": "time.h",
+      "why": "localtime_r() turns the end of the access into the panel's own zone."
+    }
+  ],
+  "provides": [],
+  "handles": [
+    "sys.back"
+  ],
+  "provenance": {
+    "origin": "generated",
+    "request": "SEC-29: the MCP app of the panel.",
+    "source": "plugin/plugins/mcp-app",
+    "tested_against": [
+      "plugin/plugins/mcp-app/test_mcp_app.c"
+    ],
+    "note": "In no set of plugin/store/store.json, so no shipped image carries it."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image. An agent's document is parsed within the core's node and pool budgets, and its verbs go to the service alone.",
+  "icon": ""
+}

@@ -14,6 +14,7 @@ A panel in plain operation has no such agent and is never restarted by this: it 
 - A lumilang-remote document or state publish is not control: a server drives a panel that way in plain operation
 - FOLLOW RELEASE ends control: no restart follows
 - A control verb stamped on another task after the display task read its clock is not a lapse, across the 32-bit clock wrap too; the period runs from that verb (test_control_lapse.c, two threads racing; display-fleet#2618)
+- A line of an AI agent a person let in on the panel (SEC-29) neither starts nor extends the period: that panel is in use and never restarts because the agent went quiet. The console and dn/ctrl keep the recovery in every image, test images included (provisional, 2026-12-27; test_mcp_app.py)
 - Five minutes after the last control verb the panel restarts itself, and up/health says why (fault kind restart, cause agent control lapsed); it is a decided restart, not a crash (DEV-21)
 - A panel no agent has controlled since boot is not restarted by this, whatever the network or the broker does (QEMU, six minutes of queries)
 - Proved in QEMU as far as QEMU can: control, then silence, restarts at the period and records the cause; the panel's own alive publish does not extend it

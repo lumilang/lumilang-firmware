@@ -167,6 +167,10 @@ extern const size_t       g_plug_count;
 extern const char g_plug_set_id[];
 extern const char g_plug_set_canon[];
 
+/* The ids of the set that are the panel's own, parted by spaces: every library, the home screen and each app whose manifest says
+ * `system`. An AI agent neither starts nor stops one. @req SEC-29 */
+extern const char g_plug_own[];
+
 /* Every I2C or UART handle, BLE scan or connection `owner` holds, closed: generated, so the runtime names no
  * capability. Called when a plugin is stopped or its init() refuses. @req PLG-37 */
 void plug_release_owner(const char *owner);

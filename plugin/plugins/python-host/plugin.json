@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Python apps",
   "kind": "app",
+  "system": true,
   "component": "python_host",
   "symbol": "python_host_api",
   "icon": "",

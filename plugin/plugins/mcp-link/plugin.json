@@ -1,0 +1,126 @@
+{
+  "plugin": 1,
+  "id": "mcp-link",
+  "version": "0.1.0",
+  "title": "AI agent connection",
+  "kind": "library",
+  "component": "mcp_link",
+  "symbol": "mcp_link_api",
+  "summary": "The panel's side of an AI agent's access through the MCP service: codes, the exchange that turns one into trust, the signed connection, the permissions and the end of it all. Its MCP app is what a person sees.",
+  "requires": [
+    {
+      "cap": "mqtt",
+      "range": "^1.7"
+    },
+    {
+      "cap": "pair",
+      "range": "^1.0"
+    },
+    {
+      "cap": "control",
+      "range": "^1.22"
+    },
+    {
+      "cap": "https",
+      "range": "^1.5"
+    },
+    {
+      "cap": "tcp",
+      "range": "^1.0"
+    },
+    {
+      "cap": "time",
+      "range": "^1.2"
+    },
+    {
+      "cap": "account",
+      "range": "^1.0"
+    }
+  ],
+  "uses": [
+    {
+      "header": "mqtt_client.h",
+      "why": "A second MQTT client, for the MCP service's broker: `mqtt` keeps every consumer inside the home server's topic namespace and connection, which this one must never share. One connection at a time, none before a person opens the app."
+    },
+    {
+      "header": "esp_crt_bundle.h",
+      "why": "The broker is checked against the public authorities the image already links for its updates."
+    },
+    {
+      "header": "esp_heap_caps.h",
+      "why": "A message is put together in PSRAM where the board has it, else in internal RAM above PLUG_HEAP_RESERVE, and the largest it takes follows from which."
+    },
+    {
+      "header": "esp_log.h",
+      "why": "One line for each dial. No key, code, tag or account is ever logged."
+    },
+    {
+      "header": "esp_random.h",
+      "why": "esp_fill_random() draws the code's secret characters, nonces and the exchange's share from the hardware."
+    },
+    {
+      "header": "esp_timer.h",
+      "why": "A clock that does not step, for retries, waits and the powered hours."
+    },
+    {
+      "header": "esp_app_desc.h",
+      "why": "The firmware's version, for the panel's `status`."
+    },
+    {
+      "header": "unistd.h",
+      "why": "usleep() in 20 ms steps on the worker while a control verb's answer arrives, 5 s at most."
+    },
+    {
+      "header": "json_pick.h",
+      "why": "json-stream's member reader (PLG-59) for the service's messages, each read only after its tag or signature verified, but for the pairing messages that carry none."
+    },
+    {
+      "header": "hex_text.h",
+      "why": "Hexadecimal text in both directions."
+    },
+    {
+      "header": "psa/crypto.h",
+      "why": "ECDSA and ECDH on P-256, SHA-256 and AES-256-GCM, linked for TLS already. Each key is imported and destroyed within the call."
+    },
+    {
+      "header": "mbedtls/x509_crt.h",
+      "why": "The issued certificate is read before it is kept: its key, its name, its use and its dates."
+    },
+    {
+      "header": "mbedtls/oid.h",
+      "why": "The identifiers of a common name and of client authentication, for the same check."
+    },
+    {
+      "header": "mbedtls/ssl.h",
+      "why": "the TLS alert code by which a broker says it does not take the panel's certificate"
+    }
+  ],
+  "provides": [
+    {
+      "cap": "mcp",
+      "version": "1.0.0",
+      "header": "cap_mcp.h",
+      "exposes": [
+        "cap_mcp_read",
+        "cap_mcp_act",
+        "cap_mcp_permission",
+        "cap_mcp_mail",
+        "cap_mcp_shown",
+        "cap_mcp_on_glass",
+        "cap_mcp_input"
+      ]
+    }
+  ],
+  "provenance": {
+    "origin": "generated",
+    "request": "SEC-29: an AI agent reaches a panel by a code the panel shows, for a limited time, within permissions a person gives on the panel.",
+    "source": "plugin/plugins/mcp-link",
+    "tested_against": [
+      "plugin/test/test_mcp_link.py",
+      "lumilang-interfaces/vectors/mcp-panel.json"
+    ],
+    "note": "In no set of plugin/store/store.json, so no shipped image carries it; an image built without MCP_PAIRING_ADDRESS offers no code."
+  },
+  "runtime_bounds": "none. Under PLG-1 this is linked into the image. Its input is bounded: a frame by what it announced as its largest, a pairing message by 2,048 bytes, nothing of a frame used before its signature verified.",
+  "icon": ""
+}

@@ -59,6 +59,9 @@ settings = broker_settings()
 check(len(settings) == 11, f"the broker settings are found in the two CMakeLists: {settings}")
 check(kept(settings, PANEL_SIM="1") == [], "an emulator build sees none of them")
 check(kept(settings, PANEL_SIM="1", PANEL_SIM_BROKER="1") == settings, "PANEL_SIM_BROKER=1 keeps them all")
+own = [*settings, "MCP_PAIRING_ADDRESS"]
+check(kept(own, PANEL_SIM="1") == [] and kept(own, PANEL_SIM="1", PANEL_SIM_BROKER="mcp") == ["MCP_PAIRING_ADDRESS"],
+      "PANEL_SIM_BROKER=mcp keeps the pairing address alone, never the shell's broker")
 check(kept(settings) == settings, "a board's build keeps them all")
 project = (ROOT / "panel/CMakeLists.txt").read_text()
 check(-1 < project.find("/tools/emulator_broker.cmake") < project.index("\nproject("), "panel/CMakeLists.txt leaves them out before any component is read")

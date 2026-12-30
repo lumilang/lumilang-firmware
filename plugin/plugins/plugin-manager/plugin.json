@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "title": "Plugins",
   "kind": "app",
+  "system": true,
   "component": "plugin_manager",
   "symbol": "plugin_manager_api",
   "summary": "The store, on the panel: what exists, what this image is running, what this board actually holds beside it, following a different set, and asking for or dropping one plugin.",

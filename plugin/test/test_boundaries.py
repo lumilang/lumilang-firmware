@@ -196,8 +196,8 @@ REPLACED = {
 }
 
 
-# A second owner of a replaced header: `ident` keeps its own NVS namespace, which `keep` cannot reach (SEC-10).
-ALSO_OWNS = {"nvs.h": {"ident"}}
+# A second owner of a replaced header: `ident` and `account` keep their own NVS namespaces, which `keep` cannot reach (SEC-10, SEC-29).
+ALSO_OWNS = {"nvs.h": {"ident", "account"}}
 
 
 def every_manifest(where):

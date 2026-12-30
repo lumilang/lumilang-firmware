@@ -129,6 +129,12 @@ unsigned panel_verbs_dropped(void) { return s_verbs_dropped; }
 
 static bool verb_admitted(const lumilang_event_t *event)
 {
+#if PANEL_HAND_PRESS
+    if (event->local && ctrl_guest_press()) {   /* an AI agent's press on the navigation bar or any other part of the panel @req SEC-29 */
+        ESP_LOGW(TAG, "dropped '%s': an agent pressed it", event->verb ? event->verb : "?");
+        return false;
+    }
+#endif
     if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
     s_verbs_dropped++;
     ESP_LOGW(TAG, "dropped '%s' from %s: only this panel's own screens send it (%u dropped)", event->verb,

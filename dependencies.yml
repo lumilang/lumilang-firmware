@@ -655,6 +655,7 @@ dependencies:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-interfaces.git
     why: the shared requirements register and the register tools (reqtrace, the id check) every LumiLang repository runs
+    covers: [import mcppanel]
   submodule https://github.com/lumilang/lumilang-tools.git:
     license: LicenseRef-LumiLang
     source: https://github.com/lumilang/lumilang-tools.git
@@ -688,6 +689,8 @@ dependencies:
   python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
   python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}
   python pymicro-features: {source: "https://pypi.org/project/pymicro-features", license: Apache-2.0}
+  python cryptography: {source: "https://pypi.org/project/cryptography", license: Apache-2.0 OR BSD-3-Clause}
+  python paho-mqtt: {source: "https://pypi.org/project/paho-mqtt", license: EPL-2.0 OR BSD-3-Clause, covers: [import paho]}
   python heatshrink2: {source: "https://pypi.org/project/heatshrink2", license: ISC}
 
 # --- GitHub Actions ------------------------------------------------------------------------------------------------

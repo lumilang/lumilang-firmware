@@ -62,9 +62,10 @@ typedef void (*cap_control_reply_fn)(const char *line, void *ctx);
  * fn and ctx again (a restarted transport) reuse the sink.
  *
  * `fn` runs inside the printf, on this task, until cap_control_replies_release():
- * bind only where this task already holds every lock fn takes, as esp-mqtt's
- * task holds its API lock in its event handler, and release before it prints
- * anywhere else. False if no sink: fatal to the transport. */
+ * bind only where this task already holds every lock fn takes, and release
+ * before it prints anywhere else. False if no sink: fatal to the transport.
+ *
+ * `ctx` outlives the release: give_back() on another task may still call `fn`. */
 bool cap_control_replies_to(cap_control_reply_fn fn, void *ctx);
 
 /* The sink the calling task prints towards (bound or borrowed), or NULL.
@@ -289,3 +290,16 @@ bool cap_control_rev_known(uint64_t *document, uint64_t *state);
 void cap_control_rev_note(uint32_t revision, uint64_t document, uint64_t state);
 /* The hashes matched: the glass is current. */
 void cap_control_rev_skip(void);
+
+/* Whether the last press, on the glass or on a key, was made by hand from beginning to end, and how long ago it began (1.22): false after
+ * one a control verb put there, and in an image whose set did not ask for the difference (PANEL_HAND_PRESS). UI task. @req SEC-29 */
+bool cap_control_hand_press(uint32_t *age_ms);
+
+/* An AI agent's line (1.22), which reads and touches its own screen alone: "@@ERR no_screen" while anything else is in front, "@@ERR
+ * unknown command" for a verb no agent has. It starts no recovery (DEV-41). Refused in an image without PANEL_HAND_PRESS. @req SEC-29 */
+void cap_control_feed_guest(const char *line);
+/* The app in front shows an agent's screen, or no longer: `true` on the UI task, `false` from any. */
+void cap_control_guest_screen(bool up);
+/* What a guest started and what it did to the panel ends here: its strokes, the plugins it started, the log level it set. Any task. */
+typedef enum { CAP_CONTROL_GUEST_INPUT = 1, CAP_CONTROL_GUEST_PLUGINS = 2, CAP_CONTROL_GUEST_LOG = 4 } cap_control_guest_t;
+void cap_control_guest_end(unsigned started);

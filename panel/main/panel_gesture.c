@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 
 #include "builtin_doc.h"
+#include "ctrl_channel.h"
 #include "display_options.h"
 #include "display_test.h"
 #include "lumilang.h"
@@ -144,6 +145,23 @@ static void touch_hides_ring(bool pressed)
     if (pressed) lumilang_focus_ring(false);
 }
 
+static void drop_stroke(void);
+
+/* An AI agent's finger has no system gestures: they lead off its own screen. @req SEC-29 */
+static bool guest_sample(void)
+{
+#if PANEL_HAND_PRESS
+    if (ctrl_guest_pointer()) {
+        if (s_g.down) {
+            drop_stroke();
+            lumilang_scroll_hold(false);
+        }
+        return true;
+    }
+#endif
+    return false;
+}
+
 static void read_cb(lumilang_sample_t *sample)
 {
     bool pressed = sample->down;
@@ -173,6 +191,8 @@ static void read_cb(lumilang_sample_t *sample)
     if (!s_on) {
         return;
     }
+
+    if (guest_sample()) return;
 
     int32_t x = sample->x, y = sample->y;
 

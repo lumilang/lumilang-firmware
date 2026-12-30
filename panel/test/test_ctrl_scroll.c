@@ -19,7 +19,8 @@ static int said(const char *format, ...)
     return length;
 }
 
-static void defer(void) {}
+enum { CTRL_PLUG_NONE };
+static void defer(volatile bool *flag, int op) { *flag = op == CTRL_PLUG_NONE; }
 #define printf said
 #define reply(...) said(__VA_ARGS__)
 #include "ctrl_scroll_cut.inc"
@@ -52,7 +53,10 @@ static const char *send(const char *line)
     snprintf(copy, sizeof copy, "%s", line);
     s_said[0] = 0;
     scroll_line(copy);
-    if (s_scroll_pending) run_scroll();
+    if (s_scroll_pending) {
+        s_scroll_pending = false;   /* as deferred_take() does */
+        run_scroll();
+    }
     rig_run(rig_now() + 20);
     return s_said;
 }
