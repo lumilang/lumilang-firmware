@@ -58,6 +58,7 @@ _Static_assert(PYTHON_DEV_STALL_NOTE_MS == 2000u && PYTHON_DEV_STALL_END_MS == 6
                "an image carries the contract's bounds; only a host test scales them");
 #else
 uint32_t python_dev_cpu_limit = PYTHON_DEV_CPU_MS;
+uint32_t python_dev_minute_ms = 60000u;
 size_t python_app_heap_limit = PYTHON_APP_HEAP_BYTES;
 #endif
 _Static_assert(CAP_PYTHON_DEV_STDIN_RING >= CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES,
@@ -270,6 +271,7 @@ typedef struct {
     bool link_down;
     /* the run */
     bool go, worker_busy, stop, ended, claim, doc_busy;
+    bool closed;   /* the app's document went, so no screen is left to say why its run ended */
     dev_wait_t end_why;
     char end_detail[120];
     uint32_t run_start_ms, waited_ms, yielded_ms;
@@ -964,7 +966,7 @@ static const char *const RESULTS[] = {"ok", "stopped", "budget", "stalled", "err
 /* A new run's stop, end and queued work cleared (under the session's lock). */
 static void run_reset_locked(void)
 {
-    session.stop = session.ended = false;
+    session.stop = session.ended = session.closed = false;
     session.end_detail[0] = session.queue.no_memory[0] = '\0';
     session.queue.write_count = session.queue.emit_count = session.verb_count = 0;
     session.get_pending = session.secret_pending = false;
@@ -1137,6 +1139,23 @@ static bool workers_end(session_task_t self)   /* @req PLG-124 @req DEV-49 */
     return true;
 }
 
+/* Why the last app ended by no choice of its own, for the screen it left; NULL: it runs, ended by itself or none ran.
+ * Outlives the session. Written by the worker, read by the UI task once the app no longer runs. @req PLG-190 */
+static char *s_app_over;
+
+static void app_over_locked(void)
+{
+    const char *why = session.ended ? session.end_detail : session.stop ? "it was stopped" : NULL;
+    APP_SAY("the app ended: %s", why ? why : "its handlers are gone");
+    if (!why || session.closed || session.app_go) return;   /* app_go: another app is already next */
+    size_t length = strlen(why) + 1;
+    python_dev_free(s_app_over);
+    s_app_over = python_dev_alloc(length);
+    if (s_app_over) memcpy(s_app_over, why, length);
+}
+
+const char *python_app_over(void) { return s_app_over; }
+
 static void worker_task(void *self)
 {
     while (sleep_until_woken(self)) {
@@ -1152,7 +1171,7 @@ static void worker_task(void *self)
         if (source && app) {
             python_dev_free((void *) source);
             python_dev_lock();
-            APP_SAY("the app ended: %s", session.ended ? session.end_detail : session.stop ? "it was stopped" : "its handlers are gone");
+            app_over_locked();
             session.app = session.ended = false;
             session.worker_busy = false;
             python_dev_unlock();
@@ -1210,13 +1229,16 @@ bool python_dev_forward_verb(const char *verb)
 }
 
 #if PANEL_DEV_PYTHON
-/* The session asked to end for `why`: before PYGO it ends here; a running one ends at its next hook or wait. */
+/* The session asked to end for `why`: before its run it ends here; a running one ends at its next hook or wait. An
+ * installed app that holds the worker is not the session's and goes on. @req PLG-190 */
 static void stop_locked(const char *why)
 {
-    session.stop = true;
-    if (session.phase == PHASE_UPLOAD) {
-        control_locked("done", ",\"result\":\"stopped\",\"detail\":\"%s before PYGO\"", why);
+    session.stop |= !session.app;
+    if (session.phase == PHASE_UPLOAD || session.go) {
+        control_locked("done", ",\"result\":\"stopped\",\"detail\":\"%s before its run\"", why);
         session.phase = PHASE_ENDED;
+        session.go = false;
+        session.worker_busy = session.app;
         if (session.worker) wake(session.worker);   /* made for this upload: it ends now */
     } else if (session.phase == PHASE_RUNNING && !session.ended) {
         session.ended = true;
@@ -1302,7 +1324,11 @@ bool python_app_start(const char *source, size_t length)
 
 void python_app_stop(void)
 {
-    if (!session_locked()) return;
+    bool up = session_locked();   /* with no session no worker writes it */
+    python_dev_free(s_app_over);
+    s_app_over = NULL;
+    if (!up) return;
+    session.closed = true;
     python_dev_free(session.app_source);
     session.app_source = NULL;
     session.app_go = false;
@@ -1372,7 +1398,7 @@ bool cap_python_dev_arm(unsigned minutes)
     if (minutes > CAP_PYTHON_DEV_ARM_MAX_MIN || !s_session) return false;
     python_dev_lock();
     session.armed = minutes > 0;
-    session.armed_until = python_dev_now_ms() + minutes * 60000u;
+    session.armed_until = python_dev_now_ms() + minutes * PYTHON_DEV_MINUTE;
     if (!session.armed) stop_locked("devpy=0 disarmed it");
     python_dev_unlock();
     if (minutes) DEV_SAY("armed for %u min", minutes);
@@ -1614,6 +1640,7 @@ static bool stop_previous(void)
 {
     python_dev_lock();
     if (session.worker_busy) stop_locked("a new PYRUN");
+    session.stop |= session.app;   /* the interpreter is one: the session takes it from the app */
     python_dev_unlock();
     for (int waited = 0; waited < 2000; waited += 2) {
         python_dev_lock();

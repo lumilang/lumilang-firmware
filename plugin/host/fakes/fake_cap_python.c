@@ -71,6 +71,9 @@ bool cap_python_frame(uint32_t now_ms)
 
 const char *cap_python_report(void) { return s_report; }
 
+const char *fake_python_over;
+const char *cap_python_over(void) { return fake_python_over; }
+
 /* Nothing runs here, so nothing was printed. @req PLG-186 */
 size_t cap_python_log(char *out, size_t room)
 {

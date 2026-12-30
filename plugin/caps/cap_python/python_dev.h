@@ -30,10 +30,13 @@
 /* Wall time less waits: on a loaded host runner a case whose point is not the budget widens it (megabytes). */
 extern uint32_t python_dev_cpu_limit;
 #define PYTHON_DEV_CPU_BOUND python_dev_cpu_limit
+extern uint32_t python_dev_minute_ms;   /* one of an arming's minutes, for a case that lets it run out */
+#define PYTHON_DEV_MINUTE python_dev_minute_ms
 extern size_t python_app_heap_limit;   /* a case runs an app in a smaller heap */
 #define PYTHON_APP_HEAP_BOUND python_app_heap_limit
 #else
 #define PYTHON_DEV_CPU_BOUND PYTHON_DEV_CPU_MS
+#define PYTHON_DEV_MINUTE 60000u
 #define PYTHON_APP_HEAP_BOUND PYTHON_APP_HEAP_BYTES
 #endif
 #ifdef ESP_PLATFORM
@@ -117,6 +120,7 @@ size_t python_dev_vm_heap_free(void);   /* the session ended: every request stil
 bool python_app_start(const char *source, size_t length);
 void python_app_stop(void);              /* the app ends at its next hook or wait; nothing it queued is applied */
 bool python_app_running(void);           /* started or waiting to and not told to stop, or its last writes not yet applied */
+const char *python_app_over(void);       /* why the last app ended by no choice of its own; NULL for none @req PLG-190 */
 bool python_app_holds(void);             /* the worker's app run, stopped or not, has not given the interpreter back */
 bool python_app_rendering(void);         /* the UI task is loading an app's own lumilang.render(): PANEL_PYTHON_SESSION */
 void python_session_tick(void);          /* the UI task: what the worker's script set, emitted, rendered or asked */

@@ -85,6 +85,10 @@ bool cap_python_frame(uint32_t now_ms);
 /* The last refusal, stop or bound met, as the log line said it; "" for none. */
 const char *cap_python_report(void);
 
+/* Why the last script started no longer runs: it failed, was stopped or was refused. NULL while it runs, and when it ended
+ * by itself or with its document. The capability's, until the next start. @req PLG-190 */
+const char *cap_python_over(void);
+
 /* The last CAP_PYTHON_LOG_BYTES a document's script printed, oldest first, into `out` with its NUL; its length. @req PLG-186 */
 #define CAP_PYTHON_LOG_BYTES 1024u
 size_t cap_python_log(char *out, size_t room);

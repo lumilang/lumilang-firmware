@@ -575,3 +575,5 @@ bool fake_python_network(uint8_t digest[32]);
 const char *fake_python_secrets_of(void);
 /* What cap_python_secret_kept() answers, in order; NULL ends it. @req SEC-67 */
 extern const char *fake_python_kept[2];
+/* What cap_python_over() answers: a script's end, NULL for none. @req PLG-190 */
+extern const char *fake_python_over;

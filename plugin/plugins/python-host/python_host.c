@@ -20,6 +20,7 @@ static const char *TAG = "python.host";
 
 /* Linked only where the image carries the session's worker (PLG-134); NULL elsewhere, so a grant is refused. */
 __attribute__((weak)) bool cap_python_lend_network(const uint8_t digest[32]);
+__attribute__((weak)) const char *cap_python_over(void);
 
 static bool lend_network(const uint8_t digest[32])
 {
@@ -51,7 +52,7 @@ static char s_name[25];   /* the id the store holds the asking app under, for th
 static bool s_drawn;   /* the question as it stands has been handed to the renderer: a press before that answers nothing */
 
 /* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
-typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED } panel_view_t;
+typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED, PANEL_OVER } panel_view_t;
 static panel_view_t s_panel;
 static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, or when it could not be read */
 
@@ -97,6 +98,31 @@ static void show_panel(panel_view_t shown)
     s_drawn = false;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
     if (shown == PANEL_ASK) name_the_question();
+}
+
+/* The app's screen gives way to this once its script has ended by a fault or a stop: what it showed would age unseen. @req PLG-190 */
+static const char OVER_VIEW[] =
+    "{\"lumilang\":1,\"id\":\"python_host_over\",\"classes\":{\"heading\":{\"font\":\"title\",\"color\":\"fg\"},\"words\":{\"font\":\"label\",\"color\":\"fg\"},"
+    "\"answer\":{\"font\":\"label\",\"color\":\"fg\",\"background-color\":\"surface-3\",\"border-radius\":6}},"
+    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"4mm\",\"gap\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+    "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"The app has stopped\"},"
+    "{\"type\":\"label\",\"id\":\"python_host_over_why\",\"class\":\"words\",\"width\":\"fill\",\"text-align\":\"center\",\"text-overflow\":\"wrap\",\"max-lines\":3,\"text\":\"%s\"},"
+    "{\"type\":\"button\",\"id\":\"python_host_again\",\"class\":\"answer\",\"width\":\"30mm\",\"height\":\"9mm\",\"text\":\"Start again\",\"on\":{\"tap\":{\"emit\":\"app.again\"}}}]}}";
+
+/* `why` holds an exception's text, the app's own: a byte that ends a JSON string or opens an expression is a space. */
+static void show_over(const char *why)
+{
+    char safe[121];
+    snprintf(safe, sizeof safe, "%s", why);
+    for (char *at = safe; *at; at++)
+        if ((unsigned char) *at < ' ' || (unsigned char) *at > '~' || strchr("\"\\{}", *at)) *at = ' ';
+    char *text = malloc(sizeof OVER_VIEW + sizeof safe);
+    if (!text) return;   /* asked again on the next tick */
+    snprintf(text, sizeof OVER_VIEW + sizeof safe, OVER_VIEW, safe);
+    show_panel(PANEL_NONE);
+    s_panel = PANEL_OVER;
+    s_panel_doc = text;
+    plug_refresh(NULL);
 }
 
 static const char NONE_VIEW[] =
@@ -220,6 +246,11 @@ static const char *view(void)
 /* An app's verbs reach its script from the renderer (lumilang.on); the host takes only the question's answer. @req PLG-150 */
 static void event(const char *verb)
 {
+    if (s_panel == PANEL_OVER && verb && !strcmp(verb, "app.again")) {
+        show_panel(PANEL_NONE);
+        plug_refresh(NULL);   /* the app's document is loaded anew, and its script with it */
+        return;
+    }
     if (s_panel != PANEL_ASK || verb == NULL) return;   /* only the question takes an answer */
     bool allowed = !strcmp(verb, "network.allow");
     if (!allowed && strcmp(verb, "network.deny")) return;
@@ -243,11 +274,19 @@ static void event(const char *verb)
 /* The question's answer: only while the question is up, and only a press by hand completes it. */
 static const char *const hand_verbs[] = { "network.allow", NULL };
 
+/* The app on screen, its script over: the panel says so. @req PLG-190 */
+static void tick(void)
+{
+    const char *why = s_doc && !s_panel && cap_python_over ? cap_python_over() : NULL;
+    if (why) show_over(why);
+}
+
 const plug_api_t python_host_api = {
     .hand_verbs = hand_verbs,
     .own_view = &s_own_view,
     .init   = init,
     .view   = view,
+    .tick   = tick,
     .event  = event,
     .reload = reload,
 };

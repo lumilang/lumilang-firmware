@@ -265,6 +265,34 @@ static void the_question_names_the_secrets(void)
     hp_open("python-host");
     fake_python_kept[0] = fake_python_kept[1] = NULL;
     s_copy = GRANTED;
+/* A script that failed or was stopped takes its screen with it: old figures never stand as if they were new. @req PLG-190 */
+static void a_stopped_app_says_so(void)
+{
+    s_allowed = true;
+    hp_open("tiny");
+    hp_tick();
+    hp_check(app_shown(), "a running app keeps its screen");
+    fake_python_over = "KeyError: \"a\\{b}\"";
+    hp_tick();
+    hp_check(has("The app has stopped") && has("KeyError:  a  b  ") && !has("tiny_n"), "a stopped one says that and why, its text no expression");
+    fake_python_over = NULL;
+    hp_tick();
+    hp_check(has("The app has stopped"), "and the words stay");
+    hp_emit("app.again");
+    hp_check(app_shown() && lent(), "Start again shows the app, with its network");
+    hp_emit("app.again");
+    hp_check(app_shown(), "which is no verb of the app's");
+    fake_python_over = "it was stopped";
+    hp_tick();
+    hp_open("python-host");
+    hp_tick();
+    hp_check(has("python_host_none"), "and leaving it drops the words");
+    s_allowed = false;
+    hp_open("tiny");
+    hp_tick();
+    hp_check(asks(), "the network question is not replaced");
+    hp_open("python-host");
+    fake_python_over = NULL;
 }
 
 int main(void)
@@ -275,5 +303,6 @@ int main(void)
     other_shapes_are_refused();
     the_question_is_for_the_app_drawn();
     the_question_names_the_secrets();
+    a_stopped_app_says_so();
     return hp_done("python-host");
 }

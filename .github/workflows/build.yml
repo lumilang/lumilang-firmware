@@ -3716,6 +3716,7 @@ jobs:
               python3 plugin/host/harness.py test lumilang-remote --with launcher --with example-browser
               python3 plugin/host/harness.py test example-browser --with launcher
               python3 plugin/host/harness.py test plugin-manager --with launcher
+              python3 plugin/host/harness.py test launcher --with python-host
           - name: The doubles refuse where the capabilities refuse
             timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
