@@ -492,7 +492,7 @@ static void touch_task(void *arg)
             }
         }
 #endif
-        if (down) {
+        if (down && count) {   /* a light sample may carry no point (HW-277) */
             note_raw(x[0], y[0], strength[0]);   /* @req HW-75 */
         }
 

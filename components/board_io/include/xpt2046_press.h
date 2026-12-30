@@ -5,7 +5,7 @@
  * z = Z1 + 4095 - Z2 is no pressure. For Z1 and Z2 the controller drives Y+ and X- (ADS7846 datasheet, table II), so the
  * current runs through the Y plate from its top to the finger, the contact, and the X plate from the finger to its start:
  *     z = 4095 * path / (path + contact),   path ~ X + (4095 - Y).
- * One limit on z alone asks ten times the contact in the corner where path is short. The rule therefore limits the contact
+ * One limit on z alone wants a contact about six times as good in the corner where path is short as in the one across. The rule therefore limits the contact
  * itself, in units of both plates in series, and keeps z only as a floor over this panel's own noise at rest. */
 #pragma once
 
