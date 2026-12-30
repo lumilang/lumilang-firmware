@@ -224,11 +224,14 @@ static void say_asking(int seconds)
 static void fit_afresh(void)
 {
     ESP_LOGW(TAG, "the fit that came with the setup misses: the four corners fit it here");
+    bool waits = s_ask->deadline_ms == CONFIRM_NO_DEADLINE;   /* @req HW-134: an e-paper trial keeps waiting, with no guard */
     panel_trial_guard_stop();
-    panel_trial_guard_start();
+    if (!waits) {
+        panel_trial_guard_start();
+    }
     s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
     repaint();
-    say_asking(CONFIRM_SECONDS);
+    say_asking(waits ? 0 : CONFIRM_SECONDS);
 }
 
 /* Every pointer sample, as a filter that rewrites none: a press where it lands, then its lift. */

@@ -1419,6 +1419,12 @@ static void test_setup_touch_bus(void)
     s_chip = SETUP_CHIP_S3;
     CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=39 tsck=30 tmosi=12"),
                  "\"gpio\":30") && !s_stored.id[0], "a clock on an S3 flash pin is refused");
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=30 tsck=4 tmosi=12"),
+                 "\"gpio\":30") && !s_stored.id[0], "and its data line");
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=29 tmiso=39"),
+                 "\"gpio\":29") && !s_stored.id[0], "and a chip select, on the display's bus too");
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=39 tsck=14 tmosi=13"),
+                 "none of them a display pin") && !s_stored.id[0], "the display's own clock is no second bus");
     s_chip = SETUP_CHIP_NONE;
     snprintf(line, sizeof(line), "%.*s", (int) strlen(LINE) - 1, LINE);
     CHECK(strstr(door(line), "\"stored\":true") && s_stored.touch_sck == -1 && s_stored.touch_mosi == -1, "without the two the touch is on the display's bus");

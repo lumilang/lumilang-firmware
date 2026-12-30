@@ -444,6 +444,9 @@ def test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole():
                           entry("shared", "https://example.org/s", touch={"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 12, "mosi": 11, "miso": 13})])
     check("the own bus is on the line", {"tctrl=XPT2046", "tcs=38", "tsck=4", "tmosi=5", "tmiso=6"} <= set(line_of(offered["own"]).split()), line_of(offered["own"]))
     check("a half stated one is not", "tsck=" not in line_of(offered["half"]) and "tcs=" not in line_of(offered["half"]), line_of(offered["half"]))
+    again = {"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 12, "mosi": 11, "miso": 13}
+    fields = boardsite.touch_setup(again, lambda value: value if isinstance(value, int) else -1, str, (12, 11))
+    check("nor does a hand-written file that states the display's pins again", "tcs=38" in fields and "tsck=12" not in fields, fields)
     check("the display's bus names no bus of its own", "tcs=38" in line_of(offered["shared"]) and "tsck=" not in line_of(offered["shared"]), line_of(offered["shared"]))
 
 
@@ -453,7 +456,7 @@ def test_an_epaper_without_psram_is_not_offered():
         return boardsite.epaper_without_psram({"epaper": technology == "epaper"}, {"mcu": {"chip": chip, **mcu}}, {"chipFamily": chip, "class": image})
     check("an ESP32 and an ESP32-C3 image has none", held("esp32-4mb", "ESP32") and held("esp32c3-4mb", "ESP32-C3") and held("esp32-4mb-exp", "ESP32", psram_mb=8))
     check("an S3 image with PSRAM draws it", not held("esp32s3-4mb", "ESP32-S3") and not held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=2))
-    check("the quad image on a board without PSRAM does not", held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=0))
+    check("the quad image on a board without PSRAM does not", held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=0) and held("esp32s3-4mb-quad", "ESP32-S3", psram_mb="none"))
     check("a colour display keeps no picture there", not held("esp32c3-4mb", "ESP32-C3", technology="lcd"))
     builds = [{"chipFamily": "ESP32-C3", "class": "esp32c3-4mb", "parts": []}]
     pins = {"sck": 8, "mosi": 10, "cs": 3, "dc": 5, "rst": 2, "busy": 4}
@@ -583,7 +586,8 @@ def main():
                test_a_revision_three_chip_takes_the_rev3_class,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
-               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
+               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line,
+               test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
                test_a_charger_status_pin_reaches_the_battery_sense_field,

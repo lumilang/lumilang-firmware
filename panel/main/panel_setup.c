@@ -779,12 +779,17 @@ static bool rgb_refused(const panel_config_t *c)
  * there is somebody to tell: a configuration failing them would be stored,
  * rejected at the next boot and left unconfigured. `nsig` is -1 when
  * the line left sig as stored. */
-/* @req HW-281. A touch chip's own SPI bus is four pins or none. */
-static bool touch_bus_halved(const panel_config_t *c)
+/* @req HW-281. A touch chip's own SPI bus is four pins or none, and opening it on a pin the display is sent on would stop the picture. */
+static bool touch_bus_refused(const panel_config_t *c)
 {
-    bool named = c->touch_sck >= 0 || c->touch_mosi >= 0;
-    bool whole = c->touch_sck >= 0 && c->touch_mosi >= 0 && c->touch_miso >= 0 && c->touch_cs >= 0;
-    return named && !whole;
+    if (c->touch_sck < 0 && c->touch_mosi < 0) {
+        return false;
+    }
+    bool refused = c->touch_sck < 0 || c->touch_mosi < 0 || c->touch_miso < 0 || c->touch_cs < 0;
+    for (int signal = 0; signal < 8; signal++) {
+        refused |= c->sig[signal] >= 0 && (c->sig[signal] == c->touch_sck || c->sig[signal] == c->touch_mosi);
+    }
+    return refused;
 }
 
 /* What a line names beyond its pin map that the next boot could not use: an expander with no bus,
@@ -796,8 +801,9 @@ static bool parts_refused(const panel_config_t *c)
              "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
         return true;
     }
-    if (touch_bus_halved(c)) {
-        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"half a touch bus\",\"note\":\"tsck=, tmosi=, tmiso= and tcs= come together.\"}");
+    if (touch_bus_refused(c)) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"half a touch bus\","
+             "\"note\":\"tsck=, tmosi=, tmiso= and tcs= come together, none of them a display pin.\"}");
         return true;
     }
     board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];
@@ -863,6 +869,8 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     out[count++] = config->touch_int;
     out[count++] = config->touch_sck;
     out[count++] = config->touch_mosi;
+    out[count++] = config->touch_miso;
+    out[count++] = config->touch_cs;
     out[count++] = config->expander_bus[0];   /* @req HW-67 */
     out[count++] = config->expander_bus[1];
     for (int line = 0; line < 7; line++) out[count++] = config->coprocessor_pins[line];   /* @req HW-88 */
@@ -885,7 +893,7 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (44 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
+#define PINS_MAX (46 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
 
 /* @req HW-132 @req DEV-69. The ADC and power pins of the cell and of the light sensor appended at `count`: they may share a rail, so
  * only the reserved and strap scan reads them. */

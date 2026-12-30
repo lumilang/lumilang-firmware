@@ -479,11 +479,13 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
             ask->state = CONFIRM_KEPT;
         }
     } else if (++ask->misses >= CONFIRM_MISSES && ask->refits) {
-        ask->fitting = true;   /* the presses so far stay as evidence; the four corners start over, with the whole time */
+        ask->fitting = true;   /* the presses so far stay as evidence; the four corners start over, with the whole time (e-paper has no limit) */
         ask->refits = false;
         ask->reached = 0;
         ask->step = ask->misses = 0;
-        ask->deadline_ms = now_ms + CONFIRM_SECONDS * 1000;
+        if (ask->deadline_ms != CONFIRM_NO_DEADLINE) {
+            ask->deadline_ms = now_ms + CONFIRM_SECONDS * 1000;
+        }
     } else if (ask->misses >= CONFIRM_MISSES) {
         ask->state = CONFIRM_REVERTED;
         ask->reason = CONFIRM_REASON_MISSES;

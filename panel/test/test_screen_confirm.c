@@ -1085,6 +1085,14 @@ static void test_fit_handed_on(void)
     }
     CHECK(ask.state == CONFIRM_ASKING && ask.fitting && !ask.reached && confirm_seconds_left(&ask, 20000) == CONFIRM_SECONDS,
           "three misses ask the four taps, with the whole time, and revert nothing");
+    confirm_ask_t paper;
+    confirm_ask_begin(&paper, CONFIRM_TOUCH, 0, "", 0);
+    confirm_ask_refits(&paper);
+    paper.deadline_ms = CONFIRM_NO_DEADLINE;
+    for (int press = 0; press < CONFIRM_MISSES; press++) {
+        confirm_ask_touch(&paper, 240, 240, &SQUARE, 20000);
+    }
+    CHECK(paper.fitting && paper.deadline_ms == CONFIRM_NO_DEADLINE, "e-paper, which waits for its owner, still does after three misses");
     int x[4], y[4], raw_x[4], raw_y[4];
     resistive_taps(&ask, truth, 8);
     CHECK(confirm_ask_taps(&ask, x, y, raw_x, raw_y) && raw_x[0] != 2000 && raw_y[3] != 2000, "the misses are none of the four taps");

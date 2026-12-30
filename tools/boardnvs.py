@@ -101,6 +101,9 @@ def touch_fields(board):
     touch = board.get("touch") or {}
     pins = touch.get("pins") or {}
     wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso", "tsck", "tmosi"), pins_of(("sda", "scl", "rst", "cs", "miso", "sck", "mosi"), pins)))
+    display = (board.get("panel") or {}).get("pins") or {}
+    if (wired["tsck"], wired["tmosi"]) == tuple(pins_of(("sck", "mosi"), display)):   # @req HW-281: the display's bus, stated again
+        wired["tsck"] = wired["tmosi"] = -1
     interrupt = {key: value for key, _, value in gt911_rows(touch, pins, board)}
     return {**{key: pin if pin >= 0 else None for key, pin in wired.items()}, "tctrl": touch.get("controller") or None,
             "tirq": interrupt["tirq"] if interrupt["tirq"] >= 0 else None, "tadr": interrupt["tadr"] or None,

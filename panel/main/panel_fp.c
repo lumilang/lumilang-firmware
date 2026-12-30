@@ -49,6 +49,10 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
     own(&m, c->touch_sda);
     own(&m, c->touch_scl);
     own(&m, c->touch_rst);
+    own(&m, c->touch_cs);   /* @req HW-281: a probed data line would read as a press */
+    own(&m, c->touch_miso);
+    own(&m, c->touch_sck);
+    own(&m, c->touch_mosi);
     own(&m, c->expander_bus[0]);   /* @req HW-67 */
     own(&m, c->expander_bus[1]);
     for (int line = 0; line < 7; line++) {

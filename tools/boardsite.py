@@ -171,7 +171,7 @@ def manifest(name, builds, prompt_erase, version="1"):
 
 
 # @req WEB-16
-def touch_setup(t, pin, word):
+def touch_setup(t, pin, word, panel_pins=()):
     """The setup line's touch fields: the I2C pins where wired, controller, its I2C clock (HW-64), and the reset pin a CST816 is woken by (HW-32)."""
     fields = [f"{key}={pin(t.get(name))}" for key, name in (("tsda", "sda"), ("tscl", "scl")) if pin(t.get(name)) >= 0]   # a placeholder -1 reads as a touch bus without its controller
     if t.get("controller"):
@@ -182,8 +182,9 @@ def touch_setup(t, pin, word):
     # @req HW-64: beside its reset pin, a GT911's INT, held while reset rises, and the address it is held for.
     if "GT911" in str(t.get("controller", "")).upper() and isinstance(t.get("rst"), int) and isinstance(t.get("int"), int):
         fields += [f"tirq={t['int']}"] + ([f"tadr={int(str(t['addr']).strip(chr(34) + chr(39)), 0)}"] if t.get("addr") else [])
-    # @req HW-40 @req HW-281: an SPI touch controller on the panel's bus - its CS, and the bus's MISO - or, with sck and mosi, on its own.
-    own = [f"tsck={pin(t.get('sck'))}", f"tmosi={pin(t.get('mosi'))}"] if pin(t.get("sck")) >= 0 else []
+    # @req HW-40 @req HW-281: an SPI touch controller on the panel's bus - its CS, and the bus's MISO - or, with sck and mosi of its own, on those.
+    bus = (pin(t.get("sck")), pin(t.get("mosi")))
+    own = [f"tsck={bus[0]}", f"tmosi={bus[1]}"] if bus[0] >= 0 and bus != tuple(panel_pins) else []
     return fields + ([f"tcs={pin(t.get('cs'))}", f"tmiso={pin(t.get('miso'))}", *own] if t.get("bus") == "spi" else [])
 
 
@@ -253,7 +254,7 @@ def board_setup(b, unverified_ok=False):
     if data:
         words.append("data=" + ",".join(map(str, data)))
     words += flag("bl_low", p.get("backlight_active") == "low") + flag("swap_xy", p.get("swap_xy")) + flag("mirror_x", p.get("mirror_x")) \
-        + flag("mirror_y", p.get("mirror_y")) + flag("bgr", p.get("rgb_order") == "bgr") + flag("invert", p.get("invert")) + backlight_setup(p) + touch_setup(t, pin, word) + window_setup(p) \
+        + flag("mirror_y", p.get("mirror_y")) + flag("bgr", p.get("rgb_order") == "bgr") + flag("invert", p.get("invert")) + backlight_setup(p) + touch_setup(t, pin, word, (pin(p.get("sck")), pin(p.get("mosi")))) + window_setup(p) \
         + size_setup(b)
     # A derived "round" lays out too: left out, the keyboard and every screen are cut at the circle; a wrong one only
     # keeps them further in. A derived "rect" is the panel's own assumption and stays out. @req HW-109
@@ -545,7 +546,7 @@ def epaper_without_psram(result, board, build):
     if not result.get("epaper") or not build:
         return False
     modes = psram_modes_of(build)
-    return modes == ["none"] or ("none" in modes and (board.get("mcu") or {}).get("psram_mb") == 0)
+    return modes == ["none"] or ("none" in modes and (board.get("mcu") or {}).get("psram_mb") in (0, "none"))
 
 
 def with_untried_drivers(board, result):
