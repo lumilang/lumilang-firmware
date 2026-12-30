@@ -401,12 +401,18 @@ static bool admitted(const char *doc)
 #define NO_ROOM_MS 4000
 static bool s_no_room_said;
 
+static void no_room_end(void)
+{
+    if (ota_screen_up() || !lumilang_unloaded()) return;   /* an update has the glass, or gave it back already */
+    lumilang_resume();
+    panel_gesture_enable(true);
+    panel_home();
+}
+
 static void no_room_over(lv_timer_t *timer)
 {
     lv_timer_delete(timer);
-    if (ota_screen_up()) return;   /* an update cleared the glass after us: it gives it back itself */
-    lumilang_resume();
-    panel_home();
+    no_room_end();
 }
 
 void panel_no_room(void)
@@ -415,10 +421,12 @@ void panel_no_room(void)
     s_no_room_said = true;
     ESP_LOGE(TAG, "not enough memory: the glass says so, then home");
     ui_settings_hide();
+    ui_settings_took_back();   /* else home's view stays held for a pairing screen that is gone (SEC-32) */
+    panel_gesture_enable(false);
     lumilang_unload();
     lumilang_unload_notice("Not enough memory to show this");
     s_glass_app = NULL;
-    lv_timer_create(no_room_over, NO_ROOM_MS, NULL);
+    if (!lv_timer_create(no_room_over, NO_ROOM_MS, NULL)) no_room_end();   /* never a notice nothing ends */
 }
 
 static void render(const plug_entry_t *app, const char *state_json)

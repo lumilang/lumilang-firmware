@@ -420,10 +420,6 @@ void ui_settings_show(void)
     /* @lv-obj-del SH1 cover_app: lv_obj_area_is_visible lv_obj_refr lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_mark_layout_as_dirty*3 -> builtin_layer_load */
     /* @lv-obj-del SH1 cover_app: lv_obj_get_parent lv_obj_invalidate lv_obj_is_layout_positioned -> builtin_layer_load */
     lumilang_err_t result = state ? builtin_layer_load(LAYER, state, &report) : LUMILANG_ERR_NO_MEM;
-    if (result == LUMILANG_ERR_NO_MEM && state && s_up) {   /* drawn again (turned, a new theme): the old one goes first @req DEV-72 */
-        lumilang_layer_close(LAYER);
-        result = builtin_layer_load(LAYER, state, &report);
-    }
     free(state);
     s_up = result == LUMILANG_OK;
     if (!s_up) {
