@@ -188,7 +188,8 @@
         "sdkconfig.esp32-4mb"
       ],
       "defines": {
-        "PANEL_DRAW_BUFFER_BYTES": 40960,
+        "PANEL_DRAW_BUFFER_BYTES": 12800,
+        "PANEL_DRAW_BUFFERS": 2,
         "PANEL_OVERSCROLL": 0
       }
     }
