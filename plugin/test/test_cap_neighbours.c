@@ -542,8 +542,8 @@ static void audit_and_strip(void)
     interface(OWN, ADDRESS(255, 255, 254, 0));
     refused(false, OWNER);
     capture_end();
-    ok(strstr(s_log, "sweep 1 begins 192.168.1.0/24 for script: 253 addresses, ports yes") != NULL, "one log line at the begin: run id, subnet, owner");
-    ok(strstr(s_log, "sweep 1 ended done 192.168.1.0/24: asked 253 of 253, answered 2, kept 2, dropped 0, ports unchecked 0") != NULL,
+    ok(strstr(s_log, "sweep 1 begins <Redact>192.168.1.0/24</Redact> for script: 253 addresses, ports yes") != NULL, "one log line at the begin: run id, subnet, owner");
+    ok(strstr(s_log, "sweep 1 ended done <Redact>192.168.1.0/24</Redact>: asked 253 of 253, answered 2, kept 2, dropped 0, ports unchecked 0") != NULL,
        "one at the end: the counts");
     ok(strstr(s_log, "sweep refused cooldown for script") != NULL, "one for a refusal");
     ok(!mentions_mac(s_log, MAC_VENDOR) && !mentions_mac(s_log, MAC_RANDOM), "no MAC address is in any log line");

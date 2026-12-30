@@ -126,8 +126,10 @@ bool probe_epaper_map(const lamp_map_t *map);
 bool probe_epd_may_draw(const char *id, const char *pattern);   /* false having said why, before a pin moves */
 probe_epd_t probe_epd_draw(const char *pattern);                /* the panel up; STUCK when BUSY never fell, NONE for no memory */
 int probe_epd_refreshes(void);                                  /* this session's, kept across `lamp map clear` */
-/* The staged map up, oriented and inverted as its line says; false having said why. @req HW-86 */
-bool probe_panel_up_map(const lamp_map_t *map);
+/* The staged map up at `at`, oriented and inverted as its line says; false having said why, `failed` gaining a pin that lost the read-back.
+ * @req HW-86 @req HW-8 */
+bool probe_panel_up_map(const lamp_map_t *map, pl_at_t at, unsigned long long *failed);
+int  probe_panel_clock_hz(void);   /* what the last bring-up clocked its bus at, 0 when no bus opened */
 
 /* @req HW-79 @req HW-84. The I2C pairs a step scans before and during its change. */
 #define PROBE_PAIRS_MAX 4
@@ -218,6 +220,7 @@ bool probe_pins_known(const struct probe_board_s *b);
 bool probe_fill(uint16_t colour);
 bool probe_bars(void);
 bool probe_letter(void);
+bool probe_letter_band(void);   /* the stripes under the F that switch every data line, HW-8 */
 /* `draw stripes`: red, green and blue ramps from a labelled black end. @req WEB-106 */
 bool probe_ramps(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
@@ -240,8 +243,6 @@ void probe_boot_panel(void);
 void probe_panel_beside(char *out, size_t size);
 
 bool probe_panel_swap_bytes(void);
-void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
-                          int width_override);
 /* The timing the next rgb panel is built with, or NULL to seed it from the
  * candidate's declared resolution.
  *
@@ -276,6 +277,11 @@ void probe_release_one(int gpio);
  * pixel clock, which is why the four control pins are checked before they are
  * handed over rather than while they are running. */
 bool probe_drive_checked(int gpio, int level);
+/* @req HW-8. One pad at the weakest strength, or back at the one it has at reset, which the panel firmware runs. */
+void probe_pad_strength(int gpio, bool gentle);
+void probe_pad_output(int gpio, int level);   /* a gentle push-pull output, not read back */
+void probe_i2c_pads(int sda_gpio, int scl_gpio);   /* 10 mA, before a bus on them opens */
+void probe_pads_restore(void);                /* every pad still weakened, before a restart that would keep it so */
 bool probe_pin_struck(int gpio);
 
 /* Polls a BUSY pin until it deasserts (or the real, seconds-scale HW-23 cap

@@ -879,6 +879,102 @@ unsigned long long lamp_map_pins(const lamp_map_t *map)
 }
 /* @req end */
 
+/* @req HW-8 begin */
+static const char *const AT_NAMES[] = {"gentle", "slow", "firmware"};
+
+const char *pl_at_name(pl_at_t at)
+{
+    return AT_NAMES[at];
+}
+
+bool pl_at_parse(const char *word, pl_at_t *at)
+{
+    for (int index = 0; index < 3; index++) {
+        if (!strcmp(word, AT_NAMES[index])) {
+            *at = (pl_at_t) index;
+            return true;
+        }
+    }
+    return false;
+}
+
+int pl_picture_clock_hz(pl_at_t at, int firmware_hz, int frame_clocks)
+{
+    int most = frame_clocks ? PL_GENTLE_RGB_CLOCK_HZ : PL_GENTLE_CLOCK_HZ, steady = frame_clocks * PL_STEADY_FRAMES;
+    if (at == PL_AT_SLOW) {
+        most = steady > most ? most : steady > most / 2 ? steady : most / 2;
+    }
+    return at == PL_AT_FIRMWARE || firmware_hz < most ? firmware_hz : most;
+}
+
+int pl_rgb_frame_clocks(const pl_rgb_timing_t *timing)
+{
+    return (timing->h_res + timing->hsync_pulse_width + timing->hsync_back_porch + timing->hsync_front_porch)
+           * (timing->v_res + timing->vsync_pulse_width + timing->vsync_back_porch + timing->vsync_front_porch);
+}
+
+uint16_t pl_band_pixel(int lines, bool opposed, int column)
+{
+    if (lines == 1) {
+        return 0x5555;
+    }
+    if (lines == 4) {
+        return opposed ? 0xA5A5 : 0x0F0F;
+    }
+    if (lines == 8) {
+        return opposed ? 0xAA55 : 0x00FF;
+    }
+    uint16_t even = opposed ? 0xAAAA : 0xFFFF;
+    return column % 2 ? (uint16_t) ~even : even;
+}
+
+/* The map with every key a repair may change put to nothing: what is left is what is driven, and how. */
+static void wiring_of(const lamp_map_t *map, lamp_map_t *wiring)
+{
+    memcpy(wiring, map, sizeof *wiring);   /* the padding too: two of these are compared byte by byte */
+    wiring->invert = wiring->swap_xy = wiring->mirror_x = wiring->mirror_y = wiring->bgr = wiring->swap_bytes = false;
+    wiring->touch_swap_xy = wiring->touch_mirror_x = wiring->touch_mirror_y = false;
+    wiring->gap[0] = wiring->gap[1] = 0;
+    wiring->width_millimetres = wiring->diagonal_millimetres = 0;
+    memset(wiring->ignored, 0, sizeof wiring->ignored);
+}
+
+/* The confirmation's pictures and the answer that says each was seen as drawn. */
+static const char *const CONFIRMING[][2] = {{"stripes", "ok"}, {"blue", "blue"}, {"red", "red"}, {"green", "green"}, {"white", "white"}};
+#define CONFIRMED_ALL ((1u << sizeof CONFIRMING / sizeof CONFIRMING[0]) - 1)
+
+static bool wiring_same(const pl_confirmed_t *confirmed, const lamp_map_t *map)
+{
+    lamp_map_t wiring;
+    wiring_of(map, &wiring);
+    return !memcmp(&wiring, &confirmed->wiring, sizeof wiring);
+}
+
+void pl_confirm_note(pl_confirmed_t *confirmed, const lamp_map_t *map, pl_at_t at, const char *pattern, const char *answer)
+{
+    if (at == PL_AT_FIRMWARE || !answer) {
+        return;
+    }
+    if (!wiring_same(confirmed, map)) {
+        wiring_of(map, &confirmed->wiring);
+        confirmed->right = 0;
+        confirmed->at = PL_AT_GENTLE;
+    }
+    for (size_t row = 0; row < sizeof CONFIRMING / sizeof CONFIRMING[0]; row++) {
+        if (!strcmp(pattern, CONFIRMING[row][0])) {
+            bool right = !strcmp(answer, CONFIRMING[row][1]);
+            confirmed->right = right ? confirmed->right | 1u << row : confirmed->right & ~(1u << row);
+            confirmed->at = right && at > confirmed->at ? at : confirmed->at;
+        }
+    }
+}
+
+bool pl_confirmed(const pl_confirmed_t *confirmed, const lamp_map_t *map)
+{
+    return confirmed->right == CONFIRMED_ALL && wiring_same(confirmed, map);
+}
+/* @req end */
+
 /* @req HW-87 begin */
 bool pin_read_only(pl_chip_t chip, int gpio)
 {

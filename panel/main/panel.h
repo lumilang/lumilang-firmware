@@ -737,6 +737,8 @@ bool  ui_wifi_event(const char *verb);
  * Unlike the screens above it draws onto the display's top layer, so it can be
  * pulled down over whatever an app is showing without disturbing it. */
 void ui_settings_show(void);
+/* A screen that found no memory: the glass says so for a few seconds, then home. UI task. @req DEV-72 */
+void panel_no_room(void);
 void ui_settings_hide(void);
 bool ui_settings_visible(void);
 /* Handles a `sys.` verb from its own sheet. Returns whether it was one. */

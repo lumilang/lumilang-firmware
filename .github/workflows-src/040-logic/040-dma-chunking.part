@@ -12,7 +12,7 @@
               cc -Wall -Wextra -Werror -o test_dma_chunk test_dma_chunk.c \
                  ../main/dma_chunk.c -I../main
               ./test_dma_chunk
-          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. Fixtures: flat-colour Pillow files, no EXIF.
+          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. HW-282: the software decoder under the sanitizers. Fixtures: flat-colour Pillow files, no EXIF.
           - name: JPEG decode refusals
             timeout-minutes: 10
             if: needs.changes.outputs.g_host != 'false' && !cancelled()
@@ -23,6 +23,7 @@
               cc -Wall -Wextra -Werror -o test_image_decode test_image_decode.c ../components/image_decode/image_decode.c \
                  ../components/image_decode/image_decode_codec.c -I../components/image_decode/include -I../components/image_decode
               ./test_image_decode fixtures/jpeg
+              python3 ../components/image_decode/test/test_image_decode_soft.py
           # PWR-1..PWR-4, PWR-8, PWR-9, DEV-38: sleep decision, wake keys and the record kept across sleep; the power config message, report and battery cadence; the wake-source core over fakes and its mutants, and the IDF sleep calls it makes against the ones power_sleep.c made; OTA-4's probation and tries and their mutants. Pure logic.
           - name: Power state and record
             timeout-minutes: 10
