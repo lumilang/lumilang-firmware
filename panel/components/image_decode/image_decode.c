@@ -41,8 +41,10 @@ static image_decode_status_t read_frame(const uint8_t *frame, size_t left, image
     unsigned factors = frame[7];   /* the first component's Hi<<4|Vi: the luma, which sets the block */
     if (factors != 0x11 && factors != 0x21 && factors != 0x22) return IMAGE_DECODE_UNSUPPORTED;
     unsigned across = factors >> 4, down = factors & 15;
+#ifndef IMAGE_DECODE_SOFTWARE
     /* The codec refuses a picture whose area is not a multiple of 8. */
     if ((width * height) % 8) return IMAGE_DECODE_UNSUPPORTED;
+#endif
     info->width = width;
     info->height = height;
     info->components = components;

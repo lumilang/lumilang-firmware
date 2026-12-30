@@ -116,6 +116,37 @@ static void edge_note(int gpio)
 
 static uint64_t s_ever_driven, s_ever_strong;
 
+/* @req HW-8. The strengths each pad had while it was an I2C line: pulled low open drain, or a bus's from its lease to its release. */
+static uint64_t s_i2c_at[4];
+
+static void i2c_line_note(int gpio) { s_i2c_at[g_gpio.drive[gpio]] |= 1ULL << gpio; }
+
+/* As `1:10,2:10`, pad:mA; a pad seen at two strengths is there twice. */
+void i2c_drive_text(char *out, size_t size)
+{
+    static const int NOMINAL_CURRENT[] = {5, 10, 20, 40};
+    size_t used = 0;
+    out[0] = '\0';
+    for (int gpio = 0; gpio <= 48; gpio++) {
+        for (int strength = 0; strength < 4 && used + 8 < size; strength++) {
+            if (s_i2c_at[strength] >> gpio & 1ULL) {
+                used += (size_t) snprintf(out + used, size - used, "%s%d:%d", used ? "," : "", gpio, NOMINAL_CURRENT[strength]);
+            }
+        }
+    }
+}
+
+/* The first I2C line ever above 10 mA on a pad the probe may set, or -1; a pad whose reset strength is 10 mA or less cannot show it. */
+int pin_i2c_strong(void)
+{
+    for (int gpio = 0; gpio <= 48; gpio++) {
+        if ((s_i2c_at[2] | s_i2c_at[3]) >> gpio & 1ULL && !pl_pin_reserved(T.chip, 0, gpio)) {
+            return gpio;
+        }
+    }
+    return -1;
+}
+
 static void strong_note(int gpio)
 {
     if ((g_gpio.mode[gpio] == GM_OUTPUT || g_gpio.lcd[gpio]) && g_gpio.drive[gpio] > BOARD_IO_PAD_GENTLE) {
@@ -271,6 +302,9 @@ esp_err_t gpio_set_level(int gpio, uint32_t level)
     s_ever_driven |= 1ULL << gpio;
     if (g_gpio.mode[gpio] != GM_INPUT) {
         world_note_drive(gpio, g_gpio.out[gpio], false);
+    }
+    if (!level && g_gpio.mode[gpio] == GM_OD) {
+        i2c_line_note(gpio);
     }
     edge_note(gpio);
     world_gpio_written(gpio);
@@ -519,8 +553,10 @@ esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d)
  * one word per call (`open:CH422G@0x24/21,22`, `P4=1`, `dsi:open:...`, `close`), read back as expander_ops=. SIM_EXPANDER_ABSENT=1: no chip answers. */
 static char s_expander_log[2048];
 static void expander_note(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void i2c_buses_note(void);   /* every call of the log is traffic on a leased bus */
 static void expander_note(const char *format, ...)
 {
+    i2c_buses_note();
     size_t used = strlen(s_expander_log);
     va_list args;
     va_start(args, format);
@@ -540,6 +576,19 @@ struct board_io_expander_s { board_io_expander_kind_t kind; int address; };   //
 
 static struct { i2c_master_bus_handle_t bus; int sda, scl, leases; } s_leased[4];   /* as the real registry: one bus a pair, counted */
 
+/* A reset takes every driver with it, so no bus stays leased. */
+void i2c_buses_reset(void) { memset(s_leased, 0, sizeof s_leased); }
+
+void i2c_buses_note(void)
+{
+    for (int slot = 0; slot < 4; slot++) {
+        if (s_leased[slot].bus) {
+            i2c_line_note(s_leased[slot].sda);
+            i2c_line_note(s_leased[slot].scl);
+        }
+    }
+}
+
 i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pulse_clocks)
 {
     int free_slot = -1;
@@ -547,6 +596,7 @@ i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pul
         if (s_leased[slot].bus && s_leased[slot].sda == sda && s_leased[slot].scl == scl) {
             expander_note("bus:%d/%d:again", sda, scl);
             s_leased[slot].leases++;
+            i2c_buses_note();
             return s_leased[slot].bus;
         }
         free_slot = !s_leased[slot].bus && free_slot < 0 ? slot : free_slot;
@@ -563,11 +613,13 @@ i2c_master_bus_handle_t board_io_i2c_lease(int sda, int scl, uint8_t ignored_pul
     s_leased[free_slot].sda = sda;
     s_leased[free_slot].scl = scl;
     s_leased[free_slot].leases = 1;
+    i2c_buses_note();
     return s_leased[free_slot].bus;
 }
 
 esp_err_t board_io_i2c_release(i2c_master_bus_handle_t bus)
 {
+    i2c_buses_note();   /* also a release that leaves the pair to its other holder */
     for (int slot = 0; slot < 4; slot++) {
         if (bus && s_leased[slot].bus == bus && --s_leased[slot].leases == 0) {
             expander_note("bus:closed");

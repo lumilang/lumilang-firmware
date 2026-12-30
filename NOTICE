@@ -89,6 +89,9 @@ Display init tables copied (register values and delays, transcribed into board_i
     components/esp_lcd_jd9365_8/esp_lcd_jd9365_8.c (`vendor_specific_init_default`); Copyright 2024 Espressif Systems
     (Shanghai) CO LTD.
   - FastEPD, below.
+  - JPEGDEC (github.com/bitbank2/JPEGDEC at ff585f2fd2), Copyright BitBank Software, Inc.: the software JPEG decoder of
+    the esp32s3 image, fetched at build and changed by the patches in panel/components/image_decode/deps/, which state
+    what they change (HW-282).
 
 Code derived from: components/board_io/include/epd_waveform.h (the grey matrices and their two-nibble lookup) and
 components/board_io/epd_parallel.c (the gate start, row step and frame timing of a raw parallel e-paper) follow FastEPD

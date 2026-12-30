@@ -1,0 +1,290 @@
+Changes by LumiLang to JPEGDEC (Copyright BitBank Software, Inc., Apache License 2.0, LICENSES/Apache-2.0.txt).
+src/JPEGDEC.cpp, JPEGDEC.h, jpeg.inl: build switches that leave out unused features, a computed range
+clamp in place of the tables, and calls of ../jpeg_s3_row16.S for 4:2:2 and 4:2:0 on the ESP32-S3.
+
+diff --git a/src/JPEGDEC.cpp b/src/JPEGDEC.cpp
+index bdc0ca5..2451c66 100644
+--- a/src/JPEGDEC.cpp
++++ b/src/JPEGDEC.cpp
+@@ -46,9 +46,13 @@ int JPEGDEC::getPixelType()
+ }
+ void JPEGDEC::setPixelType(int iType)
+ {
++#ifdef JPEGDEC_RGB565LE_ONLY
++    if (iType != RGB565_LITTLE_ENDIAN)
++#else
+     if (iType >= 0 && iType < INVALID_PIXEL_TYPE)
+         _jpeg.ucPixelType = (uint8_t)iType;
+     else
++#endif
+         _jpeg.iError = JPEG_INVALID_PARAMETER;
+ } /* setPixelType() */
+ 
+diff --git a/src/JPEGDEC.h b/src/JPEGDEC.h
+index fcb1931..a1b7586 100644
+--- a/src/JPEGDEC.h
++++ b/src/JPEGDEC.h
+@@ -66,11 +66,21 @@
+ 
+ // Decoder options
+ #define JPEG_AUTO_ROTATE 1
++#ifdef JPEGDEC_NO_SCALING   // decode() refuses the three bits, so the code that tests them is dead
++#define JPEG_SCALE_HALF 0
++#define JPEG_SCALE_QUARTER 0
++#define JPEG_SCALE_EIGHTH 0
++#else
+ #define JPEG_SCALE_HALF 2
+ #define JPEG_SCALE_QUARTER 4
+ #define JPEG_SCALE_EIGHTH 8
++#endif
+ #define JPEG_LE_PIXELS 16
++#ifdef JPEGDEC_NO_EXIF
++#define JPEG_EXIF_THUMBNAIL 0
++#else
+ #define JPEG_EXIF_THUMBNAIL 32
++#endif
+ #define JPEG_LUMA_ONLY 64
+ #define JPEG_USES_DMA 128
+ 
+@@ -204,11 +214,21 @@ typedef struct jpeg_image_tag
+     int iXOffset, iYOffset; // placement on the display
+     int iCropX, iCropY, iCropCX, iCropCY; // crop area
+     uint8_t ucBpp, ucSubSample, ucHuffTableUsed;
+-    uint8_t ucMode, ucOrientation, ucHasThumb, b11Bit;
++#ifdef JPEGDEC_NO_PROGRESSIVE
++    static const uint8_t ucMode = 0xc0;
++#else
++    uint8_t ucMode;
++#endif
++    uint8_t ucOrientation, ucHasThumb, b11Bit;
+     uint8_t ucComponentsInScan, cApproxBitsLow, cApproxBitsHigh;
+     uint8_t iScanStart, iScanEnd, ucFF, ucNumComponents;
+     uint8_t ucACTable, ucDCTable;
+-    uint8_t ucMemType, ucPixelType;
++    uint8_t ucMemType;
++#ifdef JPEGDEC_RGB565LE_ONLY
++    static const uint8_t ucPixelType = RGB565_LITTLE_ENDIAN;
++#else
++    uint8_t ucPixelType;
++#endif
+     uint16_t u16MCUFlags;
+     int iEXIF; // Offset to EXIF 'TIFF' file
+     int iError;
+diff --git a/src/jpeg.inl b/src/jpeg.inl
+index d3b062c..ee593ab 100644
+--- a/src/jpeg.inl
++++ b/src/jpeg.inl
+@@ -22,6 +22,26 @@
+ //
+ #include "JPEGDEC.h"
+ 
++#ifdef JPEGDEC_RANGE_COMPUTED
++// Equal to the tables for every sum the byte-ranged Y, Cb and Cr can give (-384..511); test/s3_decoder checks it.
++static inline __attribute__((always_inline)) int JPEG_clamp_byte(int value)
++{
++    value >>= 12;
++    value = value > 0 ? value : 0;
++    return value < 255 ? value : 255;
++}
++#define JPEG_RANGE_B(v) (JPEG_clamp_byte(v) >> 3)
++#define JPEG_RANGE_G(v) ((JPEG_clamp_byte(v) >> 2) << 5)
++#define JPEG_RANGE_R(v) ((JPEG_clamp_byte(v) >> 3) << 11)
++#else
++#define JPEG_RANGE_B(v) usRangeTableB[((v) >> 12) & 0x3ff]
++#define JPEG_RANGE_G(v) usRangeTableG[((v) >> 12) & 0x3ff]
++#define JPEG_RANGE_R(v) usRangeTableR[((v) >> 12) & 0x3ff]
++#endif
++#ifdef JPEGDEC_S3_ROWS
++extern "C" void jpeg_s3_row16(const uint8_t *y_left, const uint8_t *y_right, const uint8_t *cb, const uint8_t *cr, uint16_t *out);
++#endif
++
+ #ifdef TEENSYDUINO
+ #include "my_cm4_simd.h"
+ //#define HAS_SIMD
+@@ -651,7 +671,11 @@ int JPEG_getThumbHeight(JPEGIMAGE *pJPEG)
+ 
+ void JPEG_setPixelType(JPEGIMAGE *pJPEG, int iType)
+ {
++#ifdef JPEGDEC_RGB565LE_ONLY   // the host-only C interface
++    if (iType != RGB565_LITTLE_ENDIAN) pJPEG->iError = JPEG_INVALID_PARAMETER;
++#else
+     pJPEG->ucPixelType = (uint8_t)iType;
++#endif
+ } /* JPEG_setPixelType() */
+ 
+ void JPEG_setMaxOutputSize(JPEGIMAGE *pJPEG, int iMaxMCUs)
+@@ -1660,10 +1684,14 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
+         {
+             case 0xffc1: // extended mode
+             case 0xffc3: // lossless mode
++#ifdef JPEGDEC_NO_PROGRESSIVE
++            case 0xffc2:
++#endif
+                 pPage->iError = JPEG_UNSUPPORTED_FEATURE;
+                 return 0; // currently unsupported modes
+                 
+             case 0xffe1: // App1 (EXIF?)
++#ifndef JPEGDEC_NO_EXIF
+                 if (s[iOffset+2] == 'E' && s[iOffset+3] == 'x' && (s[iOffset+8] == 'M' || s[iOffset+8] == 'I')) // the EXIF data we want
+                 {
+                     int bMotorola, IFD, iTagCount;
+@@ -1689,10 +1717,13 @@ static int JPEGParseInfo(JPEGIMAGE *pPage, int bExtractThumb)
+                         }
+                     }
+                 }
++#endif
+                 break;
+             case 0xffc0: // SOFx - start of frame (baseline)
++#ifndef JPEGDEC_NO_PROGRESSIVE
+             case 0xffc2: // (progressive)
+                 pPage->ucMode = (uint8_t)usMarker;
++#endif
+                 pPage->ucBpp = s[iOffset+2]; // bits per sample
+                 pPage->iCropX = pPage->iCropY = 0; // initialize crop rectangle to full image size
+                 pPage->iCropCY = pPage->iHeight = MOTOSHORT(&s[iOffset+3]);
+@@ -3157,9 +3188,9 @@ static void JPEGPixelLE(uint16_t *pDest, int iY, int iCb, int iCr)
+     iCBG = -1409 * (iCb-0x80);
+     iCRG = -2925 * (iCr-0x80);
+     iCRR = 5742  * (iCr-0x80);
+-    usPixel = usRangeTableB[((iCBB + iY) >> 12) & 0x3ff]; // blue pixel
+-    usPixel |= usRangeTableG[((iCBG + iCRG + iY) >> 12) & 0x3ff]; // green pixel
+-    usPixel |= usRangeTableR[((iCRR + iY) >> 12) & 0x3ff]; // red pixel
++    usPixel = JPEG_RANGE_B(iCBB + iY); // blue pixel
++    usPixel |= JPEG_RANGE_G(iCBG + iCRG + iY); // green pixel
++    usPixel |= JPEG_RANGE_R(iCRR + iY); // red pixel
+     pDest[0] = usPixel;
+ #endif
+ } /* JPEGPixelLE() */
+@@ -3173,9 +3204,9 @@ static void JPEGPixelBE(uint16_t *pDest, int iY, int iCb, int iCr)
+     iCBG = -1409 * (iCb-0x80);
+     iCRG = -2925 * (iCr-0x80);
+     iCRR = 5742  * (iCr-0x80);
+-    usPixel = usRangeTableB[((iCBB + iY) >> 12) & 0x3ff]; // blue pixel
+-    usPixel |= usRangeTableG[((iCBG + iCRG + iY) >> 12) & 0x3ff]; // green pixel
+-    usPixel |= usRangeTableR[((iCRR + iY) >> 12) & 0x3ff]; // red pixel
++    usPixel = JPEG_RANGE_B(iCBB + iY); // blue pixel
++    usPixel |= JPEG_RANGE_G(iCBG + iCRG + iY); // green pixel
++    usPixel |= JPEG_RANGE_R(iCRR + iY); // red pixel
+     pDest[0] = __builtin_bswap16(usPixel);
+ } /* JPEGPixelBE() */
+ 
+@@ -3237,13 +3268,13 @@ static void JPEGPixel2LE(uint16_t *pDest, int iY1, int iY2, int iCb, int iCr)
+     iCBG = -1409 * (iCb-0x80);
+     iCRG = -2925 * (iCr-0x80);
+     iCRR = 5742  * (iCr-0x80);
+-    ulPixel1 = usRangeTableB[((iCBB + iY1) >> 12) & 0x3ff]; // blue pixel
+-    ulPixel1 |= usRangeTableG[((iCBG + iCRG + iY1) >> 12) & 0x3ff]; // green pixel
+-    ulPixel1 |= usRangeTableR[((iCRR + iY1) >> 12) & 0x3ff]; // red pixel
++    ulPixel1 = JPEG_RANGE_B(iCBB + iY1); // blue pixel
++    ulPixel1 |= JPEG_RANGE_G(iCBG + iCRG + iY1); // green pixel
++    ulPixel1 |= JPEG_RANGE_R(iCRR + iY1); // red pixel
+     
+-    ulPixel2 = usRangeTableB[((iCBB + iY2) >> 12) & 0x3ff]; // blue pixel
+-    ulPixel2 |= usRangeTableG[((iCBG + iCRG + iY2) >> 12) & 0x3ff]; // green pixel
+-    ulPixel2 |= usRangeTableR[((iCRR + iY2) >> 12) & 0x3ff]; // red pixel
++    ulPixel2 = JPEG_RANGE_B(iCBB + iY2); // blue pixel
++    ulPixel2 |= JPEG_RANGE_G(iCBG + iCRG + iY2); // green pixel
++    ulPixel2 |= JPEG_RANGE_R(iCRR + iY2); // red pixel
+     *(uint32_t *)&pDest[0] = (ulPixel1 | (ulPixel2<<16));
+ #endif
+ } /* JPEGPixel2LE() */
+@@ -3257,13 +3288,13 @@ static void JPEGPixel2BE(uint16_t *pDest, int32_t iY1, int32_t iY2, int32_t iCb,
+     iCBG = -1409L * (iCb-0x80);
+     iCRG = -2925L * (iCr-0x80);
+     iCRR = 5742L  * (iCr-0x80);
+-    ulPixel1 = usRangeTableB[((iCBB + iY1) >> 12) & 0x3ff]; // blue pixel
+-    ulPixel1 |= usRangeTableG[((iCBG + iCRG + iY1) >> 12) & 0x3ff]; // green pixel
+-    ulPixel1 |= usRangeTableR[((iCRR + iY1) >> 12) & 0x3ff]; // red pixel
++    ulPixel1 = JPEG_RANGE_B(iCBB + iY1); // blue pixel
++    ulPixel1 |= JPEG_RANGE_G(iCBG + iCRG + iY1); // green pixel
++    ulPixel1 |= JPEG_RANGE_R(iCRR + iY1); // red pixel
+     
+-    ulPixel2 = usRangeTableB[((iCBB + iY2) >> 12) & 0x3ff]; // blue pixel
+-    ulPixel2 |= usRangeTableG[((iCBG + iCRG + iY2) >> 12) & 0x3ff]; // green pixel
+-    ulPixel2 |= usRangeTableR[((iCRR + iY2) >> 12) & 0x3ff]; // red pixel
++    ulPixel2 = JPEG_RANGE_B(iCBB + iY2); // blue pixel
++    ulPixel2 |= JPEG_RANGE_G(iCBG + iCRG + iY2); // green pixel
++    ulPixel2 |= JPEG_RANGE_R(iCRR + iY2); // red pixel
+     *(uint32_t *)&pDest[0] = __builtin_bswap16(ulPixel1) | ((uint32_t)__builtin_bswap16(ulPixel2)<<16);
+ } /* JPEGPixel2BE() */
+ 
+@@ -4331,6 +4362,16 @@ static void JPEGPutMCU22(JPEGIMAGE *pJPEG, int x, int iPitch)
+      } // 16bpp
+ #endif // HAS_SSE
+     /* Reference C code */
++#ifdef JPEGDEC_S3_ROWS
++    if (pJPEG->ucPixelType == RGB565_LITTLE_ENDIAN && (x + 15) < iPitch && !(((uintptr_t) pY | (uintptr_t) pCb | (uintptr_t) pCr) & 7)
++        && !(((uintptr_t) pOutput | (uintptr_t) (iPitch * 2)) & 15)) {
++        for (iRow = 0; iRow < 16; iRow++, pOutput += iPitch) {
++            unsigned char *pLeft = pY + (iRow < 8 ? 8 * iRow : 256 + 8 * (iRow - 8));
++            jpeg_s3_row16(pLeft, pLeft + 128, pCb + 8 * (iRow >> 1), pCr + 8 * (iRow >> 1), pOutput);
++        }
++        return;
++    }
++#endif
+     /* Convert YCC pixels into RGB pixels and store in output image */
+     iYCount = 4;
+     bUseOdd1 = bUseOdd2 = 1; // assume odd column can be used
+@@ -4912,6 +4953,14 @@ static void JPEGPutMCU21(JPEGIMAGE *pJPEG, int x, int iPitch)
+             pOutput += (pJPEG->ucPixelType == RGB8888) ? iPitch*2 : iPitch;
+         } // for row
+     } else { // no cropping needed
++#ifdef JPEGDEC_S3_ROWS
++        if (pJPEG->ucPixelType == RGB565_LITTLE_ENDIAN && !(((uintptr_t) pY | (uintptr_t) pCb | (uintptr_t) pCr) & 7)
++            && !(((uintptr_t) pOutput | (uintptr_t) (iPitch * 2)) & 15)) {
++            for (iRow = 0; iRow < 8; iRow++, pY += 8, pCb += 8, pCr += 8, pOutput += iPitch)
++                jpeg_s3_row16(pY, pY + 128, pCb, pCr, pOutput);
++            return;
++        }
++#endif
+         for (iRow=0; iRow<8; iRow++) { // up to 8 rows to do
+             for (iCol=0; iCol<4; iCol++) { // up to 4x2 cols to do
+                 iCr = *pCr++; // left block
+@@ -5036,6 +5085,18 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
+     JPEGDRAW jd;
+     int iMaxFill = 16, iScaleShift = 0;
+ 
++#ifdef JPEGDEC_NO_SCALING
++    if (pJPEG->iOptions & (2 | 4 | 8)) {
++        pJPEG->iError = JPEG_UNSUPPORTED_FEATURE;
++        return 0;
++    }
++#endif
++#ifdef JPEGDEC_NO_440
++    if (pJPEG->ucSubSample == 0x12) {
++        pJPEG->iError = JPEG_UNSUPPORTED_FEATURE;
++        return 0;
++    }
++#endif
+     // Requested the Exif thumbnail
+     if (pJPEG->ucMode == 0xc2) { // progressive mode - we only decode the first scan (DC values)
+         pJPEG->iOptions |= JPEG_SCALE_EIGHTH; // return 1/8 sized image
+@@ -5064,9 +5125,16 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
+         iMaxFill = 1;
+         bThumbnail = 1;
+     }
++#ifdef JPEGDEC_RGB565LE_ONLY
++    if (pJPEG->iOptions & JPEG_LUMA_ONLY) {
++        pJPEG->iError = JPEG_UNSUPPORTED_FEATURE;
++        return 0;
++    }
++#else
+     if (pJPEG->iOptions & JPEG_LUMA_ONLY && pJPEG->ucPixelType < EIGHT_BIT_GRAYSCALE) {
+         pJPEG->ucPixelType = EIGHT_BIT_GRAYSCALE; // switch to grayscale output
+     }
++#endif
+     // reorder and fix the quantization table for decoding
+     JPEGFixQuantD(pJPEG);
+     pJPEG->bb.ulBits = MOTOLONG(&pJPEG->ucFileBuf[0]); // preload first 4/8 bytes
+@@ -5360,9 +5428,11 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
+                         case 0x11:
+                             JPEGPutMCU11(pJPEG, xoff, iPitch);
+                             break;
++#ifndef JPEGDEC_NO_440
+                         case 0x12:
+                             JPEGPutMCU12(pJPEG, xoff, iPitch);
+                             break;
++#endif
+                         case 0x21:
+                             JPEGPutMCU21(pJPEG, xoff, iPitch);
+                             break;

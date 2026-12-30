@@ -411,23 +411,45 @@ void probe_release_one(int gpio)
     probe_pad_strength(gpio, false);
 }
 
-/* @req HW-8. The one place a drive strength is set. The bus drivers and gpio_config() never touch it, so what is set before a bus opens
- * holds while it runs. A pad the chip itself took (flash, PSRAM) is left alone, and so is one with no output. */
+/* A pad the chip itself took (flash, PSRAM): its strength is the chip's. */
+static bool pad_is_the_chips(int gpio)
+{
+    return probe_pin_is_dangerous(gpio) && esp_gpio_is_reserved(1ULL << gpio);
+}
+
+/* @req HW-8. The one place a picture's drive strength is set. The bus drivers and gpio_config() never touch it, so what is set before a bus
+ * opens holds while it runs. A pad the chip itself took is not weakened, and one with no output is left alone. */
 void probe_pad_strength(int gpio, bool gentle)
 {
-    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio) || (gentle && probe_pin_is_dangerous(gpio) && esp_gpio_is_reserved(1ULL << gpio))) {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio) || (gentle && pad_is_the_chips(gpio))) {
         return;
     }
     gpio_set_drive_capability(gpio, gentle ? BOARD_IO_PAD_GENTLE : board_io_pad_default(gpio));
 }
 
+/* @req HW-8. The same for an I2C pair, at 10 mA rather than 5, set before a bus opens. A pad left so is only weaker than at reset;
+ * whatever drives it next sets its own strength. */
+void probe_i2c_pads(int sda_gpio, int scl_gpio)
+{
+    const int pins[] = {sda_gpio, scl_gpio};
+    for (int line = 0; line < 2; line++) {
+        if (GPIO_IS_VALID_OUTPUT_GPIO(pins[line]) && !pad_is_the_chips(pins[line])) {
+            gpio_set_drive_capability(pins[line], BOARD_IO_PAD_I2C);
+        }
+    }
+}
+
 /* Read from the pads, not from a list: a crash clears a list and leaves the pads weak. No pad leaves reset at the gentle strength, so one that
- * reads it was weakened by a probe. It is let go first, since an output still held must not turn strong. */
+ * reads it was weakened by a probe; one at the I2C strength was too, unless it leaves reset there or the chip took it (its bootloader may set
+ * its own). It is let go first, since an output still held must not turn strong. */
 void probe_pads_restore(void)
 {
     for (int gpio = 0; gpio < GPIO_NUM_MAX; gpio++) {
         gpio_drive_cap_t strength;
-        if (GPIO_IS_VALID_OUTPUT_GPIO(gpio) && gpio_get_drive_capability(gpio, &strength) == ESP_OK && strength == BOARD_IO_PAD_GENTLE) {
+        if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio) || gpio_get_drive_capability(gpio, &strength) != ESP_OK) {
+            continue;
+        }
+        if (strength == BOARD_IO_PAD_GENTLE || (strength == BOARD_IO_PAD_I2C && (int) strength < board_io_pad_default(gpio) && !pad_is_the_chips(gpio))) {
             probe_release_one(gpio);
             probe_pad_strength(gpio, false);   /* a console pin is not let go of, and put back all the same */
         }
