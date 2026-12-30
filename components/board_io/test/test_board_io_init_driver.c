@@ -17,6 +17,7 @@ static esp_reset_reason_t s_reason = ESP_RST_POWERON;
 static char s_levels[32];
 
 esp_reset_reason_t esp_reset_reason(void) { return s_reason; }
+const char *esp_err_to_name(esp_err_t error) { (void) error; return "error"; }
 esp_err_t nvs_open(const char *space, nvs_open_mode_t mode, nvs_handle_t *out) { (void) space, (void) mode; *out = 1; return ESP_OK; }
 esp_err_t nvs_get_blob(nvs_handle_t store, const char *key, void *out, size_t *length)
 {
@@ -98,6 +99,9 @@ int main(int count, char **paths)
            board_io_init_clock_hz("ILI9341", 40000000));
     esp_lcd_panel_handle_t panel = NULL;
     board_io_panel_args_t args = {.io = (esp_lcd_panel_io_handle_t) 1, .reset_gpio = 5};
+    board_io_qspi_io_t config = {0};
+    board_io_init_identify("ST77916", &config, 5);
+    printf("identify reset levels: %s\n", s_levels);
     printf("id not read: %#x\n", (unsigned) board_io_init_driver("ST77916")->create(&args, &panel));
     store(paths[2]);   /* one table, reset pin active high */
     start(ESP_RST_SW);

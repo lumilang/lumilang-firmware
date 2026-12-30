@@ -23,6 +23,7 @@ restart after that: 1
 panic after a minute: 1
 watchdog late, then early: 1 0
 clock: 20000000 10000000 40000000
+identify reset levels: 10
 id not read: 0x106
 reset levels: 10
 after clear: 0

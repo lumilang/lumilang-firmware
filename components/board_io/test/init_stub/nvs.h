@@ -10,3 +10,4 @@ esp_err_t nvs_set_blob(nvs_handle_t store, const char *key, const void *value, s
 esp_err_t nvs_erase_key(nvs_handle_t store, const char *key);
 esp_err_t nvs_commit(nvs_handle_t store);
 void nvs_close(nvs_handle_t store);
+const char *esp_err_to_name(esp_err_t error);
