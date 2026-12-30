@@ -94,7 +94,7 @@ void board_io_init_load(void)
     nvs_handle_t store;
     size_t length = 0;
     if (crashed_on_it()) {
-        ESP_LOGE(TAG, "the last start crashed with the stored start-up table: left out this once; `lcdinit clear` erases it");
+        ESP_LOGE(TAG, "crashed on the stored table: skipped once; `lcdinit clear` erases it");
         return;
     }
     if (nvs_open(SPACE, NVS_READONLY, &store) != ESP_OK) {
@@ -186,8 +186,8 @@ static esp_err_t create(const board_io_panel_args_t *args, esp_lcd_panel_handle_
 {
     int picked = board_io_init_record_pick(&s_record, s_identified ? s_id : NULL);
     if (picked < 0) {
-        ESP_LOGE(TAG, "%s: no start-up table for the id read (%s%02x %02x %02x %02x): nothing is sent", s_record.controller,
-                 s_identified ? "" : "not read, ", s_id[0], s_id[1], s_id[2], s_id[3]);
+        ESP_LOGE(TAG, "%s: no table for id %s%02x%02x%02x%02x: nothing sent", s_record.controller,
+                 s_identified ? "" : "unread ", s_id[0], s_id[1], s_id[2], s_id[3]);
         return ESP_ERR_NOT_SUPPORTED;   /* never an abort: the console stays up */
     }
     const board_io_init_table_t *table = &s_record.table[picked];
