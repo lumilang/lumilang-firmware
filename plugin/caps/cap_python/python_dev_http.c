@@ -631,7 +631,8 @@ typedef struct answer {
     response_t transfer;   /* first: a Response's own functions close it */
     int status;
     mp_obj_t length;
-    mp_obj_t headers;      /* the job's text once that is gone, as bytes; MP_OBJ_NULL before */
+    char *headers;         /* the job's text once that is gone; NULL before, and when the heap had no room for it */
+    struct wait *reader;   /* that reads its body now: one at a time */
     bool stood_still;      /* given up: a later read says so */
 } answer_t;
 
@@ -652,9 +653,9 @@ typedef struct {
 typedef struct wait {
     mp_obj_base_t base;
     uint8_t kind;
-    bool listed, collected;   /* its task sleeps, or was just woken; a collection was tried for its slot */
+    bool listed, collected;   /* its task sleeps; a collection was tried for its slot */
     struct wait *next;
-    mp_obj_t task;
+    mp_obj_t task;            /* that awaits it; MP_OBJ_NULL before */
     mp_arg_val_t *request;    /* a WAIT_ANSWER's arguments */
     answer_t *answer;         /* NULL until the request's turn */
     each_t *each;             /* a WAIT_RESULT's */
@@ -669,7 +670,7 @@ bool python_waits_any(void) { return WAITS != NULL; }
 
 static void wait_enlist(wait_t *wait)
 {
-    wait->task = python_task_current();
+    python_task_sleeps(wait->task);
     wait->next = NULL;
     wait->listed = true;
     if (wait->answer && wait->answer->transfer.job) wait->answer->transfer.job->touched_ms = python_dev_now_ms();
@@ -686,25 +687,39 @@ static void wait_delist(wait_t *wait)
     if (before) before->next = wait->next;
     else MP_STATE_VM(lumilang_waits) = wait->next;
     wait->next = NULL;
+    wait->listed = false;
 }
 
-/* The transfer given back, the answer's words kept. */
+/* The transfer given back, the answer's words kept if they fit: the loop gives answers up too, where no task could take a MemoryError. */
 static void answer_close(answer_t *answer)
 {
     job_t *job = answer->transfer.job;
     if (!job) return;
-    answer->headers = mp_obj_new_bytes((const uint8_t *) job->answer_headers, strlen(job->answer_headers));
+    size_t room = strlen(job->answer_headers) + 1;
+    answer->headers = m_new_maybe(char, room);
+    if (answer->headers) memcpy(answer->headers, job->answer_headers, room);
     response_close_job(&answer->transfer);
+}
+
+static void wait_done(wait_t *wait)
+{
+    wait->kind = WAIT_OVER;
+    if (wait->answer && wait->answer->reader == wait) wait->answer->reader = NULL;
+}
+
+/* Nobody waits for it any more: a request still in its turn is not sent, a transfer is closed. */
+static void wait_end(wait_t *wait)
+{
+    if (wait->listed) wait_delist(wait);
+    wait_done(wait);
+    if (wait->answer) answer_close(wait->answer);
 }
 
 void python_wait_remove(mp_obj_t task)
 {
     wait_t *wait = WAITS;
     while (wait && wait->task != task) wait = wait->next;
-    if (!wait) return;
-    wait_delist(wait);
-    wait->kind = WAIT_OVER;
-    if (wait->answer) answer_close(wait->answer);
+    if (wait) wait_end(wait);
 }
 
 /* A transfer that has held the wire for the call bound with nobody reading, or a finished one that holds the last slot. */
@@ -746,7 +761,8 @@ static void wait_start(wait_t *wait)
     if (nlr_push(&nlr) == 0) {
         answer_t *answer = mp_obj_malloc_with_finaliser(answer_t, &answer_type);
         answer->transfer.job = NULL;
-        answer->headers = MP_OBJ_NULL;
+        answer->headers = NULL;
+        answer->reader = NULL;
         answer->stood_still = false;
         wait->answer = answer;
         job_give(&answer->transfer);
@@ -796,8 +812,7 @@ bool python_waits_serve(void)
 
 static MP_NORETURN void wait_fail(wait_t *wait, mp_obj_t exception)
 {
-    wait->kind = WAIT_OVER;
-    if (wait->answer) answer_close(wait->answer);
+    wait_end(wait);
     nlr_raise(exception);
 }
 
@@ -892,20 +907,32 @@ static mp_obj_t wait_result(wait_t *wait)
     }
     if (!body_gather(wait)) return MP_OBJ_NULL;
     bool text = wait->kind == WAIT_TEXT;
-    wait->kind = WAIT_OVER;
+    wait_done(wait);
     answer_close(answer);
     return text ? python_device_text(wait->body.buf, wait->body.len, false) : (mp_obj_t) python_json_read(wait->body.buf, wait->body.len);
 }
 
-/* `await`: the task sleeps at least once, so that a body which comes faster than it is read lets taps and timers in. */
+/* The wait's first turn in `task`. */
+static void wait_begin(wait_t *wait, mp_obj_t task)
+{
+    answer_t *answer = wait->answer;
+    if (answer && answer->reader) mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("http: another task reads this answer"));
+    if (answer) answer->reader = wait;
+    wait->task = task;
+}
+
+/* `await`: the task sleeps at least once, so that a body which comes faster than it is read lets taps and timers in. Listed or
+ * another's, it is awaited a second time while the first goes on, which keeps it. */
 static mp_obj_t wait_iternext(mp_obj_t self)
 {
     wait_t *wait = MP_OBJ_TO_PTR(self);
-    if (wait->kind == WAIT_OVER)
+    mp_obj_t task = python_task_current(), result = MP_OBJ_NULL;
+    if (wait->kind == WAIT_OVER || wait->listed || (wait->task != MP_OBJ_NULL && wait->task != task))
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("http: await each fetch(), text() and json() once"));
-    mp_obj_t result = wait->listed ? wait_result(wait) : MP_OBJ_NULL;
+    if (wait->task == MP_OBJ_NULL) wait_begin(wait, task);
+    else result = wait_result(wait);
     if (result != MP_OBJ_NULL) {
-        wait->kind = WAIT_OVER;
+        wait_done(wait);
         return mp_make_stop_iteration(result);
     }
     wait_enlist(wait);
@@ -925,19 +952,27 @@ static MP_DEFINE_CONST_FUN_OBJ_2(wait_send_obj, wait_send);
 static mp_obj_t wait_throw(mp_obj_t self, mp_obj_t exception) { wait_fail(MP_OBJ_TO_PTR(self), mp_make_raise_obj(exception)); }
 static MP_DEFINE_CONST_FUN_OBJ_2(wait_throw_obj, wait_throw);
 
-static void wait_attr(mp_obj_t self, qstr attribute, mp_obj_t *destination)
+/* A coroutine that is closed closes what it awaits. */
+static mp_obj_t wait_close(mp_obj_t self)
 {
-    if (destination[0] != MP_OBJ_NULL || (attribute != MP_QSTR_send && attribute != MP_QSTR_throw)) return;
-    destination[0] = attribute == MP_QSTR_send ? MP_OBJ_FROM_PTR(&wait_send_obj) : MP_OBJ_FROM_PTR(&wait_throw_obj);
-    destination[1] = self;
+    wait_end(MP_OBJ_TO_PTR(self));
+    return mp_const_none;
 }
+static MP_DEFINE_CONST_FUN_OBJ_1(wait_close_obj, wait_close);
+
+static const mp_rom_map_elem_t wait_methods_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&wait_send_obj) },
+    { MP_ROM_QSTR(MP_QSTR_throw), MP_ROM_PTR(&wait_throw_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&wait_close_obj) },
+};
+static MP_DEFINE_CONST_DICT(wait_methods, wait_methods_table);
 
 static void wait_print(const mp_print_t *print, mp_obj_t self, mp_print_kind_t kind)
 {
     (void) kind;
     mp_printf(print, "<'%s' to await>", WAIT_NAMES[((wait_t *) MP_OBJ_TO_PTR(self))->kind]);
 }
-MP_DEFINE_CONST_OBJ_TYPE(python_wait_type, MP_QSTR_fetch, MP_TYPE_FLAG_ITER_IS_ITERNEXT, print, wait_print, attr, wait_attr, iter, wait_iternext);
+MP_DEFINE_CONST_OBJ_TYPE(python_wait_type, MP_QSTR_fetch, MP_TYPE_FLAG_ITER_IS_ITERNEXT, print, wait_print, iter, wait_iternext, locals_dict, &wait_methods);
 
 static mp_obj_t wait_new(wait_kind_t kind, answer_t *answer)
 {
@@ -1002,7 +1037,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(answer_closed_obj, answer_closed);
 static const char *answer_lines(const answer_t *answer)
 {
     if (answer->transfer.job) return answer->transfer.job->answer_headers;
-    return answer->headers == MP_OBJ_NULL ? "" : mp_obj_str_get_data(answer->headers, &(size_t) {0});
+    return answer->headers ? answer->headers : "";
 }
 
 static mp_obj_t answer_header(mp_obj_t self, mp_obj_t name_in)

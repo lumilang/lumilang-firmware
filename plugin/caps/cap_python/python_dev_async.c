@@ -10,6 +10,7 @@
 #include "py/frozenmod.h"
 #include "py/mphal.h"
 #include "py/obj.h"
+#include "py/objexcept.h"
 #include "py/objmodule.h"
 #include "py/runtime.h"
 
@@ -22,7 +23,6 @@
 
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_asyncio);   /* the module; MP_OBJ_NULL until it is needed */
 MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_tasks);     /* a registration -> the task its handler last started; made with the first */
-MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_overrun);   /* the exception of a step that ran too long */
 
 extern mp_obj_t mp_asyncio_context;   /* py/modasyncio.c: the module's globals, kept in a C static across interpreters */
 extern const mp_frozen_module_t *const mp_frozen_mpy_content[];   /* py/frozen_asyncio.c: the one module */
@@ -31,7 +31,7 @@ mp_uint_t mp_hal_ticks_ms(void) { return python_dev_now_ms(); }   // namecheck: 
 
 void python_tasks_reset(void)
 {
-    MP_STATE_VM(lumilang_asyncio) = MP_STATE_VM(lumilang_tasks) = MP_STATE_VM(lumilang_overrun) = MP_OBJ_NULL;
+    MP_STATE_VM(lumilang_asyncio) = MP_STATE_VM(lumilang_tasks) = MP_OBJ_NULL;
     MP_STATE_VM(lumilang_waits) = NULL;
     mp_asyncio_context = MP_OBJ_NULL;
 }
@@ -89,7 +89,7 @@ static mp_obj_t queue_head(void)
 mp_obj_t python_tasks_loop(void)
 {
     if (!python_vm_running() || MP_STATE_VM(lumilang_asyncio) == MP_OBJ_NULL) return MP_OBJ_NULL;
-    return queue_head() != mp_const_none || python_waits_any() ? asyncio_name(MP_QSTR_run_until_complete) : MP_OBJ_NULL;
+    return queue_head() != mp_const_none || python_waits_any() ? asyncio_name(MP_QSTR__loop) : MP_OBJ_NULL;
 }
 
 bool python_task_busy(mp_obj_t registration)
@@ -126,9 +126,11 @@ mp_obj_t python_task_current(void)
 {
     mp_obj_t task = asyncio_name(MP_QSTR_cur_task);
     if (task == mp_const_none) mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("await works inside an async function that runs as a task"));
-    mp_store_attr(task, MP_QSTR_data, MP_OBJ_FROM_PTR(&io_queue));   /* Task.cancel() finds remove() through it */
     return task;
 }
+
+/* Task.cancel() finds remove() through it. */
+void python_task_sleeps(mp_obj_t task) { mp_store_attr(task, MP_QSTR_data, MP_OBJ_FROM_PTR(&io_queue)); }
 
 void python_task_wake(mp_obj_t task)
 {
@@ -165,7 +167,7 @@ static mp_obj_t io_wait(mp_obj_t self, mp_obj_t limit)
         pause_ms((uint32_t) (left > 0 && left < pass ? left : pass));
         if (left > 0) break;   /* the loop reckons anew */
     }
-    python_dev_call_begin(true);
+    python_dev_call_begin(false);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(io_wait_obj, io_wait);   // namecheck: ok MicroPython's macro
@@ -210,13 +212,37 @@ static mp_obj_t panel_ticks_add(mp_obj_t ticks, mp_obj_t milliseconds)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(panel_ticks_add_obj, panel_ticks_add);   // namecheck: ok MicroPython's macro
 
+static void step_over(void *unused)
+{
+    (void) unused;
+    python_dev_call_begin(false);
+}
+
+/* From core.py: `task`'s next step, `exception` thrown into it unless it is None. Only in here is an overrun the task's: the
+ * loop around it is never told of one. */
+static mp_obj_t panel_step(mp_obj_t task, mp_obj_t exception)
+{
+    mp_obj_t call[3];
+    mp_load_method(mp_load_attr(task, MP_QSTR_coro), exception == mp_const_none ? MP_QSTR_send : MP_QSTR_throw, call);
+    call[2] = exception;
+    nlr_jump_callback_node_t over;
+    nlr_push_jump_callback(&over, step_over);
+    python_dev_call_begin(true);
+    mp_call_method_n_kw(1, 0, call);
+    nlr_pop_jump_callback(true);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(panel_step_obj, panel_step);   // namecheck: ok MicroPython's macro
+
 /* ---------------------------------------------------------------- a task that failed -- */
+
+/* What a step that ran too long raises: a RuntimeError to the script, told from its own by the type. */
+static MP_DEFINE_CONST_OBJ_TYPE(overrun_type, MP_QSTR_RuntimeError, MP_TYPE_FLAG_NONE, make_new, mp_obj_exception_make_new,
+                                print, mp_obj_exception_print, attr, mp_obj_exception_attr, parent, &mp_type_RuntimeError);
 
 void python_dev_step_overran(void)
 {
-    MP_STATE_VM(lumilang_overrun) = mp_obj_new_exception_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("ran %d s without an await"),
-                                                                  (int) (PYTHON_APP_CALL_CPU_MS / 1000u));
-    mp_sched_exception(MP_STATE_VM(lumilang_overrun));
+    mp_sched_exception(mp_obj_new_exception_msg_varg(&overrun_type, MP_ERROR_TEXT("ran %d s without an await"), (int) (PYTHON_APP_CALL_CPU_MS / 1000u)));
 }
 
 typedef struct { char *text; size_t used, room; } name_t;
@@ -261,7 +287,7 @@ static unsigned script_line(mp_obj_t exception)
  * ran too long ends its task alone. */
 static mp_obj_t panel_task_failed(mp_obj_t task, mp_obj_t exception)
 {
-    bool alone = exception == MP_STATE_VM(lumilang_overrun);
+    bool alone = mp_obj_is_exact_type(exception, &overrun_type);
     char name[40], error[96], line[20] = "", text[160];   /* the end's words keep its first 119 bytes */
     mp_obj_print_exception(&mp_plat_print, exception);
     python_dev_last_line(MP_OBJ_TO_PTR(exception), error, sizeof error);
@@ -282,6 +308,7 @@ static const mp_rom_map_elem_t panel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_ticks_diff), MP_ROM_PTR(&panel_ticks_diff_obj) },
     { MP_ROM_QSTR(MP_QSTR_ticks_add), MP_ROM_PTR(&panel_ticks_add_obj) },
     { MP_ROM_QSTR(MP_QSTR_io_queue), MP_ROM_PTR(&io_queue) },
+    { MP_ROM_QSTR(MP_QSTR_step), MP_ROM_PTR(&panel_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_task_failed), MP_ROM_PTR(&panel_task_failed_obj) },
 };
 static MP_DEFINE_CONST_DICT(panel_globals, panel_globals_table);   // namecheck: ok MicroPython's macro

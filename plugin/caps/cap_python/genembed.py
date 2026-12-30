@@ -67,10 +67,10 @@ def mpy_cross(source: Path) -> Path:
 
 def add_asyncio(source: Path, work: Path) -> None:
     """MicroPython's scheduler into the package's py/, where every build takes its files and a failed check stops the script (PLG-136)."""
-    shutil.copy(source / "extmod" / "modasyncio.c", work / "package" / "py")
     scratch = work / "asyncio"
     scratch.mkdir()
     try:
+        (work / "package" / "py" / "modasyncio.c").write_text(freeze_asyncio.scheduler(source))
         text = freeze_asyncio.freeze(source, mpy_cross(source), work / "build-embed/genhdr/qstrdefs.preprocessed.h", scratch)
     except freeze_asyncio.Moved as moved:
         raise fetchdep.FetchError(f"asyncio: {moved}") from moved

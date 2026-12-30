@@ -97,6 +97,11 @@ the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); bo
 state what they changed: the rows go out through board_io's i80 bus, every pin and clock is the board's data, and the
 supplies are hooks.
 
+MicroPython v1.29.0 (github.com/micropython/micropython at 0fd6c573), linked into images with plugin/caps/cap_python:
+the interpreter, extmod/modasyncio.c and extmod/asyncio/{core,funcs,event,lock}.py. The sources are fetched, not kept
+here; plugin/caps/cap_python/freeze_asyncio.py names each line it changes. The MIT License (its text is below, at
+Phosphor Icons), Copyright (c) 2013-2026 Damien P. George, and for extmod/asyncio Copyright (c) 2019-2020 Damien P. George.
+
 Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
 Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
 

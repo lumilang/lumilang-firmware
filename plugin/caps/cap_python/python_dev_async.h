@@ -4,7 +4,8 @@
 #include "py/obj.h"
 
 mp_obj_t python_tasks_loop(void);          /* asyncio's loop while a task is left to run or waits for a request; MP_OBJ_NULL: none */
-mp_obj_t python_task_current(void);        /* the task that runs, tied to the panel's waits; RuntimeError outside one */
+mp_obj_t python_task_current(void);        /* the task that runs; RuntimeError outside one */
+void python_task_sleeps(mp_obj_t task);    /* it stands in the panel's waits, where its cancel() finds it */
 void python_task_wake(mp_obj_t task);
 
 /* python_dev_http.c */

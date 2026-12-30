@@ -3,7 +3,7 @@
 
     python3 plugin/caps/cap_python/freeze_asyncio.py <micropython tree>   print the module as it is frozen
 
-genembed.py calls freeze() for a session's package. extmod/modasyncio.c (its task queue and tasks) is compiled as it is;
+genembed.py calls freeze() and scheduler() for a session's package. extmod/modasyncio.c (its task queue and tasks) has one edit;
 core.py, funcs.py, event.py and lock.py become one module, since a relative import and a file import are off here. Not used:
 task.py (modasyncio.c is its C form), stream.py (sockets), __init__.py (loads those files lazily) and uasyncio.py (the old name).
 EDITS is every difference from upstream: a row whose old text is not in its file exactly as often as stated stops the build,
@@ -28,10 +28,15 @@ class Moved(Exception):
 # (file, old text, new text, times, why). `old` as (from, to): everything from the first text up to the second, which stays.
 EDITS = [
     ("core", "from time import ticks_ms as ticks, ticks_diff, ticks_add\nimport sys, select\n",
-     "from _panel import ticks, ticks_diff, ticks_add, io_queue as _io_queue, task_failed\n", 1,
+     "from _panel import ticks, ticks_diff, ticks_add, io_queue as _io_queue, step, task_failed\n", 1,
      "an app has no ticks, no sys and no select; python_dev_async.c gives the loop its clock, its waits and its reporter"),
     ("core", "try:\n    from _asyncio import TaskQueue, Task\nexcept:\n    from .task import TaskQueue, Task\n",
      "from _asyncio import TaskQueue, Task\n", 1, "the C half is always there; a relative import is off"),
+    ("core", ("# Use a SingletonGenerator to do it", "    sgen.state = ticks_add("), "def sleep_ms(t):\n    sgen = SingletonGenerator()\n", 1,
+     "upstream hands out one shared pause and guards it by an assert, which -O2 drops: two pauses made together mixed up"),
+    ("core", "def run_until_complete(main_task=None):\n", "def _loop(main_task=None):\n", 1, "the panel's: an app that called it ran a second loop in a handler"),
+    ("core", "t.coro.send(None)\n", "step(t, None)\n", 1, "the bound on a step's time holds inside the step alone"),
+    ("core", "t.coro.throw(exc)\n", "step(t, exc)\n", 1, "the same"),
     ("core", ("# Used when calling Loop.call_exception_handler\n", "\n\n####"), "", 1, "the reporter takes the task and its exception"),
     ("core", ("class IOQueue:\n", "\n\n####"), "", 1, "an app waits for requests, not sockets: python_dev_async.c's io_queue"),
     ("core", ("                # Create exception context and call the exception handler.\n", "            # If it's the main task then"),
@@ -44,6 +49,20 @@ EDITS = [
     ("core", ("def new_event_loop():\n", None), "_task_queue = TaskQueue()\n", 1, "one loop, made by the import"),
     ("event", ("# MicroPython-extension: This can be set from outside", None), "", 1, "ThreadSafeFlag is a stream, which needs io"),
     *((name, "from . import core\n", "", 1, "one module") for name in FILES[1:]),
+    ("modasyncio", """    while (mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(mp_obj_get_type(self->data)), MP_OBJ_FROM_PTR(&task_type))) {
+        self = MP_OBJ_TO_PTR(self->data);
+""", """    mp_obj_task_t *half = self;   // follows at half the speed: met again, the tasks form a ring
+    bool odd = false;
+    while (mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(mp_obj_get_type(self->data)), MP_OBJ_FROM_PTR(&task_type))) {
+        self = MP_OBJ_TO_PTR(self->data);
+        if (odd) {
+            half = MP_OBJ_TO_PTR(half->data);
+        }
+        odd = !odd;
+        if (self == half) {
+            mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("can't cancel: these tasks wait on each other"));
+        }
+""", 1, "tasks that wait on each other kept cancel() in this loop for good, out of reach of a stop"),
     ("funcs", "core.", "", 12, "one module"),
     ("event", "core.", "", 4, "one module"),
     ("lock", "core.", "", 6, "one module"),
@@ -59,10 +78,10 @@ def edited(name: str, text: str) -> str:
             first = text.find(start)
             last = len(text) if end is None else text.find(end, first + len(start))
             if text.count(start) != times or last < 0:
-                raise Moved(f"asyncio/{name}.py: {start!r} .. {end!r} is not there {times} time(s) ({why})")
+                raise Moved(f"asyncio's {name}: {start!r} .. {end!r} is not there {times} time(s) ({why})")
             text = text[:first] + new + text[last:]
         elif text.count(old) != times:
-            raise Moved(f"asyncio/{name}.py: {old!r} is there {text.count(old)} times, not {times} ({why})")
+            raise Moved(f"asyncio's {name}: {old!r} is there {text.count(old)} times, not {times} ({why})")
         else:
             text = text.replace(old, new)
     return text
@@ -70,6 +89,10 @@ def edited(name: str, text: str) -> str:
 
 def module(tree: Path) -> str:
     return "".join(edited(name, (tree / "extmod/asyncio" / f"{name}.py").read_text()) for name in FILES)
+
+
+def scheduler(tree: Path) -> str:
+    return edited("modasyncio", (tree / "extmod/modasyncio.c").read_text())
 
 
 def freeze(tree: Path, mpy_cross: Path, qstrs: Path, work: Path) -> str:

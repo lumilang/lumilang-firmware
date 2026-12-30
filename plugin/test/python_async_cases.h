@@ -138,6 +138,62 @@ static void async_endless(void)
     app_ends("a plain endless handler", "one handler ran past");
 }
 
+/* What once held the worker for good or took the whole app: a built-in that calls a lambda, a wait shared by two tasks, tasks that wait on each
+ * other, two overruns at once, a step that spends its time in one C call. */
+static void async_held(void)
+{
+    ok(async_app("lumilang.on('go', lambda: L(sum(map(lambda x: 1, range(1000000000)))))\nL('up')\n") && logged("up", 2000) && cap_python_verb("go"), "a handler whose loop is a built-in over a lambda");
+    app_ends("a built-in over a lambda", "one handler ran past");
+    ok(async_app("async def run(name, loop):\n    try:\n        loop()\n    finally:\n        L(name)\ndef spin():\n    while True:\n        pass\n"
+                 "for name, loop in ((1, lambda: sum(map(lambda x: 1, range(1000000000)))), (2, spin), (3, spin)):\n    asyncio.create_task(run(name, loop))\nlumilang.on('tap', lambda: L('tap'))\n")
+           && logged("1 2 3", 9000) && cap_python_verb("tap"), "the same in a task, and two endless ones after it (%s)", literal_of("log"));
+    ok(logged("1 2 3 tap", 2000) && !cap_python_over(), "each ends alone, the app goes on (%s)", cap_python_over() ? cap_python_over() : "-");
+    app_closed("overruns");
+    ok(async_app("async def ends():\n    L(sum(range(90000000)) > 0)\nasync def sleeps():\n    sum(range(90000000))\n    await asyncio.sleep_ms(1)\n    L('slept')\n"
+                 "async def waits(task):\n    await task\nlong = asyncio.create_task(ends())\nfor n in range(200):   # the loop wakes them, branch by branch, right after that step\n    asyncio.create_task(waits(long))\n"
+                 "asyncio.create_task(sleeps())\nlumilang.on('tap', lambda: L('tap'))\n")
+           && logged("True slept", 30000) && cap_python_verb("tap"), "a step that spends its time in one C call and then ends or waits (%s)", literal_of("log"));
+    ok(logged("True slept tap", 2000) && !cap_python_over(), "is over, not the loop's fault (%s)", cap_python_over() ? cap_python_over() : "-");
+    app_closed("one C call");
+
+    ok(async_app("one = fetch('GET', U + '/after/200/x')\nasync def share(name, what):\n    try:\n        got = await what\n        L(name, got if type(got) is str else got.status)\n        return got\n"
+                 "    except RuntimeError as error:\n        L(name, 'once' in str(error))\nasync def main():\n    first = asyncio.create_task(share('a', one))\n    await asyncio.sleep_ms(1)\n    await share('b', one)\n"
+                 "    text = (await first).text()\n    second = asyncio.create_task(share('c', text))\n    await asyncio.sleep_ms(1)\n    await share('d', text)\n    await second\n"
+                 "    text = (await fetch('GET', U + '/stall/')).text()\n    for name in 'ef':\n        asyncio.create_task(share(name, text))\n    await asyncio.sleep_ms(100)\n    L('up')\n"
+                 "asyncio.create_task(main())\n"), "two tasks await one fetch, then one text");
+    ok(logged("b True a 200 d True c x f True up", 4000) || logged("b True a 200 c x d True f True up", 10), "the second is told, the first gets it (%s)", literal_of("log"));
+    app_closed("shared waits");
+    ok(async_app("async def read(name, r):\n    try:\n        L(name, await r.text())\n    except RuntimeError as error:\n        L(name, 'another' in str(error))\n"
+                 "async def main():\n    r = await fetch('GET', U + '/after/1/x')\n    await asyncio.gather(read('a', r), read('b', r))\nasyncio.create_task(main())\n"), "two tasks read one answer");
+    ok(logged("b True a x", 3000) || logged("a x b True", 10), "one of them does (%s)", literal_of("log"));
+    app_closed("one answer");
+
+    ok(async_app("box = {}\nasync def wait(name):\n    await box[name]\nfor name, other in ('ab', 'ba', 'ca'):\n    box[name] = asyncio.create_task(wait(other))\n"
+                 "def stop(name):\n    try:\n        box[name].cancel()\n    except RuntimeError as error:\n        L(name, 'each other' in str(error))\n"
+                 "lumilang.on('a', lambda: stop('a'))\nlumilang.on('c', lambda: stop('c'))\nlumilang.every(100, lambda: L('up') if not words else None)\n")
+           && logged("up", 2000) && cap_python_verb("a") && cap_python_verb("c"), "tasks that wait on each other are cancelled");
+    ok(logged("up a True c True", 2000), "which says so (%s)", literal_of("log"));
+    app_closed("a ring of tasks");
+}
+
+/* What an app withdraws is not sent; what it gives up with a full heap does not end it; a pause is its own. */
+static void async_withdrawn(void)
+{
+    ok(async_app("async def text(path):\n    return await (await fetch('GET', U + path)).text()\nasync def main():\n    before = int(await text('/orders'))\n"
+                 "    asyncio.create_task(text('/after/200/first'))\n    order = text('/order')\n    asyncio.create_task(order)\n    await asyncio.sleep_ms(50)\n    order.close()\n"
+                 "    L(int(await text('/orders')) - before)\nasyncio.create_task(main())\n"), "a coroutine closed while its request waits its turn");
+    ok(logged("0", 4000), "the request is not sent (%s)", literal_of("log"));
+    app_closed("withdrawn");
+    ok(async_app("hog = []\nasync def main():\n    r = await fetch('GET', U + '/big.json')\n    for size in (1024, 16):\n        try:\n            while True:\n                hog.append(bytes(size))\n"
+                 "        except MemoryError:\n            pass\n    await asyncio.sleep_ms(1500)\n    hog.clear()\n    L(r.status, 'lives')\nasyncio.create_task(main())\n"), "an answer given up with a full heap");
+    ok(logged("200 lives", 8000), "ends nobody (%s, %s)", literal_of("log"), cap_python_over() ? cap_python_over() : "-");
+    app_closed("a full heap");
+    ok(async_app("async def main():\n    first = asyncio.sleep_ms(20)\n    asyncio.sleep_ms(3000)\n    await first\n    L('slept', hasattr(asyncio, 'run_until_complete'))\nasyncio.create_task(main())\n"),
+       "two pauses made, one awaited");
+    ok(logged("slept False", 1500), "each is its own, and the loop has no public name (%s)", literal_of("log"));
+    app_closed("pauses");
+}
+
 /* An app closed while tasks sleep, wait for an event and wait for requests leaves no byte and no task, a hundred times. */
 static void async_closed(void)
 {
@@ -208,6 +264,8 @@ static void case_async(void)
     async_each();
     async_errors();
     async_endless();
+    async_held();
+    async_withdrawn();
     async_mixed();
     async_closed();
     const char *plain = "import lumilang\nasync def go():\n    pass\nlumilang.on('go', go)\nlumilang.set(plain=1)\n";

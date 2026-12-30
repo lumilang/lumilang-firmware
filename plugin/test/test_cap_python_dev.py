@@ -135,6 +135,8 @@ class Server(http.server.BaseHTTPRequestHandler):
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
         if self.path in FIXED:
             return self.reply(200, *FIXED[self.path])
+        if self.path == "/orders":   # how often /order was asked for
+            return self.reply(200, str(sum(path == "/order" for _, path, _ in Server.seen)).encode())
         if self.path.startswith("/after/"):   # PLG-191
             return self.after(*self.path.split("/")[2:])
         if self.path in BROKEN:

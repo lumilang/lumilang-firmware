@@ -52,8 +52,17 @@
 }
 #define MICROPY_VM_HOOK_LOOP                    MICROPY_VM_HOOK_POLL
 #if CAP_PYTHON_SESSION
-/* A return only counts: a task's overrun is raised by the next branch, inside the task and never in the loop it returned to. */
-#define MICROPY_VM_HOOK_RETURN                  if (vm_hook_divisor > 1) vm_hook_divisor--;
+/* A lambda under map() returns and never branches, so what its poll raised (python_dev_step_overran) leaves with it here. @req PLG-191 */
+#define MICROPY_VM_HOOK_RETURN                  if (--vm_hook_divisor == 0) { \
+        vm_hook_divisor = MICROPY_VM_HOOK_COUNT; \
+        python_budget_poll(); \
+        if (MP_STATE_MAIN_THREAD(mp_pending_exception) != MP_OBJ_NULL) { \
+            code_state->state[0] = MP_STATE_MAIN_THREAD(mp_pending_exception); \
+            MP_STATE_MAIN_THREAD(mp_pending_exception) = MP_OBJ_NULL; \
+            FRAME_LEAVE(); \
+            return MP_VM_RETURN_EXCEPTION; \
+        } \
+}
 #else
 #define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
 #endif
