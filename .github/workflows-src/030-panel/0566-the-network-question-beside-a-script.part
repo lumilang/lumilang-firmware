@@ -1,0 +1,10 @@
+      # The esp32s3 image with a development session, built here (4 min with a cold compiler cache) and booted once (3 min): past a
+      # pull request's time budget, so the scheduled run holds it, and a run started by hand. @req SEC-63 @req SEC-67
+      - name: A running script does not answer the network question, on QEMU (the scheduled run)
+        timeout-minutes: 20
+        if: steps.gate.outputs.ship == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !cancelled()
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          trap 'rm -rf panel/sets/esp32s3/devpy' EXIT
+          python3 panel/test/qemu_dev_python.py --question

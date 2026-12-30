@@ -7,3 +7,7 @@ CONFIG_SPIRAM_MODE_QUAD=y
 # CONFIG_SPIRAM_MODE_OCT is not set
 # QEMU's esp32s3 SHA accelerator returns wrong digests (every PluginFS push refused, PLG-103): software SHA here.
 # CONFIG_MBEDTLS_HARDWARE_SHA is not set
+# Its big-number and AES units fail under repeated TLS (a LoadStorePIFAddrError in mpi_ll_read_from_mem_block, "Error
+# reading from GDMA buffer" and a read that never ends; an app that asks every few seconds meets them): software here.
+# CONFIG_MBEDTLS_HARDWARE_MPI is not set
+# CONFIG_MBEDTLS_HARDWARE_AES is not set

@@ -1697,6 +1697,11 @@ REACH = {
     "keep":    ("none",
                 "A key/value namespace in flash, derived from the plugin's id. "
                 "Storage, not a socket."),
+    # @req SEC-67
+    "secret":  ("none",
+                "What a person stored for one Python app to sign in with, kept "
+                "in flash. It opens nothing: `python` sends it, to the one "
+                "address the person named."),
     # @req PLG-109 @req PLG-110
     "ble":     ("lan",
                 "Listens for BLE advertisements within radio range for at most "

@@ -64,6 +64,7 @@
 #include "doc_guard.h"
 #include "panel_wdog.h"
 #include "ctrl_channel.h"
+#include "control_hand.h"
 #include "power_sleep.h"
 
 #include "app.h"
@@ -127,22 +128,38 @@ bool panel_host_verb(const char *verb);
 unsigned panel_verbs_dropped(void) { return s_verbs_dropped; }
 #endif
 
-static bool verb_admitted(const lumilang_event_t *event)
+/* A verb not acted on, said in the log with `why` and as `@@VERB<kind>`: false. */
+static bool verb_refused(const lumilang_event_t *event, const char *kind, unsigned count, const char *why)
 {
-    if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
-    s_verbs_dropped++;
-    ESP_LOGW(TAG, "dropped '%s' from %s: only this panel's own screens send it (%u dropped)", event->verb,
-             event->from ? event->from : "?", s_verbs_dropped);
+    ESP_LOGW(TAG, "refused '%s' from %s: %s (%u refused)", event->verb, event->from ? event->from : "?", why, count);
     char said[96];
     lumilang_json_escape(said, sizeof(said), event->verb);
-    printf("@@VERBDROP {\"v\":\"%s\",\"n\":%u}\n", said, s_verbs_dropped);
+    printf("@@VERB%s {\"v\":\"%s\",\"n\":%u}\n", kind, said, count);
     fflush(stdout);
     return false;
 }
 
+static bool verb_admitted(const lumilang_event_t *event)
+{
+    if (event->local || !event->verb || strncmp(event->verb, "sys.", 4)) return true;
+    return verb_refused(event, "DROP", ++s_verbs_dropped, "only this panel's own screens send it");
+}
+
+/* A step that deletes a login, changes the server or the network, or grants access takes a press by hand: a press that came
+ * over the control channel, in whole or in part, is refused and said. @req SEC-63 */
+static unsigned s_verbs_remote;
+
+static bool hand_admitted(const lumilang_event_t *event)
+{
+    const plug_entry_t *front = plug_active();
+    const hand_app_t app = front ? (hand_app_t) { front->api->hand_verbs, front->api->own_view } : (hand_app_t) { NULL, NULL };
+    if (hand_verb_admitted(event->verb, &app, event->local, event->from, lv_tick_get())) return true;
+    return verb_refused(event, "HAND", ++s_verbs_remote, "it needs a press by hand on the panel's own screen");
+}
+
 static void on_event(const lumilang_event_t *event)
 {
-    if (!verb_admitted(event)) return;
+    if (!verb_admitted(event) || !hand_admitted(event)) return;
     if (event->kind == LUMILANG_EVENT_VALUE) on_emit_value(event->verb, event->from, event->value);
     else if (event->kind == LUMILANG_EVENT_TEXT) on_emit_text(event->verb, event->from, event->text, event->secret);
     else on_emit(event->verb, event->from);

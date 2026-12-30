@@ -7,3 +7,5 @@ idf_component_register(
     # timeout - esp_http_client reports all three as ESP_ERR_HTTP_CONNECT.
     REQUIRES cap_tcp cap_tls esp_http_client esp-tls mbedtls esp_timer
 )
+# A few calls a request, and the TLS and the radio do the work: -Os in every image, as json_stream.
+target_compile_options(${COMPONENT_LIB} PRIVATE -Os)
