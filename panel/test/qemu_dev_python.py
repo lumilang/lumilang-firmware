@@ -557,7 +557,7 @@ def prove_render(panel, wire):
     again = ("document = {'lumilang': 1, 'id': 'devcount', 'root': {'type': 'label', 'id': 'dev_count', 'text': 'count {count}'}}\n"
              "lumilang.render(document, {'count': 0})\nlumilang.set(count=4)\nprint('set', lumilang.get('count'))\n"
              "lumilang.render(document, {'count': 0})\nprint('again', lumilang.get('count'))\n")
-    _, out, _ = wire.run("s12", again)
+    _, out, _ = wire.run("s13", again)   # its own id: the wire drops a (sid, seq) it has seen
     check(b"set 4\n" in out and b"again 0\n" in out, f"a document rendered again reads its state, not what was set ({out!r})")
     check(any("dev_count" in line and "count 0" in line for line in panel.tree()), "and shows it in the widget tree")
 
