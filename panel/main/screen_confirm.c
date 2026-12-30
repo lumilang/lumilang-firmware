@@ -66,6 +66,12 @@ static void trial_start(const char *source, bool live)
     panel_nvs_erase(TRIAL, "in");
 }
 
+int screen_confirm_window(void)
+{
+    char kept[9];
+    return panel_nvs_text_get(TRIAL, "kept", kept, sizeof(kept)) ? CONFIRM_SECONDS : CONFIRM_FIRST_SECONDS;
+}
+
 /* @req HW-144. A trial after the first setup: the panel kept a configuration before and the change did not come with an install. */
 static bool trial_is_later(void)
 {
@@ -369,7 +375,7 @@ confirm_boot_t screen_confirm_boot(void)
     panel_nvs_byte_set(TRIAL, "boots", boots > 255 ? 255 : boots);
     confirm_boot_t step = confirm_boot_step(true, boots);
     if (step == CONFIRM_BOOT_ASK) {
-        panel_trial_guard_start();   /* before the display starts: it may be the thing that hangs */
+        panel_trial_guard_start(screen_confirm_window());   /* before the display starts: it may be the thing that hangs */
         panel_confirm_wake();
     } else {
         confirm_ask_t ask = {.input = (confirm_input_t) panel_nvs_byte_get(TRIAL, "in", CONFIRM_NONE),
@@ -390,7 +396,8 @@ void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms
     ask->input = input;
     ask->later = trial_is_later();
     ask->state = CONFIRM_ASKING;
-    ask->deadline_ms = now_ms + CONFIRM_SECONDS * 1000;
+    ask->seconds = (uint8_t) screen_confirm_window();
+    ask->deadline_ms = now_ms + ask->seconds * 1000;
     ask->started_ms = now_ms;
     snprintf(ask->digits, sizeof(ask->digits), "%s", digits ? digits : "");
     for (int corner = 0; corner < CONFIRM_CORNERS; corner++) {
@@ -484,7 +491,7 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
         ask->reached = 0;
         ask->step = ask->misses = 0;
         if (ask->deadline_ms != CONFIRM_NO_DEADLINE) {
-            ask->deadline_ms = now_ms + CONFIRM_SECONDS * 1000;
+            ask->deadline_ms = now_ms + ask->seconds * 1000;
         }
     } else if (ask->misses >= CONFIRM_MISSES) {
         ask->state = CONFIRM_REVERTED;
