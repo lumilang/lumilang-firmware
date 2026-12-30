@@ -903,13 +903,20 @@ dev_wait_t python_dev_document(char *out, size_t room, long *length)
 
 static const char *const RESULTS[] = {"ok", "stopped", "budget", "stalled", "error"};
 
-/* A new run's stop, end and queued work cleared (under the session's lock). */
+/* A new run's stop and end cleared, not what the run before it set last (under the session's lock). */
+static void run_begin_locked(void)
+{
+    session.stop = session.ended = session.closed = session.get_pending = false;
+    session.end_detail[0] = '\0';
+    session.verb_count = 0;
+}
+
+/* The queued work too. */
 static void run_reset_locked(void)
 {
-    session.stop = session.ended = session.closed = false;
-    session.end_detail[0] = session.queue.no_memory[0] = '\0';
-    session.queue.write_count = session.queue.emit_count = session.verb_count = 0;
-    session.get_pending = false;
+    run_begin_locked();
+    session.queue.no_memory[0] = '\0';
+    session.queue.write_count = session.queue.emit_count = 0;
 }
 
 /* An app's source taken for the worker, and the run's state reset (under the session's lock); NULL for none. */
@@ -921,6 +928,7 @@ static const char *app_take_locked(size_t *bytes)
     session.app_source = NULL;
     session.app_go = false;
     session.app_line_used = 0;
+    run_reset_locked();
     return source;
 }
 
@@ -1078,7 +1086,7 @@ static char *s_app_over;
 
 static void app_over_locked(void)
 {
-    const char *why = session.ended ? session.end_detail : session.stop ? "another script took its place" : NULL;
+    const char *why = session.stop ? "another script took its place" : session.ended ? session.end_detail : NULL;
     APP_SAY("the app ended: %s", why ? why : "its handlers are gone");
     if (!why || session.closed || session.app_go) return;   /* app_go: another app is already next */
     size_t length = strlen(why) + 1;
@@ -1100,7 +1108,7 @@ static void worker_task(void *self)
         session.app = app;
         if (source) {
             session.worker_busy = true;
-            run_reset_locked();   /* a stop of the app before is not this run's */
+            run_begin_locked();   /* a stop of the app before is not this run's */
         }
         python_dev_unlock();
         if (source) run_claimed(source, source_bytes, app);

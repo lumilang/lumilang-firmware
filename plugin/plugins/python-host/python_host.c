@@ -43,7 +43,7 @@ static uint8_t s_digest[32];   /* the grant a yes lends */
 /* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
 typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED, PANEL_OVER } panel_view_t;
 static panel_view_t s_panel;
-static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, or when it could not be read */
+static char *s_panel_doc;   /* that screen inflated, of PANEL_OVER its reason; NULL while none is shown, or when it could not be read */
 
 static void show_panel(panel_view_t shown)
 {
@@ -53,39 +53,32 @@ static void show_panel(panel_view_t shown)
 }
 
 /* The app's screen gives way to this once its script has ended by a fault or a stop: what it showed would age unseen. @req PLG-190 */
-static const char OVER_VIEW[] =
-    "{\"lumilang\":1,\"id\":\"python_host_over\",\"classes\":{\"heading\":{\"font\":\"title\",\"color\":\"fg\"},\"words\":{\"font\":\"label\",\"color\":\"fg\"},"
-    "\"answer\":{\"font\":\"label\",\"color\":\"fg\",\"background-color\":\"surface-3\",\"border-radius\":6}},"
-    "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"4mm\",\"gap\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-    "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"The app has stopped\"},"
-    "{\"type\":\"label\",\"id\":\"python_host_over_why\",\"class\":\"words\",\"width\":\"fill\",\"text-align\":\"center\",\"text-overflow\":\"wrap\",\"max-lines\":3,\"text\":\"%s\"},"
-    "{\"type\":\"button\",\"id\":\"python_host_again\",\"class\":\"answer\",\"width\":\"30mm\",\"height\":\"9mm\",\"text\":\"Start again\",\"on\":{\"tap\":{\"emit\":\"app.again\"}}}]}}";
-
-/* A character the room cut in half at the end of `text` goes whole. */
-static void drop_half_character(char *text)
-{
-    size_t length = strlen(text), lead = length;
-    while (lead && ((unsigned char) text[lead - 1] & 0xC0) == 0x80) lead--;
-    unsigned char first = lead ? (unsigned char) text[lead - 1] : 0;
-    size_t whole = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 0;
-    if (length - lead + 1 < whole) text[lead - 1] = '\0';
-}
-
-/* `why` holds an exception's text, the app's own: a byte that ends a JSON string or opens an expression is a space. */
 static void show_over(const char *why)
 {
-    char safe[121];
-    snprintf(safe, sizeof safe, "%s", why);
-    drop_half_character(safe);
-    for (char *at = safe; *at; at++)
-        if ((unsigned char) *at < ' ' || *at == 0x7F || strchr("\"\\{}", *at)) *at = ' ';
-    char *text = malloc(sizeof OVER_VIEW + sizeof safe);
-    if (!text) return;   /* asked again on the next tick */
-    snprintf(text, sizeof OVER_VIEW + sizeof safe, OVER_VIEW, safe);
+    for (const char *line; (line = strchr(why, '\n')) && line[1];) why = line + 1;   /* a traceback's last line is the error */
+    char *kept = strdup(why);   /* the app's end is forgotten once its document goes */
+    if (!kept) return;   /* asked again on the next tick */
+    kept[strcspn(kept, "\n")] = '\0';
     show_panel(PANEL_NONE);
     s_panel = PANEL_OVER;
-    s_panel_doc = text;
+    s_panel_doc = kept;
     plug_refresh(NULL);
+}
+
+static const char *over_view(void)
+{
+    plug_doc_writer_t *writer = plug_view_write_begin();
+    plug_doc_write(writer,
+        "{\"lumilang\":1,\"id\":\"python_host_over\",\"classes\":{\"heading\":{\"font\":\"title\",\"color\":\"fg\"},\"words\":{\"font\":\"label\",\"color\":\"fg\"},"
+        "\"answer\":{\"font\":\"label\",\"color\":\"fg\",\"background-color\":\"surface-3\",\"border-radius\":6}},"
+        "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"4mm\",\"gap\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
+        "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"The app has stopped\"},"
+        "{\"type\":\"label\",\"id\":\"python_host_over_why\",\"class\":\"words\",\"width\":\"fill\",\"text-align\":\"center\",\"text-overflow\":\"wrap\",\"max-lines\":3,\"text\":\"");
+    plug_doc_write_text(writer, s_panel_doc);   /* an exception's text is the app's own @req SEC-30 */
+    plug_doc_write(writer,
+        "\"},"
+        "{\"type\":\"button\",\"id\":\"python_host_again\",\"class\":\"answer\",\"width\":\"30mm\",\"height\":\"9mm\",\"text\":\"Start again\",\"on\":{\"tap\":{\"emit\":\"app.again\"}}}]}}");
+    return plug_view_written(writer);
 }
 
 static const char NONE_VIEW[] =
@@ -196,6 +189,7 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
+    if (s_panel == PANEL_OVER) return over_view();
     if (s_panel) return s_panel_doc ? s_panel_doc : NONE_VIEW;   /* never the app while the panel speaks */
     return s_doc ? s_doc : NONE_VIEW;
 }

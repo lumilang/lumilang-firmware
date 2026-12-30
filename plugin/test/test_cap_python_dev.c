@@ -1639,6 +1639,7 @@ static void app_outlives_a_waiting_session(void)
     cap_python_dev_arm(0);
     ok(run_until(finished, 2000) && !strcmp(c.done, "stopped") && !out_has("never"), "disarming ends the waiting script (%s)", c.done_detail);
     ok(app_answers(2), "and not the app");
+    for (int index = 0; index < 100; index++) step();   /* the last PYACK comes while the app still runs */
     cap_python_stop();
     ok(app_gone(3000), "which ends with its document");
     cap_python_dev_arm(5);
@@ -1656,6 +1657,9 @@ static void app_gives_way_to_a_session(void)
     line("PYGO e2");
     line("PYSTOP e2");
     ok(run_until(finished, 2000) && app_answers(1), "the script waited and was called off");
+    fake_set("busy", "");
+    ok(app_starts("import lumilang\nlumilang.set(busy=1)\nwhile True:\n    lumilang.ssdp.search('urn:nobody:device:Nothing:1', 100)\n")
+       && frames_until("busy", "1", 3000), "an app that never waits for an event is next");
     consumer_reset("e3", 1);
     ok(upload("e3", stays, strlen(stays), NULL), "a second one is uploaded");
     ok(cap_python_over() && strstr(cap_python_over(), "another script"), "the app gave way, and why (%s)", cap_python_over() ? cap_python_over() : "nothing");
@@ -1668,6 +1672,21 @@ static void app_gives_way_to_a_session(void)
     ok(app_starts(COUNTER) && frames_until("taps", "0", 3000) && !cap_python_over(), "and the app starts again");
     cap_python_stop();
     ok(app_gone(3000), "until its document goes");
+}
+
+/* An app that ends by itself while a script waits: what it set last is applied before the script runs. @req PLG-124 */
+static void last_writes_land(void)
+{
+    const char *source = "print('ran')\n", *ends = "import lumilang\nlumilang.set(first=1)\n"
+        "lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300)\nlumilang.set(last=1)\n";
+    consumer_reset("e6", 1);
+    ok(upload("e6", source, strlen(source), NULL), "e6 is uploaded");
+    fake_set("first", ""), fake_set("last", "");
+    ok(app_starts(ends) && frames_until("first", "1", 3000), "an app that ends soon opens");
+    line("PYGO e6");
+    python_dev_sleep_ms(700);   /* no UI frame meanwhile, as in a slow draw */
+    ok(frames_until("last", "1", 1500) && run_until(finished, 3000) && out_has("ran"), "its last write lands and the script runs");
+    cap_python_stop();
 }
 
 /* PYGO behind an open app: it runs once that app ended, however it ended, and then the app opened after it. @req PLG-190 */
@@ -1726,6 +1745,7 @@ static void case_expiry(void)
     cap_python_dev_arm(5);
     app_outlives_the_arming();
     app_gives_way_to_a_session();
+    last_writes_land();
     a_waiting_session_runs("e4", false);
     a_waiting_session_runs("e5", true);
 }
