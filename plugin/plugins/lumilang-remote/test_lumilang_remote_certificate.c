@@ -61,13 +61,13 @@ int main(void)
     s_day = "2026-12-30";
     start("wss://home.example.org:443/api/lumilang/mqtt", "name:home.example.org");
     refused_with(BADCERT_EXPIRED, "Certificate expired",
-                 "The certificate has run out. The panel's date is %s. If that is right, renew it in Home Assistant. The panel keeps trying.",
+                 "The certificate has run out. The panel's date is %s. If that is right, renew it on your server. The panel keeps trying.",
                  "an expired certificate");
     fake_mqtt_connect();
     pass();
     s_language = "de";
     refused_with(BADCERT_EXPIRED, "Zertifikat abgelaufen",
-                 "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat in Home Assistant. Das Panel versucht es weiter.",
+                 "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat auf deinem Server. Das Panel versucht es weiter.",
                  "the same in German");
     fake_mqtt_connect();
     pass();

@@ -274,7 +274,7 @@ static void lapsed_certificate(void)
     static const struct { int flags; const char *said; } cases[] = {
         {MBEDTLS_X509_BADCERT_EXPIRED, "the certificate has expired"},
         {MBEDTLS_X509_BADCERT_FUTURE, "the certificate is not valid yet"},
-        {MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_NOT_TRUSTED, "the certificate has expired"},
+        {MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_NOT_TRUSTED, "the certificate is not valid"},
         {MBEDTLS_X509_BADCERT_NOT_TRUSTED, "the certificate is not valid"},
         {0, "the certificate is not valid"},
     };
@@ -289,6 +289,31 @@ static void lapsed_certificate(void)
         const char *why = NULL;
         hp_eq_int(cap_mqtt_state(&why), CAP_MQTT_REFUSED, "a certificate that fails its check refuses the link");
         hp_eq_str(why, cases[index].said, "and says which way");
+        hp_check(cap_mqtt_forgettable(), "with Forget server offered");
+    }
+}
+
+/* @req SEC-65. A person's own mqtts:// broker whose certificate lapsed says so on the glass and keeps Forget server; it is
+ * refused where it connected before, so silence would leave the person with "Connecting". Other faults of it stay as they were. */
+static void own_broker_lapsed(void)
+{
+    static const struct { int flags; const char *said; } cases[] = {
+        {MBEDTLS_X509_BADCERT_EXPIRED, "the certificate has expired"},
+        {MBEDTLS_X509_BADCERT_FUTURE, "the certificate is not valid yet"},
+        {MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_NOT_TRUSTED, NULL},
+        {MBEDTLS_X509_BADCERT_NOT_TRUSTED, NULL},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        boot("");
+        fake_keep_seed("mqtt-link", "uri", "mqtts://192.168.1.20:8883");
+        plug_stop(plug_find("mqtt-link"));
+        plug_start(plug_find("mqtt-link"));
+        until(2);
+        fake_mqtt_handshake_flags(-MBEDTLS_ERR_X509_CERT_VERIFY_FAILED, cases[index].flags);
+        const char *why = NULL;
+        bool refused = cap_mqtt_state(&why) == CAP_MQTT_REFUSED;
+        hp_check(refused == (cases[index].said != NULL), "only the dates refuse a person's own broker by name");
+        if (cases[index].said) hp_eq_str(why, cases[index].said, "and the glass says which way");
         hp_check(cap_mqtt_forgettable(), "with Forget server offered");
     }
 }
@@ -308,6 +333,7 @@ int main(void)
     own_server("ws://192.168.1.20:8123/p");
     own_server("wss://home.example.org:443/api/lumilang/mqtt");
     lapsed_certificate();
+    own_broker_lapsed();
     secure();
     plain_to_secure();
     return hp_done("mqtt-link finds its LAN server again by its id (plugin)");

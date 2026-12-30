@@ -710,8 +710,8 @@ static setup_words_t date_words(bool expired, bool de)
     static char line[200];
     char day[11];
     date_today(day);
-    const char *form = expired ? (de ? "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat in Home Assistant. Das Panel versucht es weiter."
-                                     : "The certificate has run out. The panel's date is %s. If that is right, renew it in Home Assistant. The panel keeps trying.")
+    const char *form = expired ? (de ? "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat auf deinem Server. Das Panel versucht es weiter."
+                                     : "The certificate has run out. The panel's date is %s. If that is right, renew it on your server. The panel keeps trying.")
                                : (de ? "Das Zertifikat gilt erst nach dem Datum des Panels, %s. Stimmt es nicht, fragt das Panel die Uhrzeit neu ab. Es versucht es weiter."
                                      : "The certificate starts after the panel's date, %s. If that date is wrong, the panel asks for the time again. It keeps trying.");
     snprintf(line, sizeof line, form, day);

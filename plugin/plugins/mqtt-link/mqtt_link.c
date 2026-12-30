@@ -1238,20 +1238,34 @@ static void refused_by_broker(const char *why)
 /* panel/main/tls_dates.c's last verdict on a date, where esp-tls gives none; absent on the host tiers. */
 __attribute__((weak)) int tls_dates_last_flags(void);
 
+static bool dials_tls(void)
+{
+    return join_secure(s_uri) || !strncmp(s_uri, "mqtts://", 8);
+}
+
+/* The date flag of a refusal the dates alone caused, 0 for any other: a certificate nobody vouches for is not called expired. */
+static int lapsed(int flags)
+{
+    const int dates = MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE;
+    flags |= tls_dates_last_flags ? tls_dates_last_flags() : 0;
+    return flags & ~dates ? 0 : flags;
+}
+
 static void on_error(const esp_mqtt_error_codes_t *err)
 {
     if (err && err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
         refused_by_broker(refusal(err->connect_return_code));
         return;
     }
-    if (join_secure(s_uri) && (tls_changed() || (err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
-                                                   err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR)))) {   /* no authority */
-        int flags = err ? err->esp_tls_cert_verify_flags : 0;
-        flags |= tls_dates_last_flags ? tls_dates_last_flags() : 0;
-        refused_by_broker(tls_changed()                               ? CERTIFICATE_CHANGED
-                          : flags & MBEDTLS_X509_BADCERT_EXPIRED      ? CERTIFICATE_EXPIRED
-                          : flags & MBEDTLS_X509_BADCERT_FUTURE       ? CERTIFICATE_EARLY
-                                                                      : "the certificate is not valid");
+    bool failed = err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
+                          err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR);   /* no authority */
+    bool changed = join_secure(s_uri) && tls_changed();
+    int dates = failed && dials_tls() ? lapsed(err->esp_tls_cert_verify_flags) : 0;
+    if (changed || dates || (failed && join_secure(s_uri))) {   /* a person's own mqtts:// broker says its dates too */
+        refused_by_broker(changed                                ? CERTIFICATE_CHANGED
+                          : dates & MBEDTLS_X509_BADCERT_EXPIRED ? CERTIFICATE_EXPIRED
+                          : dates                                ? CERTIFICATE_EARLY
+                                                                 : "the certificate is not valid");
         return;
     }
     ESP_LOGW(TAG, "transport error (esp-tls 0x%x)", err ? err->esp_tls_last_esp_err : 0);
@@ -1294,11 +1308,6 @@ static void run_command(const char *line)
 
 static void *s_watched;          /* the client task up/input reports; unwatched before the client goes */
 static bool s_watch_off;         /* set from unwatch to the next client, so no event re-watches a dying task */
-
-static bool dials_tls(void)
-{
-    return join_secure(s_uri) || !strncmp(s_uri, "mqtts://", 8);
-}
 
 /* The client task's stack: the set's verbs on a plaintext broker, 12 KB for TLS. @req DEV-54 */
 static uint32_t link_stack(void)
