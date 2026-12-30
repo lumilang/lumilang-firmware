@@ -101,14 +101,12 @@ static esp_err_t watchdog_configure(void)
 static esp_timer_handle_t s_guard;
 static esp_task_wdt_user_handle_t s_guard_user;
 static int64_t s_guard_end_us;
-static int s_guard_seconds;
 
 /* The timer task, not the display's: it ends the trial however far the display got. */
-static void guard_tick(void *unused)
+static void guard_tick(void *guard_seconds)
 {
-    (void) unused;
     if (esp_timer_get_time() >= s_guard_end_us) {
-        ESP_LOGW(TAG, "board settings on trial: no verdict in %d s, restarting to put the old ones back", s_guard_seconds);
+        ESP_LOGW(TAG, "board settings on trial: no verdict in %d s, restarting to put the old ones back", (int) (intptr_t) guard_seconds);
         crash_report_restart("trial: no verdict");   /* a fault's restart, not a planned one: no output is restored */
     }
     esp_task_wdt_reset_user(s_guard_user);
@@ -116,14 +114,14 @@ static void guard_tick(void *unused)
 
 void panel_trial_guard_start(int asked_seconds)
 {
-    const esp_timer_create_args_t timer = {.callback = guard_tick, .name = "trial"};
+    int seconds = TRIAL_START_SECONDS + asked_seconds;
+    const esp_timer_create_args_t timer = {.callback = guard_tick, .arg = (void *) (intptr_t) seconds, .name = "trial"};
     if (s_guard) {
         return;
     }
     if (watchdog_configure() == ESP_OK && esp_timer_create(&timer, &s_guard) == ESP_OK) {
         if (esp_task_wdt_add_user("trial", &s_guard_user) == ESP_OK) {
-            s_guard_seconds = TRIAL_START_SECONDS + asked_seconds;
-            s_guard_end_us = esp_timer_get_time() + (int64_t) s_guard_seconds * 1000000;
+            s_guard_end_us = esp_timer_get_time() + (int64_t) seconds * 1000000;
             esp_timer_start_periodic(s_guard, 1000 * 1000);
             return;
         }
