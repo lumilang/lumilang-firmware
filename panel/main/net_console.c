@@ -19,7 +19,6 @@
 
 #include "builtin_doc.h"
 #include "lumilang.h"
-#include "lvgl.h"
 
 /* Four lines of label type, the document's max-lines (test_builtin_docs). A strip any taller starts competing with the
  * app for the screen, which would make the console something people want removed. */
@@ -54,16 +53,16 @@ void net_console_log(const char *fmt, ...)
     portEXIT_CRITICAL(&s_lock);
 }
 
-void net_console_service(void)
+void net_console_service(uint32_t now_ms)
 {
     if (!s_dirty) {
-        if (s_up && lv_tick_elaps(s_shown_at) >= STAYS_MS) {
+        if (s_up && now_ms - s_shown_at >= STAYS_MS) {
             lumilang_layer_close("sys_console");
             s_up = false;
         }
         return;
     }
-    s_shown_at = lv_tick_get();
+    s_shown_at = now_ms;
     /* room for every line with each `"` and `\` escaped to two bytes, and a "\n" after each */
     char state[sizeof STATE_OPEN STATE_CLOSE + LINES * (2 * (COLS - 1) + 2)] = STATE_OPEN;
     size_t at = sizeof STATE_OPEN - 1;

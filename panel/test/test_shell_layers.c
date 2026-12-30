@@ -52,7 +52,7 @@ static void the_console_shows_the_last_four_lines_along_the_bottom(void)
     lumilang_dump_record_t row;
     rig_load("{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"app\",\"width\":\"fill\",\"height\":\"fill\",\"on\":{\"tap\":\"app\"}}}",
              NULL, &report);
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);
     start("the console strip is not up before a line is logged");
     if (strcmp(console_text(&row), "(none)")) broke("it shows \"%s\".", row.text);
@@ -61,7 +61,7 @@ static void the_console_shows_the_last_four_lines_along_the_bottom(void)
     net_console_log("mqtt connected");
     net_console_log("control: {\"verb\":\"tap\"} \\ ok");
     net_console_log("a tab\there");
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);
     start("logged lines show oldest first, quotes and backslashes as written, a control character as a space");
     const char *want = "mqtt connected\ncontrol: {\"verb\":\"tap\"} \\ ok\na tab here";
@@ -85,7 +85,7 @@ static void the_console_shows_the_last_four_lines_along_the_bottom(void)
 
     int loads = s_layer_loads;
     for (int line = 4; line <= 9; line++) net_console_log("line %d", line);
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);
     start("six more lines leave the newest four, patched in, not loaded again");
     if (strcmp(console_text(&row), "line 6\nline 7\nline 8\nline 9") || s_layer_loads != loads)
@@ -100,7 +100,7 @@ static void the_console_survives_a_screen_swap(void)
     rig_screen_replace();
     rig_load("{\"lumilang\":1,\"root\":{\"type\":\"row\",\"id\":\"other\",\"width\":\"fill\",\"height\":\"fill\"}}", NULL, &report);
     net_console_log("after the swap");
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);
     start("after the screen is swapped and another app loads, a logged line still shows");
     if (strcmp(console_text(&row), "line 7\nline 8\nline 9\nafter the swap")) broke("it shows \"%s\".", row.text ? row.text : "(none)");
@@ -111,20 +111,20 @@ static void the_console_goes_a_minute_after_its_last_line(void)
 {
     lumilang_dump_record_t row;
     net_console_log("one more");
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 50000);
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     start("the strip still stands 50 s after its last line");
     if (!strcmp(console_text(&row), "(none)")) broke("it is gone.");
     else passed();
     rig_run(rig_now() + 11000);
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);
     start("and is gone by itself after a minute");
     if (strcmp(console_text(&row), "(none)")) broke("it shows \"%s\".", row.text);
     else passed();
     net_console_log("back");
-    net_console_service();
+    net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);
     start("the next line brings it back with the lines before it");
     if (!strstr(console_text(&row), "one more\nback")) broke("it shows \"%s\".", row.text ? row.text : "(none)");
