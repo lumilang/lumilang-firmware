@@ -1155,6 +1155,14 @@ static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole
     return now + camera->wait_ms;
 }
 
+/* A 304 keeps the frame and is told to the renderer, unless the link has changed since it was asked. */
+static void camera_unchanged(const cam_done_t *done, cam_t *camera)
+{
+    if (camera->changed || done->err != ESP_OK || done->status != 304) return;
+    camera->expires_s = done->expires_s;
+    plug_image_unchanged(done->slot);
+}
+
 /* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
 static void cam_took(const cam_done_t *d)
 {
@@ -1168,10 +1176,7 @@ static void cam_took(const cam_done_t *d)
     }
     if (whole && c) camera_draw(d, c);
     else cam_missed(d, c, answered_ms);
-    if (c && !c->changed && d->err == ESP_OK && d->status == 304) {   /* a changed link was not the one asked */
-        c->expires_s = d->expires_s;
-        plug_image_unchanged(d->slot);
-    }
+    if (c) camera_unchanged(d, c);
     /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
     if (c && c->changed && c->due_ms > answered_ms + CAM_CHANGE_GAP_MS) c->due_ms = answered_ms + CAM_CHANGE_GAP_MS;
 }
