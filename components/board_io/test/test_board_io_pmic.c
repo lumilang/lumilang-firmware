@@ -1,17 +1,17 @@
 /* @req HW-285. Every transfer of board_io_pmic.c against a fake register file.
- * cc -Wall -Wextra -Werror -o test_board_io_pmic test_board_io_pmic.c ../board_io_pmic.c ../board_io_part.c ../board_io_line.c ... see CI */
+ * cc -Wall -Wextra -Werror -o test_board_io_pmic test_board_io_pmic.c ../board_io_pmic.c ../board_io_part.c -I../include */
 #include "board_io_pmic.h"
 
 #include <stdio.h>
 #include <string.h>
 
-static int checks, failures;
+static int failures;
 
 static void check(bool held, const char *what)
 {
-    checks++;
-    failures += !held;
-    if (!held) printf("FAIL %s\n", what);
+    if (held) return;
+    failures++;
+    printf("FAIL %s\n", what);
 }
 
 typedef struct {
@@ -76,6 +76,6 @@ int main(void)
     check(board_io_part_parse("ws206pwr:touch:0x34:-", parts) == 1 && parts[0].chip == BOARD_IO_PART_AXP2101_AMOLED206, "the line names the 2.06");
     check(board_io_part_parse("cores3bl:touch:0x34:-,ws206pwr:12.11:0x34:-", parts) == -1, "one board's rail a line");
 
-    printf("%d checks, %d failures\n", checks, failures);
+    printf("test_board_io_pmic: %d failures\n", failures);
     return failures ? 1 : 0;
 }
