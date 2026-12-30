@@ -443,13 +443,22 @@ def install(wire, app):
     return False
 
 
+def until(look, seen, tries):
+    """What `look()` gives once `seen` holds of it, else its last: a busy runner's emulated panel is seconds behind a gesture."""
+    for _ in range(tries):
+        got = look()
+        if seen(got):
+            break
+    return got
+
+
 def prove_question(panel, wire):
     """The network question on the glass takes its yes from a press by hand; a running script's emit is no press. @req SEC-63"""
     store_secrets(panel)
     check(install(wire, "lab"), "an app that asks for the network is stored")
-    check(tap_node(panel, go_home(panel), "open_lab"), "its tile is on the home screen")
-    panel.drain(4)
-    widgets = panel.tree()
+    widgets = until(lambda: go_home(panel), lambda tree: node_centre(tree, "open_lab"), 8)
+    check(tap_node(panel, widgets, "open_lab"), "its tile is on the home screen")
+    widgets = until(lambda: panel.drain(2) or panel.tree(), lambda tree: node_centre(tree, "python_host_allow"), 15)
     check(asks(panel), "its first open asks")
     check(all(any(address in line and name in line for line in widgets) for name, address in LENT),
           "and names each secret stored for it with its address")
