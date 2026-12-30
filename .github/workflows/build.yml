@@ -2500,6 +2500,7 @@ jobs:
               python3 tools/test_mklib.py
               python3 tools/test_examples_site.py   # @req WEB-95
               python3 tools/test_android_channel.py   # @req APP-22
+              python3 tools/test_release_notices.py   # @req CI-60
           # @req DEV-21
           - name: A fault line decodes against the ELF that crashed
             timeout-minutes: 10
@@ -5146,6 +5147,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 10
         with: {persist-credentials: false}
+      - name: The engine, whose licence and notice the release carries
+        timeout-minutes: 10
+        run: git submodule update --init --depth 1 lumilang-engine
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         timeout-minutes: 10
         with: {pattern: "{panel,probe}-*", path: release-artifacts}
