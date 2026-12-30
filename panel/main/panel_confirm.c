@@ -220,6 +220,14 @@ static void say_asking(int seconds)
     fflush(stdout);
 }
 
+/* A first start's window reaches the dim timeout (60 s by default): the glass stays lit for it. */
+static void keep_lit(void)
+{
+    if (s_ask->seconds == CONFIRM_FIRST_SECONDS) {
+        panel_screen_on(s_ask->seconds);
+    }
+}
+
 /* @req HW-280. The fit that came with the setup missed three times: the four taps make the panel's own, in a time of their own. */
 static void fit_afresh(void)
 {
@@ -228,6 +236,7 @@ static void fit_afresh(void)
     panel_trial_guard_stop();
     if (!waits) {
         panel_trial_guard_start(s_ask->seconds);
+        keep_lit();
     }
     s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
     repaint();
@@ -320,6 +329,7 @@ static void begin(void)
     display_test_stop();   /* the check takes the one overlay; neither screen comes back over it */
     display_options_close();
     s_asking = true;
+    keep_lit();
     lumilang_err_t shown = put_state(true);
     if (shown != LUMILANG_OK) {
         ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
