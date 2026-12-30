@@ -4,19 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MAGIC_BYTES = 4, HEADER_BYTES = 8, CRC_BYTES = 4, STEP_BYTES = 3 };
+#include "../../panel/main/crc32_standard.h"   /* the one CRC-32 */
 
-static uint32_t crc32_of(const uint8_t *bytes, size_t length)
-{
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t index = 0; index < length; index++) {
-        crc ^= bytes[index];
-        for (int bit = 0; bit < 8; bit++) {
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-        }
-    }
-    return ~crc;
-}
+enum { MAGIC_BYTES = 4, HEADER_BYTES = 8, CRC_BYTES = 4, STEP_BYTES = 3 };
 
 static unsigned word_at(const uint8_t *bytes)
 {
@@ -47,7 +37,8 @@ static const char *steps_of(board_io_init_table_t *table)
     return pauses > BOARD_IO_INIT_PAUSES_MS_MAX ? "the pauses add up to too long" : table->steps ? NULL : "an empty table";
 }
 
-static const char *parse(const uint8_t *bytes, size_t length, board_io_init_record_t *record)
+/* The frame: magic, length, checksum. */
+static const char *frame(const uint8_t *bytes, size_t length)
 {
     if (!bytes || length < HEADER_BYTES + CRC_BYTES || length > BOARD_IO_INIT_RECORD_MAX || memcmp(bytes, "LIT1", MAGIC_BYTES)) {
         return "not a start-up record";
@@ -56,53 +47,72 @@ static const char *parse(const uint8_t *bytes, size_t length, board_io_init_reco
         return "the length is not the record's";
     }
     size_t end = length - CRC_BYTES;
-    if (crc32_of(bytes, end) != ((uint32_t) word_at(bytes + end) | (uint32_t) word_at(bytes + end + 2) << 16)) {
-        return "the checksum does not match";
-    }
+    uint32_t sum = (uint32_t) word_at(bytes + end) | (uint32_t) word_at(bytes + end + 2) << 16;
+    return crc32_standard(bytes, end) == sum ? NULL : "the checksum does not match";
+}
+
+static bool name_letter(uint8_t letter)
+{
+    return letter > 0x20 && letter < 0x7F && letter != '"' && letter != '\\';
+}
+
+/* The flags, the controller's name, the id register and the table count, from `*at`, which ends past them. */
+static const char *head(const uint8_t *bytes, size_t end, size_t *at, board_io_init_record_t *record)
+{
     record->flags = bytes[6];
-    size_t name = bytes[7], at = HEADER_BYTES;
+    size_t name = bytes[7];
     if (record->flags & ~BOARD_IO_INIT_EVEN_WINDOWS) {
         return "an unknown flag";
     }
-    if (!name || name > BOARD_IO_INIT_NAME_MAX || end - at < name + 3) {
+    if (!name || name > BOARD_IO_INIT_NAME_MAX || end - *at < name + 3) {
         return "no controller name";
     }
-    for (size_t index = 0; index < name; index++) {
-        if (bytes[at + index] <= 0x20 || bytes[at + index] >= 0x7F || bytes[at + index] == '"' || bytes[at + index] == '\\') {
+    for (size_t index = 0; index < name; index++, (*at)++) {
+        if (!name_letter(bytes[*at])) {
             return "no controller name";
         }
-        record->controller[index] = (char) bytes[at + index];
+        record->controller[index] = (char) bytes[*at];
     }
-    at += name;
-    record->id_register = bytes[at++];
-    record->id_length = bytes[at++];
-    record->tables = bytes[at++];
+    record->id_register = bytes[(*at)++];
+    record->id_length = bytes[(*at)++];
+    record->tables = bytes[(*at)++];
     if (record->id_length > BOARD_IO_INIT_ID_MAX || !record->id_register != !record->id_length) {
         return "a bad id register";
     }
-    if (!record->tables || record->tables > BOARD_IO_INIT_TABLES_MAX || (!record->id_register && record->tables > 1)) {
-        return "a bad number of tables";
+    bool counted = record->tables && record->tables <= BOARD_IO_INIT_TABLES_MAX && (record->id_register || record->tables == 1);
+    return counted ? NULL : "a bad number of tables";
+}
+
+/* One table from `*at`, which ends past it: its id, length and steps. */
+static const char *table_at(const uint8_t *bytes, size_t end, size_t *at, size_t id_length, board_io_init_table_t *table)
+{
+    if (end - *at < id_length + 2) {
+        return "a table runs past the record";
     }
-    for (int index = 0; index < record->tables; index++) {
-        board_io_init_table_t *table = &record->table[index];
-        if (end - at < (size_t) record->id_length + 2) {
-            return "a table runs past the record";
-        }
-        memcpy(table->id, bytes + at, record->id_length);
-        at += record->id_length;
-        table->length = (uint16_t) word_at(bytes + at);
-        at += 2;
-        if (table->length > BOARD_IO_INIT_TABLE_MAX || table->length > end - at) {
-            return "a table is too long";
-        }
-        table->body = bytes + at;
-        at += table->length;
-        const char *why = steps_of(table);
-        if (why) {
-            return why;
-        }
+    memcpy(table->id, bytes + *at, id_length);
+    *at += id_length;
+    table->length = (uint16_t) word_at(bytes + *at);
+    *at += 2;
+    if (table->length > BOARD_IO_INIT_TABLE_MAX || table->length > end - *at) {
+        return "a table is too long";
     }
-    return at == end ? NULL : "bytes after the last table";
+    table->body = bytes + *at;
+    *at += table->length;
+    return steps_of(table);
+}
+
+static const char *parse(const uint8_t *bytes, size_t length, board_io_init_record_t *record)
+{
+    const char *why = frame(bytes, length);
+    if (why) {
+        return why;
+    }
+    size_t end = length - CRC_BYTES, at = HEADER_BYTES;
+    why = head(bytes, end, &at, record);
+    for (int index = 0; !why && index < record->tables; index++) {
+        why = table_at(bytes, end, &at, record->id_length, &record->table[index]);
+    }
+    return why ? why : at == end ? NULL : "bytes after the last table";
 }
 
 const char *board_io_init_record_parse(const uint8_t *bytes, size_t length, board_io_init_record_t *record)

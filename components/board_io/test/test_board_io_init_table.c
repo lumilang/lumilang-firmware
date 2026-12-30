@@ -6,34 +6,14 @@
 
 #include "board_io_init_table.h"
 #include "dcs_panel.h"
+#include "dcs_wire.h"
 #include "epd_stub.h"
 #include "esp_lcd_panel_interface.h"
 
-static unsigned s_last_ms;
-
-static void say_wait(void)
-{
-    if (epd_stub_now_ms != s_last_ms) {
-        printf("wait %u\n", epd_stub_now_ms - s_last_ms);
-        s_last_ms = epd_stub_now_ms;
-    }
-}
-
 static void on_tx(int command, const uint8_t *data, size_t length)
 {
-    say_wait();
-    printf("tx %08X", (unsigned) command);
-    for (size_t index = 0; data && index < length; index++) {
-        printf(" %02X", data[index]);
-    }
-    printf("\n");
-}
-
-static void on_color(int command, const void *color, size_t length)
-{
-    (void) color;
-    say_wait();
-    printf("color %08X bytes=%zu\n", (unsigned) command, length);
+    char line[256];
+    wire_line(line, sizeof line, command, data, length);
 }
 
 static void send_table(const board_io_init_table_t *table)

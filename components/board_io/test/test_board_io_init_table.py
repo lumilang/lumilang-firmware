@@ -23,7 +23,7 @@ def build(directory, name="init_table", **sources):
     stub = HERE / "epd_stub"
     files = [sources.get(source, COMPONENT / f"{source}.c") for source in ("board_io_init_table", "dcs_panel")]
     subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover",
-                    "-DCONFIG_BOARD_IO_INIT_TABLE=1", f"-I{stub}", f"-I{COMPONENT / 'include'}", "-o", str(program),
+                    "-DCONFIG_BOARD_IO_INIT_TABLE=1", f"-I{stub}", f"-I{COMPONENT / 'include'}", f"-iquote{COMPONENT}", "-o", str(program),
                     str(HERE / "test_board_io_init_table.c"), str(stub / "epd_stub.c"), *map(str, files)], check=True)
     return program
 
@@ -45,9 +45,9 @@ def expected(data, board):
     for index, each in enumerate(entry["tables"]):
         out.append(f"table {index} picked={index} without_id={-1 if register else 0}")
         for command, hexes, pause in data["tables"][each["table"]]["steps"]:
-            out.append(" ".join([f"tx 0200{command}00", *(hexes[at:at + 2] for at in range(0, len(hexes), 2))]))
+            out.append(" ".join([f"tx 200{command}00", *(hexes[at:at + 2] for at in range(0, len(hexes), 2))]))
             out += [f"wait {pause}"] if pause else []
-        out += ["tx 02002A00 00 02 00 03", "tx 02002B00 00 04 00 05", "color 32002C00 bytes=8"]
+        out += ["tx 2002A00 00 02 00 03", "tx 2002B00 00 04 00 05", "color 32002C00 bytes=8"]
     out.append(f"unknown_id={-1 if register else 0}")
     return "\n".join(out) + "\n"
 
@@ -120,7 +120,7 @@ def check(program):
 
 # name, source, what is broken
 MUTANTS = [
-    ("no checksum", "board_io_init_table", "if (crc32_of(bytes, end) !=", "if (0 && crc32_of(bytes, end) !="),
+    ("no checksum", "board_io_init_table", "== sum ? NULL", "== sum || 1 ? NULL"),
     ("no pause limit", "board_io_init_table", "return pauses > BOARD_IO_INIT_PAUSES_MS_MAX ?", "return 0 ?"),
     ("no step limit", "board_io_init_table", "if (++table->steps > BOARD_IO_INIT_STEPS_MAX)", "if (++table->steps > 60000)"),
     ("a dropped pause", "board_io_init_table", ".delay_ms = step[2]}", ".delay_ms = 0}"),
