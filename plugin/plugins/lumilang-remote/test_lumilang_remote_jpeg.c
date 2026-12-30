@@ -1,9 +1,6 @@
 /* host-def: -DIMAGE_DECODE_SOFTWARE=1 */
-/* @req HW-282
- *
- * Where the chip unpacks JPEG in software, a camera link is asked for as a JPEG of the drawn box's size and the frame put
- * on the glass is one LVGL RGB565 image; a body that is cut, is no picture or does not fit leaves the glass as it was.
- * The decoder itself is faked here (panel/components/image_decode/test has it); the header probe is the real one.
+/* @req HW-282. A software-decoder chip asks a camera for JPEG with PSRAM, raw without; a bad body leaves the glass.
+ * The decoder is faked (panel/components/image_decode/test has it); the header probe is the real one.
  *
  *     python3 plugin/host/harness.py test lumilang-remote
  */
@@ -112,6 +109,7 @@ int main(void)
     fake_mqtt_connect();
     handed_off();
     plug_set_image_ops(&t_ops);
+    fake_heap_spiram_free = 8u << 20;
     hp_open("lumilang-remote");
     handed_off();
 
@@ -174,11 +172,23 @@ int main(void)
     hp_eq_int(s_held, 0, "every frame begun was put or given back");
 
     s_room = SIZE_MAX;
-    fake_heap_spiram_free = 8u << 20;
     fake_heap_internal_free = PLUG_HEAP_RESERVE + 500;   /* room for the job, none for the body */
     serve("\"g\"");
     fetch_round(70000);
     hp_eq_int(s_puts, 4, "with PSRAM the body needs no internal RAM");
+
+    fake_heap_spiram_free = 0;   /* an M5Dial: the decoder's chip, no PSRAM */
+    fake_heap_internal_free = SIZE_MAX;
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", FRAME_BYTES);
+    fake_https_etag("\"h\"");
+    int decodes = s_decodes;
+    fetch_round(70000);
+    hp_check(strstr(fake_https_last_url(), "?w=96&h=64&fmt=raw") != NULL, "without PSRAM asked as raw: %s",
+             fake_https_last_url());
+    hp_eq_int(s_puts, 5, "the raw frame is put");
+    hp_eq_int((long) s_put_bytes, FRAME_BYTES, "as served");
+    hp_eq_int(s_decodes, decodes, "and nothing is decoded");
 
     plug_set_image_ops(NULL);
     free(s_glass);

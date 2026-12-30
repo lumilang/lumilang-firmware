@@ -112,15 +112,23 @@ static size_t s_next_bytes;
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
                "camera_url() halves an oversized box once");
-/* The frame format asked for: jpeg, always at the drawn box's size, where image_decode unpacks it in software (HW-282),
- * else raw (one LVGL RGB565 binary). */
+/* The frame format asked for, always at the drawn box's size: jpeg where image_decode unpacks it in software and the
+ * board has PSRAM for the body, the decoder and the picture (HW-282), else raw (one LVGL RGB565 binary). Asked at run
+ * time: one S3 image boots boards with PSRAM and without (HW-94). */
 #ifdef IMAGE_DECODE_SOFTWARE
-#define CAMERA_FORMAT "jpeg"
 #define CAMERA_JPEG_MAX (256 * 1024)   /* a body over this is refused before a byte is kept */
+#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=jpeg"
+static bool camera_wants_jpeg(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+}
 #else
-#define CAMERA_FORMAT "raw"
+#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=raw"
+static bool camera_wants_jpeg(void)
+{
+    return false;
+}
 #endif
-#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=" CAMERA_FORMAT
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
 typedef struct {
@@ -151,6 +159,7 @@ typedef struct {
     size_t len, lent_len;
     bool refused;
 #ifdef IMAGE_DECODE_SOFTWARE
+    bool jpeg;         /* asked for as JPEG */
     uint8_t *packed;   /* the JPEG body, unpacked on the worker once whole */
     size_t most;       /* the largest frame the box asked for can bring */
 #endif
@@ -926,20 +935,36 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
-#ifdef IMAGE_DECODE_SOFTWARE
-/* The body's buffer: PSRAM where the board has it, else internal RAM only while PLUG_HEAP_RESERVE stays free. */
-static uint8_t *camera_body_buffer(size_t bytes)
-{
-    uint8_t *body = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-    return body || !plug_heap_room(bytes) ? body : heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
-}
-
-/* Pieces of a JPEG body into its buffer, sized once from Content-Length. */
+/* Pieces of a raw frame into the buffer, sized once from Content-Length. */
 static bool cam_sink(const void *data, size_t n, void *ctx)
 {
     cam_job_t *j = ctx;
+    if (!j->buf) {
+        int64_t len = j->meta.length;
+        j->buf = len > 0 && (uint64_t) len <= SIZE_MAX ? plug_image_begin((size_t) len) : NULL;
+        if (!j->buf && j->lent && len > 0 && (uint64_t) len <= j->lent_len) j->buf = j->lent;   /* a smaller frame too */
+        if (!j->buf) {
+            j->refused = true;
+            return false;
+        }
+    }
+    if (j->len + n > (size_t) j->meta.length) {
+        j->refused = true;
+        return false;
+    }
+    memcpy(j->buf + j->len, data, n);
+    j->len += n;
+    return true;
+}
+
+#ifdef IMAGE_DECODE_SOFTWARE
+/* Pieces of a JPEG body into its PSRAM buffer, sized once from Content-Length. */
+static bool cam_sink_jpeg(const void *data, size_t n, void *ctx)
+{
+    cam_job_t *j = ctx;
     int64_t len = j->meta.length;
-    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX) j->packed = camera_body_buffer((size_t) len);
+    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX)
+        j->packed = heap_caps_malloc((size_t) len, MALLOC_CAP_SPIRAM);
     if (!j->packed || j->len + n > (size_t) len) {
         j->refused = true;
         return false;
@@ -990,28 +1015,6 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
     const uint8_t header[CAMERA_HEADER] = { 0x19, 0x12, 0, 0, (uint8_t) w, (uint8_t) (w >> 8), (uint8_t) h,
                                             (uint8_t) (h >> 8), (uint8_t) stride, (uint8_t) (stride >> 8), 0, 0 };
     memcpy(frame, header, sizeof header);
-}
-#else
-/* Pieces of a frame into the buffer, sized once from Content-Length. */
-static bool cam_sink(const void *data, size_t n, void *ctx)
-{
-    cam_job_t *j = ctx;
-    if (!j->buf) {
-        int64_t len = j->meta.length;
-        j->buf = len > 0 && (uint64_t) len <= SIZE_MAX ? plug_image_begin((size_t) len) : NULL;
-        if (!j->buf && j->lent && len > 0 && (uint64_t) len <= j->lent_len) j->buf = j->lent;   /* a smaller frame too */
-        if (!j->buf) {
-            j->refused = true;
-            return false;
-        }
-    }
-    if (j->len + n > (size_t) j->meta.length) {
-        j->refused = true;
-        return false;
-    }
-    memcpy(j->buf + j->len, data, n);
-    j->len += n;
-    return true;
 }
 #endif
 
@@ -1127,6 +1130,9 @@ static void cam_fetch(void *arg)
     esp_err_t outcome = link_address(j->url, address, &barred);
     j->meta.address = address[0] ? address : NULL;   /* the checked address: no second DNS answer */
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
+#ifdef IMAGE_DECODE_SOFTWARE
+    else if (outcome == ESP_OK && j->jpeg) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink_jpeg, j);
+#endif
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
     cam_done_t done = { .slot = j->slot, .box = j->box, .status = j->meta.status, .err = outcome, .buf = j->buf,
@@ -1134,7 +1140,7 @@ static void cam_fetch(void *arg)
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
 #ifdef IMAGE_DECODE_SOFTWARE
-    cam_unpack(j, &done);
+    if (j->jpeg) cam_unpack(j, &done);
     free(j->packed);
 #endif
     if (!plug_publish(&done, sizeof done)) {
@@ -1288,7 +1294,7 @@ static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
         height /= 2;
     }
     char joint = strchr(want->src, '?') ? '&' : '?';
-    snprintf(url, room, "%s%cw=%u&h=%u&fmt=" CAMERA_FORMAT, want->src, joint, width, height);
+    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s", want->src, joint, width, height, camera_wants_jpeg() ? "jpeg" : "raw");
     return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
@@ -1314,6 +1320,7 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
     }
 #ifdef IMAGE_DECODE_SOFTWARE
     job->most = most;
+    job->jpeg = camera_wants_jpeg();
 #endif
     memcpy(job->inm, c->etag, sizeof job->inm);
     job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
