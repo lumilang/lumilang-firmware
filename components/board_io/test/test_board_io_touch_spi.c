@@ -1,4 +1,4 @@
-/* @req HW-40. board_io_touch_open_spi's bus: the display's SPI2_HOST, or SPI3_HOST opened on the touch chip's own pins, which is
+/* @req HW-281. board_io_touch_open_spi's bus: the display's SPI2_HOST, or SPI3_HOST opened on the touch chip's own pins, which is
  * freed again when anything after it fails. Built by test_board_io.py against the ESP-IDF stubs in probe/test/host/idf. */
 #include "board_io_check.h"
 #include "board_io_touch_spi.h"
@@ -68,28 +68,40 @@ static esp_err_t open_part(board_io_touch_kind_t kind, const board_io_touch_spi_
     return board_io_touch_open_spi(kind, &config, &touch, NULL);
 }
 
+#if SOC_SPI_PERIPH_NUM > 2
+static void check_opened(const board_io_touch_spi_bus_t *own)
+{
+    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, own) == ESP_OK && seen.opened == 1 && seen.freed == 0, "a bus of its own is opened once and stays open");
+    CHECK(seen.bus_host == SPI3_HOST && seen.device_host == SPI3_HOST, "it is SPI3_HOST");
+    CHECK(seen.pins.sclk_io_num == 12 && seen.pins.mosi_io_num == 11 && seen.pins.miso_io_num == 13, "on the three pins named");
+    CHECK(seen.pins.quadwp_io_num == -1 && seen.pins.quadhd_io_num == -1, "and no other");
+    CHECK(seen.dma == SPI_DMA_DISABLED, "it takes no DMA channel");
+    CHECK(open_part(BOARD_IO_TOUCH_STMPE610, own) == ESP_OK && seen.device_host == SPI3_HOST, "an STMPE610 too");
+}
+
+static void check_failures(const board_io_touch_spi_bus_t *own)
+{
+    seen.bus_answer = ESP_ERR_INVALID_STATE;
+    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, own) == ESP_ERR_INVALID_STATE && seen.device_host == -1 && seen.freed == 0,
+          "a host in use is an answer, and is not freed under its owner");
+    seen.bus_answer = ESP_OK;
+    seen.device_answer = ESP_ERR_NO_MEM;
+    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, own) == ESP_ERR_NO_MEM && seen.freed == 1 && seen.deleted == 0, "no device: the bus is freed");
+    seen.device_answer = ESP_OK;
+    seen.part_answer = ESP_FAIL;
+    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, own) == ESP_FAIL && seen.freed == 1 && seen.deleted == 1, "no part: device and bus are closed");
+    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, NULL) == ESP_FAIL && seen.freed == 0 && seen.deleted == 1, "the display's bus is never freed");
+}
+#endif
+
 int main(void)
 {
     static const board_io_touch_spi_bus_t OWN = {.clock = 12, .data_out = 11, .data_in = 13};
     CHECK(open_part(BOARD_IO_TOUCH_XPT2046, NULL) == ESP_OK && seen.opened == 0 && seen.device_host == SPI2_HOST && seen.chip_select == 38,
           "with no bus of its own the touch is a device on the display's");
 #if SOC_SPI_PERIPH_NUM > 2
-    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, &OWN) == ESP_OK && seen.opened == 1 && seen.bus_host == SPI3_HOST && seen.device_host == SPI3_HOST
-          && seen.freed == 0, "a bus of its own is SPI3_HOST and stays open");
-    CHECK(seen.pins.sclk_io_num == 12 && seen.pins.mosi_io_num == 11 && seen.pins.miso_io_num == 13 && seen.pins.quadwp_io_num == -1
-          && seen.pins.quadhd_io_num == -1, "on the three pins named, no other");
-    CHECK(seen.dma == SPI_DMA_DISABLED, "it takes no DMA channel");
-    CHECK(open_part(BOARD_IO_TOUCH_STMPE610, &OWN) == ESP_OK && seen.device_host == SPI3_HOST, "an STMPE610 too");
-    seen.bus_answer = ESP_ERR_INVALID_STATE;
-    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, &OWN) == ESP_ERR_INVALID_STATE && seen.device_host == -1 && seen.freed == 0,
-          "a host in use is an answer, and is not freed under its owner");
-    seen.bus_answer = ESP_OK;
-    seen.device_answer = ESP_ERR_NO_MEM;
-    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, &OWN) == ESP_ERR_NO_MEM && seen.freed == 1 && seen.deleted == 0, "no device: the bus is freed");
-    seen.device_answer = ESP_OK;
-    seen.part_answer = ESP_FAIL;
-    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, &OWN) == ESP_FAIL && seen.freed == 1 && seen.deleted == 1, "no part: device and bus are closed");
-    CHECK(open_part(BOARD_IO_TOUCH_XPT2046, NULL) == ESP_FAIL && seen.freed == 0 && seen.deleted == 1, "the display's bus is never freed");
+    check_opened(&OWN);
+    check_failures(&OWN);
 #else
     CHECK(open_part(BOARD_IO_TOUCH_XPT2046, &OWN) == ESP_ERR_NOT_SUPPORTED && seen.opened == 0 && seen.device_host == -1,
           "a chip with no third SPI host says so and opens nothing");

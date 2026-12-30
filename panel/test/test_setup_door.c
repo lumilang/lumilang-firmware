@@ -1399,7 +1399,7 @@ static void test_setup_xpt2046(void)
     CHECK(s_stored.touch_calibration[0] == -1 && s_stored.touch_calibration[4] == -1, "nor a fit: none was said");
 }
 
-/* @req HW-40: a touch chip on SPI pins of its own, whole or refused, on any display bus. */
+/* @req HW-281: a touch chip on SPI pins of its own, whole or refused, on any display bus. */
 static void test_setup_touch_bus(void)
 {
     static const char *LINE = "setup id=glass ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,27 tctrl=XPT2046 tcs=33 tmiso=39 ";

@@ -182,7 +182,7 @@ def touch_setup(t, pin, word):
     # @req HW-64: beside its reset pin, a GT911's INT, held while reset rises, and the address it is held for.
     if "GT911" in str(t.get("controller", "")).upper() and isinstance(t.get("rst"), int) and isinstance(t.get("int"), int):
         fields += [f"tirq={t['int']}"] + ([f"tadr={int(str(t['addr']).strip(chr(34) + chr(39)), 0)}"] if t.get("addr") else [])
-    # @req HW-40: an SPI touch controller on the panel's bus - its CS, and the bus's MISO - or, with sck and mosi, on its own.
+    # @req HW-40 @req HW-281: an SPI touch controller on the panel's bus - its CS, and the bus's MISO - or, with sck and mosi, on its own.
     own = [f"tsck={pin(t.get('sck'))}", f"tmosi={pin(t.get('mosi'))}"] if pin(t.get("sck")) >= 0 else []
     return fields + ([f"tcs={pin(t.get('cs'))}", f"tmiso={pin(t.get('miso'))}", *own] if t.get("bus") == "spi" else [])
 
@@ -508,8 +508,7 @@ def install_entry(board, panel_builds, dev_builds, hidden, version, support):
     entry, verified = pick_entry(board), is_verified(board) and not drivers
     touch_open = result["touch"] != "blocked"
     line = board_setup(board if touch_open else {**board, "touch": {}}, unverified_ok=True)
-    without_memory = epaper_without_psram(result, board, pick_build(board, panel_builds))
-    status = None if without_memory else pick_status(False, drivable(result, line))
+    status = pick_status(False, drivable(result, line) and not epaper_without_psram(result, board, pick_build(board, panel_builds)))
     manifests = board_manifests(board, panel_builds, dev_builds, hidden, version) if status else {}
     entry.pop("unverified")
     entry.update(support_marks(result, drivers, board.get("id")))
@@ -520,7 +519,7 @@ def install_entry(board, panel_builds, dev_builds, hidden, version, support):
         entry.update(status=status, **manifests) if verified else entry.update(
             status="soon", source=board.get("source") or board.get("schematic"), **manifests)
         return entry, (setup_record(board, line) if verified and status == "ready" else None)
-    entry.update(status="unsupported", why=PICK_WHY["epaper_memory"] if without_memory else unsupported_why(board, entry, panel_builds, status, result, line))
+    entry.update(status="unsupported", why=unsupported_why(board, entry, panel_builds, status, result, line))
     return entry, None
 
 
@@ -582,6 +581,8 @@ def unsupported_why(board, entry, panel_builds, has_image, result, line=None):
     """Why the page does not offer a board: an e-paper line without BUSY, no image of its chip, or what the firmware does not drive and the nodes it waits on."""
     if line and busy_missing(result, line):
         return PICK_WHY["busy"]
+    if epaper_without_psram(result, board, pick_build(board, panel_builds)):
+        return PICK_WHY["epaper_memory"]
     why = PICK_WHY["nobuild" if has_image else "driver"].format(chip=entry["chip"], ctrl=entry["controller"], bus=entry["bus"], own=flash_phrase(board, panel_builds))
     waits = "; ".join(f"{each['node']} ({each['issue']})" for each in result["blocked"])
     return why if has_image or not waits else f"{why} It waits on {waits}."
