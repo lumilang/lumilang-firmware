@@ -38,7 +38,7 @@ DEV = os.environ.get("PANEL_DEV_PYTHON", "") == "1"
 # A network grant reaches these two (PLG-124); the others (i2c, ble) take a dev session's grant only (DEV-49).
 APP_ADAPTERS = [adapter for adapter in ADAPTERS if adapter.parent.name in ("cap_network", "cap_ssdp")]
 # The session's MicroPython-facing files (PLG-124, DEV-49), scanned only for a session build.
-SESSION_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_stream.c",
+SESSION_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_stream.c", HERE / "python_dev_filter.c",
                    HERE / "python_dev_async.c", HERE / "python_time.c",
                    *(ADAPTERS if DEV else APP_ADAPTERS)]
 SESSION = DEV or os.environ.get("CAP_PYTHON_SESSION", "") == "1"

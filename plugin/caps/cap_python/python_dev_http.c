@@ -16,6 +16,7 @@
 #include "cap_secret.h"
 #include "python_dev.h"
 #include "python_dev_async.h"
+#include "python_dev_filter.h"
 #include "python_json.h"
 #include "python_url.h"
 #include "python_lumilang_core.h"
@@ -635,8 +636,19 @@ typedef struct answer {
 } answer_t;
 
 /* What a task awaits: a request's turn and answer, or its body whole or by the piece. While its task sleeps it stands in the list. */
-typedef enum { WAIT_ANSWER, WAIT_TEXT, WAIT_JSON, WAIT_PIECE, WAIT_OVER } wait_kind_t;
-static const char *const WAIT_NAMES[] = {"fetch", "text", "json", "chunk", "fetch"};
+typedef enum { WAIT_ANSWER, WAIT_TEXT, WAIT_JSON, WAIT_PIECE, WAIT_RESULT, WAIT_OVER } wait_kind_t;
+static const char *const WAIT_NAMES[] = {"fetch", "text", "json", "chunk", "each", "fetch"};
+
+/* What each(filter) loops over: the piece of the body that is being read, and the filter it goes through. @req PLG-193 */
+typedef struct {
+    mp_obj_base_t base;
+    answer_t *answer;
+    python_filter_t *filter;
+    size_t length, at;
+    bool ended;               /* the last result was given out */
+    uint8_t piece[PYTHON_DEV_READ_MAX];
+} each_t;
+
 typedef struct wait {
     mp_obj_base_t base;
     uint8_t kind;
@@ -645,6 +657,7 @@ typedef struct wait {
     mp_obj_t task;
     mp_arg_val_t *request;    /* a WAIT_ANSWER's arguments */
     answer_t *answer;         /* NULL until the request's turn */
+    each_t *each;             /* a WAIT_RESULT's */
     mp_obj_t refused;         /* raised by the request's start, for its task */
     vstr_t body;
 } wait_t;
@@ -754,7 +767,7 @@ static bool wait_ready(const wait_t *wait)
     if (wait->refused != MP_OBJ_NULL) return true;
     if (!wait->answer) return false;
     job_t *job = wait->answer->transfer.job;
-    return !job || (wait->kind == WAIT_ANSWER ? headers_known(job) : readable(job));
+    return !job || (wait->kind == WAIT_ANSWER ? headers_known(job) : readable(job) || (wait->each && wait->each->at < wait->each->length));
 }
 
 /* @cost O(waiting tasks) per pass */
@@ -795,7 +808,7 @@ static MP_NORETURN void wait_broke(wait_t *wait, const char *why)
 
 static MP_NORETURN void body_too_long(wait_t *wait)
 {
-    wait_fail(wait, mp_obj_new_exception_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("http: a body over %d bytes: read it with 'async for chunk in r'"), (int) ANSWER_BODY_MAX));
+    wait_fail(wait, mp_obj_new_exception_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("http: a body over %d bytes: read it with 'async for one in r.each(filter)'"), (int) ANSWER_BODY_MAX));
 }
 
 /* The answer's body so far into `wait`; true once it is whole. */
@@ -826,6 +839,37 @@ static mp_obj_t body_piece(wait_t *wait)
     return state == BODY_PIECE ? mp_obj_new_bytes(bytes, took) : MP_OBJ_NULL;
 }
 
+/* The body's next piece for each(), unless the last one is not through yet. */
+static body_t each_piece(each_t *each, char why[sizeof ((job_t *) 0)->why])
+{
+    if (each->at < each->length) return BODY_PIECE;
+    each->at = 0;
+    return body_take_piece(each->answer->transfer.job, each->piece, sizeof each->piece, &each->length, why);
+}
+
+/* The filter's next result. A piece without one ends the turn, so that a long body lets taps in; the body's end ends the loop. */
+static mp_obj_t each_result(wait_t *wait)
+{
+    each_t *each = wait->each;
+    char why[sizeof ((job_t *) 0)->why];
+    const body_t state = each_piece(each, why);
+    if (state == BODY_BROKE) wait_broke(wait, why);
+    nlr_buf_t jump;
+    if (nlr_push(&jump)) wait_fail(wait, MP_OBJ_FROM_PTR(jump.ret_val));
+    mp_obj_t result = MP_OBJ_NULL;
+    if (state == BODY_PIECE) {
+        size_t used = 0;
+        result = python_filter_feed(each->filter, (const char *) each->piece + each->at, each->length - each->at, &used);
+        each->at += used;
+    } else if (state == BODY_END) {
+        result = each->ended ? MP_OBJ_NULL : python_filter_end(each->filter);
+        each->ended = true;
+        if (result == MP_OBJ_NULL) mp_raise_type(&mp_type_StopAsyncIteration);
+    }
+    nlr_pop();
+    return result;
+}
+
 /* What the wait was for, once its task was woken; MP_OBJ_NULL: not yet whole, the task sleeps on. */
 static mp_obj_t wait_result(wait_t *wait)
 {
@@ -837,6 +881,7 @@ static mp_obj_t wait_result(wait_t *wait)
         wait_fail(wait, mp_obj_new_exception_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: no answer within timeout_ms=%d"), (int) wait->request[TIMEOUT].u_int));
     if (!job) wait_broke(wait, answer->stood_still ? "the answer stood still for 15 s, so it was closed" : "the answer was closed");
     if (wait->kind == WAIT_PIECE) return body_piece(wait);
+    if (wait->kind == WAIT_RESULT) return each_result(wait);
     if (wait->kind == WAIT_ANSWER) {
         char why[sizeof job->why];
         if (no_status(job, why)) wait_broke(wait, why);
@@ -918,6 +963,35 @@ static MP_DEFINE_CONST_FUN_OBJ_1(answer_anext_obj, answer_anext);
 static mp_obj_t answer_aiter(mp_obj_t self) { return self; }
 static MP_DEFINE_CONST_FUN_OBJ_1(answer_aiter_obj, answer_aiter);
 
+static mp_obj_t each_anext(mp_obj_t self)
+{
+    each_t *each = MP_OBJ_TO_PTR(self);
+    wait_t *wait = MP_OBJ_TO_PTR(wait_new(WAIT_RESULT, each->answer));
+    wait->each = each;
+    return MP_OBJ_FROM_PTR(wait);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(each_anext_obj, each_anext);
+
+static const mp_rom_map_elem_t each_methods_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___aiter__), MP_ROM_PTR(&answer_aiter_obj) },
+    { MP_ROM_QSTR(MP_QSTR___anext__), MP_ROM_PTR(&each_anext_obj) },
+};
+static MP_DEFINE_CONST_DICT(each_methods, each_methods_table);
+static MP_DEFINE_CONST_OBJ_TYPE(each_type, MP_QSTR_each, MP_TYPE_FLAG_NONE, locals_dict, &each_methods);
+
+/* each(filter): the results of a jq filter over the body, one at a time. @req PLG-193 */
+static mp_obj_t answer_each(mp_obj_t self, mp_obj_t text)
+{
+    python_filter_t *filter = python_filter_new(text);
+    each_t *each = mp_obj_malloc(each_t, &each_type);
+    each->answer = MP_OBJ_TO_PTR(self);
+    each->filter = filter;
+    each->length = each->at = 0;
+    each->ended = false;
+    return MP_OBJ_FROM_PTR(each);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(answer_each_obj, answer_each);
+
 static mp_obj_t answer_closed(mp_obj_t self)
 {
     answer_close(MP_OBJ_TO_PTR(self));
@@ -942,6 +1016,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(answer_header_obj, answer_header);
 static const mp_rom_map_elem_t answer_methods_table[] = {
     { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&answer_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_json), MP_ROM_PTR(&answer_json_obj) },
+    { MP_ROM_QSTR(MP_QSTR_each), MP_ROM_PTR(&answer_each_obj) },
     { MP_ROM_QSTR(MP_QSTR_header), MP_ROM_PTR(&answer_header_obj) },
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&answer_closed_obj) },
     { MP_ROM_QSTR(MP_QSTR___aiter__), MP_ROM_PTR(&answer_aiter_obj) },

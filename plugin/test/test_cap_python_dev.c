@@ -841,7 +841,8 @@ static const char *STREAMS =
     "inner = lumilang.xml.stream(['/DIDL-Lite/item/title', '/DIDL-Lite/item/creator', '/DIDL-Lite/item/res/@duration'])\n"
     "print('didl', [value for index, value, truncated in inner.feed(didl)])\n"
     "inner.end()\n"
-    "stream = lumilang.json.stream(['/items/^/id', '/count', '/ok'])\n"
+    "stream = lumilang.json.stream('.items[].id')\n"
+    "whole = lumilang.json.stream('{count, ok}')\n"
     "response = fetch('/big.json')\n"
     "count = 0\n"
     "last = None\n"
@@ -850,39 +851,32 @@ static const char *STREAMS =
     "size = 0\n"
     "while chunk:\n"
     "    size += len(chunk)\n"
-    "    for index, value, truncated in stream.feed(chunk):\n"
-    "        if index == 0:\n"
-    "            count += 1\n"
-    "            last = value\n"
-    "        else:\n"
-    "            tail.append(value)\n"
+    "    for last in stream.feed(chunk):\n"
+    "        count += 1\n"
+    "    tail += whole.feed(chunk)\n"
     "    chunk = response.read(509)\n"
     "response.close()\n"
-    "stream.end()\n"
-    "print('big', size > 2000000, count, last, tail)\n"
-    "short = lumilang.json.stream(['/a'], scratch=16)\n"
-    "print('short', short.feed('{\"a\": \"' + 'x' * 40 + '\"}'))\n"
-    "short.close()\n"
+    "tail += stream.end() + whole.end()\n"
+    "print('big', size > 2000000, count, last, len(tail), tail[0]['count'], tail[0]['ok'])\n"
     "def first(stream, text):\n"
     "    found = stream.feed(text)\n"
     "    stream.close()\n"
-    "    return found[0][1:]\n"
-    "print('cutoff', first(lumilang.json.stream(['/a'], scratch=16), '{\"a\": \"' + 'x' * 15 + '\\xf6\\xf6\"}'),\n"
-    "      first(lumilang.xml.stream(['/a'], scratch=16), '<a>' + 'x' * 15 + '\\u2588\\u2588</a>'))\n"
-    "print('latin', first(lumilang.json.stream(['/a']), b'{\"a\": \"Z\\xf6ne\\xe9\"}'), first(lumilang.xml.stream(['/a']), b'<a>Z\\xf6ne\\xe9</a>'))\n"
+    "    return found[0]\n"
+    "print('cutoff', first(lumilang.xml.stream(['/a'], scratch=16), '<a>' + 'x' * 15 + '\\u2588\\u2588</a>'))\n"
+    "print('latin', first(lumilang.json.stream('.a'), b'{\"a\": \"Z\\xf6ne\\xe9\"}'), first(lumilang.xml.stream(['/a']), b'<a>Z\\xf6ne\\xe9</a>'))\n"
     "for grammar, text in (('json', '{\"a\":1,}'), ('json', '[' * 17), ('xml', '<a></b>'), ('xml', '<a>&nbsp;</a>')):\n"
-    "    stream = (lumilang.json if grammar == 'json' else lumilang.xml).stream(['/a'])\n"
+    "    stream = lumilang.json.stream('.a' if text[0] == '{' else '.') if grammar == 'json' else lumilang.xml.stream(['/a'])\n"
     "    try:\n"
     "        stream.feed(text)\n"
     "        stream.end()\n"
     "    except ValueError as error:\n"
     "        print('refused', error)\n"
-    "for module, path in ((lumilang.json, '/items/'), (lumilang.xml, 'root')):\n"
+    "for module, path in ((lumilang.json, '/items/^/id'), (lumilang.json, ['.a']), (lumilang.xml, ['/a', 'root'])):\n"
     "    try:\n"
-    "        module.stream(['/a', path])\n"
-    "    except ValueError as error:\n"
+    "        module.stream(path)\n"
+    "    except (ValueError, TypeError) as error:\n"
     "        print('unparsed', error)\n"
-    "cut = lumilang.json.stream(['/a'])\n"
+    "cut = lumilang.json.stream('.a')\n"
     "cut.feed('{\"a\":1')\n"
     "try:\n"
     "    cut.end()\n"
@@ -894,7 +888,14 @@ static const char *STREAMS =
     "    print('after', error)\n"
     "held = [lumilang.xml.stream(['/a']) for n in range(4)]\n"
     "try:\n"
-    "    lumilang.json.stream(['/a'])\n"
+    "    lumilang.xml.stream(['/a'])\n"
+    "except OSError as error:\n"
+    "    print('limit', error)\n"
+    "for n in range(6):\n"
+    "    lumilang.json.stream('.a')\n"
+    "kept = [lumilang.json.stream('.a') for n in range(4)]\n"
+    "try:\n"
+    "    lumilang.json.stream('.a')\n"
     "except OSError as error:\n"
     "    print('limit', error)\n";
 
@@ -908,22 +909,38 @@ static void case_stream(void)
        "recorded Sonos replies, read in 1- to 64-byte pieces of a chunked body, give their values");
     ok(out_has("didl ['0:04:26', 'A Test Track', 'Test Artist']\n") && !out_has("services 0\n"),
        "the DIDL-Lite escaped inside a reply parses in a second stream; a repeated element answers per element");
-    ok(out_has("big True 60000 59999 [60000, True]\n"), "a 2 MB JSON body, twice the session heap, streams to every value, typed");
-    ok(out_has("short [(0, 'xxxxxxxxxxxxxxxx', True)]\n"), "a value past the scratch is its first bytes, flagged truncated");
-    ok(out_has("cutoff ('xxxxxxxxxxxxxxx', True) ('xxxxxxxxxxxxxxx', True)\n"),
+    ok(out_has("big True 60000 59999 1 60000 True\n"), "a 2 MB JSON body, twice the session heap, streams to every value, typed");
+    ok(out_has("cutoff (0, 'xxxxxxxxxxxxxxx', True)\n"),
        "a character the scratch cuts in two is left out of the truncated value, not raised");
-    ok(out_has("latin ('Z\xef\xbf\xbdne\xef\xbf\xbd', False) ('Z\xef\xbf\xbdne\xef\xbf\xbd', False)\n"),
+    ok(out_has("latin Z\xef\xbf\xbdne\xef\xbf\xbd (0, 'Z\xef\xbf\xbdne\xef\xbf\xbd', False)\n"),
        "a device's bytes that are not UTF-8 read as U+FFFD, the last one too");
-    ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: the document is malformed by byte 17\n")
+    ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: nested deeper than 16\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
-    ok(out_has("unparsed json: path 1 does not parse: '/items/'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
+    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
        "a path that does not parse is named with its place in the list");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");
-    ok(out_has("limit json: 4 streams are open; close one\n"), "a fifth open stream is refused");
-    run_script("j2", "import lumilang\nheld = [lumilang.json.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
-    ok(!strcmp(c.done, "ok") && out_has("fresh 4\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+    ok(out_has("limit xml: 4 streams are open; close one\n") && out_has("limit json: 4 documents are being read; close one\n"),
+       "a fifth open stream is refused, and a filter the script dropped is no longer one");
+    run_script("j2", "import lumilang\nheld = [lumilang.json.stream('.a') for n in range(4)] + [lumilang.xml.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("fresh 8\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+}
+
+/* A script of a file, its console on stdout under DEV_DUMP: test_cap_python_filter.py's. Named only, never part of a whole run. */
+static void case_script(void)
+{
+    FILE *file = fopen(getenv("SCRIPT_FILE") ? getenv("SCRIPT_FILE") : "", "rb");
+    ok(file != NULL, "SCRIPT_FILE names a script");
+    if (!file) return;
+    static char source[16384];
+    source[fread(source, 1, sizeof source - 1, file)] = '\0';
+    fclose(file);
+    uint32_t bound = python_dev_cpu_limit;
+    python_dev_cpu_limit = 300000;
+    run_script("sf1", source, NULL, 1, 300000);
+    python_dev_cpu_limit = bound;
+    ok(!strcmp(c.done, "ok"), "the script ran (%s: %s)", c.done, c.done_detail);
 }
 
 /* @req PLG-119 */
@@ -945,9 +962,9 @@ static void case_json(void)
     ok(out_has("ValueError: json: a number is finite"), "a non-finite number is refused (%s)", c.done_detail);
     run_script("js6", "import lumilang, json\n"
                "for text in ('1073741823', '-1073741823', '-1073741824', '1073741824', '2147483648', '9007199254740992', 'tru', 'nulls'):\n"
-               "    stream = lumilang.json.stream(['/n'])\n"
+               "    stream = lumilang.json.stream('.n')\n"
                "    try:\n"
-               "        streamed = stream.feed('{\"n\": ' + text + '}')[0][1]\n"
+               "        streamed = stream.feed('{\"n\": ' + text + '}')[0]\n"
                "        stream.end()\n"
                "    except ValueError:\n"
                "        print('refused', text)\n"
@@ -1928,6 +1945,11 @@ int main(int argc, char **argv)
         cap_python_dev_arm(5);
         abort_in_held_search();
         return 1;
+    }
+    if (argc == 3 && !strcmp(argv[2], "script")) {
+        cap_python_dev_arm(5);
+        case_script();
+        return fails ? 1 : 0;
     }
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         bool wanted = argc == 2;

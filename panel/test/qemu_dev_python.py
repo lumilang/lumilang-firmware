@@ -308,9 +308,8 @@ def prove_json_numbers(wire):
                "9007199254740992": True}
     source = ("import json\n"
               f"for text in {tuple(numbers)}:\n"
-              "    stream = lumilang.json.stream(['/n'])\n"
-              "    streamed = stream.feed('{\"n\": ' + text + '}')[0][1]\n"
-              "    stream.end()\n"
+              "    stream = lumilang.json.stream('.n')\n"
+              "    streamed = (stream.feed('{\"n\": ' + text + '}') + stream.end())[0]\n"
               "    loaded = json.loads(text)\n"
               "    print('number', text, isinstance(loaded, float), isinstance(streamed, float), loaded == streamed)\n")
     log, out, _ = wire.run("sj", source)

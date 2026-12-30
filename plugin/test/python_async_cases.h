@@ -80,9 +80,9 @@ static void async_requests(void)
 
 static void async_bodies(void)
 {
-    ok(async_app("async def main():\n    r = await fetch('GET', U + '/big.json')\n    s = lumilang.json.stream(['/count'])\n    size = 0\n"
-                 "    async for chunk in r:\n        size += len(chunk)\n        for index, value, cut in s.feed(chunk):\n            L(value)\n"
-                 "    L(size > 1000000)\n"
+    ok(async_app("async def main():\n    r = await fetch('GET', U + '/big.json')\n    s = lumilang.json.stream('.count')\n    size = 0\n"
+                 "    async for chunk in r:\n        size += len(chunk)\n        for value in s.feed(chunk):\n            L(value)\n"
+                 "    for value in s.end():\n        L(value)\n    L(size > 1000000)\n"
                  "    for path in ('/big.json', '/api/states', '/cut/', '/after/900/x', '/stall/'):\n"
                  "        try:\n            r = await fetch('GET', U + path)\n            await r.text()\n            L('whole')\n"
                  "        except (OSError, ValueError) as error:\n            L(type(error).__name__)\n"
@@ -148,7 +148,8 @@ static void async_closed(void)
     for (int round = 0; round < 100; round++) {
         bool up = async_app("e = asyncio.Event()\nasync def sleeps():\n    await asyncio.sleep(60)\nasync def waits():\n    await e.wait()\n"
                             "async def asks(ms):\n    r = await fetch('GET', U + '/after/%d/x' % ms)\n    await r.text()\n"
-                            "for task in (sleeps(), waits(), asks(40), asks(41)):\n    asyncio.create_task(task)\nL('up')\n") && logged("up", 3000);
+                            "async def reads():\n    r = await fetch('GET', U + '/big.json')\n    async for one in r.each('.items[] | {id, name}'):\n        pass\n"
+                            "for task in (sleeps(), waits(), asks(40), asks(41), reads()):\n    asyncio.create_task(task)\nL('up')\n") && logged("up", 3000);
         if (round % 3) python_dev_sleep_ms((uint32_t) (round % 30));   /* before, in and after the first request */
         cap_python_stop();
         bad += !up || !app_gone(5000) || !held_back(0, s_held_at_up, named, sizeof named, 5000);
@@ -168,12 +169,43 @@ static void async_mixed(void)
     ok(app_gone(3000), "and the app is done");
 }
 
+/* each(filter) over an answer's body. @req PLG-193 */
+static void async_each(void)
+{
+    ok(async_app("async def main():\n    r = await fetch('GET', U + '/pulls.json')\n"
+                 "    async for pull in r.each('.items[] | {id, title, by: .user.login, labels: [.labels[].name]}'):\n"
+                 "        L(pull['id'], pull['title'], pull['by'], '+'.join(pull['labels']), len(pull))\n"
+                 "    r = await fetch('GET', U + '/pulls.json')\n    async for all in r.each('{total_count, titles: [.items[].title]}'):\n        L(all['total_count'], len(all['titles']))\n"
+                 "    try:\n        await r.text()\n    except RuntimeError:\n        L('read')\n"
+                 "    r = await fetch('GET', U + '/pulls.json')\n    async for one in r.each('.items[].id'):\n        break\n    L(one)\n    r.close()\n"
+                 "    r = await fetch('GET', U + '/after/1/5')\n    async for one in r.each('.'):\n        L(one)\n"
+                 "asyncio.create_task(main())\n"), "answers read by a filter");
+    ok(logged("1 one a x+y 4 2 two None  4 2 2 read 1 5", 5000), "objects with the names asked for, a missing one None (%s)", literal_of("log"));
+    ok(app_gone(3000), "and the app is done");
+
+    ok(async_app("async def read(path, text):\n    seen = 0\n    try:\n        r = await fetch('GET', U + path)\n        async for one in r.each(text):\n            seen += 1\n"
+                 "    except (ValueError, OSError) as error:\n        print('SAID', seen, error)\n        L(seen, type(error).__name__)\n    r.close()\n"
+                 "async def main():\n    for path, text in (('/title.json', '.items[] | {id, title}'), ('/labels.json', '.items[] | {id, names: [.labels[].name]}'), ('/bent.json', '.items[].id'),\n"
+                 "                       ('/pulls.json', '.data.items[]'), ('/pulls.json', '.items[0]'), ('/after/1/no', '.'), ('/cut/', '.'), ('/big.json', '.')):\n"
+                 "        await read(path, text)\nasyncio.create_task(main())\n"), "answers a filter stops at");
+    ok(logged("0 ValueError 0 ValueError 2 ValueError 0 ValueError 0 ValueError 0 ValueError 0 ValueError 0 ValueError", 20000),
+       "a string or list over the bound, a broken document, a path to nothing: raised, after what came before (%s)", literal_of("log"));
+    ok(app_gone(3000), "and the app is done");
+
+    ok(async_app("beats = 0\ndef beat():\n    global beats\n    beats += 1\nlumilang.every(5, beat)\nasync def main():\n    count = last = 0\n    r = await fetch('GET', U + '/big.json')\n"
+                 "    async for one in r.each('.items[] | {id, name}'):\n        count += 1\n        last = one\n    L(count, last['id'], last['name'], beats > 20)\nasyncio.create_task(main())\n"),
+       "a body fifteen times the app's heap");
+    ok(logged("60000 59999 item 59999 True", 60000), "is read object by object, the timers going on (%s)", literal_of("log"));
+    app_closed("each");
+}
+
 static void case_async(void)
 {
     async_beside();
     async_busy();
     async_requests();
     async_bodies();
+    async_each();
     async_errors();
     async_endless();
     async_mixed();

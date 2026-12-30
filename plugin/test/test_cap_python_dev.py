@@ -59,6 +59,11 @@ MUTANTS = [
 ]
 STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
 FIXED = {"/latin": (b"", "text/plain; name=Z\xf6ne"),   # a Latin-1 header, as an older device sends one
+         "/pulls.json": (b'{"total_count": 2, "items": [{"id": 1, "title": "one", "user": {"login": "a"}, "labels": [{"name": "x"}, {"name": "y"}]}, '
+                         b'{"title": "two", "labels": [], "id": 2}]}', "application/json"),   # @req PLG-193
+         "/title.json": (b'{"items": [{"id": 1, "title": "' + b"x" * 20000 + b'"}]}', "application/json"),
+         "/labels.json": (b'{"items": [{"id": 1, "labels": [' + b", ".join([b'{"name": "n"}'] * 2000) + b"]}]}", "application/json"),
+         "/bent.json": (b'{"items": [{"id": 1}, {"id": 2}, {"id": 3,}]}', "application/json"),
          "/api/config": (b'{"version": 1}', "application/json")}
 BROKEN = {"/short": (STATES, 0), "/cut/": (2000, 0), "/stall/": (2000, 1.5)}   # /stall/: longer than the call bound
 COMPONENTS = ROOT / "panel" / "components"
@@ -246,7 +251,7 @@ def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
                                     "python_dev_http.c", "python_json.c", "python_math.c", "python_dev_codec.c",
-                                    "python_dev_stream.c", "python_dev_async.c", "python_time.c")]
+                                    "python_dev_stream.c", "python_dev_filter.c", "python_dev_async.c", "python_time.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",

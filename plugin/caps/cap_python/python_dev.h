@@ -114,8 +114,9 @@ void python_dev_http_cancel_all(void);
 void python_dev_last_line(void *exception, char *out, size_t room);   /* its error, without the traceback */
 void python_dev_handlers_run(void);     /* the timers that are due and the taps that wait */
 void python_dev_step_overran(void);     /* raises in the running task at its next branch */
-/* Closes every lumilang.json/lumilang.xml stream the script left open (python_dev_stream.c). */
+/* Closes every lumilang.xml stream and every JSON filter the script left open (python_dev_stream.c, python_dev_filter.c). */
 void python_dev_stream_release_all(void);
+void python_dev_filter_release_all(void);
 void python_dev_vm_abort(void);          /* the interpreter stops at its next pending check */
 /* A blocking call's outcome: back to the script on DEV_OK, else the session ends here (a budget names `what`). */
 void python_dev_waited(dev_wait_t outcome, const char *what);

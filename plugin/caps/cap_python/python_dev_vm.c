@@ -333,6 +333,7 @@ void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t
     }
     s_live = false;
     python_dev_stream_release_all();
+    python_dev_filter_release_all();
     python_vm_stop();
     MP_STATE_THREAD(stack_top) = saved_top;
     MP_STATE_THREAD(stack_limit) = saved_limit;

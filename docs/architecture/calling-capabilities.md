@@ -162,8 +162,8 @@ Against a server whose `/api/states` is 20000 bytes it prints `states 200 20000 
 
 An app awaits the same request instead, so that its taps and timers go on meanwhile (PLG-191): `lumilang.http.fetch()` takes
 `request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,
-`header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most) or `async for chunk in r`, and `close()` for one
-not read to its end. Fetches wait their turn; a blocking `request()` still ends whichever transfer runs.
+`header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most), `async for one in r.each(filter)` or `async for chunk in r`,
+and `close()` for one not read to its end. Fetches wait their turn; a blocking `request()` still ends whichever transfer runs.
 
 ```python
 import asyncio
@@ -179,6 +179,25 @@ async def refresh():
 
 asyncio.create_task(refresh())
 ```
+
+`r.each(filter)` reads JSON of any length with a jq filter, one result at a time (PLG-193):
+
+```python
+async def read_pulls(r):
+    async for pull in r.each('.items[] | {number, title, author: .user.login, labels: [.labels[].name]}'):
+        print(pull['number'], pull['title'], pull['author'], pull['labels'])
+```
+
+| filter | gives |
+|---|---|
+| `.total_count`, `."odd key"`, `.["odd key"]` | the value there, None when it is missing or null |
+| `.items[]`, `.items[].id`, `.[].id` | one result for each element; for an object, each value |
+| `.items[] \| {id, name: .user.login}` | a dict of each |
+| `{names: [.labels[].name], open: [.items[] \| {id}]}` | lists in a dict, 4 deep at most |
+
+The results and their order are jq's (`plugin/test/test_cap_python_filter.py` runs both). Any other jq (`.[0]`, `?`, `..`,
+functions, sums) is a ValueError before the body is read. A result over 16,384 bytes (text, 16 a value, 48 a list or dict) is
+one that names its part. `lumilang.json.stream(filter)` is the same reader for text from elsewhere.
 
 A WASM module reaches the buffer calls only, through `cap_https_wasm.h`: `get`/`post` answer a length or a negated
 code, `body` copies the answer out, `why` the reason; its header has the argument shapes and bounds (a URL under 160 bytes,
