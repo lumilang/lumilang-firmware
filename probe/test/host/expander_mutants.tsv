@@ -8,6 +8,6 @@ the pins are not carried	s/memcpy(s_expander_wiring.pins, map->expander_pins, si
 expup is not carried	s/.pull_up = map->expander_pull_up,/.pull_up = 0,/
 a touch part opens its own bus on the expander's pair	s/s_touch_bus_shared = lines \&\& lines->bus\[0\] == part->sda \&\& lines->bus\[1\] == part->scl;/s_touch_bus_shared = false;/
 a touch part is sent the CH422G's address	s/== address) {/== 0) {/
-a failed bring-up leaves the chip started	s/board_io_expander_lines_stop();   \/\* a bring-up that stopped short/; \/\* a bring-up that stopped short/
+a failed bring-up leaves the chip started	s/board_io_expander_lines_stop();   \/\* last: the panel/; \/\* last: the panel/
 the init is clocked out on GPIOs although it is wired to the expander	s/const st7701_port_t \*port = board_io_expander_lines_init_port();/const st7701_port_t *port = 0;/
 the touch test's own bus opens without its glitch filter	s/board_io_i2c_lease(part->sda, part->scl, PROBE_TOUCH_PULSE_FILTER)/board_io_i2c_lease(part->sda, part->scl, 0)/

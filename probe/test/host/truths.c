@@ -91,7 +91,7 @@ bool truth_esp32p4_rail_board(const char *id, truth_t *truth)
     truth->rail_pin = 20;
     truth->t_sda = 7;
     truth->t_scl = 8;
-    truth->t_int = 21;
+    truth->t_int = 23;   /* clear of the selects the touch cases drive (21, 22) */
     truth->extra[truth->n_extra - 1].gpio = 20;
     return true;
 }
@@ -100,6 +100,12 @@ bool truth_esp32p4_rail_board(const char *id, truth_t *truth)
  * native USB alone, native USB with 44 tied to the rail (a load that wins against 5 mA), or native USB and a bridge line 100 ms in. */
 bool truth_console_pins_case(const char *id, truth_t *truth)
 {
+    if (!strcmp(id, "t_bare_s3")) {   /* nothing on any pin: any map is driven, for the call streams of tools/lcdgolden.py */
+        blank(truth);
+        truth->id = id;
+        truth->source = "an S3 with nothing connected";
+        return true;
+    }
     bool bridge = !strcmp(id, "t_epd_bridge"), loaded = !strcmp(id, "t_epd_usb_loaded"), late = !strcmp(id, "t_epd_usb_then_bridge");
     if (!bridge && !loaded && !late && strcmp(id, "t_epd_usb")) {
         return false;

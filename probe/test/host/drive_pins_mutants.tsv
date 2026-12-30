@@ -1,0 +1,5 @@
+# name	sed edit on probe/main/pins.c
+a released pin stays weak	s/^    probe_pad_strength(gpio, false);$//
+the output is enabled before it is weak	s/^    probe_pad_strength(gpio, true);$//
+a released clock is pulled up on the way	s/^    gpio_config(\&floating);$/    gpio_reset_pin(gpio); gpio_config(\&floating);/
+a restart puts no pad back	s/strength == BOARD_IO_PAD_GENTLE) {/0) {/

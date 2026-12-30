@@ -68,7 +68,8 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants qspi-mutants dsi-cases
+backtest: $(BUILD)/backtest drive-mutants touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants qspi-mutants dsi-cases
+	sh drive_cases.sh $(BUILD)/backtest
 	sh draw_cases.sh $(BUILD)/backtest
 	sh touch_cases.sh $(BUILD)/backtest
 	sh qspi_cases.sh $(BUILD)/backtest
@@ -194,6 +195,12 @@ touch-frame-mutants: $(BUILD)/backtest
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/lamp.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=lamp.c TSV=draw_mutants.tsv CASES=draw_cases.sh LABEL=draw sh mutants.sh
+
+# HW-8: the drive cases fail on each planted slip in what sets, checks and gives back a pad's strength (drive_<file>_mutants.tsv).
+DRIVE_MUTANTS := $(addprefix drive-mutants-,display lamp pins handoff xpt2046)
+drive-mutants: $(DRIVE_MUTANTS)
+$(DRIVE_MUTANTS): drive-mutants-%: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/$*.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=$*.c TSV=drive_$*_mutants.tsv CASES=drive_cases.sh LABEL=drive_$* sh mutants.sh
 
 # HW-98: the e-paper cases fail on each planted slip in display.c (epd_mutants.tsv).
 epd-mutants: $(BUILD)/backtest

@@ -1275,6 +1275,102 @@ static void test_letter_inside_round(void)
     }
 }
 
+/* @req HW-8 */
+static void test_picture_clock(void)
+{
+    pl_at_t at = PL_AT_SLOW;
+    check(pl_at_parse("gentle", &at) && at == PL_AT_GENTLE && pl_at_parse("slow", &at) && at == PL_AT_SLOW
+          && pl_at_parse("firmware", &at) && at == PL_AT_FIRMWARE && !strcmp(pl_at_name(at), "firmware"), "the three settings by name");
+    check(!pl_at_parse("", &at) && !pl_at_parse("strong", &at) && at == PL_AT_FIRMWARE, "any other word is none, and changes nothing");
+    static const struct { pl_at_t at; int firmware_hz, frame_clocks, expected; } ROWS[] = {
+        {PL_AT_GENTLE, 40000000, 0, 10000000}, {PL_AT_SLOW, 40000000, 0, 5000000},  {PL_AT_FIRMWARE, 40000000, 0, 40000000},
+        {PL_AT_GENTLE, 2000000, 0, 2000000},   {PL_AT_SLOW, 2000000, 0, 2000000},   {PL_AT_FIRMWARE, 2000000, 0, 2000000},
+        /* RGB: 800x480 (487200 clocks a frame) slows to 30 frames a second, 480x272 to half, and 1024x600 (855360) not at all */
+        {PL_AT_GENTLE, 20000000, 487200, 16000000},  {PL_AT_SLOW, 20000000, 487200, 14616000},  {PL_AT_FIRMWARE, 20000000, 487200, 20000000},
+        {PL_AT_GENTLE, 9000000, 151525, 9000000},    {PL_AT_SLOW, 9000000, 151525, 8000000},
+        {PL_AT_GENTLE, 21000000, 855360, 16000000},  {PL_AT_SLOW, 21000000, 855360, 16000000},
+    };
+    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
+        int clock = pl_picture_clock_hz(ROWS[row].at, ROWS[row].firmware_hz, ROWS[row].frame_clocks);
+        checkf(clock == ROWS[row].expected, "clock row %d: %d, not %d", (int) row, clock, ROWS[row].expected);
+    }
+}
+
+/* @req HW-8. The band as the bus sends it, a pixel's high byte first and then its low byte first: every line changes at every clock. */
+static void test_band_lines(void)
+{
+    static const int LINES[] = {1, 4, 8, 16};
+    for (int run = 0; run < 16; run++) {
+        int lines = LINES[run % 4], kept = 0;
+        bool opposed = run & 4, low_first = run & 8;
+        unsigned last = 0, every = (1u << lines) - 1;
+        for (int column = 0; column < 8; column++) {
+            unsigned pixel = pl_band_pixel(lines, opposed, column);
+            pixel = low_first ? (pixel >> 8 | pixel << 8) & 0xFFFF : pixel;
+            for (int shift = 16 - lines; shift >= 0; shift -= lines) {
+                unsigned word = pixel >> shift & every;
+                kept += (column || shift < 16 - lines) && (word ^ last) != every;
+                last = word;
+            }
+        }
+        checkf(!kept, "%d lines, opposed %d, low byte first %d: a line keeps its level at %d clocks", lines, opposed, low_first, kept);
+    }
+    pl_rgb_timing_t timing = {.h_res = 800, .v_res = 480, .hsync_pulse_width = 48, .hsync_back_porch = 40, .hsync_front_porch = 40,
+                              .vsync_pulse_width = 1, .vsync_back_porch = 31, .vsync_front_porch = 13};
+    check(pl_rgb_frame_clocks(&timing) == 487200, "an RGB frame's clocks count its blanking");
+}
+
+static const char *const YES[][2] = {{"stripes", "ok"}, {"blue", "blue"}, {"red", "red"}, {"green", "green"}, {"white", "white"}};
+
+static pl_confirmed_t confirmed_on(const lamp_map_t *map, pl_at_t at)
+{
+    pl_confirmed_t confirmed;
+    memset(&confirmed, 0, sizeof confirmed);
+    for (int picture = 0; picture < 5; picture++) {
+        checkf(!pl_confirmed(&confirmed, map), "confirmed after %d of the five pictures", picture);
+        pl_confirm_note(&confirmed, map, at, YES[picture][0], YES[picture][1]);
+    }
+    check(pl_confirmed(&confirmed, map), "all five as drawn confirm the screen");
+    return confirmed;
+}
+
+/* @req HW-8. Every key a repair may change keeps the yes; every key that says what is driven, and how, takes it away. */
+static void test_confirmation(void)
+{
+    lamp_map_t map, other;
+    lamp_map_clear(&map);
+    lamp_map_word(&map, "ctrl", "ST7789");
+    lamp_map_word(&map, "bus", "spi");
+    lamp_map_word(&map, "sig", "1,2,-1,3,4,5,6");
+    pl_confirmed_t confirmed = confirmed_on(&map, PL_AT_GENTLE);
+    confirmed_on(&map, PL_AT_SLOW);
+    static const char *const KEYS[][2] = {{"bgr", "1"}, {"invert", "1"}, {"swap_bytes", "1"}, {"swap_xy", "1"}, {"mirror_x", "1"}, {"mirror_y", "1"},
+                                          {"gap", "35,0"}, {"tswap_xy", "1"}, {"tmirror_x", "1"}, {"tmirror_y", "1"}, {"wmm", "50"}, {"dmm", "60"},
+                                          {"tsda", "8"},   /* a key the probe ignores, listed */
+                                          /* and from here on, the wiring */
+                                          {"ctrl", "ILI9341"}, {"bus", "i80"}, {"sig", "1,2,-1,3,4,5,7"}, {"data", "9"}, {"dw", "8"}, {"w", "320"}, {"h", "320"},
+                                          {"pwr", "15:1"}, {"bl_low", "1"}, {"ispi", "9,10,11"}, {"rgb", "15000000,48,40,40,1,31,13,8"}, {"exp", "TCA9554"},
+                                          {"borrow", "1"}, {"id", "another"}};
+    for (int key = 0; key < (int) (sizeof KEYS / sizeof KEYS[0]); key++) {
+        memcpy(&other, &map, sizeof other);
+        const char *why = lamp_map_word(&other, KEYS[key][0], KEYS[key][1]);
+        checkf(!why, "%s was not taken: %s", KEYS[key][0], why);
+        checkf(pl_confirmed(&confirmed, &other) == (key <= 12), "%s %s the yes", KEYS[key][0], key <= 12 ? "lost" : "kept");
+    }
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", NULL);
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "letter", "none");
+    pl_confirm_note(&confirmed, &map, PL_AT_FIRMWARE, "stripes", "garbled");
+    check(pl_confirmed(&confirmed, &map), "no answer, another picture and a picture at the panel's settings leave the yes");
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "unknown");
+    check(!pl_confirmed(&confirmed, &map), "an answer that is not the colour takes it back");
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "red");
+    check(pl_confirmed(&confirmed, &map), "and the right one gives it again");
+    pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "blue");
+    check(!pl_confirmed(&confirmed, &map) && confirmed.at == PL_AT_GENTLE, "a wrong answer at slow takes it back as well");
+    pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "red");
+    check(pl_confirmed(&confirmed, &map) && confirmed.at == PL_AT_SLOW, "a right one at slow counts with the gentle ones, and slow is remembered");
+}
+
 int main(void)
 {
     printf("probe logic tests\n");
@@ -1317,6 +1413,9 @@ int main(void)
     test_letter_is_asymmetric();
     test_letter_inside_round();
     test_ramps();
+    test_picture_clock();
+    test_band_lines();
+    test_confirmation();
     if (fails) {
         printf("%d FAILED\n", fails);
         return 1;
