@@ -85,12 +85,6 @@ static board_io_expander_wiring_t s_expander_wiring;
 _Static_assert(sizeof ((lamp_map_t *) 0)->expander_holds <= BOARD_IO_HOLD_TEXT && sizeof ((lamp_map_t *) 0)->expander_pins == sizeof s_expander_wiring.pins,
                "lamp_map_t's expander fields are board_io's");
 
-/* Bus timing and shape. Each is a documented cause of "commands land, pixels
- * do not", and each needs the bus rebuilt to change. */
-static bool s_pclk_neg;
-static bool s_dc_data_low;
-static int  s_width_override;      /* 0 = use the candidate's own width */
-
 /* On a 16-bit 8080 bus the ILI9488 takes commands and 8-bit parameters on
  * D15..D8 - the upper lanes - while esp_lcd puts them on the lower ones,
  * mapping data_gpio_nums[i] straight to LCD_DATA_OUT[i]. When those disagree
@@ -1098,7 +1092,7 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
         probe_pad_strength(rd, s_at != PL_AT_FIRMWARE);
     }
 
-    int dw = s_width_override ? s_width_override : board->data_width;
+    int dw = board->data_width;
     int data_pins[16];
     for (int i = 0; i < dw; i++) {
         int src = i;
@@ -1125,8 +1119,6 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
         .cs = lcd_pin(board->sig[3]),
         .pclk_hz = s_clock_hz,
         .queue_depth = 4,
-        .dc_data_low = s_dc_data_low,
-        .pclk_neg = s_pclk_neg,
         .swap_bytes = s_swap_bytes,
         .on_done = on_trans_done,
     };
