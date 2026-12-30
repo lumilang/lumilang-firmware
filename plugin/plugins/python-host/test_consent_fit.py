@@ -40,7 +40,7 @@ def question(kept: tuple = ()) -> dict:
     source = (ROOT / "plugin" / "plugins" / "python-host" / "python_host.c").read_text()
     label = json.loads('"' + "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', source.split("snprintf(said, sizeof said, ")[1].split(", kept);")[0])) + '"')
     text = (ROOT / "panel" / "main" / "screens" / "consent_ask.lumi.json").read_text()
-    text = text.replace("$", "fifteen-letters", 1)
+    text = text.replace("$ ", "", 1)   # the title without the app
     for secret in kept:
         text = text.replace("|| 1", "|| 0").replace("$", label.replace("%s", secret))
     return json.loads(text.replace("$", ""))
