@@ -2631,7 +2631,7 @@ requirements:
     title: A resistive touch chip wired to SPI pins of its own works, whatever bus the display is on
     status: next
     kind: capability
-    projects: [probe, panel, tools]
+    projects: [probe, panel]
     depends_on: [HW-40, HW-107]
     text: requirements/HW-281.md
 

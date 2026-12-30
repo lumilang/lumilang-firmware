@@ -1416,8 +1416,10 @@ static void test_setup_touch_bus(void)
     CHECK(strstr(door(line), "half a touch bus") && !s_stored.id[0], "a clock with no data out is refused");
     snprintf(line, sizeof(line), "%stmosi=32", LINE);
     CHECK(strstr(door(line), "half a touch bus") && !s_stored.id[0], "and data out with no clock");
-    snprintf(line, sizeof(line), "%stsck=30 tmosi=32", LINE);
-    CHECK(strstr(door(line), "own flash bus") && !s_stored.id[0], "a clock on the flash's own pins is refused");
+    s_chip = SETUP_CHIP_S3;
+    snprintf(line, sizeof(line), "%stsck=30 tmosi=12", LINE);
+    CHECK(strstr(door(line), "\"gpio\":30") && !s_stored.id[0], "a clock on an S3 flash pin is refused");
+    s_chip = SETUP_CHIP_NONE;
     snprintf(line, sizeof(line), "%.*s", (int) strlen(LINE) - 1, LINE);
     CHECK(strstr(door(line), "\"stored\":true") && s_stored.touch_sck == -1 && s_stored.touch_mosi == -1, "without the two the touch is on the display's bus");
 }

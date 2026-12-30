@@ -294,7 +294,7 @@ CONFIG_LV_USE_THEME_DEFAULT=n
 CONFIG_LV_USE_THEME_SIMPLE=n
 CONFIG_LV_USE_THEME_MONO=n
 
-# @req HW-40 @req HW-66: the SPI touch drivers (XPT2046, STMPE610) only in a board class that names one (sdkconfig.esp32-4mb).
+# @req HW-40 @req HW-66: the SPI touch drivers (XPT2046, STMPE610) only in the images whose boards have one (sdkconfig.esp32-4mb, sdkconfig.defaults.esp32s3).
 # CONFIG_BOARD_IO_TOUCH_SPI is not set
 
 # @req HW-161 @req HW-274: the PCAL6416A name row only in the experimental images (panel/sdkconfig.experimental).
