@@ -27,6 +27,7 @@
 #include "cap_mqtt.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "image_decode.h"
 #include "json_pick.h"
 #include "plug.h"
 
@@ -110,9 +111,14 @@ static size_t s_next_bytes;
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
                "camera_url() halves an oversized box once");
-/* The frame format asked for: raw (one LVGL RGB565 binary) until cam_fetch decodes jpeg, then jpeg only where
- * CONFIG_SOC_JPEG_DECODE_SUPPORTED (image_decode's codec). */
+/* The frame format asked for: jpeg, always at the drawn box's size, where image_decode unpacks it in software (HW-209),
+ * else raw (one LVGL RGB565 binary). */
+#ifdef IMAGE_DECODE_SOFTWARE
+#define CAMERA_FORMAT "jpeg"
+#define CAMERA_JPEG_MAX (256 * 1024)   /* a body over this is refused before a byte is kept */
+#else
 #define CAMERA_FORMAT "raw"
+#endif
 #define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=" CAMERA_FORMAT
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
@@ -143,6 +149,10 @@ typedef struct {
     uint8_t *buf, *lent;
     size_t len, lent_len;
     bool refused;
+#ifdef IMAGE_DECODE_SOFTWARE
+    uint8_t *packed;   /* the JPEG body, unpacked on the worker once whole */
+    size_t most;       /* the largest frame the box asked for can bring */
+#endif
     char url[];
 } cam_job_t;
 
@@ -156,6 +166,7 @@ typedef struct {
     int64_t expect;   /* Content-Length */
     int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
+    bool bad_picture;    /* a whole JPEG body that is no picture for the box */
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
 } cam_done_t;
@@ -912,6 +923,54 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
+#ifdef IMAGE_DECODE_SOFTWARE
+/* Pieces of a JPEG body into its buffer, sized once from Content-Length. */
+static bool cam_sink(const void *data, size_t n, void *ctx)
+{
+    cam_job_t *j = ctx;
+    int64_t len = j->meta.length;
+    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX && plug_heap_room((size_t) len)) j->packed = malloc((size_t) len);
+    if (!j->packed || j->len + n > (size_t) len) {
+        j->refused = true;
+        return false;
+    }
+    memcpy(j->packed + j->len, data, n);
+    j->len += n;
+    return true;
+}
+
+/* A whole body into one LVGL RGB565 image: a new frame, or the lent one when a second will not fit. `done` then reads as
+ * a fetched raw frame does; a body cut short leaves both frames untouched. @req HW-209 */
+static void cam_unpack(cam_job_t *j, cam_done_t *done)
+{
+    bool whole = done->err == ESP_OK && done->status == 200 && !j->refused && j->packed && (int64_t) j->len == j->meta.length;
+    done->len = 0;
+    if (!whole) return;
+    image_jpeg_info_t info;
+    bool picture = image_decode_probe(j->packed, j->len, &info) == IMAGE_DECODE_OK
+                   && (uint64_t) info.width * info.height <= (j->most - CAMERA_HEADER) / 2;
+    size_t bytes = picture ? CAMERA_HEADER + (size_t) info.width * info.height * 2 : 0;
+    uint8_t *frame = picture ? plug_image_begin(bytes) : NULL;
+    if (picture && !frame && j->lent && bytes <= j->lent_len) frame = j->lent;
+    if (!frame) {
+        done->refused = true;
+        done->bad_picture = !picture;
+        done->expect = (int64_t) bytes;
+        return;
+    }
+    done->buf = frame;
+    done->len = bytes;
+    done->expect = (int64_t) bytes;
+    if (image_decode_jpeg_into(j->packed, j->len, &info, (uint16_t *) (void *) (frame + CAMERA_HEADER)) != IMAGE_DECODE_OK) {
+        done->refused = done->bad_picture = true;
+        return;
+    }
+    unsigned w = info.width, h = info.height, stride = w * 2;
+    const uint8_t header[CAMERA_HEADER] = { 0x19, 0x12, 0, 0, (uint8_t) w, (uint8_t) (w >> 8), (uint8_t) h,
+                                            (uint8_t) (h >> 8), (uint8_t) stride, (uint8_t) (stride >> 8), 0, 0 };
+    memcpy(frame, header, sizeof header);
+}
+#else
 /* Pieces of a frame into the buffer, sized once from Content-Length. */
 static bool cam_sink(const void *data, size_t n, void *ctx)
 {
@@ -933,6 +992,7 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     j->len += n;
     return true;
 }
+#endif
 
 /* An IPv4 address a document's link may not reach: this network (0/8), loopback (127/8), link-local (169.254/16, the
  * cloud metadata address among them), multicast, reserved and broadcast (224/3). */
@@ -1052,9 +1112,13 @@ static void cam_fetch(void *arg)
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
+#ifdef IMAGE_DECODE_SOFTWARE
+    cam_unpack(j, &done);
+    free(j->packed);
+#endif
     if (!plug_publish(&done, sizeof done)) {
-        plug_image_abandon(j->buf);
-        if (j->lent != j->buf) plug_image_abandon(j->lent);
+        plug_image_abandon(done.buf);
+        if (done.lent != done.buf) plug_image_abandon(done.lent);
     }
     free(j);
 }
@@ -1087,6 +1151,10 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
         if (c) c->barred = c->src;
         if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
+        return;
+    }
+    if (d->bad_picture) {   /* the next one may be sound: asked for as after any answer with no frame */
+        refuse("image", "jpeg", (size_t) d->expect);
         return;
     }
     if (!d->refused) return;
@@ -1215,6 +1283,9 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
         refuse("image", "no_room", most);
         return;
     }
+#ifdef IMAGE_DECODE_SOFTWARE
+    job->most = most;
+#endif
     memcpy(job->inm, c->etag, sizeof job->inm);
     job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
     if (!plug_submit(cam_fetch, job)) {

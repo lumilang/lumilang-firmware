@@ -34,3 +34,11 @@
               python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/Pixel kernels' vector bodies against their scalar references" \
                 panel/main/pixel_kernels/ panel/test/vector_kernels/ panel/test/test_vector_kernels.py tools/idf-image.yml \
                 -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_vector_kernels.py --target esp32s3; python3 panel/test/test_vector_kernels.py --target esp32c3'
+          # The esp32s3's software JPEG decoder and its vector row against the library's plain C, on QEMU esp32s3. @req HW-209
+          - name: The software JPEG decoder against the library's plain C
+            timeout-minutes: 15
+            if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/The software JPEG decoder against the library's plain C" \
+                panel/components/image_decode/ panel/test/fixtures/jpeg/ tools/fetchdep.py tools/fetchdep.cmake tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/components/image_decode/test/s3_decoder/run_qemu.py'

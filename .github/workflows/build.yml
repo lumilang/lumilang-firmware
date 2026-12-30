@@ -1423,6 +1423,7 @@ jobs:
             {"after": [], "step": "PIE blend kernels against LVGL's scalar loops"}
             {"after": [], "step": "LumiLang blend loops hold their instruction cost a pixel"}
             {"after": [], "step": "Pixel kernels' vector bodies against their scalar references"}
+            {"after": [], "step": "The software JPEG decoder against the library's plain C"}
         id: verdict
         timeout-minutes: 3
         if: (steps.gate.outputs.run == 'true') && !cancelled()
@@ -1479,6 +1480,14 @@ jobs:
               python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/Pixel kernels' vector bodies against their scalar references" \
                 panel/main/pixel_kernels/ panel/test/vector_kernels/ panel/test/test_vector_kernels.py tools/idf-image.yml \
                 -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_vector_kernels.py --target esp32s3; python3 panel/test/test_vector_kernels.py --target esp32c3'
+          # The esp32s3's software JPEG decoder and its vector row against the library's plain C, on QEMU esp32s3. @req HW-209
+          - name: The software JPEG decoder against the library's plain C
+            timeout-minutes: 15
+            if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/The software JPEG decoder against the library's plain C" \
+                panel/components/image_decode/ panel/test/fixtures/jpeg/ tools/fetchdep.py tools/fetchdep.cmake tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/components/image_decode/test/s3_decoder/run_qemu.py'
       - name: "This run's passes of panel-kernels are kept for the next head (CI-61)"
         timeout-minutes: 3
         if: (steps.gate.outputs.run == 'true') && !cancelled()
@@ -2108,7 +2117,7 @@ jobs:
               cc -Wall -Wextra -Werror -o test_dma_chunk test_dma_chunk.c \
                  ../main/dma_chunk.c -I../main
               ./test_dma_chunk
-          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. Fixtures: flat-colour Pillow files, no EXIF.
+          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. HW-209: the software decoder under the sanitizers. Fixtures: flat-colour Pillow files, no EXIF.
           - name: JPEG decode refusals
             timeout-minutes: 10
             if: needs.changes.outputs.g_host != 'false' && !cancelled()
@@ -2119,6 +2128,7 @@ jobs:
               cc -Wall -Wextra -Werror -o test_image_decode test_image_decode.c ../components/image_decode/image_decode.c \
                  ../components/image_decode/image_decode_codec.c -I../components/image_decode/include -I../components/image_decode
               ./test_image_decode fixtures/jpeg
+              python3 ../components/image_decode/test/test_image_decode_soft.py
           # PWR-1..PWR-4, PWR-8, PWR-9, DEV-38: sleep decision, wake keys and the record kept across sleep; the power config message, report and battery cadence; the wake-source core over fakes and its mutants, and the IDF sleep calls it makes against the ones power_sleep.c made; OTA-4's probation and tries and their mutants. Pure logic.
           - name: Power state and record
             timeout-minutes: 10

@@ -2494,6 +2494,14 @@ requirements:
     depends_on: [HW-29, HW-54, HW-74, HW-94, WEB-39, OTA-17]
     text: requirements/HW-208.md
 
+  - id: HW-209
+    title: An ESP32-S3 fetches a camera picture as a JPEG of the size it draws and unpacks it in software
+    status: next
+    kind: capability
+    projects: [panel, plugins]
+    depends_on: [HW-185, PLG-95]
+    text: requirements/HW-209.md
+
   - id: HW-215
     title: A board's co-processor on a COBS-framed UART link is reached through board_io, and only an image whose class carries such a board links it
     status: gap
