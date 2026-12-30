@@ -928,10 +928,10 @@ static int64_t now_ms(void)
 
 #ifdef IMAGE_DECODE_SOFTWARE
 /* The body's buffer: PSRAM where the board has it, else internal RAM only while PLUG_HEAP_RESERVE stays free. */
-static uint8_t *cam_packed(size_t n)
+static uint8_t *camera_body_buffer(size_t bytes)
 {
-    uint8_t *packed = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-    return packed || !plug_heap_room(n) ? packed : heap_caps_malloc(n, MALLOC_CAP_8BIT);
+    uint8_t *body = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    return body || !plug_heap_room(bytes) ? body : heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
 }
 
 /* Pieces of a JPEG body into its buffer, sized once from Content-Length. */
@@ -939,7 +939,7 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
 {
     cam_job_t *j = ctx;
     int64_t len = j->meta.length;
-    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX) j->packed = cam_packed((size_t) len);
+    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX) j->packed = camera_body_buffer((size_t) len);
     if (!j->packed || j->len + n > (size_t) len) {
         j->refused = true;
         return false;
@@ -949,11 +949,18 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     return true;
 }
 
+/* A 200 whose body arrived to its last byte. */
+static bool camera_body_whole(const cam_job_t *job, const cam_done_t *done)
+{
+    return done->err == ESP_OK && done->status == 200 && !job->refused && job->packed
+           && (int64_t) job->len == job->meta.length;
+}
+
 /* A whole body into one LVGL RGB565 image: a new frame, or the lent one when a second will not fit. `done` then reads as
  * a fetched raw frame does; a body cut short leaves both frames untouched. @req HW-282 */
 static void cam_unpack(cam_job_t *j, cam_done_t *done)
 {
-    bool whole = done->err == ESP_OK && done->status == 200 && !j->refused && j->packed && (int64_t) j->len == j->meta.length;
+    bool whole = camera_body_whole(j, done);
     done->len = 0;
     if (!whole) return;
     image_jpeg_info_t info;
