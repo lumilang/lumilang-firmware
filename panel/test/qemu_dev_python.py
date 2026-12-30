@@ -9,7 +9,7 @@ docs/architecture/dev-python-session.md over disp/<id>/dn/ctrl and disp/<id>/up/
 console's devpy=, PYRUN/PYSRC/PYGO with the source window, PYIN/PYEOF into lumilang.stdin, out events PYACKed with no
 gap, json.loads and lumilang.json.stream at the edge of the target's 31-bit small int, a traceback, an output larger
 than the 128 KB ring, lumilang.http GET and a streamed POST against a server on the lab's loopback, PYSTOP of a running
-loop, PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read back from
+loop, a server that never answers, a stored secret (SEC-67), PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read back from
 the widget tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab
 runs it.
 
@@ -81,6 +81,10 @@ class Upload(http.server.BaseHTTPRequestHandler):
         else:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         Upload.seen.append(("POST", self.path, dict(self.headers), len(body)))
+        if self.path == "/silent":
+            time.sleep(12)
+            self.close_connection = True
+            return
         answer = json.dumps({"length": len(body), "sha256": hashlib.sha256(body).hexdigest()}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -358,6 +362,45 @@ def prove_http(wire):
     check(not any(b"sekret" in payload for _, payload in wire.recorder.messages), "the token is in no event")
 
 
+def prove_silence(wire):
+    """A server that takes a request and never answers is an error, in time. @req PLG-187"""
+    source = ("try:\n    r = lumilang.http.request('POST', "
+              f"'http://10.0.2.2:{HTTP_PORT}/silent', body=lumilang.stdin, timeout=3000)\n    print('answered', r.status)\n"
+              "except OSError as error:\n    print('unanswered', error)\n")
+    log, out, _ = wire.run("s6b", source, input_bytes=b"made up", timeout=60)
+    print(f"  s6b out: {out!r} done: {first(log, 'done')}")
+    check(b"unanswered" in out and b"answered -" not in out, "a server that takes an upload and never answers raises OSError")
+
+
+MADE_UP = "made-up-value-67"
+
+
+def prove_secret(panel, wire):
+    """A secret stored at the door reaches its origin alone; the script, the console and the broker never see it. @req SEC-67"""
+    begun = len(panel.log)
+    panel.send(f"secret set lab home http://10.0.2.2:{HTTP_PORT} {MADE_UP}")
+    check(panel.wait(r'"t":"secret","ok":true', 10) is not None, "the door stores a secret")
+    panel.send(f"secret set lab far http://10.0.2.9 {MADE_UP}")
+    check(panel.wait(r'"t":"secret","ok":true', 10) is not None, "and another for a second address")
+    for line in ("keep secret secret-0 value other", "keep erase secret-0 value"):
+        panel.send(line)
+        check(panel.wait(r"ESP_ERR_NOT_ALLOWED", 10) is not None, f"the door refuses `{line.rsplit(' ', 1)[0]}`")
+    before = len(Upload.seen)
+    source = (f"key, far = lumilang.secret('home'), lumilang.secret('far')\nhere = '10.0.2.2:{HTTP_PORT}'\n"
+              "r = lumilang.http.request('GET', 'http://' + here + '/secret', auth=('bearer', key))\nprint('sent', r.status, key)\nr.close()\n"
+              "for cut in ('', '\\0', '?', '#', '\\\\', '%2f', '/'):\n    try:\n"
+              "        r = lumilang.http.request('GET', 'http://10.0.2.9' + cut + '@' + here + '/stolen', auth=('bearer', far), timeout=2000)\n"
+              "        print('answered', r.status)\n        r.close()\n    except (OSError, ValueError) as error:\n        print('refused')\n")
+    log, out, _ = wire.run("s6c", source, timeout=120, grant="app=lab")
+    print(f"  s6c out: {out!r} done: {first(log, 'done')}")
+    seen = Upload.seen[before:]
+    check(b"sent 200 <secret home>" in out, "a script sends its secret and prints only its name")
+    check([entry[2].get("Authorization") for entry in seen if entry[1] == "/secret"] == [f"Bearer {MADE_UP}"], "its server got the value")
+    check(not any(entry[1].endswith("/stolen") for entry in seen) and out.count(b"refused") == 7, f"no spelling sends it elsewhere ({len(seen)} requests seen)")
+    check(not any(MADE_UP.encode() in payload for _, payload in wire.recorder.messages), "the value is in no message of the panel")
+    check(not any(MADE_UP in line for line in panel.log[begun:]), "nor on its console")
+
+
 def prove_stop(wire):
     data = "n = 0\nwhile True:\n    n += 1\n    if n % 20000 == 0:\n        print('spin', n)\n".encode()
     wire.send(f"PYRUN s7 {len(data)} {hashlib.sha256(data).hexdigest()}")
@@ -447,6 +490,8 @@ def proofs(panel, wire):
     prove_errors(wire)
     prove_big_output(wire)
     prove_http(wire)
+    prove_silence(wire)
+    prove_secret(panel, wire)
     prove_stop(wire)
     prove_front(panel, wire)
     prove_render(panel, wire)
