@@ -38,13 +38,6 @@ drive fields they leave (`probe/test/qemu_drive.py`). Neither has an
 electrical model: that 5 mA and 10 MHz carry a picture over a real flex, and
 that a contested pad reads back wrong, only a board can show.
 
-10 MHz is the clock the probe used on SPI and i80 before, now at 5 mA on QSPI
-too (decided 2026-12-30, to be tried on boards). It is beyond the calculated
-worst case on SPI: with 50 pF of load and only the pad's rated current, the
-ILI9341's clock would be high for about 37 ns where its datasheet asks 40. With
-the pad taken as a resistor from the same rating it is about 44 ns. Neither
-figure is measured; 8 MHz would give about 49 ns in the worst case.
-
 Three things stay outside the first line. I2C lines are open-drain and pull
 low at the pads' reset strength. MIPI-DSI lanes are a PHY with no such
 setting. A pin the chip keeps for flash, PSRAM or the console cannot be read
