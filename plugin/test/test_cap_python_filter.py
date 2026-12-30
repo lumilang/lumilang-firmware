@@ -169,9 +169,8 @@ def paths_of(value, found: list, path: str, elements: bool, depth=0) -> list:
     return found
 
 
-def fitting_filter(chance: random.Random, document) -> str:
-    """A filter over names the document has, so that most of these give results."""
-    path = chance.choice(paths_of(document, ["."], "", True))
+def values_at(document, path: str) -> list:
+    """What a path of paths_of() leads to."""
     rows = [document]
     for step in path.replace(".\"odd key\"", ".odd_key").replace(".\"x.y\"", ".x_y").replace("[]", ".[]").split("."):
         name = {"odd_key": "odd key", "x_y": "x.y"}.get(step, step)
@@ -179,6 +178,13 @@ def fitting_filter(chance: random.Random, document) -> str:
             rows = [inner for row in rows if isinstance(row, (list, dict)) for inner in (row.values() if isinstance(row, dict) else row)]
         elif step:
             rows = [row.get(name) for row in rows if isinstance(row, dict)]
+    return rows
+
+
+def fitting_filter(chance: random.Random, document) -> str:
+    """A filter over names the document has, so that most of these give results."""
+    path = chance.choice(paths_of(document, ["."], "", True))
+    rows = values_at(document, path)
     if chance.random() < 0.3 or not all(isinstance(row, dict) or row is None for row in rows):
         return path
     fields = []
@@ -228,6 +234,36 @@ def values_of(chance: random.Random, count: int) -> list:
     return runs
 
 
+def compare(runs: list, answers: list) -> tuple:
+    """How many answers are not jq's, how many gave results, and in how many both raise."""
+    fails = with_results = raised = 0
+    for (text, document), (found, error) in zip(runs, answers):
+        wanted, stopped = jq(text, document)
+        if wanted is None:
+            why = f"jq does not take it: {stopped}"
+        elif not same(found, wanted):
+            why = f"jq gives {wanted}"
+        elif bool(error) != bool(stopped):
+            why = f"jq says {stopped}"
+        else:
+            with_results += bool(wanted)
+            raised += bool(stopped)
+            continue
+        fails += 1
+        print(f"  FAIL  {text!r} over {document[:300]!r}: {found} {error}; {why}")
+    return fails, with_results, raised
+
+
+def not_refused(refused: list, answers: list) -> int:
+    """How many filters outside this part of jq gave no message that names the part."""
+    fails = 0
+    for entry, (found, error) in zip(refused, answers):
+        if found or not error or not error.startswith("ValueError: json: ") or entry["part"] not in error:
+            fails += 1
+            print(f"  FAIL  {entry['filter']!r} should be refused naming {entry['part']}: {found} {error}")
+    return fails
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--random", type=int, default=600, metavar="N")
@@ -248,7 +284,6 @@ def main() -> int:
     server = session.http.server.ThreadingHTTPServer(("127.0.0.1", 0), session.Server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = str(server.server_address[1])
-    fails = with_results = raised = 0
     with tempfile.TemporaryDirectory() as temp:
         binary = session.build(Path(temp))
         if not binary:
@@ -257,24 +292,8 @@ def main() -> int:
     if arguments.save:
         rows = [[*run, *answer] for run, answer in zip(runs + made_up + refused, answers)]
         arguments.save.write_text("[\n" + ",\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n]\n")
-    for (text, document), (found, error) in zip(runs + made_up, answers):
-        wanted, stopped = jq(text, document)
-        if wanted is None:
-            why = f"jq does not take it: {stopped}"
-        elif not same(found, wanted):
-            why = f"jq gives {wanted}"
-        elif bool(error) != bool(stopped):
-            why = f"jq says {stopped}"
-        else:
-            with_results += bool(wanted)
-            raised += bool(stopped)
-            continue
-        fails += 1
-        print(f"  FAIL  {text!r} over {document[:300]!r}: {found} {error}; {why}")
-    for entry, (found, error) in zip(table["refused"], answers[len(runs) + len(made_up):]):
-        if found or not error or not error.startswith("ValueError: json: ") or entry["part"] not in error:
-            fails += 1
-            print(f"  FAIL  {entry['filter']!r} should be refused naming {entry['part']}: {found} {error}")
+    fails, with_results, raised = compare(runs + made_up, answers)
+    fails += not_refused(table["refused"], answers[len(runs) + len(made_up):])
     print(f"{'FAIL' if fails else 'ok'}: {len(runs)} filters of the table and {len(made_up)} made up (seed {arguments.seed}) against {subprocess.run(['jq', '--version'], capture_output=True, text=True).stdout.strip()}, "
           f"{with_results} with results, {raised} where both raise; {len(refused)} refused; {fails} wrong")
     return 1 if fails else 0

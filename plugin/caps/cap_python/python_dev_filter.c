@@ -387,17 +387,34 @@ static void container_closes(python_filter_t *filter)
     }
 }
 
+/* A name starts: it is wanted whole while a value that holds it is taken. */
+static void name_starts(python_filter_t *filter)
+{
+    filter->wanted = false;
+    for (size_t index = 0; index < filter->node_count; index++)
+        if (filter->nodes[index].active && filter->nodes[index].open != MP_OBJ_NULL) {
+            filter->wanted = true;
+            filter->building = index;
+        }
+}
+
+/* The name is whole in filter->word: whether it is the one this node waits for. */
+static void name_met(python_filter_t *filter, node_t *node)
+{
+    const filter_step_t *step = step_of(filter, node, node->at);
+    node->hit = step->step.name && step->step.length == filter->word.len && !memcmp(step->step.name, filter->word.buf, filter->word.len);
+    if (!node->hit) return;
+    if (node->each && node->seen)
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("json: the document has %s twice in one object"), part(filter, node, step->past));
+    node->seen = true;
+    node->done = false;   /* the last of a name that comes twice counts, as in jq */
+    if (!node->each) node->value = mp_const_none;
+}
+
 /* A member's name, in pieces: kept whole where its value may be taken whole, else as far as it can still be one of the filter's. */
 static void name_arrives(python_filter_t *filter, const char *data, size_t length, bool last)
 {
-    if (!filter->in_word) {
-        filter->wanted = false;
-        for (size_t index = 0; index < filter->node_count; index++)
-            if (filter->nodes[index].active && filter->nodes[index].open != MP_OBJ_NULL) {
-                filter->wanted = true;
-                filter->building = index;
-            }
-    }
+    if (!filter->in_word) name_starts(filter);
     filter->in_word = !last;
     if (filter->wanted) hold(filter, filter->building, length);
     if (filter->wanted || filter->word.len <= filter->longest) vstr_add_strn(&filter->word, data, length);
@@ -405,15 +422,7 @@ static void name_arrives(python_filter_t *filter, const char *data, size_t lengt
     if (filter->wanted) filter->name = python_device_text(filter->word.buf, filter->word.len, false);
     for (size_t index = 0; index < filter->node_count; index++) {
         node_t *node = &filter->nodes[index];
-        if (!waits(filter, node)) continue;
-        const filter_step_t *step = step_of(filter, node, node->at);
-        node->hit = step->step.name && step->step.length == filter->word.len && !memcmp(step->step.name, filter->word.buf, filter->word.len);
-        if (!node->hit) continue;
-        if (node->each && node->seen)
-            mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("json: the document has %s twice in one object"), part(filter, node, step->past));
-        node->seen = true;
-        node->done = false;   /* the last of a name that comes twice counts, as in jq */
-        if (!node->each) node->value = mp_const_none;
+        if (waits(filter, node)) name_met(filter, node);
     }
     vstr_reset(&filter->word);
 }
@@ -561,6 +570,14 @@ static mp_obj_t json_open(mp_obj_t text)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(json_open_obj, json_open);   // namecheck: ok MicroPython's macro
 
+/* close(): a document that is not read to its end. */
+static mp_obj_t stream_close(mp_obj_t self)
+{
+    python_filter_close(MP_OBJ_TO_PTR(self));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(stream_close_obj, stream_close);   // namecheck: ok MicroPython's macro
+
 /* feed(chunk): the results this str or bytes chunk completes. */
 static mp_obj_t stream_feed(mp_obj_t self, mp_obj_t chunk)
 {
@@ -582,14 +599,6 @@ static mp_obj_t stream_end(mp_obj_t self)
     return mp_obj_new_list(result != MP_OBJ_NULL, &result);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(stream_end_obj, stream_end);   // namecheck: ok MicroPython's macro
-
-/* close(): a document that is not read to its end. */
-static mp_obj_t stream_close(mp_obj_t self)
-{
-    python_filter_close(MP_OBJ_TO_PTR(self));
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(stream_close_obj, stream_close);   // namecheck: ok MicroPython's macro
 
 static const mp_rom_map_elem_t stream_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&stream_feed_obj) },

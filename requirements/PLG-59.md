@@ -19,7 +19,7 @@ consumer vendors a copy.
 
 ## accepts
 
-- `json_stream.h` (`panel/components/json_stream/`) publishes `json_stream_open()`, `_feed()`, `_error()` and `_close()`: a caller names any number of paths in jq's syntax (`.device.modelName`, `.items[].id`, `.["odd key"]`; anything else of jq is refused at the open), feeds bytes in whatever pieces arrive, and gets a callback per resolved value (once per scalar, once per element, or per value of an object, for `[]`, in document order) without holding the whole document
+- `json_stream.h` (`panel/components/json_stream/`) publishes `json_stream_open()`, `_feed()`, `_error()` and `_close()`: a caller names any number of jq paths (`.device.modelName`, `.items[].id`; what else jq has is refused at the open, PLG-193), feeds bytes in whatever pieces arrive, and gets a callback per resolved value (once per scalar, once per value under a `[]`, in document order) without holding the whole document
 - Held state is bounded by the query (path count, nesting depth, one
   caller-sized value scratch buffer) and not by the document: measured on
   a real esp32c3 build and stated as this entry's `costs:` block, the same
