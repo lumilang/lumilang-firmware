@@ -61,13 +61,24 @@ static const char OVER_VIEW[] =
     "{\"type\":\"label\",\"id\":\"python_host_over_why\",\"class\":\"words\",\"width\":\"fill\",\"text-align\":\"center\",\"text-overflow\":\"wrap\",\"max-lines\":3,\"text\":\"%s\"},"
     "{\"type\":\"button\",\"id\":\"python_host_again\",\"class\":\"answer\",\"width\":\"30mm\",\"height\":\"9mm\",\"text\":\"Start again\",\"on\":{\"tap\":{\"emit\":\"app.again\"}}}]}}";
 
+/* A character the room cut in half at the end of `text` goes whole. */
+static void drop_half_character(char *text)
+{
+    size_t length = strlen(text), lead = length;
+    while (lead && ((unsigned char) text[lead - 1] & 0xC0) == 0x80) lead--;
+    unsigned char first = lead ? (unsigned char) text[lead - 1] : 0;
+    size_t whole = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 0;
+    if (length - lead + 1 < whole) text[lead - 1] = '\0';
+}
+
 /* `why` holds an exception's text, the app's own: a byte that ends a JSON string or opens an expression is a space. */
 static void show_over(const char *why)
 {
     char safe[121];
     snprintf(safe, sizeof safe, "%s", why);
+    drop_half_character(safe);
     for (char *at = safe; *at; at++)
-        if ((unsigned char) *at < ' ' || (unsigned char) *at > '~' || strchr("\"\\{}", *at)) *at = ' ';
+        if ((unsigned char) *at < ' ' || *at == 0x7F || strchr("\"\\{}", *at)) *at = ' ';
     char *text = malloc(sizeof OVER_VIEW + sizeof safe);
     if (!text) return;   /* asked again on the next tick */
     snprintf(text, sizeof OVER_VIEW + sizeof safe, OVER_VIEW, safe);

@@ -194,7 +194,11 @@ static void a_stopped_app_says_so(void)
     hp_check(app_shown() && lent(), "Start again shows the app, with its network");
     hp_emit("app.again");
     hp_check(app_shown(), "which is no verb of the app's");
-    fake_python_over = "it was stopped";
+    fake_python_over = "K\xc3\xbc" "che \xe2\x82";
+    hp_tick();
+    hp_check(has("K\xc3\xbc" "che \"") && !has("\xe2\x82"), "a letter past ASCII is kept, one cut in half is not");
+    hp_emit("app.again");
+    fake_python_over = "another script took its place";
     hp_tick();
     hp_open("python-host");
     hp_tick();

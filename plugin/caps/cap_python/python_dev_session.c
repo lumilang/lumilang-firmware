@@ -920,8 +920,6 @@ static const char *app_take_locked(size_t *bytes)
     *bytes = session.app_bytes;
     session.app_source = NULL;
     session.app_go = false;
-    session.worker_busy = true;
-    run_reset_locked();
     session.app_line_used = 0;
     return source;
 }
@@ -982,6 +980,15 @@ static void run_claimed(const char *source, size_t source_bytes, bool app)
 static void buffers_free_drained_locked(void);
 #endif
 
+/* The worker let go by the run that ended, and with it what a session called off meanwhile held. @req DEV-49 */
+static void worker_free_locked(void)
+{
+    session.worker_busy = false;
+#if PANEL_DEV_PYTHON
+    buffers_free_drained_locked();
+#endif
+}
+
 /* The dev run's `done` event, its cpu_ms and why it ended. */
 static void dev_done(void)
 {
@@ -993,10 +1000,7 @@ static void dev_done(void)
     control_locked("done", ",\"result\":\"%s\",\"detail\":\"%s\",\"cpu_ms\":%" PRIu32, result, detail, cpu);
     session.phase = PHASE_ENDED;
     session.ended = true;
-    session.worker_busy = false;
-#if PANEL_DEV_PYTHON
-    buffers_free_drained_locked();
-#endif
+    worker_free_locked();
     python_dev_unlock();
     pump();
 }
@@ -1054,6 +1058,7 @@ static bool workers_end(session_task_t self)   /* @req PLG-124 @req DEV-49 */
         lock_take(&own->lock);
         end = end_of_locked(own);
         if (end == WORKER_ENDS_NOW) ending = end_take_locked(own, &http, &literals);
+        if (own->go || own->app_go) wake(self);   /* asked for during the last run, which may have taken its wake */
         lock_give(&own->lock);
         if (end != WORKER_ENDS_LATER) break;
         python_dev_sleep_ms(5);
@@ -1073,13 +1078,13 @@ static char *s_app_over;
 
 static void app_over_locked(void)
 {
-    const char *why = session.ended ? session.end_detail : session.stop ? "it was stopped" : NULL;
+    const char *why = session.ended ? session.end_detail : session.stop ? "another script took its place" : NULL;
     APP_SAY("the app ended: %s", why ? why : "its handlers are gone");
     if (!why || session.closed || session.app_go) return;   /* app_go: another app is already next */
     size_t length = strlen(why) + 1;
-    python_dev_free(s_app_over);
-    s_app_over = python_dev_alloc(length);
-    if (s_app_over) memcpy(s_app_over, why, length);
+    char *kept = python_dev_alloc(length);
+    if (kept) memcpy(kept, why, length);
+    python_dev_free(__atomic_exchange_n(&s_app_over, kept, __ATOMIC_ACQ_REL));   /* whole before the UI task can read it */
 }
 
 const char *python_app_over(void) { return s_app_over; }
@@ -1093,6 +1098,10 @@ static void worker_task(void *self)
         bool app = !session.go && source;
         session.go = false;
         session.app = app;
+        if (source) {
+            session.worker_busy = true;
+            run_reset_locked();   /* a stop of the app before is not this run's */
+        }
         python_dev_unlock();
         if (source) run_claimed(source, source_bytes, app);
         if (source && !app) dev_done();
@@ -1101,7 +1110,7 @@ static void worker_task(void *self)
             python_dev_lock();
             app_over_locked();
             session.app = session.ended = false;
-            session.worker_busy = false;
+            worker_free_locked();
             python_dev_unlock();
         }
         if (workers_end(self)) return;
@@ -1207,13 +1216,11 @@ static bool session_make_locked(bool workers)
 
 /* ------------------------------------------------------------------------------------------- an app -- @req PLG-124 */
 
-bool python_app_start(const char *source, size_t length)
+const char *python_app_start(const char *source, size_t length)
 {
+    static const char NO_MEMORY[] = "no PSRAM for the app: it is not started";
     char *copy = python_dev_alloc(length + 1);
-    if (!copy) {
-        APP_SAY("no %u bytes of PSRAM for the app's source: not started", (unsigned) length + 1);
-        return false;
-    }
+    if (!copy) return NO_MEMORY;
     memcpy(copy, source, length);
     copy[length] = '\0';
     bool up = session_locked() || session_make_locked(true);
@@ -1228,10 +1235,9 @@ bool python_app_start(const char *source, size_t length)
         wake(session.worker);
     }
     if (up) session_unlocked();
-    if (!made) APP_SAY("no PSRAM for the %u-byte worker stack: the app is not started", PYTHON_DEV_WORKER_STACK);
-    if (dev) APP_SAY("a dev Python session holds the interpreter: the app is not started");
-    if (!made || dev) python_dev_free(copy);
-    return made && !dev;
+    if (made && !dev) return NULL;
+    python_dev_free(copy);
+    return made ? "a Python session holds the interpreter: the app is not started" : NO_MEMORY;
 }
 
 void python_app_stop(void)

@@ -786,7 +786,7 @@ static void doc_waiting_drop(void)
     s_doc_waiting = NULL;
 }
 
-/* A document's script not run, said in the log and by cap_python_report(). */
+/* A script not run, said in the log and by cap_python_report(). */
 static bool refuse(const char *why)
 {
     s_dev_refusal = why;
@@ -838,7 +838,10 @@ bool cap_python_start(const char *source, size_t length)
     doc_waiting_drop();
     s_dev_refusal = "";
     s_last_app = length <= CAP_PYTHON_SOURCE_MAX && network_granted(source, length);
-    if (s_last_app) return python_app_start(source, length);
+    if (s_last_app) {
+        const char *why = python_app_start(source, length);
+        return !why || refuse(why);
+    }
     if (python_app_holds()) return doc_wait(source, length);
     if (!python_dev_doc_enter()) return refuse("a Python session holds the interpreter: the document's script is not run");
     bool started = doc_python_start(source, length);
