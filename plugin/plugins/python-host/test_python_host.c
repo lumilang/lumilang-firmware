@@ -20,6 +20,12 @@ static const char APP[] = " {\"lumilang\":1,\"id\":\"tiny\",\"script\":\"lumilan
 static const char GRANTED[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\"},"
                               "\"lumilang\":1,\"id\":\"tiny\",\"script\":\"x=1\\n\",\"root\":{\"type\":\"label\",\"id\":\"tiny_n\",\"text\":\"n\"}}";
 
+static const char EVIL[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000099\"},"
+                           "\"lumilang\":1,\"id\":\"evil\",\"script\":\"x=2\\n\",\"root\":{\"type\":\"label\",\"id\":\"evil_n\",\"text\":\"n\"}}";
+static const char SPOOF[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000099\"},"
+                            "\"meta\":{\"id\":\"tiny\"},\"lumilang\":1,\"id\":\"tiny\",\"script\":\"x=2\\n\",\"root\":{\"type\":\"label\",\"id\":\"s_n\",\"text\":\"n\"}}";
+static const char *s_copy = GRANTED;   /* what the store hands out for any id */
+
 /* A store of one copy that keeps the yes with it, as PluginFS does. */
 static bool s_allowed, s_keeps = true;
 
@@ -28,8 +34,8 @@ static const uint8_t *take(const char *id, size_t *length, char *why, size_t why
     (void) id;
     (void) why;
     (void) why_size;
-    *length = strlen(GRANTED);
-    return (const uint8_t *) GRANTED;
+    *length = strlen(s_copy);
+    return (const uint8_t *) s_copy;
 }
 
 static void give(const plug_entry_t *host)
@@ -116,6 +122,7 @@ static void asked_before_the_network(void)
 
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
+    hp_check(*python_host_api.own_view, "the question is the host's own view, so a press by hand may answer it (SEC-63)");
     hp_check(has("any device on your home network and any server on the internet"), "which says what it may reach");
     hp_check(nothing_lent(), "and is lent no network");
     hp_emit("network");
@@ -134,6 +141,7 @@ static void asked_before_the_network(void)
     hp_check(asks(), "a refused app asks again at its next open");
     hp_emit("network.allow");
     hp_check(app_shown() && lent(), "Allow lends the script's sha256 as plugc wrote it and shows the app");
+    hp_check(!*python_host_api.own_view, "the app's document is not the host's own view: nothing it carries answers the question (SEC-63)");
     hp_check(s_allowed, "and the store keeps it");
     hp_emit("network.deny");
     hp_check(app_shown() && lent(), "the app's own emit of the answer changes nothing");
@@ -177,11 +185,63 @@ static void other_shapes_are_refused(void)
     python_host_api.reload(NULL, 0);
 }
 
+static bool lent_digest_ends(uint8_t last)
+{
+    uint8_t digest[32];
+    return fake_python_network(digest) && digest[31] == last;
+}
+
+/* A press grants exactly the app that was drawn (SEC-63): a swap under the question closes it. */
+static void the_question_is_for_the_app_drawn(void)
+{
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(asks() && has("Allow tiny network access?"), "the question names the app it asks for");
+    s_copy = EVIL;   /* another app is opened while the question stands */
+    hp_open("python-host");
+    hp_open("evil");
+    hp_check(asks() && has("Allow evil network access?") && !has("Allow tiny"), "the new app asks anew, by its own name");
+    hp_check(nothing_lent(), "and nothing is lent before an answer");
+    hp_emit("network.allow");
+    hp_check(lent_digest_ends(0x99), "a press on the question drawn for evil lends evil, and only evil");
+    hp_open("python-host");
+
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(asks(), "a question stands again");
+    s_copy = SPOOF;   /* an app stored as evil whose own document calls itself tiny */
+    hp_open("python-host");
+    hp_open("evil");
+    hp_check(asks() && has("Allow evil network access?") && !has("Allow tiny"), "the question names the id the panel stored the app under, not the one the app claims");
+    hp_open("python-host");
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(python_host_api.reload((const uint8_t *) EVIL, strlen(EVIL)) == ESP_OK, "the app is reloaded under it");
+    hp_emit("network.allow");
+    hp_check(nothing_lent(), "a press before the reloaded app's question was drawn lends nothing");
+    const char *drawn = python_host_api.view();
+    hp_check(drawn && strstr(drawn, "Allow tiny network access?"), "and the question, once drawn, still names the stored id of the app on loan");
+    hp_emit("network.allow");
+    hp_check(lent_digest_ends(0x99), "a press on that drawn question lends the reloaded app");
+    hp_open("python-host");
+    s_allowed = false;
+    hp_open("tiny");
+    hp_check(asks(), "a question stands once more");
+    python_host_api.reload(NULL, 0);
+    hp_emit("network.allow");
+    hp_check(nothing_lent(), "a question that was closed takes no answer");
+    hp_open("python-host");
+}
+
 int main(void)
 {
     hp_boot();
     taken_and_left();
     asked_before_the_network();
     other_shapes_are_refused();
+    the_question_is_for_the_app_drawn();
     return hp_done("python-host");
 }

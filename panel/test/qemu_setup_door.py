@@ -61,17 +61,6 @@ def link_on_glass():
     return next((w["text"] for w in tree if w.get("name") == "set_link"), None)
 
 
-def nvs_wifi():
-    """NVS `wifi` from the stopped emulator's flash, as {key: value}."""
-    nvs = Path("/tmp/qemu_setup_door.nvs")
-    nvs.write_bytes(espsim.FLASH_IMG.read_bytes()[NVS_OFF:NVS_OFF + NVS_LEN])
-    tool = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_tool/nvs_tool.py"
-    out = subprocess.run([sys.executable, str(tool), "-d", "minimal", str(nvs)],
-                         check=True, capture_output=True).stdout.decode()
-    nvs.unlink()
-    return {m[1]: m[2].rstrip("\0") for m in re.finditer(r"^\s*wifi:(\w+) = (.*)$", out, re.M)}
-
-
 def wifi_by_setup():
     """WEB-16: ssid=/pass= on a setup line, then a setup line without them."""
     ssid, pw = 'Bench "5G" = caf\u00e9', 'pa ss=w%rd"9'
@@ -141,7 +130,7 @@ def main():
 
     check(secret not in espsim.log_since(start), "the broker password never reached the console")
     ssid, pw = wifi_by_setup()
-    kept = nvs_wifi()
+    kept = espsim.nvs_wifi()
     check(kept.get("ssid") == ssid and kept.get("pass") == pw,
           "NVS `wifi` holds the setup line's ssid and pass, decoded, after a later line without them")
     print(f"qemu setup door: {'FAILED ' + str(len(fails)) if fails else 'ok'}")

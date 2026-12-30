@@ -1285,6 +1285,18 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           trap 'rm -rf panel/sets/esp32c3/launcher-mqtt-link' EXIT
           python3 panel/test/qemu_no_secret_printed.py
+      # The emulator image of the launcher, built here (about a minute with a warm compiler cache) and booted once, about five seconds. @req SEC-63
+      - name: A tap over the control channel does not complete a step, on QEMU
+        timeout-minutes: 15
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A tap over the control channel does not complete a step, on QEMU" \
+            panel/main panel/components/plug panel/test/qemu_hand_press panel/test/test_bench_press_out panel/tools/espsim plugin/plugins/plugin-manager \
+            plugin/plugins/python-host plugin/plugins/local-edit panel/sdkconfig.defaults \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; SIM_DISPLAY=none python3 panel/test/qemu_hand_press.py
+              boards=(); for e in panel/sets/*/*/build/panel.elf; do [ -f "$e" ] && [ "$e" != panel/sets/esp32c3/launcher/build/panel.elf ] && boards+=(--board "$e"); done
+              python3 panel/test/test_bench_press_out.py "${boards[@]}" --bench panel/sets/esp32c3/launcher/build/panel.elf'
       # After the uploads: they read panel/sets.
       # always(): the take-back above moves the trees out of the park, so a run cancelled or timed out before this step
       # left the next run a cold tree, which timed out too (main, 2026-10-07..08). A half-built tree resumes under ninja.
@@ -1989,6 +2001,15 @@ jobs:
               cd panel/test
               cc -Wall -Wextra -Werror -o test_ctrl_stroke test_ctrl_stroke.c ../main/ctrl_stroke.c -I../main
               ./test_ctrl_stroke
+              cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main   # @req SEC-63
+              ./test_control_hand
+              cc -Wall -Wextra -Werror -o test_control_hand_app test_control_hand.c ../main/control_hand.c -I../main   # the phone app builds panel/main with neither macro: the gate is on there
+              ./test_control_hand_app
+              cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
+              ./test_control_hand_sim
+              cc -Wall -Wextra -Werror -DHAND_GATE_OFF=1 -o test_control_hand_off test_control_hand.c ../main/control_hand.c -I../main
+              ./test_control_hand_off
+              python3 test_hand_verbs.py
               cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main
               ./test_control_lapse
               cc -Wall -Wextra -Werror -pthread -DLUMILANG_TREE_DUMP=0 -o test_control_lapse_nodump test_control_lapse.c ../main/control_lapse.c -I../main
