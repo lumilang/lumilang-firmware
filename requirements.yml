@@ -2611,6 +2611,14 @@ requirements:
     depends_on: [HW-34, WEB-109]
     text: requirements/HW-275.md
 
+  - id: HW-276
+    title: A board that completed the probe and its tests works with the firmware the page then installs
+    status: next
+    kind: constraint
+    projects: [probe, panel, server]
+    depends_on: [HW-54, HW-107, HW-149, HW-152, HW-274]
+    text: requirements/HW-276.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done
