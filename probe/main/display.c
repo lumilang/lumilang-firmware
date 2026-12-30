@@ -42,6 +42,7 @@
 
 #include "panel_map.h"
 #include "logic.h"
+#include "board_io_init_driver.h"
 #include "probe.h"
 #include "board_io_display.h"
 #include "board_io_flush_cost.h"
@@ -386,6 +387,7 @@ static const board_io_panel_driver_t *choose_driver(const char *controller, prob
     bool named = controller_named(controller), lent = false;
     board_io_panel_kind_t kind = board_io_panel_kind(controller);
     const board_io_panel_driver_t *driver = board_io_panel_driver(kind);
+    driver = board_io_init_or(controller, driver);   /* @req HW-288 */
     if (!driver && named && borrow && board_io_lcd_choose(controller, &kind) == BOARD_IO_LCD_FALLTHROUGH) {   /* @req HW-164: the panel's own choice, only on the map's say */
         driver = board_io_panel_driver(kind);
         lent = driver != NULL;
@@ -1179,6 +1181,7 @@ static bool qspi_panel_up(const probe_board_t *board, const board_io_panel_drive
         .spi_mode = board_io_qspi_mode(driver->kind),
         .queue_depth = 4,
     };
+    board_io_init_identify(board->controller, &io_config, lcd_pin(board->sig[6]));   /* @req HW-288 */
     if (!s_flushed) {
         s_flushed = xSemaphoreCreateCounting(16, 0);
     }

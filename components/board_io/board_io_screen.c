@@ -5,6 +5,7 @@
 
 #include "board_io_display.h"
 #include "board_io_flush_cost.h"
+#include "board_io_init_driver.h"
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
 #include "epd_colour.h"
 #endif
@@ -47,6 +48,10 @@ static int spi_clock_hz(const board_io_screen_config_t *config, bool epd)
  * init keeps it, and says so. */
 static esp_err_t choose_driver(const board_io_screen_config_t *config, board_io_panel_kind_t *kind)
 {
+    if (board_io_init_driver(config->controller)) {   /* @req HW-288: the setup's own table stands before any init here */
+        *kind = BOARD_IO_PANEL_UNKNOWN;
+        return ESP_OK;
+    }
     board_io_lcd_choice_t choice = board_io_lcd_choose(config->controller, kind);   /* @req HW-97 */
     if (choice == BOARD_IO_LCD_REFUSED) {
         ESP_LOGE(TAG, "no driver here for controller \"%s\" - refused rather than sent another "
@@ -97,6 +102,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
         }
         board_io_qspi_io_t io_config = {.cs = signals[5], .pclk_hz = BOARD_IO_QSPI_PCLK_HZ, .spi_mode = board_io_qspi_mode(kind),
                                         .queue_depth = QUEUE_DEPTH};
+        board_io_init_identify(config->controller, &io_config, signals[6]);   /* @req HW-288 */
         return board_io_qspi_io_open(&io_config, io);
     }
     board_io_spi_bus_t bus = {
@@ -154,7 +160,7 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .ssd1677_part = board_io_ssd1677_part(config->controller),
 #endif
     };
-    error = board_io_panel_driver(screen->kind)->create(&args, &screen->panel);
+    error = board_io_init_or(config->controller, board_io_panel_driver(screen->kind))->create(&args, &screen->panel);
     if (error) {
         return error;
     }

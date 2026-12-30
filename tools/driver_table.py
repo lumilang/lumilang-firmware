@@ -12,7 +12,7 @@ TABLE_SOURCE = BOARD_IO / "board_io_panel.c"
 # Switches that gate no display driver row: a bus, the SPI touch parts, the motion sensors, the co-processor links, the shift-register latch,
 # the e-paper PMIC, the touch bar, the buzzer, the WS2812 LED, the e-paper greys, the untried expanders, the SSD1683 row's cascade, the DSI glass ID read,
 # the mixed ST7701 init bus.
-ROWLESS_SWITCHES = {"BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION_BMI270", "BOARD_IO_MOTION_LSM6DS", "BOARD_IO_MOTION_QMI8658",
+ROWLESS_SWITCHES = {"BOARD_IO_INIT_TABLE", "BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_SPI", "BOARD_IO_MOTION_BMI270", "BOARD_IO_MOTION_LSM6DS", "BOARD_IO_MOTION_QMI8658",
                     "BOARD_IO_MOTION_ICM42670", "BOARD_IO_MOTION_KXTJ3", "BOARD_IO_MOTION_BMA530", "BOARD_IO_MOTION",
                     "BOARD_IO_COPROCESSOR_LINK", "BOARD_IO_SHIFT_REGISTER", "BOARD_IO_AT_MODEM", "BOARD_IO_EPD_POWER", "BOARD_IO_TOUCH_BAR",
                     "BOARD_IO_BUZZER", "BOARD_IO_LED_STRIP", "BOARD_IO_EPD_GREY4", "BOARD_IO_EXPANDER_CH32V003", "BOARD_IO_EXPANDER_MCP23017",

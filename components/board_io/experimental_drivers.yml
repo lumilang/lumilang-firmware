@@ -73,3 +73,9 @@ drivers:
     look_for:
       en: whether every ink shows as its own colour, whether the picture stands upright and is not mirrored, and how long a refresh takes.
       de: ob jede Farbe als sie selbst erscheint, ob das Bild richtig herum steht und nicht gespiegelt ist und wie lange ein Neuzeichnen dauert.
+  - switch: BOARD_IO_INIT_TABLE
+    names: [ST77916, RM690B0, RM67162, NV3041A, JD9855, JD9853, ST77922]
+    compared_with: 1
+    look_for:
+      en: whether the screen shows a picture at all, whether the colours and the orientation are right, and whether stripes or shifted lines show.
+      de: ob der Bildschirm überhaupt ein Bild zeigt, ob Farben und Ausrichtung stimmen und ob Streifen oder verschobene Zeilen zu sehen sind.

@@ -30,6 +30,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import lcdgolden  # noqa: E402
+import test_board_io_init_table  # noqa: E402
 import test_board_io_line  # noqa: E402
 import test_board_io_storage  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1383,6 +1384,7 @@ def main():
         test_board_io_line.run(line_failures)
         failures.extend(line_failures)
         failures.extend(test_board_io_storage.run_all())
+        failures.extend(test_board_io_init_table.run_all())
 
     for failure in failures:
         print("FAIL:", failure)

@@ -20,6 +20,7 @@
 #include "power_sleep.h"
 #include "board_hold.h"
 #include "panel_charge.h"
+#include "board_io_init_driver.h"
 #include "board_io_power.h"
 #include "board_io_backlight.h"
 #include "board_io_display.h"
@@ -1204,7 +1205,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     }
 
     setup_psram_chunking(c, span, b1);
-    if (!s_is_epd && board_io_even_windows(s_kind)) {   /* @req HW-68 */
+    if (!s_is_epd && board_io_windows_even(s_kind)) {   /* @req HW-68 @req HW-288 */
         lv_display_add_event_cb(s_lv_disp, round_even, LV_EVENT_INVALIDATE_AREA, NULL);
         if ((c->width | c->height) & 1) {
             ESP_LOGW(TAG, "a %dx%d AMOLED: its last odd column or row cannot end a window", c->width, c->height);
@@ -1502,6 +1503,7 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     choose_epd_ink(c);
     const board_io_screen_config_t config = screen_config(c, span);
     board_io_screen_t screen;
+    board_io_init_load();   /* @req HW-288 */
     esp_err_t error = board_io_screen_open(&config, &screen);
     if (error == ESP_ERR_NOT_SUPPORTED) {   /* a controller with no driver here: said, and the setup line replaces it */
         return error;
