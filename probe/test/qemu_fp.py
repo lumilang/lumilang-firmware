@@ -71,6 +71,15 @@ class Console:
         self.p.stdin.flush()
 
 
+def verdict(console, failures):
+    """End the machine, show its last lines when something failed, and return main()'s exit code."""
+    console.p.kill()
+    if failures:
+        print(console.out.decode(errors="replace")[-3000:])
+    print(f"{len(failures)} failure(s)")
+    return 1 if failures else 0
+
+
 def command():
     """QEMU's own command line for the chip and the image build() made."""
     architecture = "riscv32" if CHIP == "esp32c3" else "xtensa"

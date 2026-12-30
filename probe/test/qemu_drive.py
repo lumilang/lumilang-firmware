@@ -88,37 +88,32 @@ def milliamps(monitor, gpio):
     return MILLIAMPS[{1: 2, 2: 1}.get(field, field) if gpio in SWAPPED else field]
 
 
-def since(console, command):
-    return console.out.split(f"> {command}".encode())[-1]
+def picture(name, command, expected, console, monitor, check):
+    """One picture: the driving line, the pads while the bus is open, and the pads after it closed."""
+    def since(output=None):
+        return (console.out if output is None else output).split(f"> {command}".encode())[-1]
 
-
-def pictures(bus, console, monitor, check):
-    """One bus at both settings: its pads while it is open and after it closed."""
-    words, pins, gentle_mhz, firmware_mhz = MAPS[CHIP][bus]
-    reset = {pin: RESET.get(pin, 20) for pin in pins}
-    for word in ["clear", *words]:
-        console.send("lamp map " + word)
-    for at, mhz, expected in (("gentle", gentle_mhz, dict.fromkeys(pins, 5)), ("firmware", firmware_mhz, reset)):
-        command = f"draw stripes hold=3000 at={at}"
-        console.send(command)
-        if bus == "rgb" and at == "gentle":
-            console.until(lambda _: b'"id":"rgb.go","seq"' in since(console, command), 60)   # asked once a run, before some 20 pins are driven
-            console.send("go")
-        console.until(lambda _: DRIVE_LINE.search(since(console, command)) or b'"t":"draw"' in since(console, command), 60)
-        match = DRIVE_LINE.search(since(console, command))
-        if not match:
-            check(f"{bus} at {at}: the bus opens", False, since(console, command).decode(errors="replace")[-600:])
-            continue
-        # The driving line's own reading, by IDF from the registers, then the registers from outside: held for as long as the picture is.
-        line = json.loads(match.group(1))
-        reported = {pin: int(strength) for strength, listed in line["pads"].items() for pin in listed}
-        check(f"{bus} at {at}: {mhz} MHz", line["at"] == at and line["pclk_hz"] == mhz * 1000000, line)
-        check(f"{bus} at {at}: the pads as the probe reads them", {pin: reported.get(pin) for pin in pins} == expected, reported)
-        seen = {pin: milliamps(monitor, pin) for pin in pins}
-        check(f"{bus} at {at}: the pads' registers", seen == expected, seen)
-        console.until(lambda _: b'"t":"draw"' in since(console, command), 60)
-        seen = {pin: milliamps(monitor, pin) for pin in pins}
-        check(f"{bus} after {at}: every pad at its reset strength", seen == reset, seen)
+    bus, at, mhz = name
+    pins, reset = MAPS[CHIP][bus][1], {pin: RESET.get(pin, 20) for pin in MAPS[CHIP][bus][1]}
+    console.send(command)
+    if bus == "rgb" and at == "gentle":
+        console.until(lambda output: b'"id":"rgb.go","seq"' in since(output), 60)   # asked once a run, before some 20 pins are driven
+        console.send("go")
+    console.until(lambda output: DRIVE_LINE.search(since(output)) or b'"t":"draw"' in since(output), 60)
+    match = DRIVE_LINE.search(since())
+    if not match:
+        check(f"{bus} at {at}: the bus opens", False, since().decode(errors="replace")[-600:])
+        return
+    # The driving line's own reading, by IDF from the registers, then the registers from outside: held for as long as the picture is.
+    line = json.loads(match.group(1))
+    reported = {pin: int(strength) for strength, listed in line["pads"].items() for pin in listed}
+    check(f"{bus} at {at}: {mhz} MHz", line["at"] == at and line["pclk_hz"] == mhz * 1000000, line)
+    check(f"{bus} at {at}: the pads as the probe reads them", {pin: reported.get(pin) for pin in pins} == expected, reported)
+    seen = {pin: milliamps(monitor, pin) for pin in pins}
+    check(f"{bus} at {at}: the pads' registers", seen == expected, seen)
+    console.until(lambda output: b'"t":"draw"' in since(output), 60)
+    seen = {pin: milliamps(monitor, pin) for pin in pins}
+    check(f"{bus} after {at}: every pad at its reset strength", seen == reset, seen)
 
 
 def main():
@@ -139,12 +134,12 @@ def main():
     check("the probe boots", console.until(lambda output: b'"t":"state"' in output, 240))
     monitor = Monitor(socket_path)
     for bus in MAPS[CHIP]:
-        pictures(bus, console, monitor, check)
-    console.p.kill()
-    if failures:
-        print(console.out.decode(errors="replace")[-3000:])
-    print(f"{len(failures)} failure(s)")
-    return 1 if failures else 0
+        words, pins, gentle_mhz, firmware_mhz = MAPS[CHIP][bus]
+        for word in ["clear", *words]:
+            console.send("lamp map " + word)
+        for at, mhz, expected in (("gentle", gentle_mhz, dict.fromkeys(pins, 5)), ("firmware", firmware_mhz, {pin: RESET.get(pin, 20) for pin in pins})):
+            picture((bus, at, mhz), f"draw stripes hold=3000 at={at}", expected, console, monitor, check)
+    return qemu_fp.verdict(console, failures)
 
 
 if __name__ == "__main__":
