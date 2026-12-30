@@ -2,4 +2,7 @@
 a released pin stays weak	s/^    probe_pad_strength(gpio, false);$//
 the output is enabled before it is weak	s/^    probe_pad_strength(gpio, true);$//
 a released clock is pulled up on the way	s/^    gpio_config(\&floating);$/    gpio_reset_pin(gpio); gpio_config(\&floating);/
-a restart puts no pad back	s/strength == BOARD_IO_PAD_GENTLE) {/0) {/
+a restart puts no pad back	s/if (strength == BOARD_IO_PAD_GENTLE || (/if (0 \&\& (/
+the I2C lines keep the reset strength	s/gpio_set_drive_capability(pins\[line\], BOARD_IO_PAD_I2C);/;/
+the I2C lines get 5 mA	s/gpio_set_drive_capability(pins\[line\], BOARD_IO_PAD_I2C);/gpio_set_drive_capability(pins[line], BOARD_IO_PAD_GENTLE);/
+an I2C pad is not put back at a restart	s/(strength == BOARD_IO_PAD_I2C \&\&/(0 \&\&/
