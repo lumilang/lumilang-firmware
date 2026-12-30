@@ -4396,6 +4396,7 @@ requirements:
     projects: [panel]
     depends_on: [SEC-37, PLG-35, PLG-108]
     text: requirements/SEC-65.md
+
   - id: SEC-67
     title: A person lends a Python app a secret, and only that app's requests to one address carry it
     status: next
