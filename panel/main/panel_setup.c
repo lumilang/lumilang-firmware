@@ -779,6 +779,14 @@ static bool rgb_refused(const panel_config_t *c)
  * there is somebody to tell: a configuration failing them would be stored,
  * rejected at the next boot and left unconfigured. `nsig` is -1 when
  * the line left sig as stored. */
+/* @req HW-281. A touch chip's own SPI bus is four pins or none. */
+static bool touch_bus_halved(const panel_config_t *c)
+{
+    bool named = c->touch_sck >= 0 || c->touch_mosi >= 0;
+    bool whole = c->touch_sck >= 0 && c->touch_mosi >= 0 && c->touch_miso >= 0 && c->touch_cs >= 0;
+    return named && !whole;
+}
+
 /* What a line names beyond its pin map that the next boot could not use: an expander with no bus,
  * a tri-colour choice with no variant, a DSI panel with no timing or link. */
 static bool parts_refused(const panel_config_t *c)
@@ -788,7 +796,7 @@ static bool parts_refused(const panel_config_t *c)
              "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
         return true;
     }
-    if ((c->touch_sck >= 0 || c->touch_mosi >= 0) && (c->touch_sck < 0 || c->touch_mosi < 0 || c->touch_miso < 0 || c->touch_cs < 0)) {   /* @req HW-40 */
+    if (touch_bus_halved(c)) {
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"half a touch bus\",\"note\":\"tsck=, tmosi=, tmiso= and tcs= come together.\"}");
         return true;
     }
