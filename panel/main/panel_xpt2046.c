@@ -6,6 +6,7 @@
 
 #if PANEL_HAS_XPT2046
 
+#include "board_io_orient.h"
 #include "board_io_touch_spi.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -60,8 +61,9 @@ bool panel_xpt2046_counts(int *x, int *y)
 
 esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *out)
 {
-    s_w = panel_touch_swapped(c) ? c->height : c->width;
-    s_h = panel_touch_swapped(c) ? c->width : c->height;
+    bool across = board_io_touch_across(panel_touch_swapped(c), c->rotation_mount);   /* @req HW-191: as open_touch()'s maxima */
+    s_w = across ? c->height : c->width;
+    s_h = across ? c->width : c->height;
     const int *fit = c->touch_calibration;
     s_cal = (xpt_cal_t) {fit[0], fit[1], fit[2], fit[3], fit[4]};
     if (!xpt_cal_ok(&s_cal)) {

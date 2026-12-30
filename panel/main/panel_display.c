@@ -1225,9 +1225,9 @@ static void open_spi_touch(const panel_config_t *c)
         return;
     }
 #if PANEL_HAS_XPT2046
+    bool across = board_io_touch_across(panel_touch_swapped(c), c->rotation_mount);   /* @req HW-191 */
     const board_io_touch_spi_t stmpe610 = {
-        .chip_select = c->touch_cs, .x_max = panel_touch_swapped(c) ? c->height : c->width,
-        .y_max = panel_touch_swapped(c) ? c->width : c->height,
+        .chip_select = c->touch_cs, .x_max = across ? c->height : c->width, .y_max = across ? c->width : c->height,
         .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
     };
     if (board_io_touch_kind(c->touch_controller) == BOARD_IO_TOUCH_STMPE610 && c->bus == PANEL_BUS_SPI

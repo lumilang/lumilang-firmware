@@ -1936,7 +1936,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Probe logic' --traced --check || exit 0
               cd probe/test
               cc -Wall -Wextra -Werror -o test_logic test_logic.c ../main/logic.c \
-                 ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
+                 ../../components/board_io/board_io_orient.c ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
               ./test_logic
           # The decay analysis carries the one assertion the whole thing
           # rests on - an outcome code can never reach a numeric list - plus

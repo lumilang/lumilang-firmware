@@ -630,6 +630,16 @@ esp_err_t spi_bus_remove_device(spi_device_handle_t device) { free(device); retu
 
 static bool spi_finger_down(int samples) { return (samples / 20) % 2 == 1 && samples > 20 && s_mark_green; }
 
+/* The finger on the top-left square lands SIM_XPT_SLIP px to the right each time (HW-107), or its first press only SIM_XPT_SLIP_ONCE px right and down (HW-280). */
+static void finger_slip(int samples, int *x, int *y)
+{
+    const char *always = getenv("SIM_XPT_SLIP"), *once = samples < 60 ? getenv("SIM_XPT_SLIP_ONCE") : NULL;
+    if (*x == 24 && *y == 24) {
+        *x += always ? atoi(always) : once ? atoi(once) : 0;
+        *y += once ? atoi(once) : 0;
+    }
+}
+
 esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
 {
     static int samples;
@@ -640,10 +650,8 @@ esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *tra
     bool pressed = spi_finger_down(samples);
     bool fixed = getenv("SIM_XPT_FIXED") != NULL;
     int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
+    finger_slip(samples, &x, &y);
     int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
-    if (getenv("SIM_XPT_SLIP") && x == 24 && y == 24) {   /* HW-107: the finger on the top-left square lands this many px to the right */
-        x += atoi(getenv("SIM_XPT_SLIP"));
-    }
     int value = command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
               : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
     (void) device;
