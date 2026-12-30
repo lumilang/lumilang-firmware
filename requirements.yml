@@ -1593,7 +1593,7 @@ requirements:
     text: requirements/HW-72.md
 
   - id: HW-73
-    title: A change to a critical board setting is confirmed on the glass, one target at a time, within 30 s, or the last confirmed configuration comes back
+    title: A change to a critical board setting is confirmed on the glass, one target at a time, within 30 s (60 s at a panel's first start), or the last confirmed configuration comes back
     status: next
     kind: capability
     projects: [panel, probe]
