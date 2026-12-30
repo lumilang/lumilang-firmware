@@ -8,6 +8,8 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # from where it says. Without it the only options are pinning a certificate
 # that expires or trusting anything, and both are worse.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+# SEC-65: mbedTLS compares a certificate's dates with time(); panel/main/tls_dates.c lets that bite only once the clock is known.
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
 CONFIG_ESP_TLS_INSECURE=n
 
 # HW-19, referenced for the reader only. This is deliberately not a

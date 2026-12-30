@@ -684,6 +684,7 @@ dependencies:
   python scipy: {source: "https://pypi.org/project/scipy", license: BSD-3-Clause}
   python fonttools: {source: "https://pypi.org/project/fonttools", license: MIT, covers: [import fontTools]}
   python matplotlib: {source: "https://pypi.org/project/matplotlib", license: PSF-2.0}
+  python cryptography: {source: "https://pypi.org/project/cryptography", license: Apache-2.0 OR BSD-3-Clause}
   python shapely: {source: "https://pypi.org/project/shapely", license: BSD-3-Clause}
   python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
   python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}

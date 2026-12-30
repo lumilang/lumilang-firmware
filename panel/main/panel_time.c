@@ -68,6 +68,7 @@
 #include "esp_timer.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "esp_sntp.h"
 #include "nvs.h"
 
 #include "panel_time.h"
@@ -226,6 +227,37 @@ esp_err_t panel_time_server(int64_t unix_seconds)
     s_server_offset = (uint32_t) (unix_seconds - uptime_seconds());
     follow_server();
     return ESP_OK;
+}
+
+#if PANEL_SIM
+/* The bench's clock (CLOCKSET): the time set as an answer, whatever NTP said, so a test can make the clock right or wrong. */
+void panel_time_bench_set(int64_t unix_seconds)
+{
+    struct timeval now = {.tv_sec = (time_t) unix_seconds};
+    settimeofday(&now, NULL);
+    s_source = PANEL_TIME_FROM_SERVER;
+    s_answered = true;
+}
+#endif
+
+/* Whether NTP or the server answered in this boot: a clock that survived a software restart, or that the chip held, is a time and not an answer. */
+bool panel_time_answered(void)
+{
+    return s_answered;
+}
+
+/* A refusal by the clock's own dates asks NTP again: never twice within NTP_REASK_SECONDS, so a server that keeps a bad certificate
+ * cannot make the panel flood the pool. The answer, if any, is judged at the next handshake. */
+#define NTP_REASK_SECONDS 300u
+
+void panel_time_ask_again(void)
+{
+    static uint32_t s_reasked;
+    uint32_t now = uptime_seconds();
+    if (!s_asked || (s_reasked && now - s_reasked < NTP_REASK_SECONDS)) return;
+    s_reasked = now;
+    if (esp_sntp_enabled()) esp_sntp_restart();
+    ESP_LOGI(TAG, "a certificate is outside its dates by this clock: asking %s again", PANEL_NTP);
 }
 
 panel_time_source_t panel_time_source(void)

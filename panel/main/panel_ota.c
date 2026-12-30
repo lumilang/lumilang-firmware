@@ -51,6 +51,7 @@
 #include "power_sleep.h"
 #include "screen_confirm.h"   /* panel_nvs_text_get/set */
 #include "store_url.h"
+#include "tls_dates.h"
 #ifdef ESP_PLATFORM
 #include "chainload.h"   /* chain_kept_floor(): the one read of NVS ota/floor, the loader's too */
 #include "plug_verify.h"
@@ -811,7 +812,7 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
 {
     esp_http_client_config_t cfg = {
         .url = url,
-        .crt_bundle_attach = esp_crt_bundle_attach,
+        .crt_bundle_attach = tls_dates_undated,   /* @req SEC-65: the image is signed; a wrong clock never keeps one out */
         .timeout_ms = 10000,
         .event_handler = etag_seen,
         .user_data = etag,
@@ -965,7 +966,7 @@ static const char *download(const char *version, const char *bin)
     bool answered = !PANEL_OTA_RECEIVE;   /* without OTA-23 every failed begin is said and nothing more */
     esp_http_client_config_t http = {
         .url = bin,
-        .crt_bundle_attach = esp_crt_bundle_attach,
+        .crt_bundle_attach = tls_dates_undated,   /* @req SEC-65: the image is signed; a wrong clock never keeps one out */
         .timeout_ms = 20000,
         .keep_alive_enable = true,
 #if PANEL_OTA_RECEIVE

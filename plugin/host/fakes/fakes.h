@@ -410,6 +410,7 @@ int  fake_mqtt_stray_bytes(void);             /* bytes esp-mqtt v1.1.0 would wri
  * see fake_esp_mqtt.c's header comment for why. */
 void fake_mqtt_connect(void);                          /* MQTT_EVENT_CONNECTED */
 void fake_mqtt_transport_error(void);                 /* the connection failed: ERROR, DISCONNECTED */
+void fake_mqtt_handshake_flags(int stack_error, int flags);   /* the same, with esp-tls's verify flags */
 void fake_mqtt_handshake_error(int stack_error);    /* TLS refused: ERROR, DISCONNECTED */
 int  fake_mqtt_last_reconnect_ms(void);             /* config->network.reconnect_timeout_ms */
 void fake_mqtt_refuse(int code);                      /* CONNACK refused: ERROR, DISCONNECTED */

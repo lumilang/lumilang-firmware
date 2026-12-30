@@ -1029,6 +1029,15 @@ jobs:
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The LAN join keeps only a login signed under the code on the glass" \
             plugin/plugins/mqtt-link plugin/test/test_lan_join lumilang-interfaces \
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_lan_join.py'
+      # A certificate outside its dates is refused once the clock is known, not before; real handshakes over loopback against the IDF tree's mbedTLS built for the host. @req SEC-65
+      - name: A certificate's dates are judged by the panel's clock once it is known
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A certificate's dates are judged by the panel's clock once it is known" \
+            panel/main/tls_dates panel/main/CMakeLists.txt panel/main/panel_ota panel/main/panel_time panel/components/chainload panel/test/test_tls_dates plugin/host/real plugin/host/live_panel panel/sdkconfig.defaults \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_tls_dates.py'
       # chip-models.json is the pinned ESP-IDF's own list, committed so the chip check runs where there is no ESP-IDF.
       # This is the job that has one: an ESP-IDF bump that adds a chip turns it red here, before a board on that chip
       # reaches a person and the panel announces "unknown" at it. @req WEB-111

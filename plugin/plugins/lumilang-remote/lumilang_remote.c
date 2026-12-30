@@ -700,6 +700,58 @@ static const char *passing_fault_words(const char *why)
     return NULL;
 }
 
+/* The panel's language, as the pairing screens read it; English where nothing answers. */
+__attribute__((weak)) const char *plug_language(void);
+
+static bool german(void)
+{
+    const char *tag = plug_language ? plug_language() : NULL;
+    return tag && !strncmp(tag, "de", 2);
+}
+
+/* The panel's date, from the clock the check used; "unknown" when the panel has no answered clock. */
+static void date_today(char day[11])
+{
+    if (cap_time_format(day, 11, "%Y-%m-%d") == 0 || !day[0]) snprintf(day, 11, "unknown");
+}
+
+/* The two refusals the date caused: the title says which, the line shows the panel's date so a wrong clock is seen. */
+static setup_words_t date_words(bool expired, bool de)
+{
+    static char line[200];
+    char day[11];
+    date_today(day);
+    const char *form = expired ? (de ? "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat in Home Assistant. Das Panel versucht es weiter."
+                                     : "The certificate has run out. The panel's date is %s. If that is right, renew it in Home Assistant. The panel keeps trying.")
+                               : (de ? "Das Zertifikat gilt erst nach dem Datum des Panels, %s. Stimmt es nicht, fragt das Panel die Uhrzeit neu ab. Es versucht es weiter."
+                                     : "The certificate starts after the panel's date, %s. If that date is wrong, the panel asks for the time again. It keeps trying.");
+    snprintf(line, sizeof line, form, day);
+    return (setup_words_t){"mdi:alert-circle",
+                           expired ? (de ? "Zertifikat abgelaufen" : "Certificate expired")
+                                   : (de ? "Zertifikat noch nicht gültig" : "Certificate not valid yet"), line};
+}
+
+/* A refusal for the certificate, in the panel's language. Two are about dates; one is a change the person may have made (Forget
+ * is named for it); the rest are "not proved": someone on the path may be interfering, so waiting and the network come first and
+ * Forget is not suggested (it stays in Settings, by hand). @req SEC-65 @req SEC-40 */
+static bool certificate_words(const char *why, setup_words_t *out)
+{
+    if (!why || !strstr(why, "certificate")) return false;
+    bool de = german();
+    if (strstr(why, "expired") || strstr(why, "not valid yet")) {
+        *out = date_words(strstr(why, "expired") != NULL, de);
+    } else if (strstr(why, "changed")) {
+        *out = (setup_words_t){"mdi:alert-circle", de ? "Zertifikat geändert" : "Certificate changed",
+                               de ? "Das Zertifikat des Servers hat sich geändert. Hast du es geändert, vergiss den Server in den Einstellungen."
+                                  : "The server's certificate has changed. If you changed it, forget this server in Settings."};
+    } else {
+        *out = (setup_words_t){"mdi:alert-circle", de ? "Server nicht bestätigt" : "Server could not be proved",
+                               de ? "Jemand im Netzwerk könnte stören. Das Panel versucht es weiter. Prüfe zuerst das Netzwerk."
+                                  : "Someone on the network may be interfering. The panel keeps trying. Check the network first."};
+    }
+    return true;
+}
+
 static setup_words_t setup_words(cap_mqtt_state_t st)
 {
     switch (st) {
@@ -718,12 +770,15 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
         }
         return (setup_words_t){"mdi:check-network-outline", "Nothing to show yet",
                                "Connected. In Home Assistant, open Displays and give this panel a screen."};
-    case CAP_MQTT_REFUSED:
+    case CAP_MQTT_REFUSED: {
+        setup_words_t own;
+        if (cap_mqtt_forgettable() && certificate_words(s_conn_why, &own)) return own;
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
                                passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
                                : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
                                                         : "In Home Assistant, open Displays and reinstall this panel."};
+    }
     default:
         return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
                                "Restart the panel to try again."};
@@ -735,7 +790,8 @@ static void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words = setup_words(s_conn);
     char why[48] = "";
-    if (s_conn_why && s_conn_why[0]) {
+    setup_words_t own;
+    if (s_conn_why && s_conn_why[0] && !(s_conn == CAP_MQTT_REFUSED && cap_mqtt_forgettable() && certificate_words(s_conn_why, &own))) {
         cap_control_json_safe(why, sizeof(why), s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
