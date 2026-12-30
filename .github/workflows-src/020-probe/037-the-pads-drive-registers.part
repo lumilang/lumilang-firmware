@@ -1,0 +1,8 @@
+      # An image and boots of its own, so the scheduled run holds it; the simulator holds the rule on every pull request. @req HW-8
+      - name: Each display bus keeps the drive strength the probe sets, on QEMU (the scheduled run)
+        timeout-minutes: 15
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && matrix.target != 'esp32p4'
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python3 probe/test/qemu_drive.py ${{ matrix.target }}

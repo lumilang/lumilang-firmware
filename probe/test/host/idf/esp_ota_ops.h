@@ -1,4 +1,4 @@
-/* Host stand-in for ESP-IDF's esp_ota_ops.h: the simulated board has no partition table. */
+/* Host stand-in for ESP-IDF's esp_ota_ops.h: the simulated board has no partition table; SIM_PANEL_BESIDE puts a panel in ota_0. */
 #pragma once
 #include "idf_all.h"
 #include "esp_app_desc.h"
@@ -21,7 +21,8 @@ static inline const esp_partition_t *esp_partition_find_first(esp_partition_type
     (void) type;
     (void) subtype;
     (void) label;
-    return NULL;
+    static const esp_partition_t PANEL = {.address = 0x20000};
+    return getenv("SIM_PANEL_BESIDE") ? &PANEL : NULL;
 }
 
 static inline const esp_partition_t *esp_ota_get_running_partition(void) { return NULL; }
@@ -33,4 +34,4 @@ static inline esp_err_t esp_partition_read(const esp_partition_t *partition, siz
     (void) size;
     return ESP_FAIL;
 }
-static inline esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition) { (void) partition; return ESP_FAIL; }
+static inline esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition) { return partition ? ESP_OK : ESP_FAIL; }

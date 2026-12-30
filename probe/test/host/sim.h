@@ -187,6 +187,7 @@ typedef struct {
     int mode[64], pull[64], out[64];
     bool reserved[64];      /* esp_gpio_reserve's table, as IDF 6.1 keeps it */
     bool lcd[64];           /* routed to the LCD or SPI peripheral */
+    int  drive[64];         /* gpio_drive_cap_t, the pad's reset strength at power-on */
 } gpio_state_t;
 
 enum { DRV_NONE = 0, DRV_9341, DRV_9488, DRV_7789, DRV_7796, DRV_9A01, DRV_7735, DRV_8357D, DRV_1963, DRV_1351, DRV_9107, DRV_AXS15231B, DRV_SH8601, DRV_CO5300 };
@@ -222,6 +223,10 @@ void pin_edges_text(char *out, size_t size);
 void pins_left_driven_text(char *out, size_t size);
 void pins_held_text(char *out, size_t size);
 void pins_ever_driven_text(char *out, size_t size);
+void pins_ever_strong_text(char *out, size_t size);
+void pads_off_default_text(char *out, size_t size);
+int  clock_bits_over(void);
+int  pin_strong_unreserved(void);
 /* @req HW-98. Per question: `id:panel=0|1:held=PINS;`, the board's state when it was asked. */
 void asked_state_text(char *out, size_t size);
 /* @req HW-98. The e-paper refreshes the run made, as `WxH:white=N,tl=,br=,edges=` each. */

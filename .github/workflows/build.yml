@@ -474,6 +474,14 @@ jobs:
           curl -fsS --retry 3 -o "$RUNNER_TEMP/published.bin" "${site}install/firmware/probe-${{ matrix.target }}.bin"
           python3 tools/probe_version.py compare "probe/build/probe-${{ matrix.target }}.bin" "$RUNNER_TEMP/published.bin"
 
+      # An image and boots of its own, so the scheduled run holds it; the simulator holds the rule on every pull request. @req HW-8
+      - name: Each display bus keeps the drive strength the probe sets, on QEMU (the scheduled run)
+        timeout-minutes: 15
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && matrix.target != 'esp32p4'
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python3 probe/test/qemu_drive.py ${{ matrix.target }}
       # @req DEV-14 - the probe links no broker client; this proves it before the upload.
       - name: No broker, credential, dev host or push receiver in the probe
         id: nobroker
