@@ -168,57 +168,79 @@ static int in_halves(int z, int x, int y)   /* contact in tenths of a half of bo
     return z > 0 ? (int) (10.0 * (x + 4095 - y) * (4095 - z) / (4095.0 * z)) : 99999;
 }
 
+typedef struct {
+    int levels[2000], contacts[2000];
+    int taken, felt, felt_before, on, most, loudest;
+    xpt2046_rule_t press;
+} replay_t;
+
+static void replay_group(replay_t *seen, const char *name)   /* one place and press: its line, and the counters start again */
+{
+    int on = seen->on;
+    if (strstr(name, "rest")) {
+        printf("%s  %5d   loudest %d, floor %d; false: %d now, %d by z >= 400\n", name, seen->taken, seen->loudest, xpt2046_floor(&seen->press),
+               seen->felt, seen->felt_before);
+    } else if (on) {
+        qsort(seen->levels, (size_t) on, sizeof seen->levels[0], by_size);
+        qsort(seen->contacts, (size_t) on, sizeof seen->contacts[0], by_size);
+        int contact = seen->contacts[on / 2];
+        printf("%s  %5d   %6d     %.1f                                          %3d%%       %3d%%\n", name, seen->taken, seen->levels[on / 2],
+               contact / 10.0, 100 * seen->felt / on, 100 * seen->felt_before / on);
+        seen->most = contact > seen->most ? contact : seen->most;
+    } else {
+        printf("%s  %5d   nothing touched it, or too lightly to tell from rest\n", name, seen->taken);
+    }
+    seen->taken = seen->felt = seen->felt_before = seen->on = 0;
+}
+
+static void replay_sample(replay_t *seen, bool rest, int level, int x, int y)
+{
+    seen->taken++;
+    if (rest && level > seen->loudest) {
+        seen->loudest = level;
+    }
+    bool now_felt = xpt2046_press(&seen->press, level, x, y) != XPT2046_UP, on_glass = xpt2046_on_glass(x, y);
+    bool finger = !rest && seen->on < 2000 && on_glass && level > 2 * seen->loudest && level > 20;   /* whatever the rule says */
+    if (finger) {
+        seen->levels[seen->on] = level;
+        seen->contacts[seen->on++] = in_halves(level, x, y);
+    }
+    if (rest || finger) {
+        seen->felt += now_felt;
+        seen->felt_before += on_glass && level >= XPT2046_STRONG;
+    }
+}
+
 static int replay(const char *path)
 {
-    static int levels[2000], contacts[2000];
-    char line[512], phase[16], place[16], now[40] = "", was[40] = "";
-    int chip_select, z1, z2, x, y, taken = 0, felt = 0, felt_before = 0, on = 0, most = 0, loudest = 0;
-    xpt2046_rule_t press = {0};
+    static replay_t seen;
+    char line[512], phase[16], place[16], now[40], was[40] = "";
+    int chip_select, z1, z2, x, y;
     FILE *file = fopen(path, "r");
     if (!file) {
         printf("cannot read %s\n", path);
         return 2;
     }
     puts("place         press    samples  z median   contact (limit is XPT2046_CONTACT_MOST)   felt now   by z >= 400");
-    for (bool more = true; more;) {
-        more = fgets(line, sizeof line, file) != NULL;
-        const char *record = more ? strstr(line, "{\"t\":\"xpt2046\",\"phase\":\"") : NULL;
-        if (more && (!record || sscanf(record, "{\"t\":\"xpt2046\",\"phase\":\"%15[a-z]\",\"cs\":%d,\"s\":[%d,%d,%d,%d],\"place\":\"%15[a-z-]\"", phase,
-                                       &chip_select, &z1, &z2, &x, &y, place) != 7)) {
+    while (fgets(line, sizeof line, file)) {
+        const char *record = strstr(line, "{\"t\":\"xpt2046\",\"phase\":\"");
+        if (!record || sscanf(record, "{\"t\":\"xpt2046\",\"phase\":\"%15[a-z]\",\"cs\":%d,\"s\":[%d,%d,%d,%d],\"place\":\"%15[a-z-]\"", phase,
+                              &chip_select, &z1, &z2, &x, &y, place) != 7) {
             continue;
         }
-        snprintf(now, sizeof now, "%-13s %-7s", more ? place : "", more ? phase : "");
-        if (strcmp(now, was) && was[0]) {
-            qsort(levels, (size_t) on, sizeof levels[0], by_size);
-            qsort(contacts, (size_t) on, sizeof contacts[0], by_size);
-            if (strstr(was, "rest")) {
-                printf("%s  %5d   loudest %d, floor %d; false: %d now, %d by z >= 400\n", was, taken, loudest, xpt2046_floor(&press), felt, felt_before);
-            } else if (on) {
-                printf("%s  %5d   %6d     %.1f                                          %3d%%       %3d%%\n", was, taken, levels[on / 2], contacts[on / 2] / 10.0,
-                       100 * felt / on, 100 * felt_before / on);
-                most = contacts[on / 2] > most ? contacts[on / 2] : most;
-            } else {
-                printf("%s  %5d   nothing touched it, or too lightly to tell from rest\n", was, taken);
-            }
-            taken = felt = felt_before = on = 0;
+        snprintf(now, sizeof now, "%-13s %-7s", place, phase);
+        if (was[0] && strcmp(now, was)) {
+            replay_group(&seen, was);
         }
         strcpy(was, now);
-        int level = xpt2046_level(z1, z2);
-        bool rest = !strcmp(phase, "rest");
-        taken++;
-        loudest = rest && level > loudest ? level : loudest;
-        bool now_felt = xpt2046_press(&press, level, x, y) != XPT2046_UP, before_felt = xpt2046_on_glass(x, y) && level >= XPT2046_STRONG;
-        bool finger = more && on < 2000 && !rest && xpt2046_on_glass(x, y) && level > 2 * loudest && level > 20;   /* whatever the rule says */
-        if (finger) {
-            levels[on] = level;
-            contacts[on++] = in_halves(level, x, y);
-        }
-        felt += (rest || finger) && now_felt;
-        felt_before += (rest || finger) && before_felt;
+        replay_sample(&seen, !strcmp(phase, "rest"), xpt2046_level(z1, z2), x, y);
     }
     fclose(file);
-    printf("The lightest press recorded needs XPT2046_CONTACT_MOST %d (now %d) and XPT2046_FLOOR_MIN over %d (now %d).\n", (most + 9) / 10,
-           XPT2046_CONTACT_MOST, loudest, XPT2046_FLOOR_MIN);
+    if (was[0]) {
+        replay_group(&seen, was);
+    }
+    printf("The lightest press recorded needs XPT2046_CONTACT_MOST %d (now %d) and XPT2046_FLOOR_MIN over %d (now %d).\n", (seen.most + 9) / 10,
+           XPT2046_CONTACT_MOST, seen.loudest, XPT2046_FLOOR_MIN);
     return 0;
 }
 

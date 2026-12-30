@@ -463,6 +463,19 @@ void panel_touch_counts(uint32_t *samples, uint32_t *errors)
     *errors = s_touch_errors;
 }
 
+#if PANEL_HAS_XPT2046
+/* @req HW-277: the press rule decides, and a light sample keeps the last point. */
+static bool resistive_down(uint16_t *x, uint16_t *y)
+{
+    xpt2046_touch_t touch = panel_xpt2046_touch();
+    if (touch == XPT2046_WEAK) {
+        *x = (uint16_t) s_live_x;
+        *y = (uint16_t) s_live_y;
+    }
+    return touch != XPT2046_UP;
+}
+#endif
+
 static void touch_task(void *arg)
 {
     (void) arg;
@@ -483,13 +496,8 @@ static void touch_task(void *arg)
         bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, strength, &count, 1)
                     && count;
 #if PANEL_HAS_XPT2046
-        if (s_touch_resistive) {   /* @req HW-277: the press rule decides, and a light sample keeps the last point */
-            xpt2046_touch_t touch = panel_xpt2046_touch();
-            down = touch != XPT2046_UP;
-            if (touch == XPT2046_WEAK) {
-                x[0] = (uint16_t) s_live_x;
-                y[0] = (uint16_t) s_live_y;
-            }
+        if (s_touch_resistive) {
+            down = resistive_down(x, y);
         }
 #endif
         if (down && count) {   /* a light sample may carry no point (HW-277) */

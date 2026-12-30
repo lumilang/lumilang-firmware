@@ -648,6 +648,14 @@ static void finger_slip(int samples, int *x, int *y)
     }
 }
 
+static int xpt_level(uint8_t command, bool pressed)   /* Z1 (0xB0) and Z2 (0xC0) */
+{
+    if (command == 0xB0) {
+        return pressed ? 800 : 0;
+    }
+    return pressed ? 3000 : 4095;
+}
+
 static int xpt_counts(uint8_t command)
 {
     static int samples;
@@ -658,12 +666,12 @@ static int xpt_counts(uint8_t command)
     bool fixed = getenv("SIM_XPT_FIXED") != NULL;
     int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
     finger_slip(samples, &x, &y);
-    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
-    if (getenv("SIM_XPT_LIGHT") && pressed && y == 24 && x == 24 && command != 0xD0 && command != 0x90) {
-        return command == 0xB0 ? 50 : 3995;
+    if (command != 0xD0 && command != 0x90) {
+        bool light = getenv("SIM_XPT_LIGHT") && pressed && y == 24 && x == 24;
+        return light ? (command == 0xB0 ? 50 : 3995) : xpt_level(command, pressed);
     }
-    return command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
-         : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
+    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
+    return command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
 }
 
 /* @req HW-40: SIM_XPT_OWN=SCK,MOSI,MISO wires the XPT2046 of SIM_XPT_CS to pins of its own, clocked by hand: eight command bits in,
