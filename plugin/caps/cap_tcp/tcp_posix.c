@@ -77,7 +77,7 @@ int cap_tcp_connect(const char *host, int port, int timeout_ms)
     struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
     struct addrinfo *res = NULL;
     if (getaddrinfo(host, service, &hints, &res) != 0 || !res) {
-        ESP_LOGW(TAG, "%s does not resolve", host);
+        ESP_LOGW(TAG, "<Redact>%s</Redact> does not resolve", host);
         return -1;
     }
 

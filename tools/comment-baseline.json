@@ -2838,12 +2838,6 @@
    "lines": 14,
    "words": 136
   },
-  "probe/main/pins.c::b245b38b11": {
-   "file": "probe/main/pins.c",
-   "line": 380,
-   "lines": 23,
-   "words": 256
-  },
   "probe/main/pins.c::b64d557c04": {
    "file": "probe/main/pins.c",
    "line": 201,

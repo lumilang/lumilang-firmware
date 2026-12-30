@@ -40,14 +40,14 @@
     0xe6, 1, 0x00, \
     END
 
-/* Seed-Studio/Seeed_GFX@0dfdd713 TFT_Drivers/ED2208_Init.h (MIT), the reTerminal E1002 and XIAO EE04 7.3" Spectra 6. */
+/* Seed-Studio/Seeed_GFX@0dfdd713 TFT_Drivers/ED2208_Init.h (TFT_eSPI's BSD licence, NOTICE), the reTerminal E1002 and XIAO EE04 7.3" Spectra 6. */
 static const uint8_t ED2208_SEEED[] = {ED2208_OPEN, ED2208_BOOSTERS(0x16, 0x25), ED2208_CLOSE(0x02, 0x01)};
-/* Waveshare e-Paper Arduino epd7in3f.cpp lines 52-147, the 7.3" ACeP seven-colour (F) module. */
+/* Waveshare e-Paper Arduino epd7in3f.cpp lines 52-147 (MIT, NOTICE), the 7.3" ACeP seven-colour (F) module. */
 static const uint8_t ACEP73_WAVESHARE[] = {ED2208_OPEN, ED2208_BOOSTERS(0x1f, 0x22), ED2208_CLOSE(0x3c, 0x00)};
-/* paperlesspaper OpenPaper 7 firmware, its GxEPD2 GDEP073E01 _InitDisplay lines 555-650 (the active block): no booster settings. */
+/* paperlesspaper OpenPaper 7 firmware, its GxEPD2 GDEP073E01 _InitDisplay lines 555-650 (the active block; GPL-3.0, NOTICE): no booster settings. */
 static const uint8_t OPENPAPER7[] = {ED2208_OPEN, 0x00, 1, 0x5f, ED2208_CLOSE(0x02, 0x01)};
 
-/* Waveshare PhotoPainter (7.3" Spectra 6) display_bsp.cpp lines 186-251; it sends BTST2 again after power-on (lines 149-167). */
+/* Waveshare PhotoPainter (7.3" Spectra 6) display_bsp.cpp lines 186-251; it sends BTST2 again after power-on (lines 149-167). MIT, NOTICE. */
 static const uint8_t PHOTOPAINTER[] = {
     0xaa, 6, 0x49, 0x55, 0x20, 0x08, 0x09, 0x18,
     0x01, 1, 0x3f,
@@ -66,7 +66,7 @@ static const uint8_t PHOTOPAINTER[] = {
 };
 static const uint8_t PHOTOPAINTER_POWERED[] = {0x06, 4, 0x6f, 0x1f, 0x17, 0x49, END};
 
-/* Soldered Inkplate library Inkplate6COLORDriver.cpp lines 378-413 (facts; the library is LGPL-3.0, nothing copied): the AC057TC1
+/* Soldered Inkplate library Inkplate6COLORDriver.cpp lines 378-413: the values are the library's, LGPL-3.0 (NOTICE). The AC057TC1
  * 5.65" ACeP on an SPD1656; its display() writes TRES again before the data. */
 static const uint8_t UC8159_INKPLATE[] = {
     0x00, 2, 0xef, 0x08,
@@ -83,7 +83,7 @@ static const uint8_t UC8159_INKPLATE[] = {
 };
 static const uint8_t UC8159_INKPLATE_DATA[] = {0x61, 4, 0x02, 0x58, 0x01, 0xc0, END};
 
-/* Seeed_GFX@0dfdd713 TFT_Drivers/T133A01_Defines.h lines 58-80 and 178-219 (MIT), the reTerminal E1004 and XIAO EE02 13.3" Spectra 6:
+/* Seeed_GFX@0dfdd713 TFT_Drivers/T133A01_Defines.h lines 58-80 and 178-219 (TFT_eSPI's BSD licence, NOTICE), the reTerminal E1004 and XIAO EE02 13.3" Spectra 6:
  * a step without its second chip select goes to the master alone. */
 static const uint8_t T133A01_SEEED[] = {
     0x74, MASTER | 9, 0x00, 0x0c, 0x0c, 0xd9, 0xdd, 0xdd, 0x15, 0x15, 0x55,
@@ -108,7 +108,7 @@ static const uint8_t T133A01_SEEED[] = {
 static const uint8_t T133A01_SEEED_DATA[] = {0xe0, 1, 0x01, END};
 
 /* TRES 1200 x 800 for a 1200 x 1600 glass split in columns is what every vendor sends; none explains it.
- * The 13.3" Spectra 6 tables in Good Display's GDEP133C02 order (its sample code GDEP133C02.c lines 18-75 and 138-210); the
+ * The 13.3" Spectra 6 tables in Good Display's GDEP133C02 order (its sample code GDEP133C02.c lines 18-75 and 138-210, no licence found, NOTICE); the
  * boards differ only in PSR's second byte, PLL and the booster bytes, as each vendor sends them. */
 #define T133_HEAD(psr) \
     0x74, MASTER | 9, 0xc0, 0x1c, 0x1c, 0xcc, 0xcc, 0xcc, 0x15, 0x15, 0x55, \
@@ -132,11 +132,11 @@ static const uint8_t T133A01_SEEED_DATA[] = {0xe0, 1, 0x01, END};
 
 /* Good Display's own ESP32-S3 board (GDEP133C02.c). */
 static const uint8_t T133_GOODDISPLAY[] = {T133_HEAD(0x09), T133_TAIL(0xe8, 0x28)};
-/* Waveshare 13.3" E6 epaper_port.c lines 18-73 and 285-358. */
+/* Waveshare 13.3" E6 epaper_port.c lines 18-73 and 285-358 (Apache-2.0, NOTICE). */
 static const uint8_t T133_WAVESHARE[] = {T133_HEAD(0x69), T133_TAIL(0xe8, 0x28)};
-/* Soldered Inkplate 13SPECTRA pins.h lines 70-89 and screenInit 630-660 (facts; LGPL-3.0, nothing copied): PLL as well. */
+/* Soldered Inkplate 13SPECTRA pins.h lines 70-89 and screenInit 630-660: the library's values, LGPL-3.0 (NOTICE); PLL as well. */
 static const uint8_t T133_INKPLATE[] = {T133_HEAD(0x6b), 0x30, 1, 0x08, T133_TAIL(0xd8, 0x18)};
-/* paperlesspaper OpenPaper L firmware, its GxEPD2 default init lines 729-753. */
+/* paperlesspaper OpenPaper L firmware, its GxEPD2 default init lines 729-753 (GPL-3.0, NOTICE). */
 static const uint8_t T133_OPENPAPER[] = {T133_HEAD(0x69), T133_TAIL(0xd8, 0x18)};
 
 enum {

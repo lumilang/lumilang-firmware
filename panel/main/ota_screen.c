@@ -142,6 +142,11 @@ static void restore(void)
     s_phase = IDLE;
 }
 
+bool ota_screen_up(void)
+{
+    return s_phase != IDLE;
+}
+
 void ota_screen_service(void)
 {
     if (s_phase != IDLE && !s_measured) measured();   /* a pass after clear(): the sheet's deletion has run */

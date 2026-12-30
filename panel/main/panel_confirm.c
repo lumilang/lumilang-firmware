@@ -220,6 +220,14 @@ static void say_asking(int seconds)
     fflush(stdout);
 }
 
+/* A first start's window reaches the dim timeout (60 s by default): the glass stays lit for it. */
+static void keep_lit(void)
+{
+    if (s_ask->seconds == CONFIRM_FIRST_SECONDS) {
+        panel_screen_on(s_ask->seconds);
+    }
+}
+
 /* @req HW-280. The fit that came with the setup missed three times: the four taps make the panel's own, in a time of their own. */
 static void fit_afresh(void)
 {
@@ -227,11 +235,12 @@ static void fit_afresh(void)
     bool waits = s_ask->deadline_ms == CONFIRM_NO_DEADLINE;   /* @req HW-134: an e-paper trial keeps waiting, with no guard */
     panel_trial_guard_stop();
     if (!waits) {
-        panel_trial_guard_start();
+        panel_trial_guard_start(s_ask->seconds);
+        keep_lit();
     }
     s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
     repaint();
-    say_asking(waits ? 0 : CONFIRM_SECONDS);
+    say_asking(waits ? 0 : s_ask->seconds);
 }
 
 /* Every pointer sample, as a filter that rewrites none: a press where it lands, then its lift. */
@@ -304,7 +313,7 @@ static void begin(void)
     char digits[3];
     snprintf(digits, sizeof(digits), "%02u", (unsigned) (10 + esp_random() % 90));
     confirm_ask_begin(s_ask, input_here(), now_ms(), digits, esp_random());
-    int seconds = panel_display_is_epd() ? 0 : CONFIRM_SECONDS;   /* @req HW-134 0: no deadline, the page says so */
+    int seconds = panel_display_is_epd() ? 0 : s_ask->seconds;   /* @req HW-134 0: no deadline, the page says so */
     if (!seconds) {
         s_ask->deadline_ms = CONFIRM_NO_DEADLINE;
         panel_trial_guard_stop();   /* @req HW-196: this trial waits for the owner, however long */
@@ -320,6 +329,7 @@ static void begin(void)
     display_test_stop();   /* the check takes the one overlay; neither screen comes back over it */
     display_options_close();
     s_asking = true;
+    keep_lit();
     lumilang_err_t shown = put_state(true);
     if (shown != LUMILANG_OK) {
         ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
@@ -330,8 +340,8 @@ static void begin(void)
     }
     panel_display_full_next();
     say_asking(seconds);
-    ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) %s", confirm_input_name(s_ask->input),
-             seconds ? "for 30 s" : "until the owner answers");
+    ESP_LOGW(TAG, "board settings on trial: asking the glass (%s), %d s (0: until the owner answers)",
+             confirm_input_name(s_ask->input), seconds);
 }
 
 static void finish(void)

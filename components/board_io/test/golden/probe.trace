@@ -186,7 +186,7 @@ io_del
 spi_bus_free
 == jc3248w535 qspi
 spi_bus sclk=47 quad=21,48,40,39
-io_spi cs=45 dc=-1 pclk_hz=40000000 queue=4 mode=3 cmd_bits=32 param_bits=8 quad=1 done=0
+io_spi cs=45 dc=-1 pclk_hz=10000000 queue=4 mode=3 cmd_bits=32 param_bits=8 quad=1 done=0
 panel_new driver=axs15231b reset=-1 bgr=0 bits=16 quad=1 buffer=-1
 panel_reset
 panel_init
@@ -203,7 +203,7 @@ io_del
 spi_bus_free
 == sh8601_class qspi
 spi_bus sclk=11 quad=4,5,6,7
-io_spi cs=12 dc=-1 pclk_hz=40000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
+io_spi cs=12 dc=-1 pclk_hz=10000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
 panel_new driver=sh8601 reset=-1 bgr=0 bits=16 quad=1 buffer=-1
 panel_reset
 panel_init
@@ -220,7 +220,7 @@ io_del
 spi_bus_free
 == co5300_class qspi
 spi_bus sclk=12 quad=11,13,14,15
-io_spi cs=10 dc=-1 pclk_hz=40000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
+io_spi cs=10 dc=-1 pclk_hz=10000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
 panel_new driver=co5300 reset=17 bgr=0 bits=16 quad=1 buffer=-1
 panel_reset
 panel_init

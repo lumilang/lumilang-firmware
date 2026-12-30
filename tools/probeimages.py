@@ -187,11 +187,12 @@ def bus_keys(chip, gate, panel_source):
 
 
 def setting_keys(chip, gate, probe_source, values):
-    """The settings the probe draws a picture at and the panel does not: clock and drive must come from one board_io name on both sides,
+    """The settings the probe draws a picture at and the panel does not: clock and drive must come from one board_io name on both sides (the
+    panel sets no drive, so its pads keep the reset strength board_io_pad_default() names),
     an rgb picture from the map's own timing, and its DMA restart from the build setting the panel has."""
     drawn = {bus for bus in BUSES if gate[(chip_name(chip), bus)]}
     keys = set()
-    if "gpio_set_drive_capability(" in probe_source and not re.search(r"gpio_set_drive_capability\([^;]*\bBOARD_IO_\w+", probe_source):
+    if "gpio_set_drive_capability(" in probe_source and not re.search(r"gpio_set_drive_capability\([^;]*\bboard_io_pad_default\(", probe_source):
         keys.add("drive:display")   # gpio_reset_pin() keeps a pin's drive, so one the wiring tests weakened draws weakly
     if not re.search(r"\bboard_io_screen_open\(", probe_source):
         keys |= {f"clock:{bus}" for bus in drawn & set(CLOCKED) if not re.search(rf"\bpclk_hz\s*=\s*BOARD_IO_{bus.upper()}_PCLK_HZ\b", probe_source)}

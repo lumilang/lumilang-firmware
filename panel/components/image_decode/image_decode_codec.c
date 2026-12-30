@@ -1,4 +1,4 @@
-/* @req HW-185 - the JPEG codec call: esp_driver_jpeg on a chip that has one, a named refusal on any other. */
+/* @req HW-185 - the JPEG codec call: esp_driver_jpeg on a chip that has one, a named refusal on one with no decoder. */
 #include <string.h>
 
 #include "image_decode_codec.h"
@@ -68,7 +68,7 @@ void image_decode_release(image_decoded_t *decoded)
     *decoded = (image_decoded_t) { 0 };
 }
 
-#else
+#elif !defined(CONFIG_IDF_TARGET_ESP32S3)   /* the esp32s3 unpacks in software: image_decode_soft.cpp */
 
 image_decode_status_t image_decode_codec(const uint8_t *jpeg, size_t length, const image_jpeg_info_t *info,
                                          image_decoded_t *out)

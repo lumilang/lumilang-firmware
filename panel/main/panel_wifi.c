@@ -245,7 +245,7 @@ void panel_wifi_provision(const char *ssid, const char *pass)
         return;
     }
     panel_wifi_store(ssid, pass ? pass : "");
-    ESP_LOGI(TAG, "credentials stored for %s - restarting", ssid);
+    ESP_LOGI(TAG, "credentials stored - restarting");
     vTaskDelay(pdMS_TO_TICKS(300));
     panel_restart_planned();
 }
@@ -440,7 +440,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         on_disconnected(data);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
-        ESP_LOGI(TAG, "joined %s as " IPSTR, s_ssid, IP2STR(&e->ip_info.ip));
+        ESP_LOGI(TAG, "joined as <Redact>" IPSTR "</Redact>", IP2STR(&e->ip_info.ip));
         wifi_ap_record_t access_point;
         if (esp_wifi_sta_get_ap_info(&access_point) == ESP_OK) {
             power_joined(access_point.bssid, access_point.primary);   /* @req PWR-2 */
@@ -478,8 +478,7 @@ static void start_ap(void)
     ESP_ERROR_CHECK(esp_wifi_start());
     portal_start();
     strlcpy(s_ssid, (char *) cfg.ap.ssid, sizeof(s_ssid));
-    ESP_LOGI(TAG, "no credentials stored - join \"%s\" and open http://192.168.4.1",
-             cfg.ap.ssid);
+    ESP_LOGI(TAG, "no credentials stored - join the panel-setup network and open http://192.168.4.1");
 }
 
 /* @req HW-88. A coprocessor that did not come up: esp_wifi_init() would abort on it, so Wi-Fi is not started. */
@@ -583,6 +582,6 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_LOGI(TAG, "joining %s", ssid);
+    ESP_LOGI(TAG, "network join started");
     return ESP_OK;
 }
