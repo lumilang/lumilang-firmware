@@ -20,10 +20,8 @@ by itself mid-afternoon otherwise looks broken.
 - an always-awake panel checks the manifest a minute after the network first comes up, again at a point in the following hour drawn fresh each boot, then hourly (host test with a fake clock: the boot check, the interval, the spread of 1,000 boots over the hour)
 - an unattended check sends the ETag of the last manifest it found nothing to install from and takes a 304 as that same verdict; it sends none after a hold is released or after the panel follows another channel (host test with a fake HTTP; QEMU against a local static server)
 - a check that does not reach the update page waits 2 minutes before the next, doubling with each failure in a row up to 8 hours, but every minute while the running image is on probation (OTA-4 keeps it only once the origin answers); one that reaches it returns to the hourly rhythm (host test)
-- a person's check and a server's `dn/ota` trigger fetch at once and unconditionally, and following another channel checks it at once
-- a due check after the first one that reached the page waits a minute at a time, 5 at most, while Settings is up (a
-  TLS session beside it left the sheet no memory to redraw); it never waits on probation, after a person switched what is
-  followed, or for low memory, and a person's check never waits (`test_ota_rhythm.c`)
+- a person's check and a server's `dn/ota` trigger fetch at once and unconditionally, and following another channel checks it at once; a due
+  check waits at most 5 minutes for Settings to close, never on probation or before one reached the page (`test_ota_rhythm.c`)
 - a manifest naming a different version installs it with no interaction
 - a panel its server says it manages (OTA-24) makes no store check, unattended or by a person, until the server clears
   that word or a boot's broker session has not delivered it; OTA-23's receive-only boot keeps the word of the boot
