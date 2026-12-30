@@ -111,7 +111,7 @@ static size_t s_next_bytes;
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
                "camera_url() halves an oversized box once");
-/* The frame format asked for: jpeg, always at the drawn box's size, where image_decode unpacks it in software (HW-209),
+/* The frame format asked for: jpeg, always at the drawn box's size, where image_decode unpacks it in software (HW-282),
  * else raw (one LVGL RGB565 binary). */
 #ifdef IMAGE_DECODE_SOFTWARE
 #define CAMERA_FORMAT "jpeg"
@@ -942,7 +942,7 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
 }
 
 /* A whole body into one LVGL RGB565 image: a new frame, or the lent one when a second will not fit. `done` then reads as
- * a fetched raw frame does; a body cut short leaves both frames untouched. @req HW-209 */
+ * a fetched raw frame does; a body cut short leaves both frames untouched. @req HW-282 */
 static void cam_unpack(cam_job_t *j, cam_done_t *done)
 {
     bool whole = done->err == ESP_OK && done->status == 200 && !j->refused && j->packed && (int64_t) j->len == j->meta.length;

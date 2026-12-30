@@ -11,7 +11,7 @@ the ESP32-S3 build sets it. Each build must read the values that end past its bi
 against the luminance computed from its coefficients (library_inputs.long_code_picture). The ESP32-S3 setting also
 runs the library's own corrupt inputs, test images and corruption loops.
 
-@req HW-209
+@req HW-282
 """
 import argparse
 import re

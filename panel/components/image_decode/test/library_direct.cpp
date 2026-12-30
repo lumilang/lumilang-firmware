@@ -1,4 +1,4 @@
-// @req HW-209. The patched decoder fed straight, past the header gate, for the library's own inputs.
+// @req HW-282. The patched decoder fed straight, past the header gate, for the library's own inputs.
 #include <new>
 
 #include "JPEGDEC.h"

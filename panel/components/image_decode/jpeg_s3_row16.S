@@ -1,4 +1,4 @@
-// @req HW-209. 16 RGB565 pixels with JPEGDEC's integer formula, bit for bit (test/s3_decoder proves it against the C).
+// @req HW-282. 16 RGB565 pixels with JPEGDEC's integer formula, bit for bit (test/s3_decoder proves it against the C).
 // The loads ignore low address bits: the patched JPEGDEC calls it only with y, cb, cr 8-byte and out 16-byte aligned.
 #include "sdkconfig.h"
 #if CONFIG_IDF_TARGET_ESP32S3

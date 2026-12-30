@@ -8,6 +8,6 @@
  ],
  "license": "Apache-2.0",
  "source": "https://github.com/bitbank2/JPEGDEC",
- "why": "the software JPEG decoder an ESP32-S3 unpacks camera pictures with (HW-209)",
+ "why": "the software JPEG decoder an ESP32-S3 unpacks camera pictures with (HW-282)",
  "ships": true
 }

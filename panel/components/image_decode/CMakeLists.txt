@@ -1,4 +1,4 @@
-# @req HW-185, HW-209. The codec driver is required only where the chip has the codec; the software decoder is built
+# @req HW-185, HW-282. The codec driver is required only where the chip has the codec; the software decoder is built
 # only for the esp32s3, so an esp32c3 or esp32 image links neither.
 idf_build_get_property(target IDF_TARGET)
 set(codec_requires "")

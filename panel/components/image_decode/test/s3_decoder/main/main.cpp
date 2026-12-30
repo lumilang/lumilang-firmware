@@ -1,4 +1,4 @@
-// @req HW-209. The decoder as the component ships it on the esp32s3 against the plain C reference, whole pictures:
+// @req HW-282. The decoder as the component ships it on the esp32s3 against the plain C reference, whole pictures:
 // the same pixels block by block, into a framebuffer and through image_decode_jpeg_into; the vector row really
 // called for the common layouts; and the library's corrupt inputs. The blob is run_qemu.py's.
 #include <stdio.h>

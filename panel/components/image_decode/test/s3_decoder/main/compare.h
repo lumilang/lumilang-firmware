@@ -1,4 +1,4 @@
-// @req HW-209. One way to decode, for both copies of the library, and an order-free hash of what they draw.
+// @req HW-282. One way to decode, for both copies of the library, and an order-free hash of what they draw.
 #pragma once
 #include <new>
 #include <stddef.h>

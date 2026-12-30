@@ -1,5 +1,5 @@
 /* host-def: -DIMAGE_DECODE_SOFTWARE=1 */
-/* @req HW-209
+/* @req HW-282
  *
  * Where the chip unpacks JPEG in software, a camera link is asked for as a JPEG of the drawn box's size and the frame put
  * on the glass is one LVGL RGB565 image; a body that is cut, is no picture or does not fit leaves the glass as it was.

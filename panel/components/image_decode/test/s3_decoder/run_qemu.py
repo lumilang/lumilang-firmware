@@ -10,7 +10,7 @@ generated pictures; it must call the vector row for 4:2:2 and 4:2:0 at the strea
 program shows that its check notices one); the row alone must match the C for every (Y, Cb, Cr); and the library's
 corrupt inputs and part of its corruption loops must decode alike.
 
-@req HW-209
+@req HW-282
 """
 import argparse
 import glob

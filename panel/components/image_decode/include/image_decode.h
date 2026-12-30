@@ -3,7 +3,7 @@
  *
  * JPEG bytes to RGB565 pixels in PSRAM. Where the chip has a JPEG codec (the
  * ESP32-P4) Espressif's esp_driver_jpeg runs it; the ESP32-S3 unpacks in
- * software (HW-209); on any other chip the same call answers
+ * software (HW-282); on any other chip the same call answers
  * IMAGE_DECODE_NO_DECODER, so a caller never gets a silent blank.
  * Never called from an interrupt; it blocks the calling task for the decode.
  */
@@ -15,7 +15,7 @@
 #include "sdkconfig.h"
 #endif
 #ifdef CONFIG_IDF_TARGET_ESP32S3
-#define IMAGE_DECODE_SOFTWARE 1   /* HW-209: no codec, unpacked by the CPU and its vector unit */
+#define IMAGE_DECODE_SOFTWARE 1   /* HW-282: no codec, unpacked by the CPU and its vector unit */
 #endif
 
 #ifdef __cplusplus

@@ -1480,7 +1480,7 @@ jobs:
               python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/Pixel kernels' vector bodies against their scalar references" \
                 panel/main/pixel_kernels/ panel/test/vector_kernels/ panel/test/test_vector_kernels.py tools/idf-image.yml \
                 -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_vector_kernels.py --target esp32s3; python3 panel/test/test_vector_kernels.py --target esp32c3'
-          # The esp32s3's software JPEG decoder and its vector row against the library's plain C, on QEMU esp32s3. @req HW-209
+          # The esp32s3's software JPEG decoder and its vector row against the library's plain C, on QEMU esp32s3. @req HW-282
           - name: The software JPEG decoder against the library's plain C
             timeout-minutes: 15
             if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
@@ -2117,7 +2117,7 @@ jobs:
               cc -Wall -Wextra -Werror -o test_dma_chunk test_dma_chunk.c \
                  ../main/dma_chunk.c -I../main
               ./test_dma_chunk
-          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. HW-209: the software decoder under the sanitizers. Fixtures: flat-colour Pillow files, no EXIF.
+          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. HW-282: the software decoder under the sanitizers. Fixtures: flat-colour Pillow files, no EXIF.
           - name: JPEG decode refusals
             timeout-minutes: 10
             if: needs.changes.outputs.g_host != 'false' && !cancelled()

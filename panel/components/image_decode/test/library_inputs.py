@@ -5,7 +5,7 @@ own. Of its test program (MacOS/JPEGDEC_Test) the five corrupt inputs, the test 
 used. Its other checks are not: the full and cropped decode compare sizes only, the grey decode is a timing of a feature
 compiled out, the DMA test an option the product never sets, the EXIF thumbnail a feature compiled out.
 
-@req HW-209
+@req HW-282
 """
 import json
 import math

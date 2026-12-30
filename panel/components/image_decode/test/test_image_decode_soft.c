@@ -1,4 +1,4 @@
-/* @req HW-209. The software decoder on the host; test_image_decode_soft.py builds and runs it under the sanitizers. */
+/* @req HW-282. The software decoder on the host; test_image_decode_soft.py builds and runs it under the sanitizers. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

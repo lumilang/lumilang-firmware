@@ -1,4 +1,4 @@
-/* @req HW-209. The software decoder of a chip with no codec: JPEGDEC (deps/jpegdec.json, Apache-2.0, patched by us),
+/* @req HW-282. The software decoder of a chip with no codec: JPEGDEC (deps/jpegdec.json, Apache-2.0, patched by us),
  * compiled here so its C++ stays behind C functions. */
 #include "image_decode.h"
 

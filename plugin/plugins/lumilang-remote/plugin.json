@@ -54,7 +54,7 @@
     },
     {
       "header": "image_decode.h",
-      "why": "image_decode_probe() and, on a chip that unpacks in software, image_decode_jpeg_into() (HW-209): a camera frame fetched as JPEG becomes RGB565 in the frame buffer the renderer gave. An ESP-IDF component in every panel image (panel/components/image_decode); it computes and touches no device state."
+      "why": "image_decode_probe() and, on a chip that unpacks in software, image_decode_jpeg_into() (HW-282): a camera frame fetched as JPEG becomes RGB565 in the frame buffer the renderer gave. An ESP-IDF component in every panel image (panel/components/image_decode); it computes and touches no device state."
     },
     {
       "header": "json_pick.h",
