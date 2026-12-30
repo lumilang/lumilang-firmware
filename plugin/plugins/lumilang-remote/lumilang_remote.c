@@ -25,6 +25,7 @@
 #include "cap_tcp.h"
 #include "cap_time.h"
 #include "cap_mqtt.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "image_decode.h"
@@ -926,12 +927,19 @@ static int64_t now_ms(void)
 }
 
 #ifdef IMAGE_DECODE_SOFTWARE
+/* The body's buffer: PSRAM where the board has it, else internal RAM only while PLUG_HEAP_RESERVE stays free. */
+static uint8_t *cam_packed(size_t n)
+{
+    uint8_t *packed = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    return packed || !plug_heap_room(n) ? packed : heap_caps_malloc(n, MALLOC_CAP_8BIT);
+}
+
 /* Pieces of a JPEG body into its buffer, sized once from Content-Length. */
 static bool cam_sink(const void *data, size_t n, void *ctx)
 {
     cam_job_t *j = ctx;
     int64_t len = j->meta.length;
-    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX && plug_heap_room((size_t) len)) j->packed = malloc((size_t) len);
+    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX) j->packed = cam_packed((size_t) len);
     if (!j->packed || j->len + n > (size_t) len) {
         j->refused = true;
         return false;
@@ -963,8 +971,12 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
     done->buf = frame;
     done->len = bytes;
     done->expect = (int64_t) bytes;
-    if (image_decode_jpeg_into(j->packed, j->len, &info, (uint16_t *) (void *) (frame + CAMERA_HEADER)) != IMAGE_DECODE_OK) {
-        done->refused = done->bad_picture = true;
+    image_decode_status_t status = image_decode_jpeg_into(j->packed, j->len, &info,
+                                                          (uint16_t *) (void *) (frame + CAMERA_HEADER));
+    if (status != IMAGE_DECODE_OK) {
+        done->refused = true;
+        if (status == IMAGE_DECODE_NO_MEMORY) done->len = 0;   /* nothing written: a lent frame stays on the glass */
+        else done->bad_picture = true;
         return;
     }
     unsigned w = info.width, h = info.height, stride = w * 2;

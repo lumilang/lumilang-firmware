@@ -21,7 +21,7 @@
 #define PICTURE "../../../panel/test/fixtures/jpeg/viewer_420_64x48.jpg"   /* from the host's fixture root */
 #define FRAME_BYTES (12 + 64 * 48 * 2)
 
-static bool s_decoder_refuses;
+static bool s_decoder_refuses, s_decoder_starved;
 static int s_decodes;
 
 image_decode_status_t image_decode_jpeg_into(const uint8_t *jpeg, size_t length, const image_jpeg_info_t *info,
@@ -29,6 +29,7 @@ image_decode_status_t image_decode_jpeg_into(const uint8_t *jpeg, size_t length,
 {
     s_decodes++;
     hp_check(length > 4 && jpeg[0] == 0xFF && jpeg[1] == 0xD8, "the decoder gets the whole body");
+    if (s_decoder_starved) return IMAGE_DECODE_NO_MEMORY;
     if (s_decoder_refuses) return IMAGE_DECODE_UNSUPPORTED;
     for (size_t at = 0; at < (size_t) info->width * info->height; at++) pixels[at] = 0x1234;
     return IMAGE_DECODE_OK;
@@ -157,6 +158,13 @@ int main(void)
     fetch_round(70000);
     hp_eq_int(s_puts, 2, "with no second frame the lent one takes it");
     hp_eq_int((long) s_put_bytes, FRAME_BYTES, "whole");
+    serve("\"n\"");
+    s_decoder_starved = true;
+    publishes = fake_mqtt_publish_count();
+    fetch_round(70000);
+    s_decoder_starved = false;
+    hp_eq_int(s_puts, 2, "no memory for the decoder leaves the lent frame on the glass");
+    hp_check(fake_mqtt_publish_count() > publishes && strstr(last(), "\"why\":\"no_room\""), "and says no_room (%s)", last());
     serve("\"f\"");
     s_decoder_refuses = true;
     fetch_round(70000);
@@ -164,6 +172,13 @@ int main(void)
     hp_eq_int(s_puts, 3, "a failed decode in place hands the frame back");
     hp_eq_int((long) s_put_bytes, 0, "as no picture");
     hp_eq_int(s_held, 0, "every frame begun was put or given back");
+
+    s_room = SIZE_MAX;
+    fake_heap_spiram_free = 8u << 20;
+    fake_heap_internal_free = PLUG_HEAP_RESERVE + 500;   /* room for the job, none for the body */
+    serve("\"g\"");
+    fetch_round(70000);
+    hp_eq_int(s_puts, 4, "with PSRAM the body needs no internal RAM");
 
     plug_set_image_ops(NULL);
     free(s_glass);

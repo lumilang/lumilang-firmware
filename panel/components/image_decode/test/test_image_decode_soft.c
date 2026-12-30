@@ -113,6 +113,29 @@ static void test_a_picture_that_is_not_whole_and_plain_is_refused(const char *fi
     free(progressive.bytes);
 }
 
+/* A Huffman table with more codes than a length holds makes the decoder write past its tables: refused at the header. */
+static void test_an_overfull_huffman_table_is_refused(const char *fixtures)
+{
+    file_t good = read_file(fixtures, "viewer_420_64x48.jpg");
+    image_jpeg_info_t info;
+    uint16_t *pixels;
+    unsigned tables = 0;
+    for (size_t at = 2; at + 4 <= good.length && good.bytes[at + 1] != 0xDA;
+         at += 2 + (size_t) (good.bytes[at + 2] << 8 | good.bytes[at + 3])) {
+        if (good.bytes[at + 1] != 0xC4) continue;
+        uint8_t *bytes = malloc(good.length), *counts = bytes + at + 5;   /* the segment's first table */
+        memcpy(bytes, good.bytes, good.length);
+        unsigned total = 0;
+        for (int bits = 0; bits < 16; bits++) total += counts[bits], counts[bits] = 0;
+        counts[total < 256 ? 0 : 7] = (uint8_t) total;   /* the same symbols, all at one short length */
+        CHECK(decode(bytes, good.length, &info, &pixels) == IMAGE_DECODE_UNSUPPORTED);
+        tables++;
+        free(bytes);
+    }
+    CHECK(tables > 0);
+    free(good.bytes);
+}
+
 /* A server's box is any size: odd ones decode, each into exactly its own pixels. */
 static void test_any_size_decodes(const char *reference)
 {
@@ -226,6 +249,7 @@ int main(int argc, char **argv)
     test_the_colours_arrive_with_red_in_the_top_bits(argv[1]);
     test_a_value_past_the_bit_window_is_read_whole(argv[2]);
     test_a_picture_that_is_not_whole_and_plain_is_refused(argv[1]);
+    test_an_overfull_huffman_table_is_refused(argv[1]);
     test_any_size_decodes(argv[2]);
     fuzz(argv[1], atoi(argv[3]));
     if (argc > 4) library_inputs(argv[4]);

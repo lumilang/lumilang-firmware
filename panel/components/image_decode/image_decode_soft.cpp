@@ -64,8 +64,13 @@ bool header_is_plain(const uint8_t *jpeg, size_t length)
             if (segment > table_segment_max) return false;
             while (left) {
                 if (left < 17 || (body[0] >> 4) > 1 || (body[0] & 15) > 1) return false;
-                size_t codes = 0;
-                for (int bits = 1; bits <= 16; bits++) codes += body[bits];
+                size_t codes = 0, next = 0;
+                for (int bits = 1; bits <= 16; bits++) {
+                    codes += body[bits], next += body[bits];
+                    /* more codes than a length holds: JPEGDEC writes its lookup tables past their end */
+                    if (next > static_cast<size_t>(1) << bits) return false;
+                    next <<= 1;
+                }
                 if (!codes || codes > 256 || left < 17 + codes) return false;
                 body += 17 + codes, left -= 17 + codes;
             }
