@@ -1847,6 +1847,8 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/One WASI host in the tree' --check || exit 0
               python3 tools/wasicheck.py selftest
               python3 tools/wasicheck.py check
+              python3 tools/movedcheck.py selftest
+              python3 tools/movedcheck.py check
           # A report line longer than probe_emitf's buffer is dropped at
           # runtime and the only trace is an error line an operator reads as
           # noise: two of the decay header's three lines were lost from every

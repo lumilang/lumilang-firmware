@@ -355,7 +355,7 @@ TABLE = (
     ("tools/ci_workflow.py", {"os_e2e", "panel", "lvglcmp"}),   # ci_when imports it to find a step by name
     ("tools/ci_kept.py", {"os_e2e", "panel", "lvglcmp"}),   # ci_when imports it for --kept; the OS park steps write its records
     ("tools/ci_trace.py", {"os_e2e", "panel", "lvglcmp"}),   # localgate_scope imports its SHARED steps
-    ("tools/wasicheck.py", {"os_e2e"}),
+    ("tools/wasicheck.py", {"os_e2e"}), ("tools/movedcheck.py", {"os_e2e"}),
     ("tools/package.json", {"os_e2e"}),
     ("tools/websim/", FIRMWARE), ("tools/wasmsim/", FIRMWARE), ("tools/lumilangdump/", FIRMWARE),
     ("tools/lumilanggen.py", FIRMWARE), ("tools/lumilanglog.py", FIRMWARE), ("tools/globalsdoc.py", {"os_e2e"}),

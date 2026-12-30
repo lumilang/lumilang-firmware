@@ -32,7 +32,7 @@ compiler:
   - the sources are the ones cmd_render() names for tier 2, minus the plugin
     runtime: --doc renders a document with no plugin behind it, which is the
     path that needs neither plug.c nor a thread.
-  - the driver is plugin/host/render/host_render.c *unchanged*. Same file,
+  - the driver is lumilang-engine/web/driver/host_render.c *unchanged*. Same file,
     two targets - which is what makes a pixel diff mean something.
 
 Why wasm32 rather than another 64-bit host: pointers, long and size_t are four
@@ -243,7 +243,7 @@ def app_sources(more=()):
             + harness.view_sources()
             + [harness.ENGINE / "lumibundle.c"]   # builtin_doc.c's; its port ops are wasm_noplug.c's
             + harness.theme_sources() + list(more)
-            + [HOST / "render" / "host_render.c",
+            + [harness.WEB / "driver" / "host_render.c",
                HOST / "render" / "png_write.c",
                HOST / "core" / "host_shim.c",
                harness.cjson_c(),
@@ -323,7 +323,7 @@ def module_suffix(depth, tag, debug, python, frame_list=False):
     return harness.depth_suffix(depth) + tag + ("-debug" if debug else "") + ("-list" if frame_list else "") + ("-py" if python else "")
 
 
-# @req CAP-15 - the frame list's module: 32-bit colour, every draw into the list a WebGL2 page draws (lumilang/frame_list/webgl/).
+# The frame list's module: 32-bit colour, every draw into the list a WebGL2 page draws (lumilang/frame_list/webgl/). @req CAP-15
 def frame_list_parts(density):
     """(LVGL depth, sources, compile flags) of a frame-list build at either density."""
     frame_list = ROOT / "lumilang" / "frame_list" / "webgl" / "frame_list_wasm.c"
