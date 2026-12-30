@@ -128,7 +128,6 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     };
     const unwatch = pics.watch(sayPictures);
     let since = [];   // the pictures whose age the document reads: {key, link, seen}
-    const sourced = () => Object.assign({}, state, ...sources.values());
 
     /* The keys `text` reads the age of; one already followed keeps what it saw. */
     function sinceRead(text) {
@@ -147,6 +146,9 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         }
         return values;
     }
+
+    /* What --state says, or "" when there is nothing to say. */
+    const stateText = () => (state || sources.size || since.length ? JSON.stringify(withSince(Object.assign({}, state, ...sources.values()))) : "");
 
     /* A followed link that no node on the glass asks is asked small, so its age stays true. */
     const checks = (wants) => since.filter((s) => s.link && !wants.some((w) => w.src === s.link))
@@ -255,7 +257,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
             "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--color", format, "--tick", String(Math.round(ms)),
             "--doc", "/doc.lumi.json", ...(icons?.args ?? [])];
-        if (state || sources.size || since.length) args.push("--state", JSON.stringify(withSince(sourced())));
+        const values = stateText();
+        if (values) args.push("--state", values);
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
         const time = JSON.stringify(timeGlobals(clock(), zone));
