@@ -1016,6 +1016,21 @@ static void app_gave_back(void)
     ok(!tasks && !strstr(named, "literals") && !strstr(named, "app source"), "an app's worker, http task and literals end with it (%s)", named);
 }
 
+/* After an app ended past its bound: what its screen can say, and what is no fault. @req PLG-190 */
+static void app_over(void)
+{
+    uint8_t digest[32];
+    ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
+    const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
+    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && strstr(cap_python_over(), "ZeroDivisionError"), "a document's script that raises is over too (%s)", cap_python_over());
+    const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
+    fake_set("drawn", "0");
+    sha_of(drawn, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over() && frames_until("drawn", "4", 3000) && app_gone(3000) && !cap_python_over(), "nor is an app that did");
+}
+
 /* @req PLG-124 */
 static void case_app(void)
 {
@@ -1060,15 +1075,7 @@ static void case_app(void)
     cap_python_lend_network(digest);
     ok(cap_python_start(spin, strlen(spin)) && frames_until("spun", "1", 3000), "a granted script that spins starts");
     ok(app_gone(PYTHON_APP_CALL_CPU_MS + 3000), "and is ended past the per-call bound");
-    ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
-    const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
-    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && strstr(cap_python_over(), "ZeroDivisionError"), "a document's script that raises is over too (%s)", cap_python_over());
-    const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
-    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
-    fake_set("drawn", "0");
-    sha_of(drawn, digest);
-    cap_python_lend_network(digest);
-    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over() && frames_until("drawn", "4", 3000) && app_gone(3000) && !cap_python_over(), "nor is an app that did");
+    app_over();
 
     app_fills_its_heap();
 
