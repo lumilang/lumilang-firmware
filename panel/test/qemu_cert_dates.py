@@ -264,7 +264,7 @@ def main():
 
 
 def asked_again():
-    return len(re.findall(r"asking pool.ntp.org again", Path(espsim.SER_LOG).read_text(errors="replace")))
+    return len(re.findall(r"asking NTP again", Path(espsim.SER_LOG).read_text(errors="replace")))
 
 
 def wrong_clocks(server):
@@ -293,7 +293,7 @@ def ntp_corrects(server):
     door("CLOCKSET %d" % unix(ahead), r"@@OK CLOCKSET|@@ERR")
     mark = time.time()
     server.drop()
-    espsim.wait_for(r"asking pool.ntp.org again", off, 60)   # the panel's next handshake is the refusal
+    espsim.wait_for(r"asking NTP again", off, 60)   # the panel's next handshake is the refusal
     words, _ = glass()
     check(server.count("connect", mark) == 0 and words and "expired" in words, f"a century ahead: refused, and the glass says 'expired' ({words!r})")
     check(asked_again() == 1, "the refusal asked NTP again, once")
