@@ -10,22 +10,10 @@ enum {
     CALIBRATION_POLL_MILLISECONDS = 10,
 };
 
-/* The bar's settings as blocks of [first register, bytes, the bytes]: the register values of the TRMNL X's three-zone bar in its
- * vendor firmware at 5109f49b (lib/IQS323/IQS323_config_LP.h; that repository is GPL-3.0, NOTICE), written in the vendor's order and System Control
- * last. A chip left at its start-up values has touch thresholds of 0 (datasheet section 9). */
-static const uint8_t SETTINGS[] = {
-    0x30, 20, 0x01, 0x04, 0x7F, 0x0C, 0x90, 0x13, 0xCF, 0x04, 0x0A, 0x03, 0x00, 0x00, 0x74, 0x17, 0x64, 0x00, 0x44, 0x64, 0xD9, 0x53,
-    0x40, 20, 0x01, 0x01, 0x7F, 0x0C, 0x90, 0x13, 0xCF, 0x01, 0x0A, 0x03, 0x00, 0x00, 0xC4, 0x12, 0x64, 0x00, 0x47, 0x5E, 0xD6, 0x53,
-    0x50, 20, 0x01, 0x02, 0x7F, 0x0C, 0x90, 0x13, 0xCF, 0x02, 0x0A, 0x03, 0x00, 0x00, 0x74, 0x17, 0x64, 0x00, 0x44, 0x5C, 0xA2, 0x4B,
-    0x60, 8, 0x00, 0x00, 0x14, 0x44, 0x1B, 0x00, 0xC8, 0x00,
-    0x70, 8, 0x00, 0x00, 0x14, 0x44, 0x1A, 0x00, 0xC8, 0x00,
-    0x80, 8, 0x00, 0x00, 0x14, 0x44, 0x1A, 0x00, 0xC8, 0x00,
-    0x90, 18, 0x0B, 0x00, 0x00, 0x14, 0xC8, 0x00, 0x00, 0x08, 0x07, 0x00, 0x52, 0x05, 0x30, 0x04, 0x72, 0x04, 0xB4, 0x04,
-    0xA0, 14, 0x09, 0x00, 0x32, 0x00, 0x5E, 0x01, 0xF4, 0x01, 0x58, 0x02, 0x90, 0x01, 0xF4, 0x01,
-    0xB0, 10, 0x02, 0x01, 0x0C, 0x0C, 0x00, 0x00, 0x02, 0x01, 0x14, 0x00,
-    0xD0, 10, 0x00, 0x00, 0xC8, 0x00, 0x75, 0x75, 0x02, 0x18, 0x08, 0x0A,   /* events: touch only */
-    SYSTEM_CONTROL, 12, CONTROL_LOW_POWER, 0x00, 0x10, 0x00, 0x3C, 0x00, 0x64, 0x00, 0xB8, 0x0B, 0xD0, 0x07,
-};
+/* Events Enable (datasheet appendix A, register 0xD3): bit 1 is the touch event, the one event that opens a window. It is the only
+ * setting written. The datasheet gives no value for this bar's electrodes, ATI base or target, filters or thresholds, so those
+ * stay as the chip starts them. */
+static const uint8_t EVENTS_ENABLE = 0xD3, TOUCH_EVENT[2] = {0x02, 0x00};
 
 static bool read_word(const board_io_touch_bar_t *bar, uint8_t register_address, uint16_t *value)
 {
@@ -41,16 +29,6 @@ static bool control(const board_io_touch_bar_t *bar, uint8_t bits)
 {
     const uint8_t data[2] = {bits, 0};
     return bar->io.write(bar->io.context, SYSTEM_CONTROL, data, sizeof data);
-}
-
-static bool write_settings(const board_io_touch_bar_t *bar)
-{
-    for (size_t at = 0; at < sizeof SETTINGS; at += 2 + SETTINGS[at + 1]) {
-        if (!bar->io.write(bar->io.context, SETTINGS[at], &SETTINGS[at + 2], SETTINGS[at + 1])) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /* Settings revert at any reset, so a reset is made when the chip shows none, and acknowledged once they are written. */
@@ -69,7 +47,8 @@ static bool reset_and_configure(const board_io_touch_bar_t *bar)
             return false;
         }
     }
-    return write_settings(bar) && control(bar, CONTROL_LOW_POWER | CONTROL_ACKNOWLEDGE_RESET);
+    return bar->io.write(bar->io.context, EVENTS_ENABLE, TOUCH_EVENT, sizeof TOUCH_EVENT)
+        && control(bar, CONTROL_LOW_POWER | CONTROL_ACKNOWLEDGE_RESET);
 }
 
 /* A chip whose reset is acknowledged opens no window while it calibrates (datasheet 8.4), so a read that fails is a poll more. */

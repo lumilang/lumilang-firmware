@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as temporary:
     tree = folder / "tree"
     release_parts.copy_notices(release_parts.ROOT, tree)
     assert not refused(tree, folder / "whole")
-    for count, missing in enumerate((*release_parts.NOTICES, "LICENSES/LGPL-3.0.txt")):
+    for count, missing in enumerate((*release_parts.NOTICES, "LICENSES/Apache-2.0.txt")):
         broken = folder / f"broken{count}"
         shutil.copytree(tree, broken)
         target = broken / missing
