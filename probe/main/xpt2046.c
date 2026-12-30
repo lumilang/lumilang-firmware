@@ -23,6 +23,8 @@
 #define SAMPLE_MS 20
 #define TAP_RUN 8               /* pressed samples in a row that make a tap, as the panel's own taps */
 #define TAP_QUIET 10
+#define TAPS_AGAIN 2            /* corners asked a second time when a tap does not agree with the others */
+#define TAP_OFF_TENTHS 25       /* tenths of a millimetre off the common fit: a slip, where aim alone stays under it 99 times in 100 */
 #define TAP_TIMEOUT_MS 60000
 #define MARK_TIMEOUT_MS 20000   /* a mark the owner does not touch ends the test, as its page's Skip would */
 
@@ -260,53 +262,94 @@ static int judge(const job_t *job, tallies_t *tallies)
 
 /* ---- the corners -------------------------------------------------------- */
 
-/* Eight pressed samples in a row averaged, then a release; false on the timeout. */
+/* Eight pressed samples in a row, then a release; the tap is the whole press's point (xpt2046_press_point). False on the timeout. */
 static bool wait_tap(const job_t *job, int slot, xpt2046_tap_t *tap, int timeout_ms)
 {
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
-    int sum_x = 0, sum_y = 0, run = 0, quiet = 0;
+    xpt2046_press_t press = {.count = 0};
+    int run = 0, quiet = 0;
     while (run < TAP_RUN && xTaskGetTickCount() < end && !probe_console_line_waiting()) {
         xpt2046_sample_t sample;
         read_sample(slot, &sample);
         bool pressed = xpt2046_pressed(&sample);
-        sum_x = pressed ? sum_x + sample.x : 0;
-        sum_y = pressed ? sum_y + sample.y : 0;
         run = pressed ? run + 1 : 0;
+        press.count = pressed ? press.count : 0;
+        if (pressed) {
+            xpt2046_press_add(&press, &sample);
+        }
         vTaskDelay(pdMS_TO_TICKS(SAMPLE_MS));
     }
     while (run == TAP_RUN && quiet < TAP_QUIET && xTaskGetTickCount() < end) {
         xpt2046_sample_t sample;
         read_sample(slot, &sample);
         quiet = xpt2046_at_rest(&sample) ? quiet + 1 : 0;
+        if (xpt2046_pressed(&sample)) {
+            xpt2046_press_add(&press, &sample);
+        }
         vTaskDelay(pdMS_TO_TICKS(SAMPLE_MS));
     }
-    tap->raw_x = run ? sum_x / run : -1;
-    tap->raw_y = run ? sum_y / run : -1;
-    return run == TAP_RUN;
+    tap->raw_x = tap->raw_y = -1;
+    return run == TAP_RUN && xpt2046_press_point(&press, &tap->raw_x, &tap->raw_y);
 }
 
-/* Taps on the green corner squares in turn, each within `timeout_ms`: how many were made, stopping at the first that was not. */
-static int collect_taps(const job_t *job, int slot, const xpt2046_frame_t *frame, xpt2046_tap_t taps[4], int timeout_ms)
+/* One tap on the cross in a corner's green square. */
+static bool ask_tap(const job_t *job, int slot, const xpt2046_frame_t *frame, int corner, xpt2046_tap_t *tap, int timeout_ms)
 {
     static const char *const CORNERS[] = {"top-left", "top-right", "bottom-left", "bottom-right"};
-    for (int corner = 0; corner < 4; corner++) {
-        touch_mark_centre(corner, frame->width, frame->height, &taps[corner].target_x, &taps[corner].target_y);
-        probe_fill(0x0000);
-        probe_mark_corner(corner, 0x07E0);
-        probe_emitf("{\"t\":\"note\",\"msg\":\"press the GREEN square (%s) firmly until it goes, then let go - "
-                    "a fingernail or stylus works best on a resistive screen\"}", CORNERS[corner]);
-        bool tapped = wait_tap(job, slot, &taps[corner], timeout_ms);
-        probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"tap\",\"cs\":%d,\"corner\":\"%s\",\"x\":%d,\"y\":%d,"
-                    "\"raw_x\":%d,\"raw_y\":%d,\"tapped\":%s}", job->chip_selects[slot], CORNERS[corner],
-                    taps[corner].target_x, taps[corner].target_y, taps[corner].raw_x, taps[corner].raw_y,
-                    tapped ? "true" : "false");
-        if (!tapped) {
-            probe_fill(0x0000);
-            return corner;
+    touch_mark_centre(corner, frame->width, frame->height, &tap->target_x, &tap->target_y);
+    probe_fill(0x0000);
+    probe_mark_aim(corner, 0x07E0);
+    probe_emitf("{\"t\":\"note\",\"msg\":\"press the cross in the GREEN square (%s) firmly until it goes, then let go - "
+                "a fingernail or stylus works best on a resistive screen\"}", CORNERS[corner]);
+    bool tapped = wait_tap(job, slot, tap, timeout_ms);
+    probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"tap\",\"cs\":%d,\"corner\":\"%s\",\"x\":%d,\"y\":%d,"
+                "\"raw_x\":%d,\"raw_y\":%d,\"tapped\":%s}", job->chip_selects[slot], CORNERS[corner],
+                tap->target_x, tap->target_y, tap->raw_x, tap->raw_y, tapped ? "true" : "false");
+    return tapped;
+}
+
+/* @req HW-280. A slip shows as a corner that disagrees with its two neighbours: that corner alone is asked again, at most TAPS_AGAIN times, no
+ * corner twice. One nobody taps again keeps its first tap. */
+static void taps_settle(const job_t *job, int slot, const xpt2046_frame_t *frame, xpt2046_tap_t taps[4], int timeout_ms)
+{
+    const probe_board_t *board = probe_panel_board();
+    int limit = touch_pixels(TAP_OFF_TENTHS, board->width, board->height, board->width_mm, board->diagonal_mm);
+    unsigned asked = 0;
+    for (int again = 0; again < TAPS_AGAIN; again++) {
+        int off, corner = xpt2046_worst_tap(frame, taps, limit, asked, &off);
+        if (corner < 0) {
+            return;
         }
+        asked |= 1u << corner;
+        probe_emitf("{\"t\":\"xpt2046\",\"phase\":\"again\",\"cs\":%d,\"off\":%d,\"limit\":%d}", job->chip_selects[slot], off, limit);
+        xpt2046_tap_t tap;
+        if (!ask_tap(job, slot, frame, corner, &tap, timeout_ms)) {
+            return;
+        }
+        taps[corner] = tap;
+    }
+}
+
+/* A tap on each corner's cross, each within `timeout_ms`, and a slipped one again: how many were made, stopping at the first that was not. */
+static int collect_taps(const job_t *job, int slot, const xpt2046_frame_t *frame, xpt2046_tap_t taps[4], int timeout_ms)
+{
+    int made = 0;
+    while (made < 4 && ask_tap(job, slot, frame, made, &taps[made], timeout_ms)) {
+        made++;
+    }
+    if (made == 4) {
+        taps_settle(job, slot, frame, taps, timeout_ms);
     }
     probe_fill(0x0000);
-    return 4;
+    return made;
+}
+
+/* @req HW-280. The frame the fit is made in: the panel's own way from the controller to the picture as drawn here, unturned - the picture's flips,
+ * the touch-only keys and the mounting rotation (board_io_touch_flip) - so its `tcal` is this fit (HW-40, HW-191). */
+static xpt2046_frame_t touch_frame(const probe_board_t *board)
+{
+    board_io_flip_t flip = board_io_touch_flip(probe_picture_flip(), probe_touch_flips(), probe_touch_mount(), 0);
+    return (xpt2046_frame_t) {board->width, board->height, flip.swap_xy, flip.mirror_x, flip.mirror_y};
 }
 
 static void fit_corners(const job_t *job, int slot, const xpt2046_frame_t *frame)
@@ -463,7 +506,7 @@ void probe_xpt2046_command(char *words)
     const probe_board_t *board = probe_panel_board();
     xpt2046_frame_t frame = {0};
     if (board) {
-        frame = (xpt2046_frame_t) {board->width, board->height, board->swap_xy, board->mirror_x, board->mirror_y};
+        frame = touch_frame(board);
     }
     remember(&job, run(&job, board ? &frame : NULL));
 }
@@ -511,7 +554,7 @@ static const char *marks_refused(char *words, job_t *job)
 
 /* @req HW-107. The marks: the XPT2046 that answers at rest, a tap on each corner square, and the fit read back as the frame's
  * coordinates. NULL when it ran; else the cause class it could not. */
-const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted)
+const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, xpt_cal_t *fit)
 {
     job_t job = {.clock = -1, .data_out = -1, .data_in = -1};
     s_found = (probe_xpt2046_t) {.chip_select = -1, .data_in = -1, .interrupt = -1};
@@ -520,7 +563,7 @@ const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_sele
         return refused;
     }
     const probe_board_t *board = probe_panel_board();
-    const xpt2046_frame_t frame = {board->width, board->height, board->swap_xy, board->mirror_x, board->mirror_y};
+    const xpt2046_frame_t frame = touch_frame(board);
     tallies_t tallies;
     memset(&tallies, 0, sizeof tallies);
     emit_begin(&job);
@@ -530,9 +573,9 @@ const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_sele
     int answering, found = answering_slot(&job, &tallies, &answering);
     xpt2046_tap_t taps[4];
     int made = answering == 1 ? collect_taps(&job, found, &frame, taps, MARK_TIMEOUT_MS) : 0;
-    *fitted = made == 4 && xpt2046_corner_fit(&frame, taps, &s_found.fit);
-    taps_to_hits(&frame, taps, made, *fitted, &s_found.fit, hits);
-    s_found.fitted = *fitted;
+    s_found.fitted = made == 4 && xpt2046_corner_fit(&frame, taps, &s_found.fit);
+    taps_to_hits(&frame, taps, made, s_found.fitted, &s_found.fit, hits);
+    *fit = s_found.fitted ? s_found.fit : (xpt_cal_t) {0};
     bus_close(&job);
     remember(&job, answering == 1 ? found : -1);
     *chip_select = answering == 1 ? job.chip_selects[found] : -1;

@@ -31,6 +31,7 @@ typedef struct {
 typedef struct {
     const char *controller;
     int chip_id, identified;
+    xpt_cal_t fit;   /* @req HW-280. a resistive glass's, all 0 for none: the setup line's tcal once the test passed */
 } part_evidence_t;
 
 static int s_reach_pixels;   /* read while the staged map is up; the report is made after it is down */
@@ -40,6 +41,15 @@ static struct {
 } s_corrected;
 
 static const char *const MARK_IDS[MARK_COUNT] = {"top-left", "top-right", "bottom-left", "bottom-right"};
+
+/* @req HW-280. A passed test's fit as the setup line's tcal value, else null. */
+static void fit_text(char *out, size_t size, const char *outcome, const xpt_cal_t *fit)
+{
+    snprintf(out, size, "null");
+    if (!strcmp(outcome, "passed") && xpt_cal_ok(fit)) {
+        snprintf(out, size, "\"%d,%d,%d,%d,%d\"", fit->x0, fit->x1, fit->y0, fit->y1, fit->swap);
+    }
+}
 
 static void report(const char *bus, bool absent, const char *cause, const probe_hit_t hits[MARK_COUNT], int chip_select,
                    const part_evidence_t *part)
@@ -63,14 +73,16 @@ static void report(const char *bus, bool absent, const char *cause, const probe_
         snprintf(corrected, sizeof corrected, "{\"tswap_xy\":%d,\"tmirror_x\":%d,\"tmirror_y\":%d}", s_corrected.flips.swap_xy,
                  s_corrected.flips.mirror_x, s_corrected.flips.mirror_y);
     }
+    char fit[40];
+    fit_text(fit, sizeof fit, outcome, &part->fit);
     char cause_json[32] = "null";
     if (cause) {
         snprintf(cause_json, sizeof cause_json, "\"%s\"", cause);
     }
     probe_emitf("{\"t\":\"touch\",\"bus\":\"%s\",\"outcome\":\"%s\",\"cause\":%s,\"cs\":%d,\"hits\":[%s],"
-                "\"reach\":%d,\"corrected\":%s,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s}", bus, outcome, cause_json, chip_select, list,
+                "\"reach\":%d,\"corrected\":%s,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s,\"tcal\":%s}", bus, outcome, cause_json, chip_select, list,
                 s_reach_pixels, corrected,
-                part->controller, part->chip_id, part->identified < 0 ? "null" : part->identified ? "true" : "false");
+                part->controller, part->chip_id, part->identified < 0 ? "null" : part->identified ? "true" : "false", fit);
 }
 
 static bool i2c_word(void *target, const char *key, char *value)
@@ -186,7 +198,7 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
     bool stopped = false;
     for (int mark = 0; mark < MARK_COUNT && !stopped; mark++) {
         probe_fill(0x0000);
-        probe_mark_corner(mark, 0x07E0);
+        probe_mark_aim(mark, 0x07E0);
         probe_emitf("{\"t\":\"note\",\"msg\":\"touch the GREEN square (%s) until it goes\"}", MARK_IDS[mark]);
         TickType_t started = xTaskGetTickCount();
         bool landed = false, silent = false;
@@ -297,7 +309,6 @@ void probe_touch_command(char *words)
     s_reach_pixels = 0;
     s_corrected.found = false;
     int chip_select = -1;
-    bool fitted = false;
     bool absent = false;
     bool stmpe610 = spi && stmpe610_named(rest, &job);
     part_evidence_t part = {.controller = stmpe610 ? job.controller : spi ? "XPT2046" : job.controller, .chip_id = -1, .identified = -1};
@@ -307,14 +318,14 @@ void probe_touch_command(char *words)
             chip_select = job.chip_select;
             cause = spi_marks(&job, hits);
         } else if (spi) {
-            cause = probe_xpt2046_marks(rest, hits, &chip_select, &fitted);
+            cause = probe_xpt2046_marks(rest, hits, &chip_select, &part.fit);
         } else {
             cause = i2c_marks(&job, hits, &absent, &part);
         }
         s_reach_pixels = probe_touch_reach_pixels();
         probe_staged_down();
     }
-    for (int mark = 0; spi && !stmpe610 && !cause && !fitted && mark < MARK_COUNT; mark++) {
+    for (int mark = 0; spi && !stmpe610 && !cause && !xpt_cal_ok(&part.fit) && mark < MARK_COUNT; mark++) {
         hits[mark].hit = false;   /* taps no fit explains are not hits */
     }
     report(spi ? "spi" : "i2c", absent, cause, hits, chip_select, &part);
