@@ -1484,7 +1484,7 @@ static void cmd_keep(char *args)
 }
 
 #if DOOR_SECRETS
-#define SECRET_USAGE "secret set <app> <name> <https://host> <value>, secret list, secret erase <app> [name]"
+#define DOOR_SECRET_HELP "secret set <app> <name> <https://host> <value>, secret list, secret erase <app> [name]"
 
 static void secret_rows(void)
 {
@@ -1523,7 +1523,7 @@ static void cmd_secret(char *args)   // namecheck: ok the door's cmd_<verb> tabl
     if (done == ESP_OK) {
         emit("{\"t\":\"secret\",\"ok\":true}");
     } else {
-        emit("{\"t\":\"secret\",\"err\":\"%s\",\"note\":\"%s\"}", esp_err_to_name(done), SECRET_USAGE);
+        emit("{\"t\":\"secret\",\"err\":\"%s\",\"note\":\"%s\"}", esp_err_to_name(done), DOOR_SECRET_HELP);
     }
 }
 #endif
@@ -1732,7 +1732,7 @@ static void cmd_help(char *args)
     emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
          "<key> [value]  a plugin's keep; a secret is never printed\"}");
 #if DOOR_SECRETS
-    emit("{\"t\":\"help\",\"cmd\":\"%s  what an app signs in with; never printed\"}", SECRET_USAGE);
+    emit("{\"t\":\"help\",\"cmd\":\"%s  what an app signs in with; never printed\"}", DOOR_SECRET_HELP);
 #endif
     emit("{\"t\":\"help\",\"cmd\":\"ident state|cert|reset   the cloud identity's "
          "state and id, its self-signed certificate; 'reset' erases its key, a new key is a new id\"}");
