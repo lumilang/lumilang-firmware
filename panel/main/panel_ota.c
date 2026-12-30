@@ -1279,7 +1279,8 @@ static void watch_job(void *unused)
     }
     /* A person's check runs mid-wait and leaves the schedule alone; a followed channel ends the wait. */
     run_asked(&s_rhythm);
-    if (s_check_now) {
+    bool followed = s_check_now;   /* a person switched what is followed: that check does not wait */
+    if (followed) {
         s_check_now = false;
         s_due = true;
     }
@@ -1287,6 +1288,10 @@ static void watch_job(void *unused)
         return;
     }
     s_due = false;
+    if (!followed && ota_rhythm_defer(&s_rhythm, ui_settings_visible(), panel_ota_unconfirmed())) {
+        watch_arm(OTA_RHYTHM_BOOT_SECONDS);
+        return;
+    }
     uint32_t wait_seconds = OTA_RHYTHM_BOOT_SECONDS;
     if (!offer_again() && !power_updates_follow_wakes()) {   /* a sleeper checks at a wake, by the clock in its record */
         ota_check_t outcome = watch_pass(&s_rhythm);

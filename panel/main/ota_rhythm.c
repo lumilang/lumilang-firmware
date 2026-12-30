@@ -32,6 +32,16 @@ void ota_rhythm_remember(ota_rhythm_t *rhythm, const char *etag)
     memcpy(rhythm->etag, etag, length + 1);
 }
 
+bool ota_rhythm_defer(ota_rhythm_t *rhythm, bool busy, bool probation)
+{
+    if (busy && !probation && rhythm->phase_spent && rhythm->deferred < OTA_RHYTHM_DEFER_MAX) {
+        rhythm->deferred++;
+        return true;
+    }
+    rhythm->deferred = 0;
+    return false;
+}
+
 uint32_t ota_rhythm_next(ota_rhythm_t *rhythm, ota_check_t outcome, bool probation)
 {
     if (outcome == OTA_CHECK_SKIPPED) return OTA_RHYTHM_BOOT_SECONDS;

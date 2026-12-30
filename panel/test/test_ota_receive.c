@@ -175,6 +175,7 @@ static void settle(int rounds)
 
 void panel_restart_planned(void) { s_restarts++; }
 bool panel_wifi_is_connected(void) { return true; }
+bool ui_settings_visible(void) { return false; }
 BaseType_t xTaskCreate(TaskFunction_t task, const char *name, uint32_t stack, void *argument, UBaseType_t priority, TaskHandle_t *out)
 {
     (void) task, (void) name, (void) stack, (void) argument, (void) priority, (void) out;

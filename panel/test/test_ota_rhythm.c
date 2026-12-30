@@ -226,6 +226,25 @@ static void phases_spread(void)
     ok(largest - smallest > 3000, "the phases span the hour");
 }
 
+/* Settings up: the boot check and a probation never wait, a later check waits 5 times at most and then runs, so no state of
+ * the panel keeps it from its updates; a person's check does not pass here at all. */
+static void settings_wait_is_bounded(void)
+{
+    ota_rhythm_t rhythm;
+    ota_rhythm_begin(&rhythm, 7);
+    ok(!ota_rhythm_defer(&rhythm, true, false), "the boot check runs with Settings up");
+    ota_rhythm_next(&rhythm, OTA_CHECK_FAILED, false);
+    ok(!ota_rhythm_defer(&rhythm, true, false), "and so does its retry while the page was never reached");
+    ota_rhythm_next(&rhythm, OTA_CHECK_REACHED, false);
+    for (int round = 0; round < 2; round++) {
+        for (unsigned wait = 0; wait < OTA_RHYTHM_DEFER_MAX; wait++) ok(ota_rhythm_defer(&rhythm, true, false), "a later check waits");
+        ok(!ota_rhythm_defer(&rhythm, true, false), "then runs though Settings is still up");
+    }
+    ok(ota_rhythm_defer(&rhythm, true, false), "waits");
+    ok(!ota_rhythm_defer(&rhythm, false, false), "and runs once Settings closed");
+    ok(!ota_rhythm_defer(&rhythm, true, true), "probation never waits");
+}
+
 int main(void)
 {
     boot_check_then_hourly();
@@ -235,6 +254,7 @@ int main(void)
     backoff();
     offline_stays_quiet();
     phases_spread();
+    settings_wait_is_bounded();
     printf("test_ota_rhythm: %d/%d passed\n", checks - fails, checks);
     return fails != 0;
 }

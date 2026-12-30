@@ -13,6 +13,7 @@
 #define OTA_RHYTHM_HOUR_SECONDS   3600u
 #define OTA_RHYTHM_RETRY_SECONDS  120u           /* after the first failure in a row; doubles per failure */
 #define OTA_RHYTHM_RETRY_CEILING  (8u * 3600u)
+#define OTA_RHYTHM_DEFER_MAX      5u             /* minutes a due check waits for Settings to close, at most */
 #define OTA_RHYTHM_ETAG_MAX       48             /* GitHub Pages sends 15 bytes, quotes included */
 
 typedef enum {
@@ -31,6 +32,7 @@ typedef struct {
     uint32_t phase_seconds;         /* the wait after the first reached check, drawn per boot */
     uint32_t failures;              /* checks in a row that did not reach the page */
     bool phase_spent;
+    uint32_t deferred;              /* waits of the check now due */
     char etag[OTA_RHYTHM_ETAG_MAX]; /* the manifest last found to hold nothing to install; "" sends none */
 } ota_rhythm_t;
 
@@ -52,6 +54,11 @@ static inline bool ota_rhythm_may_ask(bool from_site, bool off_unfinished, bool 
 {
     return (from_site || off_unfinished) && !managed && !hold;
 }
+
+/* May a due unattended check wait OTA_RHYTHM_BOOT_SECONDS more because Settings is up (`busy`), whose redraws need the heap
+ * a TLS session takes? Never before the first check reached the page, never on probation, at most OTA_RHYTHM_DEFER_MAX
+ * times for one check; never for low memory, so no panel is kept from its updates. @req OTA-3 */
+bool ota_rhythm_defer(ota_rhythm_t *rhythm, bool busy, bool probation);
 
 /* Seconds until the next unattended check, after one that ended as `outcome`; `probation` (an unconfirmed image)
  * retries a failure every minute, since the image is kept only if the origin answers within OTA-4's deadline. */
