@@ -59,6 +59,7 @@
               python3 tools/ci_shard.py --step 'logic/espsim rereads a widget tree the console garbled' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/espsim rereads a widget tree the console garbled' --traced --check || exit 0
               python3 panel/test/test_espsim_tree.py
+              python3 panel/test/test_espsim_console.py   # @req LAB-31
           # The offsets a firmware push puts on the wire, the image header it
           # reads them out of, and the promise in its --help that no credential
           # is printed. Here for the reason the three lines above it are: none of
