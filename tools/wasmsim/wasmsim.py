@@ -323,7 +323,7 @@ def module_suffix(depth, tag, debug, python, frame_list=False):
     return harness.depth_suffix(depth) + tag + ("-debug" if debug else "") + ("-list" if frame_list else "") + ("-py" if python else "")
 
 
-# @req CAP-15 - the frame list's module: 32-bit colour, every draw into the list a WebGL2 page draws (lumilang/frame_list/webgl/).
+# The frame list's module: 32-bit colour, every draw into the list a WebGL2 page draws (lumilang/frame_list/webgl/). @req CAP-15
 def frame_list_parts(density):
     """(LVGL depth, sources, compile flags) of a frame-list build at either density."""
     frame_list = ROOT / "lumilang" / "frame_list" / "webgl" / "frame_list_wasm.c"

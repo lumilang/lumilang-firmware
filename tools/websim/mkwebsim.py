@@ -421,6 +421,7 @@ def main():
         "documents": docs,
         "refused_by_wasm": refused,
     }
+    # The panels, themes and examples the documentation site offers, from the files the panel reads. @req WEB-8
     (out / "docs.json").write_text(json.dumps(index, indent=1) + "\n")
 
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
