@@ -2,13 +2,15 @@
  * at rest never presses, a release ends after XPT2046_LIFT_SAMPLES and moves
  * nothing, and a drag that loses contact for a moment is no tap. Plate resistances are assumed (250..850 ohm), never measured.
  *
- *   cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm && ./test_xpt2046_press
+ *   cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c ../main/gesture.c ../main/wake_source.c \
+ *        -I../../components/board_io/include -I../main -I../../lumilang/include -lm && ./test_xpt2046_press
  *   ./test_xpt2046_press LOG    a real panel's `touch spi cs=G ... press=1` lines, and what the rule makes of them */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "gesture.h"
 #include "xpt2046_press.h"
 
 #define PLACES 5
@@ -213,6 +215,39 @@ static void test_a_noisy_drag_is_no_tap(void)
     check(heard.presses == 2 && heard.taps == 2, "two taps 50 ms apart stay two");
 }
 
+/* A finger flicked in from the left edge of a 320x240 glass, 4 px a sample, and lifted: what the system gestures hear through
+ * the rule and what the pointer is told of it, and the release speed they read, px/s. */
+static int flicked(void)
+{
+    const gest_panel_t panel = {.w = 320, .h = 240, .dpi = 167};
+    gest_t gesture;
+    gest_init(&gesture, &panel);
+    xpt2046_rule_t press = {0};
+    bool down = false;
+    int x = 2;
+    uint32_t told_ms = 0;
+    for (int sample = 0; sample < 30; sample++) {
+        bool touching = sample < 8;
+        x += touching && sample ? 4 : 0;
+        xpt2046_touch_t touch = judge(&press, touching ? (reading_t) {900, 2000, 2000} : (reading_t) {0, 4095, 0});
+        uint32_t ms = 1000 + 10 * (uint32_t) sample;
+        bool now = touch != XPT2046_UP;
+        if ((now || down) && xpt2046_told(now, press.gone > 0, told_ms, &ms)) {
+            gest_feed(&gesture, x, 120, now, ms, false);
+            told_ms = ms;
+        }
+        down = now;
+    }
+    return (int) gesture.last_speed;
+}
+
+static void test_a_flick_keeps_its_speed(void)
+{
+    int speed = flicked();
+    printf("  flick at 400 px/s: released at %d px/s\n", speed);
+    check(speed >= 250, "waiting for the lift does not slow a flick");
+}
+
 /* ---- a recording ------------------------------------------------------------------------------------------------------------ */
 
 static int by_size(const void *one, const void *other) { return (*(const int *) one > *(const int *) other) - (*(const int *) one < *(const int *) other); }
@@ -309,6 +344,7 @@ int main(int count, char **words)
     test_edges_of_a_press();
     test_release_moves_nothing();
     test_a_noisy_drag_is_no_tap();
+    test_a_flick_keeps_its_speed();
     printf("%d checks, %d failed\n", s_checked, s_failed);
     return s_failed != 0;
 }

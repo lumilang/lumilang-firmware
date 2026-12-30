@@ -341,7 +341,7 @@ typedef struct {
 static touch_edge_t  s_ring[TOUCH_RING];
 static uint8_t       s_ring_head, s_ring_tail;
 static int32_t       s_live_x, s_live_y;
-static bool          s_live_down;
+static bool          s_live_down, s_live_lost;
 static uint32_t      s_live_us;   /* when the live point last moved; @req UI-90 */
 
 /* The watermark line. One line, and only when something moved. @req UI-17 */
@@ -509,6 +509,11 @@ static void touch_task(void *arg)
         note_worst(&s_worst_poll_gap, gap);
         last = t;
 
+        bool lost = false;
+#if PANEL_HAS_XPT2046
+        lost = s_touch_resistive && panel_xpt2046_lost();   /* @req HW-277 */
+#endif
+
         taskENTER_CRITICAL(&s_latch);
         istat_hist_add(&s_poll_hist, gap);   /* @req UI-90 */
         if (down != s_live_down) {
@@ -531,6 +536,7 @@ static void touch_task(void *arg)
             s_live_y = y[0];
         }
         s_live_down = down;
+        s_live_lost = lost;
         taskEXIT_CRITICAL(&s_latch);
     }
 }
@@ -545,7 +551,7 @@ static bool touch_take(void)
     last_read = t;
 
     int32_t x, y;
-    bool    down, buffered;
+    bool    down, buffered, lost = false;
 
     if (gap) {
         istat_hist_add(&s_read_hist, gap);   /* @req UI-90; LVGL task */
@@ -562,6 +568,7 @@ static bool touch_take(void)
         x    = s_live_x;
         y    = s_live_y;
         down = s_live_down;
+        lost = s_live_lost;
     }
     sample = buffered ? 0 : s_live_us;
     taskEXIT_CRITICAL(&s_latch);
@@ -578,7 +585,17 @@ static bool touch_take(void)
     pixel_fix_touch(panel_rotation_frame(), &point_x, &point_y);   /* @req HW-95: LVGL's lines are not the glass's */
     x = point_x;
     y = point_y;
-    lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
+    uint32_t ms = lv_tick_get();
+    bool told = true;
+#if PANEL_HAS_XPT2046
+    static uint32_t told_ms;
+    told = !s_touch_resistive || xpt2046_told(down, lost, told_ms, &ms);   /* @req HW-277 */
+    told_ms = told ? ms : told_ms;
+#endif
+    (void) lost;
+    if (told) {
+        lumilang_input(x, y, down, ms);   /* @req UI-113 */
+    }
     return buffered;
 }
 

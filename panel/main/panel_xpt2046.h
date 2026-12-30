@@ -21,6 +21,8 @@
 esp_err_t panel_xpt2046_open(const panel_config_t *c, const board_io_touch_spi_bus_t *own_bus, esp_lcd_touch_handle_t *out);
 /* @req HW-277. What the poll just made is worth, once after each esp_lcd_touch_get_coordinates(). */
 xpt2046_touch_t panel_xpt2046_touch(void);
+/* Whether that poll found nothing there, in a press that is still waiting for it. */
+bool      panel_xpt2046_lost(void);
 /* The last press's raw counts, averaged over it; false before any. */
 bool      panel_xpt2046_counts(int *x, int *y);
 /* panel.h's panel_touch_calibrate(), for this controller. */

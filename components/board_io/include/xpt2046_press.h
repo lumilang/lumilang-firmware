@@ -71,6 +71,18 @@ static inline int xpt2046_level(int z1, int z2)
     return z1 + 4095 - z2;
 }
 
+/* What the pointer is told of a sample: nothing while nothing is there, and a release dated as of the second such sample rather
+ * than the last (10 ms a sample), or the wait would read as a finger that stopped and a flick would be lost. `told_ms` is when
+ * it was last told anything. */
+static inline bool xpt2046_told(bool down, bool lost, uint32_t told_ms, uint32_t *ms)
+{
+    uint32_t waited = (XPT2046_LIFT_SAMPLES - 2) * 10;
+    if (!down && *ms - told_ms > waited) {
+        *ms -= waited;
+    }
+    return !down || !lost;
+}
+
 /* One sample, 12-bit counts. A strong one is a press at once; a light one when the next agrees. */
 static inline xpt2046_touch_t xpt2046_press(xpt2046_rule_t *press, int z, int x, int y)
 {
