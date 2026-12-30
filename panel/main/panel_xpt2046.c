@@ -25,28 +25,20 @@ static int s_w, s_h;           /* the native frame */
 static esp_lcd_touch_handle_t s_handle;
 /* The press's counts summed, on the touch task; read from the LVGL task, where a torn pair costs one tap's average. */
 static volatile int32_t s_sum_x, s_sum_y, s_samples;
-/* @req HW-277. The touch task alone: the press rule, and what it made of the point the driver reported in this poll. */
+/* @req HW-277. The touch task alone: the press rule, what it said last, and the counts of this poll's point, 0 with none. */
 static xpt2046_rule_t s_press;
 static xpt2046_touch_t s_touch;
-static bool s_judged;
+static uint16_t s_raw_x, s_raw_y;
 
 static void to_native(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint16_t *strength,
                       uint8_t *n, uint8_t max)
 {
     (void) tp;
+    (void) strength;
     (void) max;
     if (*n) {
-        bool lifted = s_touch == XPT2046_UP;
-        s_touch = xpt2046_press(&s_press, strength[0], x[0], y[0]);
-        s_judged = true;
-        if (lifted) {
-            s_sum_x = s_sum_y = s_samples = 0;
-        }
-        if (s_touch == XPT2046_DOWN) {
-            s_sum_x += x[0];
-            s_sum_y += y[0];
-            s_samples++;
-        }
+        s_raw_x = x[0];
+        s_raw_y = y[0];
     }
     for (int point = 0; point < *n; point++) {
         xpt_apply(&s_cal, s_w, s_h, x[point], y[point], &x[point], &y[point]);
@@ -55,10 +47,17 @@ static void to_native(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint1
 
 xpt2046_touch_t panel_xpt2046_touch(void)
 {
-    if (!s_judged) {   /* no point: the driver still leaves the z it read */
-        s_touch = xpt2046_press(&s_press, s_handle->data.coords[0].strength, 0, 0);
+    bool lifted = s_touch == XPT2046_UP;
+    s_touch = xpt2046_press(&s_press, s_handle->data.coords[0].strength, s_raw_x, s_raw_y);
+    if (s_touch == XPT2046_DOWN) {
+        if (lifted) {
+            s_sum_x = s_sum_y = s_samples = 0;
+        }
+        s_sum_x += s_raw_x;
+        s_sum_y += s_raw_y;
+        s_samples++;
     }
-    s_judged = false;
+    s_raw_x = s_raw_y = 0;
     return s_touch;
 }
 
