@@ -22,9 +22,14 @@ static const char *TAG = "python.host";
 __attribute__((weak)) bool cap_python_lend_network(const uint8_t digest[32]);
 __attribute__((weak)) const char *cap_python_over(void);
 
-static bool lend_network(const uint8_t digest[32])
+__attribute__((weak)) void cap_python_lend_secrets(const char *app);
+__attribute__((weak)) bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room);
+
+/* The network for the app of `digest`, and with it the secrets kept under the id the store holds that app by (SEC-67); NULL: neither, to none. */
+static void lend_network(const uint8_t digest[32])
 {
-    return cap_python_lend_network ? cap_python_lend_network(digest) : digest == NULL;
+    if (cap_python_lend_network) cap_python_lend_network(digest);
+    if (cap_python_lend_secrets) cap_python_lend_secrets(digest ? plug_loan_id() : NULL);
 }
 
 #define PYTHON_HOST_DOC_MAX (CAP_PYTHON_SOURCE_MAX * 4u)   /* the script and the scene it draws */
@@ -39,17 +44,56 @@ static bool lend_network(const uint8_t digest[32])
 
 static char *s_doc;   /* the lent app's document, NUL-terminated; NULL while none is lent */
 static uint8_t s_digest[32];   /* the grant a yes lends */
+static bool s_drawn;   /* the question as it stands has been handed to the renderer: a press before that answers nothing */
 
 /* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
 typedef enum { PANEL_NONE, PANEL_ASK, PANEL_REFUSED, PANEL_OVER } panel_view_t;
 static panel_view_t s_panel;
 static char *s_panel_doc;   /* that screen inflated, of PANEL_OVER its reason; NULL while none is shown, or when it could not be read */
 
+/* True while the question on the glass is this plugin's own, not an app's document (plug.h own_view). */
+static bool s_own_view;
+
+/* `mark` in the question replaced by `text`. A question with no memory to say it in is dropped: what is not said is not asked. */
+static void say_in_question(const char *mark, const char *text)
+{
+    char *at = s_panel_doc ? strstr(s_panel_doc, mark) : NULL;
+    if (!at) return;
+    size_t room = strlen(s_panel_doc) + strlen(text) + 1;
+    char *said = malloc(room);
+    if (said) snprintf(said, room, "%.*s%s%s", (int) (at - s_panel_doc), s_panel_doc, text, at + strlen(mark));
+    free(s_panel_doc);
+    s_panel_doc = said;
+}
+
+/* What the question asks for: which app, "This app (<id>) can then reach ...", and each secret a person stored for it with the one
+ * address it goes to, for a yes sends them along (SEC-67). The marks are consent_ask.lumi.json's. */
+static void name_the_question(void)
+{
+    const char *app = plug_loan_id();   /* the store's id, not the app's own claim */
+    say_in_question("$", app[0] ? app : "?");
+    char count[] = "0";   /* one digit: held where the rows are read, python_dev_session.c */
+    size_t row = 0;
+    char kept[120], said[200];   /* a secret's name, 15, and origin, 95, in a label */
+    while (cap_python_secret_kept && cap_python_secret_kept(app, &row, kept, sizeof kept)) {
+        count[0]++;
+        say_in_question("|| 1", "|| 0");   /* the line about secrets is hidden until there is one */
+        /* A label each: the renderer cuts a text at 256 bytes, and a secret cut off would go unasked. */
+        snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"max-lines\":8,\"text\":\"%s$", kept);
+        say_in_question("$", said);
+    }
+    say_in_question("$", "");
+    say_in_question("#", count);   /* all of them, also those the glass has no room to show at once */
+}
+
 static void show_panel(panel_view_t shown)
 {
     free(s_panel_doc);
     s_panel = shown;
+    s_own_view = shown != PANEL_NONE;
+    s_drawn = false;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
+    if (shown == PANEL_ASK) name_the_question();
 }
 
 /* The app's screen gives way to this once its script has ended by a fault or a stop: what it showed would age unseen. @req PLG-190 */
@@ -171,7 +215,7 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
         return ESP_ERR_NO_MEM;
     }
-    settle_grant(shape == GRANT_LENT, digest);
+    settle_grant(shape == GRANT_LENT, digest);   /* a question that stood is closed and asked anew for this app */
     copy[0] = '{';
     memcpy(copy + head, bytes + rest, len - rest);
     copy[kept] = '\0';
@@ -187,8 +231,11 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
-    if (s_panel == PANEL_OVER) return over_view();
-    if (s_panel) return s_panel_doc ? s_panel_doc : NONE_VIEW;   /* never the app while the panel speaks */
+    if (s_panel) {   /* never the app while the panel speaks */
+        s_drawn = s_panel == PANEL_ASK && s_panel_doc;
+        if (s_panel == PANEL_OVER) return over_view();
+        return s_panel_doc ? s_panel_doc : NONE_VIEW;
+    }
     return s_doc ? s_doc : NONE_VIEW;
 }
 
@@ -203,6 +250,7 @@ static void event(const char *verb)
     if (s_panel != PANEL_ASK || verb == NULL) return;   /* only the question takes an answer */
     bool allowed = !strcmp(verb, "network.allow");
     if (!allowed && strcmp(verb, "network.deny")) return;
+    if (allowed && !s_drawn) return;   /* a yes answers a question that was drawn, and this one has not been (it changed under the press) */
     bool kept = false;
     if (allowed) {
         lend_network(s_digest);
@@ -224,7 +272,12 @@ static void tick(void)
     if (why) show_over(why);
 }
 
+/* The question's answer: only while the question is up, and only a press by hand completes it. */
+static const char *const hand_verbs[] = { "network.allow", NULL };
+
 const plug_api_t python_host_api = {
+    .hand_verbs = hand_verbs,
+    .own_view = &s_own_view,
     .init   = init,
     .view   = view,
     .tick   = tick,

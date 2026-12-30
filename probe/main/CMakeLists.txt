@@ -16,4 +16,10 @@ if(DEFINED ENV{PROBE_QEMU})
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=adc_hal_self_calibration"
                           "-Wl,--wrap=adc_oneshot_read" "-u __wrap_adc_hal_self_calibration"
                           "-u __wrap_adc_oneshot_read")
+    # @req HW-8. The LCD peripheral QEMU lacks, in RTC memory (probe_qemu.c), so the i80 and RGB buses open.
+    if(IDF_TARGET STREQUAL "esp32s3")
+        target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--defsym=LCD_CAM=0x50001800")
+    elseif(IDF_TARGET STREQUAL "esp32")
+        target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--defsym=I2S0=0x50001800")
+    endif()
 endif()

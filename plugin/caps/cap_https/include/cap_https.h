@@ -154,6 +154,8 @@ typedef struct {
     size_t                    header_count;  /* at most CAP_HTTPS_REQUEST_HEADERS_MAX */
     const void               *body;          /* NULL when none; any bytes; POST, PUT and DELETE only */
     size_t                    body_length;
+    char                     *answer_headers;   /* the answer's header lines, "name: value\n" each, NUL-ended; NULL: not wanted */
+    size_t                    answer_room;      /* its bytes; a line that does not fit is left out whole */
 } cap_https_request_t;
 
 typedef struct {

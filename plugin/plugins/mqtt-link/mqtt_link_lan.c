@@ -132,7 +132,7 @@ bool lan_answer_take(uint8_t *packet, size_t length, uint16_t query_id, const ch
     join_text_t texts[TEXTS_MAX];
     size_t count = texts_read(packet + text, text_length, texts);
     if (!join_record_take(texts, count, address, port, row)) {
-        ESP_LOGW(TAG, "skipped %s", address);
+        ESP_LOGW(TAG, "skipped <Redact>%s</Redact>", address);
         return false;
     }
     return true;

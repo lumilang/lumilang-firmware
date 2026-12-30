@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The longest ask line each draw question makes, against console.c's 640-byte buffer (HW-111): a longer one falls back to values only.
+"""The longest ask line each draw question makes, against console.c's 704-byte buffer (HW-111): a longer one falls back to values only.
 
 Reads the option lists and questions out of probe/main/lamp.c; the escape option every list under PL_ASK_MAX_OPTIONS gains is counted.
 """
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BUFFER = 640
+BUFFER = 704
 TAIL_ROOM = 32          # console.c stops adding options 32 bytes short of the end
 HEADER = '{"t":"ask","id":"%s","seq":999,"run":99,"stage":99,"q":"%s","ui":"buttons","opts":['
 ESCAPE = ("none_of_these", "None of these - let me describe it")

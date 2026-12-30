@@ -26,10 +26,12 @@ typedef struct {
     bool overlapped;       /* two draw buffers and a flush answered by the bus: the wire runs while LVGL renders */
 } board_io_flush_board_t;
 
-/* The bus clocks board_io_screen.c opens each bus at, read here for the cost of a pixel on it. */
+/* The bus clocks board_io_screen.c opens each bus at, read here for the cost of a pixel on it, and the clocks the probe's
+ * picture at the panel firmware's settings runs (HW-8). */
 #define BOARD_IO_SPI_PCLK_HZ  (40 * 1000 * 1000)
 #define BOARD_IO_QSPI_PCLK_HZ (40 * 1000 * 1000)
 #define BOARD_IO_I80_PCLK_HZ  (20 * 1000 * 1000)   /* ILI9488 8080 write cycle >= 40 ns (25 MHz ceiling) */
+#define BOARD_IO_EPD_PCLK_HZ  (10 * 1000 * 1000)   /* SSD1683 writes to 20 MHz, UC8179 to 10, IT8951 to 24 */
 
 /* Pixels one refresh band is worth on this board: what the join may add to save one. */
 uint32_t board_io_join_slack_px(const board_io_flush_board_t *board);

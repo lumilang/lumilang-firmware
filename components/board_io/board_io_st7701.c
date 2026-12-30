@@ -55,7 +55,7 @@
 /* Guition ESP32-4848S040 (boards/esp32-4848s040c.yml). Arduino_GFX
  * st7701_type9_init_operations and esp32-smartdisplay's
  * st7701_vendor_specific_init_default carry this same sequence; the host test
- * holds a transcription of the first to compare. Starts with SWRESET because
+ * holds a transcription of the first (BSD, NOTICE) to compare. Starts with SWRESET because
  * the board has no reset line. */
 const st7701_op_t BOARD_IO_ST7701_INIT[] = {
     {0x01, 0, {0}, 120},                                            /* SWRESET */

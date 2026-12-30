@@ -332,6 +332,9 @@ void plug_set_store(const plug_store_t *store)
 bool plug_loan_allowed(void) { return s_loan_open && s_store->allowed && s_store->allowed(); }
 bool plug_loan_allow(void) { return s_loan_open && s_store->allow && s_store->allow(); }
 
+static char s_loan_id[PLUG_STORED_ID_BYTES];   /* the id the store holds the app on loan under: the key of its kept yes */
+const char *plug_loan_id(void) { return s_loan_open ? s_loan_id : ""; }
+
 static void end_loan(void)
 {
     if (s_lent) {
@@ -431,6 +434,7 @@ static const plug_entry_t *open_stored(const char *id)
     }
     char opened[PLUG_STORED_ID_BYTES];   /* enter() stops the caller, which may own `id` */
     snprintf(opened, sizeof opened, "%s", id);
+    snprintf(s_loan_id, sizeof s_loan_id, "%s", opened);
     s_loan_open = true;
     for (size_t entry_index = 0; entry_index < g_plug_count; entry_index++) {
         const plug_entry_t *host = &g_plug_set[entry_index];

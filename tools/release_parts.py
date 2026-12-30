@@ -6,17 +6,39 @@
 ARTIFACTS holds this run's downloaded panel-* and probe-* artifacts. OUT gets them as built, plus the parts the first
 flash makes from them (tools/firstflash.py: the per-flash-size bootloader and otadata; the probe's app cut from its merged
 image), so whatever signs and publishes a release only re-signs: it never makes an image byte. SHA256SUMS lists every
-file of OUT. Exit 0 done, 1 refused, 2 usage.
+file of OUT. The release carries its licences (NOTICES, the engine's submodule among them): without one it is refused.
+Exit 0 done, 1 refused, 2 usage.
 
 @req CI-60 @req WEB-39
 """
 import hashlib
+import re
 import shutil
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import firstflash  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+# What every copy of the images must come with; the installer publishes these paths beside its page.
+NOTICES = ("LICENSE", "NOTICE", "LICENSES", "lumilang-engine/LICENSE", "lumilang-engine/NOTICE", "lumilang-engine/licenses")
+
+
+def copy_notices(root, out):
+    """NOTICES from `root` into `out`; refused when one is missing or empty, or NOTICE names a text that is not there."""
+    for name in NOTICES:
+        source = root / name
+        files = sorted(found for found in source.rglob("*") if found.is_file()) if source.is_dir() else [source]
+        if not files or not all(path.is_file() and path.stat().st_size for path in files):
+            raise firstflash.Refused(f"the release would lack {name}")
+        for path in files:
+            target = out / path.relative_to(root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+    for text in sorted(set(re.findall(r"LICENSES/[\w.-]*\w", (root / "NOTICE").read_text()))):
+        if not (out / text).is_file():
+            raise firstflash.Refused(f"NOTICE names {text}, which the release would lack")
 
 
 def copy_artifacts(artifacts, out):
@@ -49,8 +71,9 @@ def first_parts(panel, probe, out, target):
     return made
 
 
-def lay_out(artifacts, out):
+def lay_out(artifacts, out, root=ROOT):
     copy_artifacts(artifacts, out)
+    copy_notices(root, out)
     made = 0
     for panel in sorted(p.parent for p in out.rglob("flasher_args.json")):
         target = panel.name[len("panel-"):] if panel.name.startswith("panel-") else None

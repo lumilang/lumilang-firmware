@@ -376,6 +376,13 @@ checks:
     tier: gate
     owner: firmware owner
     reviewed: 2026-12-27
+  - step: logic/What the probe confirms every image drives
+    catches: a display driver, touch part, expander, setup key, clock or memory the probe can confirm and a published image does not drive the same way, with no issue naming it; and a named one that is fixed (HW-276)
+    evidence: "lumilang-firmware#105 and #106: a passed touch test and a passed e-paper picture that the installed image does not drive"
+    cost_s: 5
+    tier: gate
+    owner: panel firmware engineer
+    reviewed: 2026-12-30
   - step: lvglcmp/The Display screen changes options only through the trial, and its slips go red
     catches: a display option stored around panel_settings_propose(), a control on a bus without it, a trial its FIELDS class does not ask for, the test reopened after a revert, or a document lumilang does not take whole
     evidence: "none yet, review by 2027-01-21"
@@ -983,6 +990,13 @@ checks:
     tier: gate
     owner: renderer owner
     reviewed: 2026-11-27
+  - step: "panel-kernels/The software JPEG decoder against the library's plain C"
+    catches: the esp32s3's software JPEG decoder or its vector row drawing a pixel the library's plain C does not, or falling back to C for the common layouts
+    evidence: "none yet, review by 2027-01-30"
+    cost_s: 90
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-30
   - step: panel-kernels/The vector bodies off link none and draw the same frames
     catches: an esp32s3 image built with CONFIG_PANEL_VECTOR_BODIES off that still links a vector body, fails to link, or draws a frame the default image does not
     evidence: "none yet, review by 2027-02-28"
@@ -997,6 +1011,27 @@ checks:
     tier: nightly
     owner: panel owner
     reviewed: 2026-11-29
+  - step: panel/A running script does not answer the network question, on QEMU (the scheduled run)
+    catches: a panel image on which a script's own emit grants an installed app the network, and with it a stored secret (SEC-63, SEC-67)
+    evidence: "#95"
+    cost_s: 430
+    tier: nightly
+    owner: panel owner
+    reviewed: 2026-12-30
+  - step: panel/A script's address goes where its secret was asked for
+    catches: an address the panel reads as the secret's own host and the client's parser as another, which sends a stored token there (SEC-67)
+    evidence: "none yet, review by 2027-03-30"
+    cost_s: 5
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-30
+  - step: panel/A tap over the control channel does not complete a step, on QEMU
+    catches: a panel image whose control channel completes a step that deletes a login, changes the server, the network or the update source, or grants access, or whose wiring of the hand-press rule is removed (SEC-63)
+    evidence: "#95"
+    cost_s: 90
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-29
   - step: "panel/An esp32s3-4mb image links at 24 bits (CAP-11)"
     catches: an esp32s3-4mb image that no longer links with LVGL at 24 bits, a Kconfig that no longer gives RGB888 its blend code at that depth, or a 24-bit or 32-bit sdkconfig that leaves the host's reference configuration (lvconf.py check)
     evidence: "none yet, review by 2027-02-20"
@@ -1102,6 +1137,13 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-11-09
+  - step: "probe/Each display bus keeps the drive strength the probe sets, on QEMU (the scheduled run)"
+    catches: an ESP-IDF bus driver that starts to set a pad's drive strength, a chip whose reset strengths board_io_pad.h states wrongly, or a picture that leaves a pad at another strength than it found (HW-8)
+    evidence: "none yet, review by 2027-03-30"
+    cost_s: 300
+    tier: nightly
+    owner: probe owner
+    reviewed: 2026-12-30
   - step: probe/The same inputs build the published probe's bytes
     catches: a probe image whose bytes change while its version (the hash of its inputs) stays, because an input is missing from tools/probe_version.py or the build holds a date, time or path (CI-59)
     evidence: "none yet, review by 2027-03-09"

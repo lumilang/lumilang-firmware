@@ -89,6 +89,7 @@ void probe_boot_panel(void)
     }
     probe_emitf("{\"t\":\"boot\",\"to\":\"panel\",\"slot\":\"ota_0\",\"at\":%lu}", (unsigned long) panel->address);
     probe_rail_release();   /* a held strap pin would be sampled by the reset */
+    probe_pads_restore();   /* @req HW-8: a pad's strength outlives this reset, and the panel never sets one */
     vTaskDelay(pdMS_TO_TICKS(100));   /* the line above must leave the UART before the reset cuts it */
     esp_restart();
 }
