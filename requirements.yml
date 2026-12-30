@@ -685,6 +685,14 @@ requirements:
     depends_on: [CI-14, CI-58]
     text: requirements/CI-66.md
 
+  - id: CI-70
+    title: A merge through the queue is tested once
+    status: gap
+    kind: constraint
+    projects: all
+    depends_on: [CI-9, CI-12]
+    text: requirements/CI-70.md
+
   - id: DEV-6
     title: Boot to a usable screen with no server
     status: next
@@ -2711,6 +2719,14 @@ requirements:
     kind: constraint
     projects: [panel, plugins]
     text: requirements/LAB-30.md
+
+  - id: LAB-31
+    title: The emulator's console log holds a boot from its first line
+    status: done
+    kind: constraint
+    projects: [esp32-lab]
+    depends_on: [LAB-17]
+    text: requirements/LAB-31.md
 
   - id: LIC-2
     title: Every dependency the firmware build reads is listed with its pin, licence, source and reason, generated from its manifests
@@ -5429,3 +5445,11 @@ requirements:
     projects: [probe]
     depends_on: [WEB-32, WEB-54, WEB-109]
     text: requirements/WEB-132.md
+
+  - id: WEB-133
+    title: A browser panel shows the pictures an image node's link serves, at the pace the server sets, and says why when it cannot
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [WEB-17, PLG-95]
+    text: requirements/WEB-133.md
