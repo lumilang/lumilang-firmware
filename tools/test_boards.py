@@ -872,7 +872,7 @@ def check_rotation_shown():
         stating.append(board["id"])
         check(nvs["rot"] == shown, f"boardnvs: {path.name} should store rot {shown}, got {nvs['rot']}")
         check(f" rot={shown} " in line, f"mksite: {path.name}'s page line should carry rot={shown}")
-    check(stating == ["m5stack-tab5"], f"the boards that state a shown rotation changed to {stating}; each needs its own glass test first")
+    check(stating == ["dis03024h", "m5stack-tab5"], f"the boards that state a shown rotation changed to {stating}; each needs its own glass test first")
     tab5 = yaml.safe_load((ROOT / "boards" / "m5stack-tab5.yml").read_text())
     check(boardgen.rotation_of(tab5["panel"]) == ({}, 0, 90), f"the Tab5 is mounted unturned and shown landscape, got {boardgen.rotation_of(tab5['panel'])}")
     upright = copy.deepcopy(tab5)
