@@ -166,7 +166,9 @@ typedef struct {
     int64_t expect;   /* Content-Length */
     int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
+#ifdef IMAGE_DECODE_SOFTWARE
     bool bad_picture;    /* a whole JPEG body that is no picture for the box */
+#endif
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
 } cam_done_t;
@@ -1117,8 +1119,8 @@ static void cam_fetch(void *arg)
     free(j->packed);
 #endif
     if (!plug_publish(&done, sizeof done)) {
-        plug_image_abandon(done.buf);
-        if (done.lent != done.buf) plug_image_abandon(done.lent);
+        plug_image_abandon(done.buf);   /* the fetched frame, or the one unpacked into */
+        if (j->lent != done.buf) plug_image_abandon(j->lent);
     }
     free(j);
 }
@@ -1153,10 +1155,12 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
         return;
     }
+#ifdef IMAGE_DECODE_SOFTWARE
     if (d->bad_picture) {   /* the next one may be sound: asked for as after any answer with no frame */
         refuse("image", "jpeg", (size_t) d->expect);
         return;
     }
+#endif
     if (!d->refused) return;
     if (c) c->due_ms = soonest + CAMERA_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
