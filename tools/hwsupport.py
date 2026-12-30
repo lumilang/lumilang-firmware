@@ -526,8 +526,19 @@ def backlight_nodes(manifest, oracle, entry, name, technology, stands):
     if isinstance(power_chip, dict):
         pins["backlight"] = -1
         label = power_chip.get("chip") or (re.search(r"AXP\w+", str(entry.get("notes") or entry.get("note") or "")) or [f"PMIC@{power_chip.get('addr')}"])[0]
-        return [node("pmic", str(label), "blocked", "the backlight is a PMIC rail; board_io has no PMIC driver", "pmic")]
+        return [pmic_node(str(label), power_chip.get("display_rails"))]
     return []
+
+
+def pmic_node(label, rails):
+    """A board with a power chip and no backlight pin, by what its record says of the display's rails (`pmic.display_rails`): `none`,
+    a rail board_io sets for that board, else unknown to the firmware and blocked. @req HW-285"""
+    if rails == "none":
+        return node("pmic", label, "absent-ok", "the panel and its light need no rail of the power chip")
+    if rails in generator.PMIC_RAILS:
+        untried = "BOARD_IO_PMIC_PANEL" in driver_table.experimental_switches()
+        return node("pmic", label, "ok", f"{rails}: in the experimental images only" if untried else "", image="experimental" if untried else None)
+    return node("pmic", label, "blocked", "the display depends on a PMIC rail board_io does not set for this board", "pmic")
 
 
 def size_nodes(entry):

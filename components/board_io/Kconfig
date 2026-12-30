@@ -223,6 +223,12 @@ config BOARD_IO_EPD_POWER
     bool "TPS65185 and TPS65186 e-paper PMIC (panel supplies through an IO expander)"
     default y
 
+# @req HW-285 @req HW-274. On only in the experimental images (panel/sdkconfig.experimental); the probe does not try rails on a
+# board nobody has named.
+config BOARD_IO_PMIC_PANEL
+    bool "AXP2101 display rail of a named board (M5Stack CoreS3, Waveshare AMOLED 2.06)"
+    default y
+
 # @req HW-226. On in the probe; off in the panel unless a board class carries a board whose file states a buzzer
 # (panel/sdkconfig.defaults, then the class's own fragment), which tools/test_boards.py holds.
 config BOARD_IO_BUZZER

@@ -379,6 +379,9 @@ CONFIG_LV_USE_THEME_MONO=n
 # @req HW-161: the STC8H1K28 helper is untried, so only the experimental images carry it (sdkconfig.experimental).
 # CONFIG_BOARD_IO_EXPANDER_STC8H1K28 is not set
 
+# @req HW-285 @req HW-274: the AXP2101 display rails only in the experimental images (panel/sdkconfig.experimental).
+# CONFIG_BOARD_IO_PMIC_PANEL is not set
+
 # @req HW-228 @req HW-274: the JD79676 four-colour e-paper row only in the experimental images (panel/sdkconfig.experimental).
 # CONFIG_BOARD_IO_DRIVER_JD79676 is not set
 

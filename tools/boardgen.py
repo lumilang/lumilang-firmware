@@ -154,7 +154,9 @@ PART_CHARGING = {"positive": 1, "negative": -1}
 MOTION_PARTS = ("bmi270", "lsm6ds", "qmi8658", "icm42670", "kxtj3", "bma530")
 # @req PWR-11 @req PWR-12 @req PWR-13 @req PWR-15: the battery and charger chips, whose entry carries no values.
 POWER_PARTS = ("bq27220", "bq27427", "max17048", "axp192", "axp202", "axp2101", "sy6970")
-PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", *MOTION_PARTS, *POWER_PARTS)
+# @req HW-285: the boards whose display depends on a power chip rail board_io sets.
+PANEL_RAIL_PARTS = ("cores3bl", "ws206pwr")
+PARTS_WITHOUT_VALUES = ("rx8130", "pcf85063", "pcf8563", "veml7700", *MOTION_PARTS, *POWER_PARTS, *PANEL_RAIL_PARTS)
 # @req DEV-67: the climate sensors, whose values are the GPIO that switches their supply and the level that powers it.
 PARTS_WITH_RAIL = ("aht20", "aht30", "sht4x", "shtc3", "sht3x")
 # @req HW-237: an e-paper PMIC's VCOM in millivolts below ground (`stored`: the value its maker programmed into the chip, -1), then its
@@ -174,7 +176,8 @@ PART_FLAGS = {"bmi270": "CONFIG_BOARD_IO_MOTION_BMI270", "lsm6ds": "CONFIG_BOARD
               "shtc3": "CONFIG_PANEL_SENSOR_SHTC3",
               "pcf85063": "CONFIG_PANEL_CLOCK_CHIP", "pcf8563": "CONFIG_PANEL_CLOCK_CHIP", "ina226": "CONFIG_PANEL_POWER_INA226", "bq27220": "CONFIG_PANEL_POWER_TI_GAUGE",
               "bq27427": "CONFIG_PANEL_POWER_TI_GAUGE", "max17048": "CONFIG_PANEL_POWER_MAX17048", "axp192": "CONFIG_PANEL_POWER_PMIC",
-              "axp202": "CONFIG_PANEL_POWER_PMIC", "axp2101": "CONFIG_PANEL_POWER_PMIC", "sy6970": "CONFIG_PANEL_POWER_SY6970"}
+              "axp202": "CONFIG_PANEL_POWER_PMIC", "axp2101": "CONFIG_PANEL_POWER_PMIC",
+              "cores3bl": "CONFIG_BOARD_IO_PMIC_PANEL", "ws206pwr": "CONFIG_BOARD_IO_PMIC_PANEL", "sy6970": "CONFIG_PANEL_POWER_SY6970"}
 
 
 def touch_bar_zones(board, entry):
