@@ -116,7 +116,9 @@ typedef struct {
 #if BOARD_IO_WITH_SSD1677
     board_io_ssd1677_part_t ssd1677_part;   /* @req HW-205: the SSD1677 row's part, from the controller name */
 #endif
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
     bool                  serial;         /* the io is one-wire SPI (HW-283) */
+#endif
 } board_io_panel_args_t;
 
 /* The clock of a one-wire SPI display that is not e-paper. */

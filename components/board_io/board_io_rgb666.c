@@ -8,6 +8,8 @@
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_interface.h"
 #include "esp_lcd_panel_io.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 enum { COLUMN_ADDRESS = 0x2A, ROW_ADDRESS = 0x2B, MEMORY_WRITE = 0x2C };
 
@@ -66,7 +68,13 @@ static esp_err_t rgb666_draw_bitmap(esp_lcd_panel_t *base, int x_start, int y_st
 
 #define INNER(panel) (__containerof(panel, rgb666_t, base)->inner)
 
-static esp_err_t rgb666_reset(esp_lcd_panel_t *panel) { return INNER(panel)->reset(INNER(panel)); }
+/* ILI9488 datasheet V100 p.150 and p.309: Sleep Out no sooner than 120 ms after a reset; the linked driver waits 10 or 20. */
+static esp_err_t rgb666_reset(esp_lcd_panel_t *panel)
+{
+    esp_err_t reset = INNER(panel)->reset(INNER(panel));
+    vTaskDelay(pdMS_TO_TICKS(BOARD_IO_RGB666_RESET_WAIT_MS));
+    return reset;
+}
 static esp_err_t rgb666_init(esp_lcd_panel_t *panel) { return INNER(panel)->init(INNER(panel)); }
 static esp_err_t rgb666_invert(esp_lcd_panel_t *panel, bool on) { return INNER(panel)->invert_color(INNER(panel), on); }
 static esp_err_t rgb666_mirror(esp_lcd_panel_t *panel, bool x, bool y) { return INNER(panel)->mirror(INNER(panel), x, y); }

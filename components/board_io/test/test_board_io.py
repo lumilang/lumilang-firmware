@@ -372,6 +372,7 @@ RGB666_SLIPS = (
     ("zero fill instead of bit replication", " | ((pixel >> 13) & 0x04)", ""),
     ("every slice queued as colour data", "row < y_end ? esp_lcd_panel_io_tx_param", "row < 0 ? esp_lcd_panel_io_tx_param"),
     ("the row gap dropped", "row + panel->gap_y, row + rows - 1 + panel->gap_y", "row, row + rows - 1"),
+    ("the 120 ms after a reset dropped", "    vTaskDelay(pdMS_TO_TICKS(BOARD_IO_RGB666_RESET_WAIT_MS));\n", ""),
     ("the buffer written before the queued slice has drained", "    const uint16_t *from = color_data;\n",
      "    const uint16_t *from = color_data;\n    panel->staging[0] ^= 0xFF;\n"),
 )
@@ -395,6 +396,18 @@ def rgb666_clocks(directory, switch):
     return subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout
 
 
+def rgb666_pixel_cost(directory):
+    """The join slack of a one-wire SPI board at 16 bits and at 18: a 24-bit pixel at 20 MHz is three times as dear."""
+    source, program = Path(directory) / "cost.c", Path(directory) / "cost"
+    source.write_text('#include <stdio.h>\n#include "board_io_flush_cost.h"\nint main(void)\n{\n'
+                      '    board_io_flush_board_t board = {.bus = BOARD_IO_FLUSH_SPI, .cpu_mhz = 240, .cpu = BOARD_IO_CPU_XTENSA, .overlapped = true};\n'
+                      '    unsigned narrow = board_io_join_slack_px(&board);\n    board.bus = BOARD_IO_FLUSH_SPI_18BIT;\n'
+                      '    printf("%u %u", narrow, (unsigned) board_io_join_slack_px(&board));\n    return 0;\n}\n')
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program), str(source),
+                    str(COMPONENT / "board_io_flush_cost.c")], check=True)
+    return [int(word) for word in subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout.split()]
+
+
 def check_rgb666(directory):
     """HW-283: the 18-bit pixels of every RGB565 value, the slices a flush goes out in, and each slip of RGB666_SLIPS caught."""
     run = rgb666_run(directory, "rgb666", COMPONENT / "board_io_rgb666.c")
@@ -404,6 +417,9 @@ def check_rgb666(directory):
         check(slipped is not None and slipped.returncode != 0, f"rgb666: {what} is not caught")
     clocks = [rgb666_clocks(directory, switch) for switch in (1, 0)]
     check(clocks == ["20000000 40000000", "40000000 40000000"], f"rgb666: the SPI clocks with the switch on and off are {clocks}")
+    narrow, wide = rgb666_pixel_cost(directory)
+    # band 85000 instructions at 240 MHz + 36 us of commands = 390166 ns, over 400 ns and 1200 ns a pixel
+    check((narrow, wide) == (975, 325), f"rgb666: the join slack at 16 and 18 bits is {narrow} and {wide}")
     print(run.stdout.strip() if run else "rgb666: did not build")
 
 

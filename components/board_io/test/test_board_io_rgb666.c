@@ -126,7 +126,9 @@ int main(void)
     if (board_io_rgb666_new((esp_lcd_panel_io_handle_t) 1, &inner, &panel) != ESP_OK) {
         return 1;
     }
+    unsigned before = epd_stub_now_ms;
     panel->reset(panel);
+    EXPECT(epd_stub_now_ms - before >= 120, "reset returned after %u ms, Sleep Out needs 120", epd_stub_now_ms - before);
     panel->init(panel);
     panel->mirror(panel, true, false);
     panel->swap_xy(panel, true);

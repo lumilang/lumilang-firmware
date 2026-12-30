@@ -1113,6 +1113,13 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
     }
 }
 
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283 */
+static bool ili9488_over_spi(const panel_config_t *config)
+{
+    return config->bus == PANEL_BUS_SPI && strstr(config->controller, "9488");
+}
+#endif
+
 /* @req UI-127. LumiLang's frame draws two dirty areas as one when the pixels their union adds cost less than the band it
  * saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
@@ -1132,6 +1139,11 @@ static void start_area_join(const panel_config_t *config, int span)
         .data_lines = config->data_width, .cpu = JOIN_CPU, .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         .overlapped = s_flush_async && draw_buffer_count(config, span) == 2,
     };
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283 */
+    if (ili9488_over_spi(config)) {
+        board.bus = BOARD_IO_FLUSH_SPI_18BIT;
+    }
+#endif
     uint32_t slack = board_io_join_slack_px(&board);
     lumilang_set_join_slack(slack);
     ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) slack);
@@ -1214,7 +1226,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
         ESP_RETURN_ON_FALSE(PANEL_SWAP_RGB565 || !c->swap_bytes, ESP_ERR_NOT_SUPPORTED, TAG, "swap_bytes needs PANEL_LVGL_SWAP_RGB565");   /* @req HW-193 */
         bool swapped = c->swap_bytes;
 #if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283: the 18-bit converter reads native RGB565 */
-        swapped = swapped && !(c->bus == PANEL_BUS_SPI && strstr(c->controller, "9488"));
+        swapped = swapped && !ili9488_over_spi(c);
 #endif
         lv_display_set_color_format(s_lv_disp, swapped ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565);
     }

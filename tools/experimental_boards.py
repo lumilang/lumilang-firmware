@@ -135,8 +135,11 @@ def panel_id(ident, taken):
     """The id the panel stores (31 characters at most): cut at a word, a hash added if another id has it."""
     if len(ident) <= ID_MAX:
         return ident
-    cut = LIBRARY_SETUP_PREFIX.sub("", ident)[:ID_MAX]
+    whole = LIBRARY_SETUP_PREFIX.sub("", ident)
+    cut = whole[:ID_MAX]
     cut = cut[:cut.rfind("_")] if "_" in cut else cut
+    if len(whole) <= ID_MAX and re.fullmatch(r"esp32([a-z]\d)?", cut):   # a chip's name is no board's id; published cuts stay
+        cut = whole
     return cut if cut not in taken else cut[:ID_MAX - 5] + "_" + hashlib.sha1(ident.encode()).hexdigest()[:4]
 
 
@@ -164,12 +167,12 @@ def whole_pin(value):
     return pin if pin is not None and pin >= 0 else None
 
 
-def spi_touch(touch, panel_pins, family, on_spi):
+def spi_touch(touch, panel_pins, family):
     """(dict, None) for an SPI touch controller on the panel's bus or, with sck and mosi, on its own (HW-40), else (None, why)."""
     if whole_pin(touch.get("cs")) is None:
         return None, "touch chip select is not stated"
     miso = int_pin(touch.get("miso"))
-    out = {"controller": family if on_spi else "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
+    out = {"controller": family, "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
     if touch.get("separate_spi_bus") or any(int_pin(touch.get(role)) not in (None, panel_pins.get(role)) for role in ("sck", "mosi")):
         if any(whole_pin(touch.get(role)) is None for role in ("sck", "mosi", "miso")):
             return None, "touch is on its own SPI bus, whose pins are not all stated"
@@ -197,9 +200,18 @@ def touch_of(entry, panel_pins, classifier):
     known, on_spi = classifier.touch_family(name)
     if not known or re.search(r"\bor\b|/|auto|selectable", name, re.I):
         return None, f"touch controller {name!r} is not one the panel image names"
-    if on_spi or touch.get("bus") == "spi":
-        return spi_touch(touch, panel_pins, known, on_spi)
+    if on_spi:
+        return spi_touch(touch, panel_pins, known)
     return i2c_touch(touch, known)
+
+
+def touch_problem(entry, classifier):
+    """An I2C touch part the source puts on SPI: its two lines would be driven as a chip select and a bus it is not on (HW-74)."""
+    touch = entry.get("touch")
+    if not isinstance(touch, dict) or touch.get("bus") != "spi" or not touch.get("controller"):
+        return None
+    known, on_spi = classifier.touch_family(str(touch["controller"]))
+    return f"the source puts the {touch['controller']} touch chip, an I2C part, on SPI" if known and not on_spi else None
 
 
 def controller_problem(entry, support):
@@ -651,6 +663,9 @@ def candidate(entry, table, support, taken):
     why = expander_why if why and expander_why else why   # a pin missing because its expander is not driven says so
     if not why and entry.get("conflict") and {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & set(entry.get("conflict_on") or []):
         why = "the sources disagree on a display pin"
+    if not why and entry.get("conflict") and "touch.cs" in (entry.get("conflict_on") or []):
+        why = "the sources disagree on the touch chip select, a line the panel drives"   # @req HW-74
+    why = why or touch_problem(entry, support.oracle)
     if why:
         return None, why
     scan, why = scan_of(entry, expander)

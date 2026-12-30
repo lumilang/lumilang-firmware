@@ -67,6 +67,35 @@ def test_one_physical_board_is_one_file_from_the_best_source():
               board.get("disagrees"))
 
 
+def test_listings_that_disagree_on_the_touch_chip_select_are_not_offered():
+    """A touch chip select one revision has where another has the touch chip's output would be two outputs on one line."""
+    pins = {"sck": 14, "mosi": 13, "miso": 12, "cs": 15, "dc": 2, "rst": 8, "backlight": 7}
+    over = {"aliases": ["ACME3248"], "conflict": True, "conflict_on": ["pins.miso", "touch.cs"]}
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("acme_v2", "https://example.org/a", pins=pins, touch={"controller": "XPT2046", "bus": "spi", "cs": 33}, **over),
+                    entry("acme_v22", "https://example.org/b", pins=dict(pins, miso=33), touch={"controller": "XPT2046", "bus": "spi", "cs": 12}, **over)])
+        offered, left_out = generator.plan(SUPPORT, root)
+    check("neither revision is offered", not offered, str(sorted(offered)))
+    check("each says why", [item["why"] for item in left_out] == ["the sources disagree on the touch chip select, a line the panel drives"] * 2,
+          str([item["why"] for item in left_out]))
+
+
+def test_an_i2c_touch_part_put_on_spi_is_not_offered():
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("acme_touch", "https://example.org/a", touch={"controller": "FT6206", "bus": "spi", "cs": 21})])
+        offered, left_out = generator.plan(SUPPORT, root)
+    check("an I2C touch chip on SPI is not offered, never turned into an XPT2046",
+          not offered and [item["why"] for item in left_out] == ["the source puts the FT6206 touch chip, an I2C part, on SPI"], str(left_out))
+
+
+def test_a_cut_id_is_never_a_bare_chip_name():
+    check("tft_espi_setup204_esp32_touchdown is esp32_touchdown, not the chip name esp32",
+          generator.panel_id("tft_espi_setup204_esp32_touchdown", set()) == "esp32_touchdown",
+          generator.panel_id("tft_espi_setup204_esp32_touchdown", set()))
+
+
 def test_only_a_whole_consistent_pin_map_is_generated():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -594,7 +623,7 @@ def main():
                test_a_light_sensor_with_its_circuit_reaches_the_line, test_the_light_driver_is_on_exactly_where_a_board_carries_one,
                test_an_epaper_without_psram_is_not_offered, test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
                test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
-               test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
+               test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_listings_that_disagree_on_the_touch_chip_select_are_not_offered, test_an_i2c_touch_part_put_on_spi_is_not_offered, test_a_cut_id_is_never_a_bare_chip_name, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)
         test()
     print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'ok'}")

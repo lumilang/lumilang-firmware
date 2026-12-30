@@ -31,7 +31,7 @@ bool board_io_screen_is_epd(const char *controller, board_io_screen_bus_t bus)
 }
 
 /* A colour e-paper runs at its vendor's clock (HW-251). */
-static int spi_clock_hz(const board_io_screen_config_t *config, board_io_panel_kind_t kind, bool epd)
+static int spi_clock_hz(const board_io_screen_config_t *config, bool epd)
 {
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
     if (epd) {
@@ -40,7 +40,11 @@ static int spi_clock_hz(const board_io_screen_config_t *config, board_io_panel_k
 #else
     (void) config;
 #endif
-    return epd ? BOARD_IO_EPD_PCLK_HZ : board_io_spi_pclk_hz(kind);
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283; behind the switch so a proven image is unchanged */
+    return epd ? BOARD_IO_EPD_PCLK_HZ : board_io_spi_pclk_hz(board_io_panel_kind(config->controller));
+#else
+    return epd ? BOARD_IO_EPD_PCLK_HZ : BOARD_IO_SPI_PCLK_HZ;
+#endif
 }
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341
@@ -112,7 +116,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     board_io_spi_io_t io_config = {
         .cs = signals[3],
         .dc = signals[4],
-        .pclk_hz = spi_clock_hz(config, kind, epd),
+        .pclk_hz = spi_clock_hz(config, epd),
         .queue_depth = QUEUE_DEPTH,
 #if BOARD_IO_WITH_SSD1677
         .read_back = board_io_spi_io_reads_back(kind, config->controller),
@@ -137,7 +141,9 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .io = screen->io,
         .reset_gpio = config->signals[bus == BOARD_IO_SCREEN_SPI ? 5 : bus == BOARD_IO_SCREEN_QSPI ? 6 : 4],
         .quad = bus == BOARD_IO_SCREEN_QSPI,
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
         .serial = bus == BOARD_IO_SCREEN_SPI,
+#endif
         .bgr = config->bgr,
         .buffer_pixels = config->buffer_pixels,
         .busy_gpio = screen->epd ? config->busy_gpio : -1,
@@ -149,7 +155,7 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .controller = config->controller,
         .cs_gpio = bus == BOARD_IO_SCREEN_SPI ? config->signals[3] : -1,
         .dc_gpio = bus == BOARD_IO_SCREEN_SPI ? config->signals[4] : -1,
-        .pclk_hz = bus == BOARD_IO_SCREEN_SPI ? spi_clock_hz(config, screen->kind, screen->epd) : 0,
+        .pclk_hz = bus == BOARD_IO_SCREEN_SPI ? spi_clock_hz(config, screen->epd) : 0,
 #endif
 #if BOARD_IO_WITH_SSD1677
         .ssd1677_part = board_io_ssd1677_part(config->controller),

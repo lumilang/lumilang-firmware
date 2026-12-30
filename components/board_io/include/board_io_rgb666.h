@@ -12,6 +12,8 @@
 #define BOARD_IO_RGB666_WIDEST_ROW   480   /* the ILI9488's longer side */
 _Static_assert(BOARD_IO_RGB666_SLICE_PIXELS >= BOARD_IO_RGB666_WIDEST_ROW, "a slice holds less than one row");
 
+#define BOARD_IO_RGB666_RESET_WAIT_MS 120
+
 /* The reference formula, on native-order RGB565: R6 = r5<<1 | r5>>4, G6 = g6, B6 = b5<<1 | b5>>4, each in bits 7..2. */
 void board_io_rgb666_convert(const uint16_t *from, uint8_t *to, size_t pixels);
 

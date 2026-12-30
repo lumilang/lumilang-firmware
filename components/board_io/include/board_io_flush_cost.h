@@ -13,6 +13,7 @@ typedef enum {
     BOARD_IO_FLUSH_I80,
     BOARD_IO_FLUSH_RGB,
     BOARD_IO_FLUSH_DSI,
+    BOARD_IO_FLUSH_SPI_18BIT,   /* @req HW-283: an ILI9488 over SPI, 24 bits a pixel at its own clock */
 } board_io_flush_bus_t;
 
 /* The CPU's instruction set: a band and a pixel take about half the instructions on Xtensa (s3) as on RISC-V. */

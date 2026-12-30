@@ -1051,8 +1051,11 @@ static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t 
     probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"msg\":\"a QEMU image draws on no panel\"}", board->id);
     return false;
 #endif
-    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI, .serial = board->bus == BUS_SPI,
+    board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI,
                                   .width = board->width, .height = board->height};
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283 */
+    args.serial = board->bus == BUS_SPI;
+#endif
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR   /* @req HW-251 */
     args.board = board->id;
     args.controller = board->controller;
