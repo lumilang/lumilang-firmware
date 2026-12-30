@@ -976,6 +976,13 @@ checks:
     tier: gate
     owner: renderer owner
     reviewed: 2026-11-27
+  - step: "panel-kernels/The software JPEG decoder against the library's plain C"
+    catches: the esp32s3's software JPEG decoder or its vector row drawing a pixel the library's plain C does not, or falling back to C for the common layouts
+    evidence: "none yet, review by 2027-01-30"
+    cost_s: 90
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-30
   - step: "panel-kernels/Should this job do real work (CI-9)"
     catches: a kernel job that builds when the panel does not, or skips when it builds (CI-9)
     evidence: "none yet, review by 2027-06-09"

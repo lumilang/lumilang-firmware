@@ -1136,6 +1136,18 @@ static cam_t *cam_of(uint32_t slot, bool make)
     return make ? free_one : NULL;
 }
 
+/* A link refused for its address or its query: counted, reported once a link. */
+static void cam_barred(const cam_done_t *d, cam_t *c, int64_t soonest)
+{
+    s_cam_log.barred++;
+    char json[96];
+    snprintf(json, sizeof json, "{\"t\":\"refused\",\"what\":\"image\",\"why\":\"%s\",\"n\":%u}", d->barred,
+             s_cam_log.barred);
+    if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
+    if (c) c->barred = c->src;
+    if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
+}
+
 /* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported. */
 static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 {
@@ -1146,13 +1158,7 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         plug_image_abandon(d->buf);
     }
     if (d->barred) {
-        s_cam_log.barred++;
-        char json[96];
-        snprintf(json, sizeof json, "{\"t\":\"refused\",\"what\":\"image\",\"why\":\"%s\",\"n\":%u}", d->barred,
-                 s_cam_log.barred);
-        if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
-        if (c) c->barred = c->src;
-        if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
+        cam_barred(d, c, soonest);
         return;
     }
 #ifdef IMAGE_DECODE_SOFTWARE
