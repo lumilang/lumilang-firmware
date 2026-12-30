@@ -93,6 +93,35 @@ Display init tables copied (register values and delays, transcribed into board_i
     the esp32s3 image, fetched at build and changed by the patches in panel/components/image_decode/deps/, which state
     what they change (HW-282).
 
+Panel start-up tables (register values and delays only), components/board_io/lcd_init_tables.json, which names each
+table's source, commit, file and licence:
+
+- Apache License, Version 2.0 (LICENSES/Apache-2.0.txt): waveshareteam/ESP32-S3-Touch-LCD-1.85B (Waveshare);
+  espressif/esp-bsp, esp_vocat (Copyright 2026 Espressif Systems (Shanghai) CO LTD); esp_lcd_jd9853.c in
+  waveshareteam/ESP32-C6-Touch-LCD-1.47 (Copyright 2022-2023 Espressif Systems (Shanghai) CO LTD; Copyright 2026 Waveshare).
+- MIT: Xinyuan-LilyGO/LilyGo-AMOLED-Series, Copyright (c) 2023 TTGO; Copyright (c) 2023 Shenzhen Xin Yuan Electronic
+  Technology Co., Ltd:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+- BSD: moononournation/Arduino_GFX, license.txt, Copyright (c) 2012 Adafruit Industries. All rights reserved. The
+  conditions and disclaimer are those of the "Software License Agreement (BSD License)" above.
+- FreeBSD: LovyanGFX (Panel_ST77961.hpp, as bundled in Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display),
+  Copyright (c) 2020 lovyan03 (https://github.com/lovyan03). All rights reserved. The conditions and disclaimer are those
+  of the "Software License Agreement (FreeBSD License)" above.
+- No licence: the ST77922 table, from Elecrow's 3.5 inch QSPI resource pack; register values only.
+
 Code derived from: components/board_io/include/epd_waveform.h (the grey matrices and their two-nibble lookup) and
 components/board_io/epd_parallel.c (the gate start, row step and frame timing of a raw parallel e-paper) follow FastEPD
 (github.com/bitbank2/FastEPD at d0abaf078d79cfc560d1a6e550fcc17dc939a5cf), Copyright 2024 BitBank Software, Inc., under
