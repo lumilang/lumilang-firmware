@@ -9,7 +9,7 @@ Two things render a LumiLang document in a browser: the panel simulator `tools/w
 ## accepts
 
 - exactly one tracked file is named `wasi.js`, and it is `tools/websim/wasi.js`, which only re-exports the engine's `lumilang-engine/web/js/wasi.js`; `contexts.js` beside it does the same
-- the driver, its script steps and the 2x faces are the engine's (`lumilang-engine/web/driver`) and have no copy here, and the view layer that a chip links (`panel/main/plug_doc.*`, `plug_view.*`, `theme_choice.*`, `plug_bundle.h`, `epd_frame.h`) equals the engine's copy in code: `python3 tools/movedcheck.py check`, in CI, with a planted fault for each in its `selftest`
+- the driver, its script steps and the 2x faces are the engine's (`lumilang-engine/web/driver`) and have no copy here under any name, and the view layer that a chip links (`panel/main/plug_doc.*`, `plug_view.*`, `theme_choice.*`, `plug_bundle.h`, `epd_frame.h`) equals the engine's copy in code: `python3 tools/movedcheck.py check`, in CI, with a planted fault for each in its `selftest`
 - no other tracked file has that file's contents under any other name
 - `docs/vite.config.js` still names that path, so the alias the docs site imports through cannot be quietly repointed or deleted
 - `python3 tools/wasicheck.py check` asserts all three of the above and runs in CI, and its `selftest` shows it closing on each
