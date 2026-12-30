@@ -195,7 +195,7 @@ static void long_values(void)
     check("a tab, written as JSON's short escape, and another control character reach the label as set",
           strstr(screen(), "[lines:one\ttwo\x01]") != NULL, screen());
     check("a value over 1024 bytes of JSON text is a ValueError, and the one before stays",
-          strstr(s_console, "refused: set: a string is at most 1024 bytes as JSON text, escapes included\n") != NULL
+          strstr(s_console, "refused: set: a value is at most 1024 bytes as JSON text, escapes included\n") != NULL
               && strstr(screen(), expected) != NULL, s_console);
 }
 

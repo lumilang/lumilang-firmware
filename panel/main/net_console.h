@@ -13,10 +13,11 @@
  */
 /* @req NET-3 */
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Append a line. Safe from any task: the text is copied into a ring and the
  * screen is touched later, on the LVGL task. */
 void net_console_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* Called from the LVGL task between lv_timer_handler() calls. */
-void net_console_service(void);
+void net_console_service(uint32_t now_ms);

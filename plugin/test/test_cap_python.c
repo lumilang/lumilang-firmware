@@ -242,6 +242,20 @@ static void test_json(void)
           "json.dumps writes a float as repr does, empty and nested containers, JSON's short escapes and non-ASCII as \\u escapes");
 }
 
+/* A flat list as a value. @req PLG-173 */
+static void test_lists(void)
+{
+    check(start("lumilang.set(rows=['a\"b', 1, 2.5, True], pair=(1, 2), none=[])\n") && !strcmp(literal_of("rows"), "[\"a\\\"b\",1,2.5,true]")
+          && !strcmp(literal_of("pair"), "[1,2]") && !strcmp(literal_of("none"), "[]"), "a flat list or tuple is set as a JSON array");   /* @req PLG-173 */
+    check(start("lumilang.set(rows=['x' * 1020])\n") && !start("lumilang.set(rows=['x' * 1021])\n")
+          && strstr(cap_python_report(), "at most 1024 bytes as JSON text") != NULL, "a list has the bound of any value");
+    check(refused_with("lumilang.set(rows=[[1]])\n", "flat list") && refused_with("lumilang.set(rows=[{'a': 1}])\n", "flat list")
+          && refused_with("lumilang.set(rows=[None])\n", "flat list") && refused_with("lumilang.set(rows={'a': 1})\n", "flat list"), "a list in a list, a dict and None are refused");
+    check(refused_with("lumilang.set(rows=['ok', 'a\\0b'])\n", "no NUL") && refused_with("lumilang.set(rows=[float('nan')])\n", "finite"),
+          "a list's texts and numbers are held to what a single value is");
+    check(refused_with("lumilang.set(rows=[7])\nlumilang.get('rows')\n", "not a number, a boolean or a string"), "a list just set is not read back as a number");
+}
+
 static void test_refusals(void)
 {
     size_t length = CAP_PYTHON_SOURCE_MAX + 1;
@@ -650,6 +664,7 @@ int main(int count, char **arguments)
     test_on_frame();
     test_on_verb();
     test_budget();
+    test_lists();
     test_refusals();
     test_no_memory();
     test_json();
