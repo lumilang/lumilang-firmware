@@ -223,7 +223,7 @@ static void give_stored(const plug_entry_t *host)
     panel_plugfs_unlock();
 }
 
-#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
+#if PANEL_NETWORK_CONSENT
 /* The yes is the entry's trusted bit, which a new copy lacks; the open entry is pinned, so it names what was asked about. @req PLG-150 */
 static bool open_allowed(void)
 {
@@ -244,7 +244,7 @@ static bool allow_open(void)
 
 static const plug_store_t STORE = {
     .take = take_stored, .give = give_stored,
-#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
+#if PANEL_NETWORK_CONSENT
     .allowed = open_allowed, .allow = allow_open,
 #endif
 };
