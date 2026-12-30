@@ -549,6 +549,14 @@ static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status,
     return status >= 200 && status <= 299;
 }
 
+/* The server took the request and sent no whole header: no answer, never one with status -1 or an empty body. @req PLG-187 */
+static esp_err_t unanswered(esp_http_client_handle_t cli, int64_t began)
+{
+    esp_http_client_close(cli);
+    snprintf(s_why, sizeof(s_why), "no answer after %u ms", since(began));
+    return ESP_FAIL;
+}
+
 static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
                             const void *body, size_t body_length, cap_https_sink_t sink, void *sink_context,
                             diag_t *d)
@@ -583,10 +591,8 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
              since(t0));
-    if (status <= 0) {   /* the server took the request and said nothing: no answer, never one with status -1 */
-        esp_http_client_close(cli);
-        snprintf(s_why, sizeof(s_why), "no answer after %u ms", since(t0));
-        return ESP_FAIL;
+    if (len < 0 || status <= 0) {
+        return unanswered(cli, t0);
     }
     if (!meta_wants_body(cli, d, status, len) || d->head) {
         esp_http_client_close(cli);
@@ -1094,7 +1100,11 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
     int64_t length = esp_http_client_fetch_headers(cli);
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld up=%u ms=%u", status, (long long) length, (unsigned) sent, since(began));
-    result = meta_wants_body(cli, &diagnostics, status, length) ? sink_answer(cli, sink, sink_context) : ESP_OK;
+    if (length < 0 || status <= 0) {
+        result = unanswered(cli, began);
+    } else {
+        result = meta_wants_body(cli, &diagnostics, status, length) ? sink_answer(cli, sink, sink_context) : ESP_OK;
+    }
     esp_http_client_close(cli);
     esp_http_client_cleanup(cli);
     return result;
