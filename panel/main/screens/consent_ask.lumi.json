@@ -24,6 +24,13 @@
     "type": "col",
     "width": "fill",
     "height": "fill",
+    "justify": "center",
+    "gap": "1mm",
+    "when": {
+      "compact": {
+        "gap": "0.5mm"
+      }
+    },
     "children": [
       {
         "type": "col",
@@ -41,7 +48,7 @@
             "text-align": "center",
             "max-lines": 3,
             "text-overflow": "wrap",
-            "text": "Allow network access?",
+            "text": "Network access?",
             "hidden": "{refused}"
           },
           {
@@ -60,7 +67,7 @@
             "id": "python_host_ask_reach",
             "class": "reach",
             "max-lines": 8,
-            "text": "{refused ? 'The panel asks again when you next open it.' : '$ can then reach your whole home network and the internet.'}"
+            "text": "{refused ? 'The panel asks again when you next open it.' : 'This app ($) can then reach your whole home network and the internet.'}"
           },
           {
             "type": "label",
@@ -68,7 +75,7 @@
             "class": "reach",
             "max-lines": 3,
             "hidden": "{refused || 1}",
-            "text": "It also sends secrets stored for it:$"
+            "text": "It also sends secrets (#):$"
           }
         ],
         "scroll": "y",
@@ -87,7 +94,8 @@
             "max-height": "78%"
           },
           "round": {
-            "max-height": "59%"
+            "max-height": "56%",
+            "margin-top": "2mm"
           }
         }
       },
@@ -139,8 +147,6 @@
           }
         }
       }
-    ],
-    "justify": "center",
-    "gap": "1mm"
+    ]
   }
 }

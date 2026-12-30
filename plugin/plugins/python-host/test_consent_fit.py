@@ -19,6 +19,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "lumilang"))
+from pngread import decode_png  # noqa: E402
+
 HARNESS = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
 SCREENS = [("240x240", 265, "round"), ("320x170", 191, "rect"), ("170x320", 191, "rect"), ("320x240", 167, "rect"), ("240x320", 167, "rect"),
            ("480x320", 165, "rect"), ("480x480", 170, "rect"), ("800x480", 133, "rect")]
@@ -35,6 +38,11 @@ SHORT = "token to https://api.example.com"
 LONGEST_APP = "fifteen-letters"   # cap_secret.h's CAP_SECRET_ID_BYTES, PluginFS's bound of an app's id
 
 
+TEXTS = 3   # the title, the reach and the line above the secrets
+CUE_MILLIMETRES = 0.5   # of the first secret's line: enough to see that the text goes on
+LETTER = 200   # the least of a pixel's three colours in a letter; the scrollbar and the answers are darker
+
+
 def nodes_of(node: dict):
     yield node
     for child in node.get("children", []):
@@ -49,7 +57,7 @@ def question(kept: tuple = ()) -> dict:
     text = text.replace("$", LONGEST_APP, 1)
     for secret in kept:
         text = text.replace("|| 1", "|| 0").replace("$", label.replace("%s", secret))
-    return json.loads(text.replace("$", ""))
+    return json.loads(text.replace("$", "").replace("#", str(len(kept))))
 
 
 def texts_of(asked: dict) -> list:
@@ -70,11 +78,34 @@ def text_problems(scratch: Path, name: str, kept: tuple, screen: tuple) -> list:
             node["max-lines"] = lines or node["max-lines"]
         document.write_text(json.dumps(asked))
         shown.append(render(document, scratch, *screen))
+        lost = rim_problems(scratch / "out.png", screen[2])
     heights = [{node["name"]: node["h"] for node in panel["nodes"] if node["name"].startswith("text_")} for panel in shown]
     problems = [] if heights[0] == heights[1] else [f"a text is cut: {heights[0]}, whole {heights[1]}"]
     if not kept and any(node.get("scroll_y_max", 0) > 0 for node in shown[0]["nodes"]):
         problems.append("the question scrolls")
+    problems += lost + secret_problems(shown[0], len(heights[0]), len(kept))
     return [f"{name}: {problem}" for problem in problems + answer_problems(answers(shown[0]), shown[0], *screen[1:])]
+
+
+def secret_problems(panel: dict, drawn: int, kept: int) -> list:
+    """A line for every secret, and the first one begins in view, so a person sees there is more to scroll to."""
+    problems = [] if drawn == TEXTS + kept else [f"{drawn} texts are drawn, not {TEXTS + kept}"]
+    nodes = {node["name"]: node for node in panel["nodes"]}
+    text, secret = nodes["python_host_ask_box"], nodes.get(f"text_{TEXTS}")
+    end = text["y"] + text["h"]
+    if secret and secret["y"] + CUE_MILLIMETRES * panel["panel"]["dpi"] / 25.4 > end:
+        problems.append(f"the first secret starts at {secret['y']} px and the text's area ends at {end}")
+    return problems
+
+
+def rim_problems(picture: Path, shape: str) -> list:
+    """No letter outside a round glass."""
+    if shape != "round":
+        return []
+    width, height, rows = decode_png(picture.read_bytes())
+    lost = sum(min(row[x * 3:x * 3 + 3]) > LETTER for y, row in enumerate(rows) for x in range(width)
+               if (x + 0.5 - width / 2) ** 2 + (y + 0.5 - height / 2) ** 2 > (width / 2) ** 2)
+    return [f"{lost} pixels of letters lie outside the round glass"] if lost else []
 
 
 def answers(panel: dict) -> dict:

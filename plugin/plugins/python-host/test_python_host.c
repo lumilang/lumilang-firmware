@@ -202,11 +202,11 @@ static void the_question_is_for_the_app_drawn(void)
     s_allowed = false;
     s_copy = GRANTED;
     hp_open("tiny");
-    hp_check(asks() && has("tiny can then reach"), "the question names the app it asks for");
+    hp_check(asks() && has("This app (tiny) can then reach"), "the question names the app it asks for");
     s_copy = EVIL;   /* another app is opened while the question stands */
     hp_open("python-host");
     hp_open("evil");
-    hp_check(asks() && has("evil can then reach") && !has("tiny can then"), "the new app asks anew, by its own name");
+    hp_check(asks() && has("This app (evil) can then reach") && !has("(tiny)"), "the new app asks anew, by its own name");
     hp_check(nothing_lent(), "and nothing is lent before an answer");
     hp_emit("network.allow");
     hp_check(lent_digest_ends(0x99), "a press on the question drawn for evil lends evil, and only evil");
@@ -219,7 +219,7 @@ static void the_question_is_for_the_app_drawn(void)
     s_copy = SPOOF;   /* an app stored as evil whose own document calls itself tiny */
     hp_open("python-host");
     hp_open("evil");
-    hp_check(asks() && has("evil can then reach") && !has("tiny can then"), "the question names the id the panel stored the app under, not the one the app claims");
+    hp_check(asks() && has("This app (evil) can then reach") && !has("(tiny)"), "the question names the id the panel stored the app under, not the one the app claims");
     hp_open("python-host");
     s_allowed = false;
     s_copy = GRANTED;
@@ -228,7 +228,7 @@ static void the_question_is_for_the_app_drawn(void)
     hp_emit("network.allow");
     hp_check(nothing_lent(), "a press before the reloaded app's question was drawn lends nothing");
     const char *drawn = python_host_api.view();
-    hp_check(drawn && strstr(drawn, "tiny can then reach"), "and the question, once drawn, still names the stored id of the app on loan");
+    hp_check(drawn && strstr(drawn, "This app (tiny) can then reach"), "and the question, once drawn, still names the stored id of the app on loan");
     hp_emit("network.allow");
     hp_check(lent_digest_ends(0x99), "a press on that drawn question lends the reloaded app");
     hp_open("python-host");
@@ -251,7 +251,7 @@ static void the_question_names_the_secrets(void)
     hp_open("python-host");
     fake_python_kept[0] = "github to https://api.example.com";
     hp_open("tiny");
-    hp_check(asks() && has("tiny can then reach") && has("\"text\":\"github to https://api.example.com\"") && has("|| 0}"),
+    hp_check(asks() && has("This app (tiny) can then reach") && has("\"text\":\"github to https://api.example.com\"") && has("|| 0}") && has("secrets (1):"),
              "the question names the secret and the one address it goes to");
     hp_emit("network.allow");
     hp_check(app_shown() && secrets_of("tiny"), "Allow lends it");
@@ -325,7 +325,7 @@ static void a_stopped_app_grants_nothing(void)
     hp_emit("network.allow");
     hp_check(nothing_lent() && !app_shown(), "neither a yes nor Start again lends or shows it before its question was drawn");
     const char *drawn = python_host_api.view();
-    hp_check(drawn && strstr(drawn, "tiny can then reach"), "its question then stands");
+    hp_check(drawn && strstr(drawn, "This app (tiny) can then reach"), "its question then stands");
     hp_emit("app.again");
     hp_check(nothing_lent(), "and Start again is no answer to it");
     hp_emit("network.allow");

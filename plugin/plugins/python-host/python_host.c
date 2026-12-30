@@ -66,21 +66,24 @@ static void say_in_question(const char *mark, const char *text)
     s_panel_doc = said;
 }
 
-/* What the question asks for: which app, "<id> can then reach ...", and each secret a person stored for it with the one
+/* What the question asks for: which app, "This app (<id>) can then reach ...", and each secret a person stored for it with the one
  * address it goes to, for a yes sends them along (SEC-67). The marks are consent_ask.lumi.json's. */
 static void name_the_question(void)
 {
     const char *app = plug_loan_id();   /* the store's id, not the app's own claim */
-    say_in_question("$", app[0] ? app : "This app");
+    say_in_question("$", app[0] ? app : "?");
+    char count[] = "0";   /* CAP_SECRET_ROWS is one digit */
     size_t row = 0;
     char kept[120], said[200];   /* a secret's name, 15, and origin, 95, in a label */
     while (cap_python_secret_kept && cap_python_secret_kept(app, &row, kept, sizeof kept)) {
+        count[0]++;
         say_in_question("|| 1", "|| 0");   /* the line about secrets is hidden until there is one */
         /* A label each: the renderer cuts a text at 256 bytes, and a secret cut off would go unasked. */
         snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"max-lines\":8,\"text\":\"%s$", kept);
         say_in_question("$", said);
     }
     say_in_question("$", "");
+    say_in_question("#", count);   /* all of them, also those the glass has no room to show at once */
 }
 
 static void show_panel(panel_view_t shown)
