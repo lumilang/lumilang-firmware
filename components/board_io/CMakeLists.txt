@@ -11,6 +11,11 @@ idf_component_register(
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
     PRIV_REQUIRES pthread esp_driver_gpio esp_driver_uart esp_driver_ledc esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
 
+# @req HW-288. A record is parsed and sent once a start: nothing here is hot, so the -O2 images build it -Os.
+if(CONFIG_BOARD_IO_INIT_TABLE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    set_source_files_properties(board_io_init_table.c board_io_init_driver.c PROPERTIES COMPILE_OPTIONS -Os)
+endif()
+
 # @req HW-90. The DSI glass ID read and the tables of the boards that need it.
 if(CONFIG_BOARD_IO_DSI_PANEL_ID AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_panel_id.c" "board_io_dsi_id.c")
