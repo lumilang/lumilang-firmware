@@ -88,19 +88,28 @@ static esp_err_t send_madctl(const dcs_t *panel)
     return send(panel, panel->dialect->orient, &value, 1);
 }
 
+#if CONFIG_BOARD_IO_INIT_TABLE
+void dcs_panel_reset_pulse(int pin, bool active_high)
+{
+    gpio_set_level(pin, active_high);
+    pause_ms(RESET_LOW_MS);
+    gpio_set_level(pin, !active_high);
+    pause_ms(RESET_SETTLE_MS);
+}
+#endif
+
 static esp_err_t dcs_reset(esp_lcd_panel_t *panel)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
     if (dcs->reset_gpio >= 0) {
 #if CONFIG_BOARD_IO_INIT_TABLE
-        int active = dcs->reset_high;
+        dcs_panel_reset_pulse(dcs->reset_gpio, dcs->reset_high);
 #else
-        int active = 0;
-#endif
-        gpio_set_level(dcs->reset_gpio, active);
+        gpio_set_level(dcs->reset_gpio, 0);
         pause_ms(RESET_LOW_MS);
-        gpio_set_level(dcs->reset_gpio, !active);
+        gpio_set_level(dcs->reset_gpio, 1);
         pause_ms(RESET_SETTLE_MS);
+#endif
     }
     return ESP_OK;
 }

@@ -23,4 +23,9 @@ typedef struct {
 #endif
 } dcs_panel_config_t;
 
+#if CONFIG_BOARD_IO_INIT_TABLE
+/* The reset this panel gives its pin, already an output: held active 20 ms, then 120 ms to settle. */
+void dcs_panel_reset_pulse(int pin, bool active_high);
+#endif
+
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out);

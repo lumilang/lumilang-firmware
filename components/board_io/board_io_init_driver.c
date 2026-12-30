@@ -17,11 +17,9 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "nvs.h"
 
-enum { ID_CLOCK_HZ = 3 * 1000 * 1000, ID_READ_OPCODE = 0x0B, RESET_HOLD_MS = 20, RESET_SETTLE_MS = 120 };
+enum { ID_CLOCK_HZ = 3 * 1000 * 1000, ID_READ_OPCODE = 0x0B };
 enum { TRIAL_US = 60 * 1000 * 1000 };   /* a crash this soon after the stored table was taken up is laid on it */
 #define ON_TRIAL 0x4c495431u
 
@@ -158,12 +156,8 @@ void board_io_init_identify(const char *controller, const board_io_qspi_io_t *co
     }
     if (reset_gpio >= 0) {
         gpio_config_t output = {.pin_bit_mask = 1ULL << reset_gpio, .mode = GPIO_MODE_OUTPUT};
-        int active = (s_record.flags & BOARD_IO_INIT_RESET_HIGH) != 0;
         gpio_config(&output);
-        gpio_set_level(reset_gpio, active);
-        vTaskDelay(pdMS_TO_TICKS(RESET_HOLD_MS));
-        gpio_set_level(reset_gpio, !active);
-        vTaskDelay(pdMS_TO_TICKS(RESET_SETTLE_MS));
+        dcs_panel_reset_pulse(reset_gpio, s_record.flags & BOARD_IO_INIT_RESET_HIGH);
     }
     board_io_qspi_io_t slow = *config;
     slow.pclk_hz = ID_CLOCK_HZ;
