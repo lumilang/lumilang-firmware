@@ -2627,6 +2627,14 @@ requirements:
     depends_on: [HW-40, HW-87, HW-107, HW-276]
     text: requirements/HW-277.md
 
+  - id: HW-280
+    title: A resistive touch is calibrated once, in the probe, and the panel starts with that fit
+    status: next
+    kind: capability
+    projects: [probe, panel, server]
+    depends_on: [HW-40, HW-73, HW-87, HW-107, HW-191]
+    text: requirements/HW-280.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done

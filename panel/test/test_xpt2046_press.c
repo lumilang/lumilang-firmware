@@ -49,11 +49,11 @@ static reading_t touched(const glass_t *glass, int place, double contact)
                         count_of(glass, 4095 * PLACE_X[place]), count_of(glass, 4095 * PLACE_Y[place])};
 }
 
-static xpt2046_touch_t judge(xpt2046_press_t *press, reading_t reading) { return xpt2046_press(press, reading.z, reading.x, reading.y); }
+static xpt2046_touch_t judge(xpt2046_rule_t *press, reading_t reading) { return xpt2046_press(press, reading.z, reading.x, reading.y); }
 
-static xpt2046_press_t rested(const glass_t *glass)
+static xpt2046_rule_t rested(const glass_t *glass)
 {
-    xpt2046_press_t press = {0};
+    xpt2046_rule_t press = {0};
     for (int sample = 0; sample < 200; sample++) {
         judge(&press, untouched(glass));
     }
@@ -65,7 +65,7 @@ static double lightest(const glass_t *glass, int place, bool before)
 {
     double felt = 0;
     for (double contact = 100; contact < 60000; contact *= 1.05) {
-        xpt2046_press_t press = rested(glass);
+        xpt2046_rule_t press = rested(glass);
         int down = 0;
         for (int sample = 0; sample < 200; sample++) {
             reading_t reading = touched(glass, place, contact);
@@ -96,7 +96,7 @@ static void test_rest_never_presses(void)
 {
     const glass_t noises[] = {{300, 600, 3, 0, 0}, {300, 600, 8, 0, 0}, {300, 600, 20, 0, 0}, {300, 600, 40, 0, 0}, {300, 600, 3, .02, 150}};
     for (size_t index = 0; index < sizeof noises / sizeof noises[0]; index++) {
-        xpt2046_press_t press = rested(&noises[index]);
+        xpt2046_rule_t press = rested(&noises[index]);
         int pressed = 0;
         for (int sample = 0; sample < 360000; sample++) {   /* an hour of the panel's polls, X and Y anywhere on the glass */
             pressed += judge(&press, untouched(&noises[index])) != XPT2046_UP;
@@ -105,7 +105,7 @@ static void test_rest_never_presses(void)
                noises[index].burst, xpt2046_floor(&press), pressed);
         check(!pressed, "an untouched glass is never pressed");
     }
-    xpt2046_press_t loud = {0};
+    xpt2046_rule_t loud = {0};
     for (int sample = 0; sample < 2000; sample++) {
         xpt2046_rest(&loud, sample % 2 ? 4095 : 0);
     }
@@ -115,7 +115,7 @@ static void test_rest_never_presses(void)
 static void test_edges_of_a_press(void)
 {
     const reading_t light = {150, 600, 3500}, strong = {900, 2000, 2000}, rest = {5, 4095, 0}, lost = {0, 4095, 0}, weak = {55, 500, 3700};
-    xpt2046_press_t press = {0};
+    xpt2046_rule_t press = {0};
     judge(&press, rest);
     check(judge(&press, light) == XPT2046_UP && judge(&press, light) == XPT2046_DOWN, "a light press counts from its second sample");
     check(judge(&press, lost) == XPT2046_WEAK && judge(&press, light) == XPT2046_DOWN, "one lost sample does not lift it");
@@ -140,7 +140,7 @@ static void test_release_moves_nothing(void)
         double now = 0, before = 0;
         int late = 0;
         for (int lift = 0; lift < 2000; lift++) {
-            xpt2046_press_t press = rested(&glass);
+            xpt2046_rule_t press = rested(&glass);
             int after = 0;
             for (double contact = 300; after < 20; contact *= 1.35) {
                 bool open = contact > 1e6;
@@ -173,7 +173,7 @@ static int replay(const char *path)
     static int levels[2000], contacts[2000];
     char line[512], phase[16], place[16], now[40] = "", was[40] = "";
     int chip_select, z1, z2, x, y, taken = 0, felt = 0, felt_before = 0, on = 0, most = 0, loudest = 0;
-    xpt2046_press_t press = {0};
+    xpt2046_rule_t press = {0};
     FILE *file = fopen(path, "r");
     if (!file) {
         printf("cannot read %s\n", path);

@@ -27,10 +27,10 @@ typedef struct {
     int32_t level, spread;
     uint8_t rested, agreeing, weak;
     bool down;
-} xpt2046_press_t;
+} xpt2046_rule_t;
 
 /* The least z that can be a press on this panel: over its noise at rest, never above what always was one. */
-static inline int xpt2046_floor(const xpt2046_press_t *press)
+static inline int xpt2046_floor(const xpt2046_rule_t *press)
 {
     int floor = (press->level + XPT2046_NOISE_SPREADS * press->spread) / 16;
     return floor < XPT2046_FLOOR_MIN ? XPT2046_FLOOR_MIN : floor > XPT2046_STRONG ? XPT2046_STRONG : floor;
@@ -48,7 +48,7 @@ static inline bool xpt2046_contact_within(int z, int x, int y, int most)
 }
 
 /* A sample taken while nothing touches: what this panel's noise is. */
-static inline void xpt2046_rest(xpt2046_press_t *press, int z)
+static inline void xpt2046_rest(xpt2046_rule_t *press, int z)
 {
     int off;
     z = z < 0 ? 0 : z > XPT2046_STRONG ? XPT2046_STRONG : z;
@@ -70,7 +70,7 @@ static inline int xpt2046_level(int z1, int z2)
 }
 
 /* One sample, 12-bit counts. A strong one is a press at once; a light one when the next agrees. */
-static inline xpt2046_touch_t xpt2046_press(xpt2046_press_t *press, int z, int x, int y)
+static inline xpt2046_touch_t xpt2046_press(xpt2046_rule_t *press, int z, int x, int y)
 {
     int floor = xpt2046_floor(press);
     bool glass = xpt2046_on_glass(x, y);

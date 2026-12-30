@@ -327,6 +327,7 @@ typedef struct {
     bool touch_swap_xy, touch_mirror_x, touch_mirror_y;   /* tswap_xy, tmirror_x, tmirror_y: the touch part's own, over the picture's */
     bool borrow;   /* @req HW-164. borrow=1: a fallthrough controller may be sent the ILI9341 init, said in the driver line */
     int gap[2];   /* the controller window's x, y offset */
+    int mount;   /* @req HW-280. rotm: where the panel reads the touch upright, which the fit's frame follows */
     int width_millimetres, diagonal_millimetres;   /* @req HW-107. wmm, dmm: the glass's size, 0 unstated */
     /* @req HW-152. exp, expa, expbus, expio, explow, expup, exhold as the setup line writes them; explow -1: unstated. */
     char expander[16], expander_holds[40];
@@ -359,7 +360,7 @@ typedef struct {
 /* Z1 + 4095 - Z2 under XPT2046_STRONG: how a controller is told from no controller. A line stuck at either rail reads
  * Z1 == Z2, which is never at rest. Whether the glass is pressed is xpt2046_press.h's to say, the panel's own rule (HW-277). */
 bool xpt2046_at_rest(const xpt2046_sample_t *sample);
-xpt2046_touch_t xpt2046_sample_press(xpt2046_press_t *press, const xpt2046_sample_t *sample);
+xpt2046_touch_t xpt2046_sample_press(xpt2046_rule_t *press, const xpt2046_sample_t *sample);
 
 typedef enum {
     XPT2046_PRESENT = 0,
@@ -385,6 +386,17 @@ typedef struct {
     bool swap_xy, mirror_x, mirror_y;
 } xpt2046_frame_t;
 
+/* @req HW-280. One press from landing to lift: its pressed samples, the first XPT2046_PRESS_SAMPLES of them. */
+#define XPT2046_PRESS_SAMPLES 64
+#define XPT2046_PRESS_EDGE 2   /* samples at each end taken while the finger lands or lifts, when the counts wander */
+typedef struct {
+    uint16_t x[XPT2046_PRESS_SAMPLES], y[XPT2046_PRESS_SAMPLES];
+    int count;
+} xpt2046_press_t;
+void xpt2046_press_add(xpt2046_press_t *press, const xpt2046_sample_t *sample);
+/* Where the press was: the median of each axis without its ends, so a stray sample moves nothing. False for an empty one. */
+bool xpt2046_press_point(const xpt2046_press_t *press, int *x, int *y);
+
 /* One tap: the configured point it was asked at, the raw counts it read. */
 typedef struct {
     int target_x, target_y, raw_x, raw_y;
@@ -393,6 +405,9 @@ typedef struct {
 /* Four corner taps to the panel's native-frame fit; false when they do not split into two columns and two rows,
  * the two pairs along an axis disagree by as much as they move, or a span is under 400 counts. */
 bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt_cal_t *out);
+/* @req HW-280. The tap that disagrees most with the one beside it and the one above or below it, when it lies more than `limit` pixels off the
+ * four's common fit; else -1. Taps whose bit is in `but` are never named. `off`: how far the worst one left lies. */
+int xpt2046_worst_tap(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int limit, unsigned but, int *off);
 /* Raw counts through a fit (NVS tcx0 tcx1 tcy0 tcy1 tcsw) to the frame the glass is drawn in: xpt_apply, then esp_lcd_touch's mirror and swap undone. */
 void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x, int raw_y, int *x, int *y);
 /* @req end */
@@ -407,6 +422,7 @@ void touch_mark_centre(int corner, int width, int height, int *x, int *y);
 /* Pixels from a mark's centre within which a tap is a hit: the square's half plus the tolerance, the millimetres turned to
  * pixels by the width, else the diagonal, else 150 dpi. */
 int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres);
+int touch_pixels(int tenths_millimetre, int width, int height, int width_millimetres, int diagonal_millimetres);
 /* Whether a tap at (dx, dy) from the centre is within `reach` pixels. */
 bool touch_within(int dx, int dy, int reach);
 /* @req end */
