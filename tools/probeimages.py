@@ -8,21 +8,22 @@
 Read from the build and the code, no second list by hand: the images from plugin/targets.json and the CI source parts, each image's
 switches from the sdkconfig fragments plugc.py hands it, the probe's from its own, both over components/board_io/Kconfig's defaults. A
 switch the probe has on counts as something it can confirm unless UNTESTED says which call would confirm it and probe/main makes none.
-Reading code only: nothing here ran on glass. Needs cc, node, PyYAML and the lumilang-tools submodule; no board corpus.
+Reading code only: nothing here ran on glass. Needs cc, PyYAML and the lumilang-tools and engine submodules; no board corpus.
 """
 import argparse
 import json
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "plugin"), str(ROOT / "tools")]
-import hwsupport  # noqa: E402
+import firmware_headers  # noqa: E402
 import plugc  # noqa: E402
-import probeparity  # noqa: E402
 
 EXCEPTIONS = ROOT / "components/board_io/probe_image_exceptions.yml"
 KCONFIG = ROOT / "components/board_io/Kconfig"
@@ -42,6 +43,13 @@ UNTESTED = {
 }
 NEEDS_BUS = {"BOARD_IO_DSI_PANEL_ID": "dsi", "BOARD_IO_ST7701_MIXED_BUS": "rgb"}   # parts of one bus: no difference on a chip whose probe draws none
 CLOCKED = ("spi", "i80", "qspi")   # dsi takes its timing from the setup line on both sides; rgb: setting_keys
+BUSES = ("spi", "i80", "qspi", "rgb", "dsi")
+# The call that opens each display bus; a firmware drives a bus when its sources make the call.
+BUS_OPENS = {"spi": r"board_io_spi_bus_open", "i80": r"board_io_i80_bus_open", "qspi": r"board_io_qspi_bus_open",
+             "rgb": r"board_io_rgb_open|esp_lcd_new_rgb_panel", "dsi": r"board_io_dsi_open"}
+CHIPS = ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-P4")
+CHIP_ENUM = {"ESP32": "PL_CHIP_ESP32", "ESP32-S3": "PL_CHIP_S3", "ESP32-C3": "PL_CHIP_C3", "ESP32-P4": "PL_CHIP_P4"}
+BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "qspi": "PL_BUS_QSPI", "rgb": "PL_BUS_RGB", "dsi": "PL_BUS_DSI"}
 EXCEPTION_FIELDS = {"id", "keys", "images", "issue", "why", "person"}
 
 
@@ -58,6 +66,39 @@ def sources(folder):
     return "\n".join(without_comments(path.read_text()) for path in sorted((ROOT / folder).glob("*.[ch]")))
 
 
+# ---------------------------------------------------------------------------------------------- the two firmwares' sources (py reads them too)
+
+
+def read_sources(root=ROOT):
+    """{firmware: text} of the display sources whose calls say what each firmware drives."""
+    probe = "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.c")))
+    panel = "\n".join([(root / "panel/main" / name).read_text() for name in ("panel_display.c", "panel_xpt2046.c")]
+                      + [(root / "components/board_io/board_io_screen.c").read_text()])
+    return {"panel": panel, "probe": probe}
+
+
+def carried_buses(source):
+    return {bus for bus, call in BUS_OPENS.items() if re.search(call, source)}
+
+
+def probe_gate():
+    """{(chip, bus): bool} from pl_bus_probe_draws compiled out of probe/main/logic.c; a bus the probe's enum lacks is False."""
+    cases = "".join(f'printf("%s %s %d\\n", "{chip}", "{bus}", pl_bus_probe_draws({BUS_ENUM[bus]}, {CHIP_ENUM[chip]}));'
+                    for chip in CHIPS for bus in BUS_ENUM)
+    program = f'#include <stdio.h>\n#include "logic.h"\nint main(void) {{ {cases} return 0; }}\n'
+    firmware_headers.write(["probe"])
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "gate.c").write_text(program)
+        subprocess.run(["cc", f"-I{ROOT / 'probe/main'}", f"-I{ROOT / 'components/board_fp/include'}", f"-I{ROOT / 'components/board_io/include'}", "-o", f"{directory}/gate", f"{directory}/gate.c",
+                        str(ROOT / "probe/main/logic.c"), str(ROOT / "components/board_fp/bfp_core.c"), "-lm"], check=True)
+        answer = subprocess.run([f"{directory}/gate"], capture_output=True, text=True, check=True).stdout.split("\n")
+    gate = {(chip, bus): False for chip in CHIPS for bus in BUSES}
+    for line in filter(None, answer):
+        chip, bus, value = line.split()
+        gate[(chip, bus)] = value == "1"
+    return gate
+
+
 # ---------------------------------------------------------------------------------------------- the switches of an image
 
 
@@ -70,7 +111,7 @@ def kconfig_defaults(text):
         if default and default.group(2).strip():
             continue
         if not default or default.group(1) not in ("y", "n") or not re.search(r'^\s*bool "', block, re.M):
-            sys.exit(f"probeimages: Kconfig's {name} is no plain bool with a y or n default: teach kconfig_defaults() to read it")
+            sys.exit(f"probeimages: Kconfig's {name} is no plain switch with a y or n default, and this check reads only those")
         switches[name] = (default.group(1) == "y", re.findall(r"^\s*depends on (\w+)\s*$", block, re.M))
     return switches
 
@@ -121,6 +162,11 @@ def published_images():
 # ---------------------------------------------------------------------------------------------- the differences
 
 
+def chip_name(target):
+    """The probe gate's name of a build target: esp32s3 is ESP32-S3."""
+    return "ESP32" + (f"-{target[5:].upper()}" if target[5:] else "")
+
+
 def confirmed(switch, probe_source):
     """Whether a part the probe links is one a probe test can call working."""
     call = next((call for pattern, call in UNTESTED.items() if re.fullmatch(pattern, switch)), None)
@@ -129,21 +175,21 @@ def confirmed(switch, probe_source):
 
 def switch_keys(defaults, chip, image_on, probe_source, gate):
     def reachable(name):
-        return name not in NEEDS_BUS or gate[(hwsupport.chip_name(chip), NEEDS_BUS[name])]
+        return name not in NEEDS_BUS or gate[(chip_name(chip), NEEDS_BUS[name])]
     probe_on = switched_on(defaults, fragment_values(ROOT / "probe", ["sdkconfig.defaults"], chip))
     return {f"switch:{name}" for name in probe_on - image_on if reachable(name) and confirmed(name, probe_source)}
 
 
 def bus_keys(chip, gate, panel_source):
     """The display buses the probe draws on this chip and the panel's sources never open."""
-    name = hwsupport.chip_name(chip)
-    return {f"bus:{bus}" for bus in probeparity.BUSES if gate[(name, bus)] and bus not in probeparity.carried_buses(panel_source)}
+    name = chip_name(chip)
+    return {f"bus:{bus}" for bus in BUSES if gate[(name, bus)] and bus not in carried_buses(panel_source)}
 
 
 def setting_keys(chip, gate, probe_source, values):
     """The settings the probe draws a picture at and the panel does not: clock and drive must come from one board_io name on both sides,
     an rgb picture from the map's own timing, and its DMA restart from the build setting the panel has."""
-    drawn = {bus for bus in probeparity.BUSES if gate[(hwsupport.chip_name(chip), bus)]}
+    drawn = {bus for bus in BUSES if gate[(chip_name(chip), bus)]}
     keys = set()
     if "gpio_set_drive_capability(" in probe_source and not re.search(r"gpio_set_drive_capability\([^;]*\bBOARD_IO_\w+", probe_source):
         keys.add("drive:display")   # gpio_reset_pin() keeps a pin's drive, so one the wiring tests weakened draws weakly
@@ -162,7 +208,7 @@ def frame_keys(record, probe_source, panel_display):
     panel = re.search(r"b1 = heap_caps_aligned_alloc\(4, buffer_bytes \+ packed, ([^)]+)\)", panel_display)
     probe = re.search(r"\*frame = heap_caps_malloc\(bytes, ([^)]+)\)", probe_source)
     if not panel or not probe:
-        sys.exit("probeimages: the e-paper frame's allocation moved in panel_display.c or probe/main/display.c: teach frame_keys() where it is")
+        sys.exit("probeimages: the e-paper frame's allocation moved in panel_display.c or probe/main/display.c; this check no longer finds it")
     needs_psram = "MALLOC_CAP_SPIRAM" in panel.group(1) and "MALLOC_CAP_SPIRAM" not in probe.group(1)
     return {"memory:epaper-frame"} if needs_psram and (record["values"].get("SPIRAM") != "y" or "none" in record["psram_modes"]) else set()
 
@@ -171,7 +217,7 @@ def key_differences(probe_source, fields):
     """Setup-line keys the probe's map takes and the panel's table lacks, and a touch bus of its own the probe opens and no key states."""
     table = re.search(r"\} LAMP_KEYS\[\] = \{(.*?)\n\};", probe_source, re.S)
     if not table:
-        sys.exit("probeimages: probe/main has no LAMP_KEYS table: teach key_differences() where the map's keys are")
+        sys.exit("probeimages: probe/main has no LAMP_KEYS table; this check reads the map's keys there")
     keys = set(re.findall(r'^\s*\{"(\w+)"', table.group(1), re.M)) | {"ctrl", "bus", "pwr", "rgb"}
     found = {f"key:{key}" for key in keys - fields}
     own_bus = re.search(r'"sck"\)\s*\?\s*probe_pin_number\(value, &job->clock\)', probe_source)
@@ -192,8 +238,8 @@ def differences(state=None):
 
 
 def gather():
-    return {"images": published_images(), "defaults": kconfig_defaults(KCONFIG.read_text()), "gate": probeparity.probe_gate(),
-            "probe": sources("probe/main"), "panel": without_comments(probeparity.read_sources()["panel"]), "panel_display": without_comments(read("panel/main/panel_display.c")),
+    return {"images": published_images(), "defaults": kconfig_defaults(KCONFIG.read_text()), "gate": probe_gate(),
+            "probe": sources("probe/main"), "panel": without_comments(read_sources()["panel"]), "panel_display": without_comments(read("panel/main/panel_display.c")),
             "fields": {field["key"] for field in json.loads(SETUP_FIELDS.read_text())["fields"]}}
 
 
