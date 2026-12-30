@@ -409,7 +409,9 @@ void ui_settings_hide(void)
 
 void ui_settings_show(void)
 {
+#if PANEL_UPDATE_CHANNEL
     hand_channel_asks(channel_asks);   /* SEC-63: from here on the row says whether a tap on it asks */
+#endif
     char *state = sheet_state();
     lumilang_report_t report;
     /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer_load */
