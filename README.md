@@ -35,7 +35,7 @@ Apps such as a calculator or a media remote can be built in as plugins.
 | [`probe/`](probe/CAPABILITIES.md) | Works out what an unknown board is. |
 | [`plugin/`](plugin) | Apps and capabilities composed into an image, and the harness that tests them on your computer. |
 | [`boards/`](boards) | The supported boards, one file each. |
-| [engine](https://github.com/lumilang/lumilang-engine) | Draws the documents; included as a submodule. |
+| [engine](https://github.com/lumilang/lumilang-engine) | Draws the documents; included as a submodule. LumiLang's own renderer; [LVGL](https://lvgl.io) still draws some parts. |
 
 ## Quick start: no board needed
 
