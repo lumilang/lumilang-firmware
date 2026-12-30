@@ -26,6 +26,15 @@ static bool lend_network(const uint8_t digest[32])
     return cap_python_lend_network ? cap_python_lend_network(digest) : digest == NULL;
 }
 
+/* The lent app by its id, whose stored secrets its script may send (SEC-67); weak as the grant's call. */
+__attribute__((weak)) void cap_python_lend_secrets(const char *app);
+__attribute__((weak)) bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room);
+
+static void lend_secrets(const char *app)
+{
+    if (cap_python_lend_secrets) cap_python_lend_secrets(app);
+}
+
 #define PYTHON_HOST_DOC_MAX (CAP_PYTHON_SOURCE_MAX * 4u)   /* the script and the scene it draws */
 #ifndef PANEL_NETWORK_CONSENT
 #ifdef ESP_PLATFORM
@@ -49,19 +58,35 @@ static char *s_panel_doc;   /* that screen inflated; NULL while none is shown, o
 /* True while the question on the glass is this plugin's own, not an app's document (plug.h own_view). */
 static bool s_own_view;
 
-/* The question's title names the app: "Allow <id> network access?". */
-static void name_the_title(void)
+/* `mark` in the question replaced by `text`. A question with no memory to say it in is dropped: what is not said is not asked. */
+static void say_in_question(const char *mark, const char *text)
 {
-    static const char TITLE[] = "Allow network access?";
-    char *at = s_panel_doc ? strstr(s_panel_doc, TITLE) : NULL;
+    char *at = s_panel_doc ? strstr(s_panel_doc, mark) : NULL;
     if (!at) return;
-    size_t head = (size_t) (at - s_panel_doc), tail = strlen(at) - (sizeof TITLE - 1), room = head + strlen(s_name) + tail + 32;
-    char *named = malloc(room);
-    if (!named) return;
-    int wrote = snprintf(named, room, "%.*sAllow %s network access?", (int) head, s_panel_doc, s_name);
-    memcpy(named + wrote, at + sizeof TITLE - 1, tail + 1);
+    size_t room = strlen(s_panel_doc) + strlen(text) + 1;
+    char *said = malloc(room);
+    if (said) snprintf(said, room, "%.*s%s%s", (int) (at - s_panel_doc), s_panel_doc, text, at + strlen(mark));
     free(s_panel_doc);
-    s_panel_doc = named;
+    s_panel_doc = said;
+}
+
+/* What the question asks for: which app, "Allow <id> network access?", and each secret a person stored for it with the one
+ * address it goes to, for a yes sends them along (SEC-67). The marks are consent_ask.lumi.json's. */
+static void name_the_question(void)
+{
+    char said[320];   /* a secret's name, 15, and origin, 95, in a label */
+    snprintf(said, sizeof said, "Allow %s network", s_name);
+    say_in_question("Allow network", said);
+    size_t row = 0;
+    char kept[120];
+    while (cap_python_secret_kept && cap_python_secret_kept(s_name, &row, kept, sizeof kept)) {
+        say_in_question("|| 1", "|| 0");   /* the line about secrets is hidden until there is one */
+        /* A label each: the renderer cuts a text at 256 bytes, and a secret cut off would go unasked. */
+        snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"width\":\"fill\",\"text-align\":\"center\",\"max-lines\":8,"
+                 "\"text-overflow\":\"wrap\",\"text\":\"%s$", kept);
+        say_in_question("$", said);
+    }
+    say_in_question("$", "");
 }
 
 static void show_panel(panel_view_t shown)
@@ -71,7 +96,7 @@ static void show_panel(panel_view_t shown)
     s_own_view = shown != PANEL_NONE;
     s_drawn = false;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
-    if (shown == PANEL_ASK) name_the_title();
+    if (shown == PANEL_ASK) name_the_question();
 }
 
 static const char NONE_VIEW[] =
@@ -125,6 +150,7 @@ static void settle_grant(bool granted, const uint8_t digest[32])
     show_panel(CAN_ASK && granted && !allowed ? PANEL_ASK : PANEL_NONE);
     if (s_panel) memcpy(s_digest, digest, sizeof s_digest);   /* held for the answer */
     lend_network(allowed ? digest : NULL);
+    lend_secrets(allowed ? plug_loan_id() : NULL);
 }
 
 /* plug.h's reload(): NULL gives the lent document back; bytes are copied, so the caller keeps its own. */
@@ -132,6 +158,7 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
 {
     if (bytes == NULL) {
         lend_network(NULL);
+        lend_secrets(NULL);
         show_panel(PANEL_NONE);
         heap_caps_free(s_doc);
         s_doc = NULL;
@@ -200,6 +227,7 @@ static void event(const char *verb)
     bool kept = false;
     if (allowed) {
         lend_network(s_digest);
+        lend_secrets(plug_loan_id());
         kept = plug_loan_allow();
     }
     ESP_LOGI(TAG, "network %s%s", allowed ? "allowed" : "denied", allowed && !kept ? ", not kept" : "");

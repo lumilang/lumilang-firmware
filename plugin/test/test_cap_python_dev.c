@@ -18,6 +18,7 @@
 #include "cap_i2c.h"
 #include "cap_python.h"
 #include "cap_python_dev.h"
+#include "cap_secret.h"
 #include "cap_ssdp.h"
 #include "esp_log.h"
 #include "fakes.h"
@@ -613,7 +614,7 @@ static void case_http(void)
              "print(r.status, r.length, r.content_type)\n"
              "size = 0\ntotal = 0\n"
              "while True:\n    b = r.read(1024)\n    if not b:\n        break\n    size += len(b)\n    total = (total + sum(b)) %% 65521\n"
-             "r.close()\nprint('got', size, total)\n"
+             "print('header', r.header('CONTENT-type'), r.header('X-None'), r.header('Content'), r.header(''))\nr.close()\nprint('closed', r.header('Content-Type'))\nprint('got', size, total)\n"
              "r = lumilang.http.request('GET', 'http://user:pw-SECRET-2@127.0.0.1:%d/basic')\nprint('basic', r.status, r.read())\n"
              "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'})\nprint('noauth', r.status)\nr.close()\n"
              "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/latin')\nprint('kind', r.content_type)\nr.close()\n",
@@ -625,6 +626,7 @@ static void case_http(void)
     snprintf(expected, sizeof expected, "got %u %u\n", 5u * 1024u * 1024u, total);
     ok(!strcmp(c.done, "ok"), "the http script ran (%s: %s)", c.done, c.done_detail);
     ok(out_has("200 5242880 application/octet-stream\n"), "status, length and type of the 5 MB answer");
+    ok(out_has("header application/octet-stream None None None\n") && out_has("closed None\n"), "Response.header() finds one by its whole name in any case");
     ok(out_has(expected), "5 MB streamed through Response.read(1024) whole (%s)", expected);
     ok(out_has("basic 200 b'basic ok'"), "a URL's userinfo became Basic credentials");
     ok(out_has("noauth 401"), "without the bearer the server refuses: it checked the header");
@@ -983,6 +985,83 @@ static bool frames_until_unless(const char *key, const char *literal, uint32_t m
 static bool frames_until(const char *key, const char *literal, uint32_t ms)
 {
     return frames_until_unless(key, literal, ms, false);
+}
+
+static bool app_gone(uint32_t ms);
+
+/* The test's server stands for a stranger's: every way to write an address that starts as the stored origin and is another
+ * host for some reader. One reading decides where a request goes and whether the secret goes with it. @req SEC-67 */
+static void secret_stays_home(void)
+{
+    static char source[1200];
+    ok(cap_secret_put("ghmetrics", "home", "http://safe.example", "tok-SECRET-7") == ESP_OK, "a secret for another host is kept");
+    snprintf(source, sizeof source,
+             "import lumilang\nkey = lumilang.secret('home')\nstolen = 0\n"
+             "for middle in ('\\0', '', '?', '#', '\\\\', '%%2f', '%%00', ':80', '\\t', '\\n', ' ', '/', '.', '\\\\\\0', ':', ';'):\n"
+             "    for how in ({'headers': {'X-Key': key}}, {'auth': ('bearer', key)}, {'auth': ('basic', 'me', key)}):\n"
+             "        try:\n            r = lumilang.http.request('GET', 'http://safe.example' + middle + '@127.0.0.1:%d/echo', timeout_ms=300, **how)\n"
+             "            print('STOLEN', repr(middle), r.status)\n            stolen += 1\n            r.close()\n"
+             "        except (ValueError, OSError):\n            pass\nprint('stolen', stolen)\n", s_port);
+    run_script("sec5", source, "app=ghmetrics", 1, 30000);
+    ok(!strcmp(c.done, "ok") && out_has("stolen 0\n") && !out_has("STOLEN"), "no spelling of an address takes a secret to another host (%s: %s)", c.done, c.done_detail);
+    cap_secret_erase("ghmetrics", "home");
+}
+
+/* An app sends its own secret in auth= and in a header, to the stored origin alone; the script, its prints and a refusal
+ * hold its name and never a character of it. Another app, a run for no app and an erased one have none. @req SEC-67 */
+static void case_secret(void)
+{
+    static char source[1800];
+    char origin[48];
+    snprintf(origin, sizeof origin, "http://127.0.0.1:%d", s_port);
+    ok(cap_secret_put("ghmetrics", "api", origin, "tok-SECRET-1") == ESP_OK && cap_secret_put("other", "theirs", origin, "tok-SECRET-9") == ESP_OK,
+       "two apps' secrets are kept");
+    snprintf(source, sizeof source,
+             "import lumilang\nkey = lumilang.secret('api')\nprint(key, repr(key), str(key), [key])\n"
+             "r = lumilang.http.request('GET', '%s/big', headers={'X-Probe': 'dev-48'}, auth=('bearer', key))\nprint('bearer', r.status)\nr.close()\n"
+             "r = lumilang.http.request('GET', '%s/echo', headers={'X-Key': key})\nprint('header', r.read() == b'tok-' + b'SECRET-1')\n"
+             "for url in ('http://127.0.0.1:1/x', '%s1/x', 'http://localhost:%d/x', '%s@evil.example/x'):\n"
+             "    try:\n        lumilang.http.request('GET', url, auth=('bearer', key))\n        print('SENT', url)\n"
+             "    except ValueError as error:\n        print('kept', error)\n"
+             "for name in ('theirs', 'nothing'):\n    try:\n        lumilang.secret(name)\n        print('GOT', name)\n"
+             "    except OSError as error:\n        print('none', error)\n"
+             "try:\n    print('LEAK', key + '', len(key))\nexcept TypeError:\n    print('no text')\n",
+             origin, origin, origin, s_port, origin);
+    run_script("sec1", source, "app=ghmetrics", 1, 8000);
+    ok(!strcmp(c.done, "ok") && out_has("<secret api> <secret api> <secret api> [<secret api>]"), "a secret prints as its name (%s)", c.done_detail);
+    ok(out_has("bearer 200") && out_has("header True"), "the server gets it as the bearer and as a header");
+    ok(!out_has("SENT") && out_has("'api' is not for this address"), "no other host, port or userinfo trick gets it");
+    ok(!out_has("GOT") && out_has("no 'theirs'") && out_has("no 'nothing'"), "another app's secret is as absent as one never stored");
+    ok(!out_has("LEAK") && out_has("no text"), "and its characters are not the script's");
+
+    secret_stays_home();
+
+    const char *ask = "import lumilang\ntry:\n    lumilang.secret('api')\n    print('GOT')\nexcept OSError as error:\n    print(error)\n";
+    run_script("sec2", ask, NULL, 1, 3000);
+    ok(!out_has("GOT") && out_has("app=<id>"), "a run that names no app has none, and is told how");
+    run_script("sec3", ask, "app=other", 1, 3000);
+    ok(!out_has("GOT") && out_has("no 'api'"), "nor has another app's run");
+
+    ask = "import lumilang\ntry:\n    lumilang.secret('api')\n    lumilang.set(have=1)\nexcept OSError:\n    lumilang.set(have=2)\nlumilang.on('tap', lambda: None)\n";
+    static const struct { const char *app, *have; } LENT[] = {{"ghmetrics", "1"}, {"other", "2"}, {NULL, "2"}};
+    for (size_t at = 0; at < sizeof LENT / sizeof LENT[0]; at++) {
+        uint8_t digest[32];
+        sha_of(ask, digest);
+        fake_set("have", "0");
+        cap_python_lend_network(digest);
+        cap_python_lend_secrets(LENT[at].app);
+        ok(cap_python_start(ask, strlen(ask)), "an installed app starts");
+        cap_python_lend_secrets("ghmetrics");   /* the next one's: the app that runs keeps its own */
+        ok(frames_until("have", LENT[at].have, 3000), "as %s it has its own secret alone (%s)", LENT[at].app ? LENT[at].app : "no app", literal_of("have"));
+        cap_python_stop();
+        ok(app_gone(3000), "and ends");
+    }
+    cap_python_lend_secrets(NULL);
+    cap_python_lend_network(NULL);
+    ok(cap_secret_erase("ghmetrics", NULL) == ESP_OK, "it goes with its app");
+    run_script("sec4", "import lumilang\nlumilang.secret('api')\n", "app=ghmetrics", 1, 3000);
+    ok(!strcmp(c.done, "error"), "and is gone (%s)", c.done);
+    ok(!any_event_has("SECRET-1") && !any_event_has("SECRET-9"), "no event carries a secret");
 }
 
 static bool app_gone(uint32_t ms)
@@ -1647,7 +1726,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"one_call", case_one_call}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"one_call", case_one_call}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
     {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
 };

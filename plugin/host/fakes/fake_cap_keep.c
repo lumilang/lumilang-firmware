@@ -254,7 +254,7 @@ void fake_keep_fill(const char *plugin, size_t spare)
     size_t room = CAP_KEEP_QUOTA > spare ? CAP_KEEP_QUOTA - spare : 0;
     char val[CAP_KEEP_VALUE_MAX + 1];
     for (int n = 0; room > 8 && n < MAX_ENT; n++) {
-        char key[CAP_KEEP_KEY_MAX + 1];
+        char key[CAP_KEEP_KEY_MAX + 2];   /* the longest "fill%d", so gcc sees it fit */
         snprintf(key, sizeof(key), "fill%d", n);
         size_t want = room - strlen(key) - 1;
         if (want > CAP_KEEP_VALUE_MAX) {

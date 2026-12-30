@@ -1038,6 +1038,16 @@ jobs:
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A certificate's dates are judged by the panel's clock once it is known" \
             panel/main/tls_dates panel/main/CMakeLists.txt panel/main/panel_ota panel/main/panel_time panel/components/chainload panel/test/test_tls_dates plugin/host/real plugin/host/live_panel panel/sdkconfig.defaults \
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_tls_dates.py'
+      # Where a request goes is where its secret may go: cap_python's reading of an address beside the IDF tree's http_parser. @req SEC-67
+      - name: A script's address goes where its secret was asked for
+        timeout-minutes: 5
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A script's address goes where its secret was asked for" \
+            plugin/caps/cap_python/python_url.h plugin/test/test_python_url \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_python_url.py'
+
       # chip-models.json is the pinned ESP-IDF's own list, committed so the chip check runs where there is no ESP-IDF.
       # This is the job that has one: an ESP-IDF bump that adds a chip turns it red here, before a board on that chip
       # reaches a person and the panel announces "unknown" at it. @req WEB-111
@@ -1306,6 +1316,17 @@ jobs:
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; SIM_DISPLAY=none python3 panel/test/qemu_hand_press.py
               boards=(); for e in panel/sets/*/*/build/panel.elf; do [ -f "$e" ] && [ "$e" != panel/sets/esp32c3/launcher/build/panel.elf ] && boards+=(--board "$e"); done
               python3 panel/test/test_bench_press_out.py "${boards[@]}" --bench panel/sets/esp32c3/launcher/build/panel.elf'
+      # The esp32s3 image with a development session, built here and booted once: under three minutes together. @req SEC-63 @req SEC-67
+      - name: A running script does not answer the network question, on QEMU
+        timeout-minutes: 15
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          trap 'rm -rf panel/sets/esp32s3/devpy' EXIT
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A running script does not answer the network question, on QEMU" \
+            panel/main/main.c panel/main/control_hand panel/main/sim_control panel/components/plug plugin/plugins/python-host \
+            plugin/caps/cap_python plugin/caps/cap_secret panel/test/qemu_dev_python panel/test/qemu_python panel/test/mqtt_recorder \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/qemu_dev_python.py --question'
       # After the uploads: they read panel/sets.
       # always(): the take-back above moves the trees out of the park, so a run cancelled or timed out before this step
       # left the next run a cold tree, which timed out too (main, 2026-10-07..08). A half-built tree resumes under ninja.
@@ -2331,7 +2352,7 @@ jobs:
                  $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
-                 -I../components/plug/include -I../../plugin/caps/cap_keep/include
+                 -I../components/plug/include -I../../plugin/caps/cap_keep/include -I../../plugin/caps/cap_secret/include ../../plugin/caps/cap_secret/cap_secret.c
                 ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
@@ -3583,6 +3604,7 @@ jobs:
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
                 'python3 plugin/test/test_python_score.py' \
+                'python3 plugin/plugins/python-host/test_consent_fit.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
                 'python3 panel/test/test_lumilang_python_caps.py' \
                 'python3 panel/test/test_lumilang_python_frame.py'

@@ -53,6 +53,8 @@ static bool allow(void)
 
 static const plug_store_t STORE = { take, give, allowed, allow };
 
+static bool secrets_of(const char *app) { return !strcmp(fake_python_secrets_of(), app); }
+
 static bool has(const char *needle)
 {
     const char *d = hp_doc();
@@ -117,14 +119,16 @@ static void asked_before_the_network(void)
     s_allowed = true;   /* a yes kept by an earlier boot: nothing was asked since */
     hp_open("tiny");
     hp_check(app_shown() && lent(), "an allowed copy opens with the network and no question");
+    hp_check(secrets_of("tiny"), "and with the secrets kept under its own id");
     hp_open("python-host");
+    hp_check(secrets_of(""), "which giving it back takes away");
     s_allowed = false;
 
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
     hp_check(*python_host_api.own_view, "the question is the host's own view, so a press by hand may answer it (SEC-63)");
     hp_check(has("any device on your home network and any server on the internet"), "which says what it may reach");
-    hp_check(nothing_lent(), "and is lent no network");
+    hp_check(nothing_lent() && secrets_of(""), "and is lent no network and no secret");
     hp_emit("network");
     hp_emit(NULL);
     hp_check(asks() && nothing_lent(), "another verb answers nothing");
@@ -140,6 +144,7 @@ static void asked_before_the_network(void)
     hp_open("tiny");
     hp_check(asks(), "a refused app asks again at its next open");
     hp_emit("network.allow");
+    hp_check(secrets_of("tiny"), "Allow lends the app's secrets with the network");
     hp_check(app_shown() && lent(), "Allow lends the script's sha256 as plugc wrote it and shows the app");
     hp_check(!*python_host_api.own_view, "the app's document is not the host's own view: nothing it carries answers the question (SEC-63)");
     hp_check(s_allowed, "and the store keeps it");
@@ -236,6 +241,32 @@ static void the_question_is_for_the_app_drawn(void)
     hp_open("python-host");
 }
 
+/* A yes sends the app's stored secrets along, so the question says which and where to, for a new copy too. @req SEC-67 */
+static void the_question_names_the_secrets(void)
+{
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    hp_check(asks() && has("|| 1}") && !has("$"), "an app nobody kept a secret for: no word about one");
+    hp_open("python-host");
+    fake_python_kept[0] = "github to https://api.example.com";
+    hp_open("tiny");
+    hp_check(asks() && has("Allow tiny network access?") && has("\"text\":\"github to https://api.example.com\"") && has("|| 0}"),
+             "the question names the secret and the one address it goes to");
+    hp_emit("network.allow");
+    hp_check(app_shown() && secrets_of("tiny"), "Allow lends it");
+    hp_open("python-host");
+    s_copy = EVIL;   /* another script under the same id: the store forgets the yes, a person's secret stays the id's */
+    s_allowed = false;
+    fake_python_kept[1] = "mail to https://mail.example.com";
+    hp_open("tiny");
+    hp_check(asks() && nothing_lent() && secrets_of(""), "a replaced script asks again and has neither yet");
+    hp_check(has("\"text\":\"github to https://api.example.com\"") && has("\"text\":\"mail to https://mail.example.com\""), "and the person reads every secret that would go with it");
+    hp_open("python-host");
+    fake_python_kept[0] = fake_python_kept[1] = NULL;
+    s_copy = GRANTED;
+}
+
 int main(void)
 {
     hp_boot();
@@ -243,5 +274,6 @@ int main(void)
     asked_before_the_network();
     other_shapes_are_refused();
     the_question_is_for_the_app_drawn();
+    the_question_names_the_secrets();
     return hp_done("python-host");
 }

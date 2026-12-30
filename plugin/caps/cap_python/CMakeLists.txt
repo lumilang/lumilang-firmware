@@ -8,7 +8,7 @@
 # takes an I2C grant. @req PLG-124 @req PLG-134
 set(session 0)
 set(session_sources)
-set(session_requires cap_https cap_network cap_ssdp json_stream mbedtls xml_stream)
+set(session_requires cap_https cap_network cap_secret cap_ssdp json_stream mbedtls xml_stream)
 if(CAP_PYTHON_SESSION OR "$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
     set(session 1)
     set(session_sources "python_dev_session.c" "python_dev_vm.c" "python_dev_http.c" "python_dev_codec.c"

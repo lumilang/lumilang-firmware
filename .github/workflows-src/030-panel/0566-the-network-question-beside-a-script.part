@@ -1,0 +1,11 @@
+      # The esp32s3 image with a development session, built here and booted once: under three minutes together. @req SEC-63 @req SEC-67
+      - name: A running script does not answer the network question, on QEMU
+        timeout-minutes: 15
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          trap 'rm -rf panel/sets/esp32s3/devpy' EXIT
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A running script does not answer the network question, on QEMU" \
+            panel/main/main.c panel/main/control_hand panel/main/sim_control panel/components/plug plugin/plugins/python-host \
+            plugin/caps/cap_python plugin/caps/cap_secret panel/test/qemu_dev_python panel/test/qemu_python panel/test/mqtt_recorder \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/qemu_dev_python.py --question'
