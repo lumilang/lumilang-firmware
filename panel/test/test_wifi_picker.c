@@ -306,9 +306,9 @@ static const struct {
 } JOINS[] = {
     {"01-looking", {CAP_MQTT_JOIN_LOOKING, "", "", 0, false}},
     {"02-connecting", {CAP_MQTT_JOIN_CONNECTING, "Home", "", 0, false}},
-    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805", 581}},
-    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805", 581}},
-    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042", 581}},
+    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805", 581, false}},
+    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805", 581, false}},
+    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042", 581, false}},
     {"06-paired", {CAP_MQTT_JOIN_JOINED, "Home", "", 0, false}},
     {"07-contact-lost", {CAP_MQTT_JOIN_LOST, "", "", 0, false}},
     {"08-expired", {CAP_MQTT_JOIN_EXPIRED, "Home", "", 0, false}},
