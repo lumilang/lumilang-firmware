@@ -429,11 +429,42 @@ def test_an_epaper_panel_needs_no_backlight_pin():
 
 
 def test_a_touch_part_the_image_cannot_open_stays_off_the_line():
-    """HW-151: only a panel class that sets CONFIG_BOARD_IO_TOUCH_SPI (esp32-4mb) opens an SPI touch part, so on an S3 the display is generated and the line carries no touch."""
-    offered, _ = planned([entry("spi_touch", "https://example.org/t", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
+    """HW-151: only an image that sets CONFIG_BOARD_IO_TOUCH_SPI (ESP32, ESP32-S3) opens an SPI touch part, so on a P4 the display is generated and the line carries no touch."""
+    offered, _ = planned([entry("spi_touch", "https://example.org/t", mcu="ESP32-P4", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
     line = line_of(offered["spi_touch"]).split()
     check("the display is generated and no touch field is", "ctrl=ST7789" in line and not [word for word in line if word.startswith(("tctrl=", "tcs="))], line)
     check("the file says why", "the panel image cannot open it" in generator.render(offered["spi_touch"]), generator.render(offered["spi_touch"]))
+
+
+def test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole():
+    """HW-40: the touch's own clock, data out and data in reach the line with any display bus; one left unstated keeps the touch off it."""
+    own = {"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 4, "mosi": 5, "miso": 6, "separate_spi_bus": True}
+    half = {key: pin for key, pin in own.items() if key != "miso"}
+    offered, _ = planned([entry("own", "https://example.org/o", touch=own), entry("half", "https://example.org/h", touch=half),
+                          entry("shared", "https://example.org/s", touch={"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 12, "mosi": 11, "miso": 13})])
+    check("the own bus is on the line", {"tctrl=XPT2046", "tcs=38", "tsck=4", "tmosi=5", "tmiso=6"} <= set(line_of(offered["own"]).split()), line_of(offered["own"]))
+    check("a half stated one is not", "tsck=" not in line_of(offered["half"]) and "tcs=" not in line_of(offered["half"]), line_of(offered["half"]))
+    again = {"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 12, "mosi": 11, "miso": 13}
+    fields = boardsite.touch_setup(again, lambda value: value if isinstance(value, int) else -1, str, (12, 11))
+    check("nor does a hand-written file that states the display's pins again", "tcs=38" in fields and "tsck=12" not in fields, fields)
+    check("the display's bus names no bus of its own", "tcs=38" in line_of(offered["shared"]) and "tsck=" not in line_of(offered["shared"]), line_of(offered["shared"]))
+
+
+def test_an_epaper_without_psram_is_not_offered():
+    """HW-276: the panel keeps an e-paper's picture in PSRAM, so an image (or a board) without it offers no install, and says why."""
+    def held(image, chip, technology="epaper", **mcu):
+        return boardsite.epaper_without_psram({"epaper": technology == "epaper"}, {"mcu": {"chip": chip, **mcu}}, {"chipFamily": chip, "class": image})
+    check("an ESP32 and an ESP32-C3 image has none", held("esp32-4mb", "ESP32") and held("esp32c3-4mb", "ESP32-C3") and held("esp32-4mb-exp", "ESP32", psram_mb=8))
+    check("an S3 image with PSRAM draws it", not held("esp32s3-4mb", "ESP32-S3") and not held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=2))
+    check("the quad image on a board without PSRAM does not", held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=0) and held("esp32s3-4mb-quad", "ESP32-S3", psram_mb="none"))
+    check("a colour display keeps no picture there", not held("esp32c3-4mb", "ESP32-C3", technology="lcd"))
+    builds = [{"chipFamily": "ESP32-C3", "class": "esp32c3-4mb", "parts": []}]
+    pins = {"sck": 8, "mosi": 10, "cs": 3, "dc": 5, "rst": 2, "busy": 4}
+    board = {"id": "paper", "name": "Paper", "mcu": {"chip": "ESP32-C3", "flash_mb": 4},
+             "panel": {"interface": "spi", "controller": "UC8179", "width": 800, "height": 480, "technology": "epaper", "pins": pins, **pins}}
+    with tempfile.TemporaryDirectory() as scratch:
+        listed, _ = boardsite.install_entry(board, builds, [], Path(scratch), "1", SUPPORT)
+    check("the list names the reason", listed["status"] == "unsupported" and "PSRAM" in listed["why"], listed)
 
 
 def test_an_id_with_a_hand_written_file_is_left_out():
@@ -555,12 +586,13 @@ def main():
                test_a_revision_three_chip_takes_the_rev3_class,
                test_gpio_16_17_stay_free_unless_the_module_uses_them,
                test_the_flash_a_source_states_is_written_with_that_source, test_two_long_ids_cut_to_one_word_stay_two_boards,
-               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line, test_an_epaper_panel_needs_no_backlight_pin,
+               test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line,
+               test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
                test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
                test_a_charger_status_pin_reaches_the_battery_sense_field,
                test_a_light_sensor_with_its_circuit_reaches_the_line, test_the_light_driver_is_on_exactly_where_a_board_carries_one,
-               test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
+               test_an_epaper_without_psram_is_not_offered, test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
                test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)

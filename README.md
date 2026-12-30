@@ -21,7 +21,9 @@
 
 <p align="center"><sub>Real renders by the LumiLang engine. Tap one to try it in your browser.</sub></p>
 
-> LumiLang is an early preview. This repository publishes no firmware releases yet.
+> LumiLang is an early preview. The [releases](https://github.com/lumilang/lumilang-firmware/releases) hold firmware
+> images built by CI; they are not signed for release, and the files inside carry build provenance. To put LumiLang on a board, use
+> [lumilang.ai/install](https://lumilang.ai/install/).
 
 ## What it is
 
@@ -35,7 +37,7 @@ Apps such as a calculator or a media remote can be built in as plugins.
 | [`probe/`](probe/CAPABILITIES.md) | Works out what an unknown board is. |
 | [`plugin/`](plugin) | Apps and capabilities composed into an image, and the harness that tests them on your computer. |
 | [`boards/`](boards) | The supported boards, one file each. |
-| [engine](https://github.com/lumilang/lumilang-engine) | Draws the documents; included as a submodule. |
+| [engine](https://github.com/lumilang/lumilang-engine) | Draws the documents; included as a submodule. LumiLang's own renderer; [LVGL](https://lvgl.io) still draws some parts. |
 
 ## Quick start: no board needed
 

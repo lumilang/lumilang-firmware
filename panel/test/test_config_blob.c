@@ -432,7 +432,7 @@ static void every_field_round_trips_and_defaults(void)
     memset(&line, 0, sizeof(line));
     int *numbers[] = {&line.width, &line.height, &line.data_width, &line.rotation, &line.rotation_mount, &line.madctl,
                       &line.touch_sda, &line.touch_scl, &line.touch_rst, &line.touch_int, &line.touch_addr, &line.touch_cs,
-                      &line.touch_miso, &line.width_mm, &line.height_mm, &line.diagonal_mm, &line.pixel_aspect,
+                      &line.touch_miso, &line.touch_sck, &line.touch_mosi, &line.width_mm, &line.height_mm, &line.diagonal_mm, &line.pixel_aspect,
                       &line.backlight_pwm_hz, &line.rgb.pclk_hz, &line.rgb.hpw, &line.rgb.hbp, &line.rgb.hfp, &line.rgb.vpw,
                       &line.rgb.vbp, &line.rgb.vfp, &line.rgb.bb_lines, &line.dsi_lanes, &line.dsi_lane_mbps,
                       &line.dsi_ldo_chan, &line.dsi_ldo_mv, &line.gap_x, &line.gap_y, &line.expander_address,

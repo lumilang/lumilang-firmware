@@ -75,6 +75,7 @@ typedef struct {
     /* @req HW-40. An SPI touch controller (XPT2046) on the panel's own bus: its CS and the
      * bus's MISO, which a write-only panel does not name. -1 = no SPI touch. */
     int         touch_cs, touch_miso;
+    int         touch_sck, touch_mosi;   /* @req HW-281. `tsck`, `tmosi`: with touch_miso, the touch chip's own SPI bus; -1 = the display's */
     /* @req HW-40. An XPT2046's fit, tcal= (board_io's xpt2046_fit.h xpt_cal_t: x0, x1, y0, y1, swap); -1 throughout = none. */
     int         touch_calibration[5];
     panel_rgb_timing_t rgb;              /* bus == PANEL_BUS_RGB, or the DPI timing on DSI */
