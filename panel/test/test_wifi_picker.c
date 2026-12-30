@@ -299,6 +299,37 @@ static void a_hidden_network(void)
     CHECK(got_password && !strcmp(got_password, "secret"), "the password was not stored", of);
 }
 
+/* @req SEC-63. What a person confirmed is what is joined: the name and the password are taken at the press, and no Wi-Fi step
+ * is taken between that press and the join. */
+static void the_confirmed_network_is_the_one_joined(void)
+{
+    const char *of = "a name changed after the press";
+    radio_reset();
+    fake_wifi_add_ap("Open Cafe", -40, true);
+    scan();
+    ui_wifi_event("sys.wifi.other");
+    ui_wifi_text("sys.wifi.name", "Home Net");
+    ui_wifi_text("sys.wifi.join", "secret");
+    ui_wifi_text("sys.wifi.name", "Other Net");   /* arrives before the join runs */
+    ui_wifi_event("sys.wifi.other");
+    ui_wifi_event("sys.wifi.back");
+    settle();
+    const char *got_ssid = fake_nvs_get_str("wifi", "ssid"), *got_password = fake_nvs_get_str("wifi", "pass");
+    CHECK(got_ssid && !strcmp(got_ssid, "Home Net"), "the join took a name set after the press", of);
+    CHECK(got_password && !strcmp(got_password, "secret"), "or lost the password", of);
+
+    of = "an open network picked, a name set after the press";
+    radio_reset();
+    fake_wifi_add_ap("Open Cafe", -40, true);
+    scan();
+    ui_wifi_event("sys.wifi.pick.0");
+    ui_wifi_text("sys.wifi.name", "Other Net");
+    ui_wifi_event("sys.wifi.pick.1");
+    settle();
+    got_ssid = fake_nvs_get_str("wifi", "ssid");
+    CHECK(got_ssid && !strcmp(got_ssid, "Open Cafe"), "the join took a network other than the one picked", of);
+}
+
 /* A phase the capability may be in, with what goes with it. */
 static const struct {
     const char *name;
@@ -570,6 +601,7 @@ int main(int argc, char **argv)
     one_row_per_name();
     names_arrive_whole();
     a_hidden_network();
+    the_confirmed_network_is_the_one_joined();
     every_phase_has_its_screen();
     server_join();
     code_counts_down();

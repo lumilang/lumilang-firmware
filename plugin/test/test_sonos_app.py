@@ -93,7 +93,7 @@ def build(out: Path, ssdp_port: int) -> Path | None:
     ours = [source for source in dev.session_sources() if "ble" not in source.name and "i2c" not in source.name] \
         + [*dev.harness.NUMBER_HOST, HERE / "test_sonos_app.c"]
     includes = [dev.CAP / "port", package, dev.CAP / "include", dev.CAP, *(dev.CAPS / cap / "include" for cap in
-                ("cap_i2c", "cap_https", "cap_tcp", "cap_network", "cap_ssdp")), dev.HOST / "fakes", dev.HOST / "shim",
+                ("cap_i2c", "cap_https", "cap_tcp", "cap_network", "cap_ssdp", "cap_secret", "cap_keep")), dev.HOST / "fakes", dev.HOST / "shim",
                 dev.ROOT / "lumilang" / "engine", dev.ROOT / "lumilang" / "include", *dev.stream_includes()]
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DCAP_PYTHON_SESSION=1", '-DCAP_SSDP_ADDR="127.0.0.1"',
              f"-DCAP_SSDP_PORT={ssdp_port}", *sanitize(), *stop_flags(package), *[f"-I{include}" for include in includes]]

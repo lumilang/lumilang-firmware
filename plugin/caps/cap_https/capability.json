@@ -1,7 +1,7 @@
 {
   "capability": 1,
   "name": "https",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "component": "cap_https",
   "header": "cap_https.h",
   "summary": "Request/response over HTTP or HTTPS, into a caller-owned buffer or a streaming sink, with the failure named; a conditional GET reports status, ETag, length and Retry-After, and can connect to an address its caller already checked; any method with headers and a binary body streams its answer with the status and content type (NET-5).",

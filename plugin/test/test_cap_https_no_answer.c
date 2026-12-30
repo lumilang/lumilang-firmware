@@ -1,0 +1,89 @@
+/* The chip's cap_https.c over a client that plays a server: one that takes the request and never answers, or stops inside its
+ * headers, is an error with a reason, never an answer with status -1 or an empty body. `fetch` and `status` are what
+ * ESP-IDF 6.1's esp_http_client_fetch_headers() and _get_status_code() say then. @req PLG-187 */
+#include <stdio.h>
+#include <string.h>
+
+#include "cap_https.h"
+#include "esp_crt_bundle.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+
+esp_log_level_t host_log_level;   /* silent */
+static int s_fails, s_checks;
+#define ok(cond, what) do { s_checks++; if (!(cond)) { s_fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, what); } } while (0)
+
+int64_t esp_timer_get_time(void) { static int64_t now; return now += 1000; }
+const char *esp_err_to_name(esp_err_t code) { (void) code; return "error"; }
+esp_err_t esp_crt_bundle_attach(void *conf) { (void) conf; return ESP_OK; }
+
+struct esp_http_client { int64_t fetch; int status; const char *body; int opened, closed, freed; };
+static struct esp_http_client s_server;
+
+esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) { (void) config; return &s_server; }
+esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value) { (void) client; (void) key; (void) value; return ESP_OK; }
+esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length) { (void) write_length; client->opened++; return ESP_OK; }
+int esp_http_client_write(esp_http_client_handle_t client, const char *data, int length) { (void) client; (void) data; return length; }
+int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client) { return client->fetch; }
+int esp_http_client_get_status_code(esp_http_client_handle_t client) { return client->status; }
+int esp_http_client_get_errno(esp_http_client_handle_t client) { (void) client; return 0; }
+int esp_http_client_read(esp_http_client_handle_t client, char *out, int length)
+{
+    int got = snprintf(out, (size_t) length, "%s", client->body);
+    client->body = "";
+    return got;
+}
+int esp_http_client_read_response(esp_http_client_handle_t client, char *out, int length) { return esp_http_client_read(client, out, length); }
+bool esp_http_client_is_chunked_response(esp_http_client_handle_t client) { (void) client; return false; }
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { (void) client; return true; }
+esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->closed++; return ESP_OK; }
+esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { client->freed++; return ESP_OK; }
+
+static char s_got[32];
+static bool sink(const void *bytes, size_t length, void *context)
+{
+    (void) context;
+    snprintf(s_got, sizeof s_got, "%.*s", (int) length, (const char *) bytes);
+    return true;
+}
+static long nothing(void *out, size_t room, void *context) { (void) out; (void) room; (void) context; return 0; }
+
+static esp_err_t ask(bool streamed, int64_t fetch, int status, cap_https_reply_t *reply)
+{
+    const cap_https_request_t request = { .method = streamed ? "POST" : "GET", .url = "http://10.0.2.2/x" };
+    s_server = (struct esp_http_client) { .fetch = fetch, .status = status, .body = "hello" };
+    s_got[0] = '\0';
+    return streamed ? cap_https_request_stream_from(&request, nothing, NULL, reply, sink, NULL)
+                    : cap_https_request_stream(&request, reply, sink, NULL);
+}
+
+/* The whole-buffer path, which a plugin's plain fetch takes. */
+static void a_plain_fetch(void)
+{
+    char buffer[32];
+    size_t length = 0;
+    s_server = (struct esp_http_client) { .fetch = 5, .status = 200, .body = "hello" };
+    ok(cap_https_get("http://10.0.2.2/x", buffer, sizeof buffer, &length) == ESP_OK && length == 5 && !strcmp(buffer, "hello"), "a plain fetch hears a server that answers");
+    s_server = (struct esp_http_client) { .fetch = -0x7007, .status = -1, .body = "" };
+    ok(cap_https_get("http://10.0.2.2/x", buffer, sizeof buffer, &length) == ESP_FAIL && !strncmp(cap_https_why(), "no answer after ", 16), "and says when none comes");
+}
+
+int main(void)
+{
+    a_plain_fetch();
+    for (int streamed = 0; streamed < 2; streamed++) {
+        cap_https_reply_t reply;
+        ok(ask(streamed, 5, 200, &reply) == ESP_OK && reply.status == 200 && !strcmp(s_got, "hello"), "a server that answers is heard");
+        static const struct { int64_t fetch; int status; const char *what; } SILENT[] = {
+            { -0x7007, -1, "it never answers: the read's own time ran out" }, { ESP_FAIL, -1, "it closes without a word" }, { ESP_FAIL, 200, "it stops after its status line" },
+        };
+        for (size_t at = 0; at < sizeof SILENT / sizeof SILENT[0]; at++) {
+            ok(ask(streamed, SILENT[at].fetch, SILENT[at].status, &reply) == ESP_FAIL && !strncmp(cap_https_why(), "no answer after ", 16), SILENT[at].what);
+            ok(reply.status == 0 && !s_got[0], "and no status or body is made up");
+            ok(s_server.opened == 1 && s_server.closed && s_server.freed == 1, "and the connection is given back");
+        }
+    }
+    printf("test_cap_https_no_answer: %d checks, %d failed\n", s_checks, s_fails);
+    return s_fails != 0;
+}

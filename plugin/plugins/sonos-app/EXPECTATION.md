@@ -4,7 +4,7 @@ The Sleeve screen on 1280x720 (Tab5), 480x480 (86 box) and 320x240, any colour t
 
 ## Starting
 
-- At the first open the panel asks "Allow network access?" and says what the app could then reach (PLG-150).
+- At the first open the panel asks "Network access?" and says what the app could then reach (PLG-150).
   "Deny" shows the panel's note "This app has no network access" in place of the player, and the next open asks
   again. After "Allow" it does not ask again.
 - For about three seconds: "Suche Lautsprecher", the word "Suche …", no room pill name, the sleeve pulsing.

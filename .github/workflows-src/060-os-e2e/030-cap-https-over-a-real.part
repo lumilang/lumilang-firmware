@@ -35,6 +35,7 @@
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
                 'python3 plugin/test/test_python_score.py' \
+                'python3 plugin/plugins/python-host/test_consent_fit.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
                 'python3 panel/test/test_lumilang_python_caps.py' \
                 'python3 panel/test/test_lumilang_python_frame.py'

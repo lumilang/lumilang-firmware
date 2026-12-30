@@ -7,6 +7,7 @@
  * pointer through this line protocol too. @req LAB-13 @req DEV-10
  */
 #include "sim_control.h"
+#include "control_hand.h"
 #include "ctrl_channel.h"
 #include "display_test.h"
 #include "doc_guard.h"
@@ -189,6 +190,42 @@ static bool ota_step(const char *step)
     return true;
 }
 
+/* The bench's finger: asked on the console task, read on the UI task, one at a time. */
+enum { FINGER_NONE, FINGER_ASKED, FINGER_DOWN };
+#define FINGER_MS 150
+static struct { int32_t x, y; volatile int stage; uint32_t until; } s_finger;
+
+bool sim_finger_read(lumilang_sample_t *sample)
+{
+    if (s_finger.stage == FINGER_ASKED) {
+        s_finger.until = sample->ms + FINGER_MS;
+        s_finger.stage = FINGER_DOWN;
+    }
+    if (s_finger.stage != FINGER_DOWN) return false;
+    if ((int32_t) (sample->ms - s_finger.until) > 0) {
+        s_finger.stage = FINGER_NONE;
+        sample->x = s_finger.x;   /* a touch controller reports where the finger lifted: a release elsewhere is no click */
+        sample->y = s_finger.y;
+        printf("@@FINGEREND\n");
+        fflush(stdout);
+        return false;
+    }
+    *sample = (lumilang_sample_t) { .x = s_finger.x, .y = s_finger.y, .ms = sample->ms, .down = true };
+    return true;
+}
+
+static bool finger_ask(const char *args)
+{
+    int x, y;
+    if (sscanf(args, "%d %d", &x, &y) != 2) printf("@@ERR FINGER x y\n");
+    else {
+        s_finger.x = x, s_finger.y = y;
+        s_finger.stage = FINGER_ASKED;
+        printf("@@OK FINGER %d %d\n", x, y);
+    }
+    return true;
+}
+
 /* Likewise: the verbs offered before the plugin registry gets a look. */
 bool sim_control_verb(const char *line)
 {
@@ -203,6 +240,12 @@ bool sim_control_verb(const char *line)
             }
         }
         printf("@@ERR DTEST align|motion|colour|burst|ghost|light|off\n");
+        return true;
+    }
+    if (strncmp(line, "FINGER ", 7) == 0) return finger_ask(line + 7);   /* @req SEC-63 */
+    if (strncmp(line, "HANDGATE", 8) == 0 && (line[8] == '\0' || line[8] == ' ')) {   /* @req SEC-63 */
+        if (line[8] == ' ') hand_gate_set(line[9] == '1');
+        printf("@@OK HANDGATE %d\n", hand_gate_on());
         return true;
     }
     if (strncmp(line, "OTASIM ", 7) == 0) {
