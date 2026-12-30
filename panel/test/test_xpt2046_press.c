@@ -1,5 +1,6 @@
 /* @req HW-277. The press rule of an XPT2046 (xpt2046_press.h) on a modelled glass: every corner needs about the same press, noise
- * at rest never presses, a release ends at once and moves nothing. Plate resistances are assumed (250..850 ohm), never measured.
+ * at rest never presses, a release ends after XPT2046_LIFT_SAMPLES and moves
+ * nothing, and a drag that loses contact for a moment is no tap. Plate resistances are assumed (250..850 ohm), never measured.
  *
  *   cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm && ./test_xpt2046_press
  *   ./test_xpt2046_press LOG    a real panel's `touch spi cs=G ... press=1` lines, and what the rule makes of them */
@@ -112,6 +113,15 @@ static void test_rest_never_presses(void)
     check(xpt2046_floor(&loud) == XPT2046_STRONG, "however loud, the floor is no higher than what always was a press");
 }
 
+static int samples_to_lift(xpt2046_rule_t *press, reading_t reading)
+{
+    int samples = 1;
+    while (samples < 100 && judge(press, reading) != XPT2046_UP) {
+        samples++;
+    }
+    return samples;
+}
+
 static void test_edges_of_a_press(void)
 {
     const reading_t light = {150, 600, 3500}, strong = {900, 2000, 2000}, rest = {5, 4095, 0}, lost = {0, 4095, 0}, weak = {55, 500, 3700};
@@ -119,9 +129,9 @@ static void test_edges_of_a_press(void)
     judge(&press, rest);
     check(judge(&press, light) == XPT2046_UP && judge(&press, light) == XPT2046_DOWN, "a light press counts from its second sample");
     check(judge(&press, lost) == XPT2046_WEAK && judge(&press, light) == XPT2046_DOWN, "one lost sample does not lift it");
-    check(judge(&press, lost) == XPT2046_WEAK && judge(&press, lost) == XPT2046_UP, "two do");
+    check(samples_to_lift(&press, lost) == XPT2046_LIFT_SAMPLES, "a lasting loss lifts it");
     check(judge(&press, strong) == XPT2046_DOWN, "a strong press counts at once");
-    check(judge(&press, rest) == XPT2046_WEAK && judge(&press, rest) == XPT2046_UP, "and ends on the second sample at rest");
+    check(samples_to_lift(&press, rest) == XPT2046_LIFT_SAMPLES, "and ends after as many samples at rest");
     judge(&press, strong);
     int held = 0;
     while (held < 100 && judge(&press, weak) != XPT2046_UP) {
@@ -150,7 +160,7 @@ static void test_release_moves_nothing(void)
                 now = touch == XPT2046_DOWN ? fmax(now, off) : now;
                 before = !open && reading.z >= XPT2046_STRONG ? fmax(before, off) : before;
                 after += open;
-                late += open && touch != XPT2046_UP;
+                late += after >= XPT2046_LIFT_SAMPLES && touch != XPT2046_UP;
             }
         }
         printf("  release at %-6s worst point %3.0f counts off, by z >= 400 %3.0f\n", PLACE_NAMES[place], now, before);
@@ -198,7 +208,7 @@ static void test_a_noisy_drag_is_no_tap(void)
     const run_t tap[] = {{8, 100}};
     heard = slid(tap, 1, 0);
     check(heard.presses == 1 && heard.taps == 1, "a tap is a tap");
-    const run_t taps[] = {{8, 5}, {8, 100}};
+    const run_t taps[] = {{8, XPT2046_LIFT_SAMPLES}, {8, 100}};
     heard = slid(taps, 2, 0);
     check(heard.presses == 2 && heard.taps == 2, "two taps 50 ms apart stay two");
 }
