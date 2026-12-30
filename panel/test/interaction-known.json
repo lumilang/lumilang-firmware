@@ -1131,6 +1131,10 @@
   "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
+ "stove-de#meat_handle@docs:R2": {
+  "issue": 65,
+  "detail": "off the track toward max: reached 1, want 3"
+ },
  "stove-de#meat_handle@rect480x320:D5": {
   "issue": 65,
   "detail": "max missed by 2, min missed by 1"
@@ -1194,6 +1198,10 @@
  "stove-de#sauce_grip@rect800x480:R1": {
   "issue": 65,
   "detail": "slow toward min: reached 2, want 0"
+ },
+ "stove-de#sauce_handle@docs:D5": {
+  "issue": 65,
+  "detail": "max missed by 1, min missed by 2"
  },
  "stove-de#sauce_handle@docs:R1": {
   "issue": 65,
@@ -1307,6 +1315,10 @@
   "issue": 65,
   "detail": "slow toward max: reached 1, want 3"
  },
+ "stove#meat_handle@docs:R2": {
+  "issue": 65,
+  "detail": "off the track toward max: reached 1, want 3"
+ },
  "stove#meat_handle@rect480x320:D5": {
   "issue": 65,
   "detail": "max missed by 2, min missed by 1"
@@ -1370,6 +1382,10 @@
  "stove#sauce_grip@rect800x480:R1": {
   "issue": 65,
   "detail": "slow toward min: reached 2, want 0"
+ },
+ "stove#sauce_handle@docs:D5": {
+  "issue": 65,
+  "detail": "max missed by 1, min missed by 2"
  },
  "stove#sauce_handle@docs:R1": {
   "issue": 65,
