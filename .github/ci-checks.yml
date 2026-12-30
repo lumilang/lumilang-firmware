@@ -990,6 +990,13 @@ checks:
     tier: gate
     owner: renderer owner
     reviewed: 2026-11-27
+  - step: "panel-kernels/The software JPEG decoder against the library's plain C"
+    catches: the esp32s3's software JPEG decoder or its vector row drawing a pixel the library's plain C does not, or falling back to C for the common layouts
+    evidence: "none yet, review by 2027-01-30"
+    cost_s: 90
+    tier: gate
+    owner: panel owner
+    reviewed: 2026-12-30
   - step: panel-kernels/The vector bodies off link none and draw the same frames
     catches: an esp32s3 image built with CONFIG_PANEL_VECTOR_BODIES off that still links a vector body, fails to link, or draws a frame the default image does not
     evidence: "none yet, review by 2027-02-28"
