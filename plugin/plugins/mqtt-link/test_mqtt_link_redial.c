@@ -25,7 +25,7 @@ int main(void)
     hp_eq_int(fake_mqtt_live_clients(), 1, "a client is dialing the paired server");
     hp_check(!fake_mqtt_last_auto_reconnect(), "the panel paces its own redials on a WebSocket");
     hp_eq_int(fake_mqtt_last_reconnect_ms(), 20000, "esp-mqtt's own wait stays at 20 s");
-    hp_eq_int(fake_mqtt_last_timeout_ms(), 4000, "one dial gives up after 4 s, not esp-mqtt's 10 s");
+    hp_eq_int(fake_mqtt_last_timeout_ms(), 15000, "a dial is left open 15 s");
 
     /* A server that does not answer: 1 s for the first 30 s since the first failure ... */
     int64_t first = hp_now_ms();

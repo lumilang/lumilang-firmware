@@ -1,8 +1,9 @@
 /* @req DEV-13
  *
- * A dial that ran out its 4 s may have been upgraded by the server just as the panel gave up, and the server counts
- * such a socket as a silent CONNECT (five in a minute shut the address out for ten minutes, SEC-36): the fifth start
- * of dials like that waits until the first is a minute old. Dials that fail at once are not held (test_mqtt_link_redial.c).
+ * A dial is left open 15 s, so a server that was stopped or busy answers it the moment it is back. One that ran out
+ * its time may have been upgraded by the server just as the panel gave up, and the server counts such a socket as a
+ * silent CONNECT (five in a minute shut the address out for ten minutes, SEC-36): dials that all run out their 15 s
+ * never start more than four in any minute, and a lost session starts afresh.
  */
 #include <stdio.h>
 
@@ -11,47 +12,45 @@
 #include "hostplug.h"
 #include "test_mqtt_link_redial.h"
 
-/* The running dial ran 4 s and was given up. */
-static void dial_runs_out(void)
-{
-    for (int step = 0; step < 82; step++) {
-        hp_advance_ms(50);
-        hp_tick();
-    }
-    fake_mqtt_transport_error();
-}
+#define STARTS 40
 
 int main(void)
 {
     boot_paired();
-    int64_t first = hp_now_ms() - 1000;   /* the first dial began at boot */
-    for (int dial = 0; dial < 3; dial++) {
-        dial_runs_out();
-        int waited = until_redial(30000);
-        hp_check(waited >= 750 && waited <= 1400, "dial %d ran out: asked again in about a second (%d)", dial + 1, waited);
+    hp_eq_int(fake_mqtt_last_timeout_ms(), 15000, "a dial is left open 15 s");
+    int64_t started[STARTS + 1];
+    int count = 0;
+    started[count++] = hp_now_ms() - 1000;               /* the first dial began at boot */
+    while (count < STARTS) {
+        int64_t waited_until = hp_now_ms() + 15000;
+        while (hp_now_ms() < waited_until) {             /* the dial runs its 15 s ... */
+            hp_advance_ms(50);
+            hp_tick();
+        }
+        fake_mqtt_transport_error();                     /* ... and is given up */
+        if (until_redial(30000) < 0) {
+            break;
+        }
+        started[count++] = hp_now_ms();
     }
-    dial_runs_out();                      /* the fourth in 15 s */
-    int waited = until_redial(70000);
-    int64_t since = hp_now_ms() - first;
-    hp_check(waited > 0 && since >= 59000 && since <= 63000,
-             "the fifth start waits until the first dial is a minute old (%d ms after it)", (int) since);
-    dial_runs_out();                      /* the fifth ran out too: the sixth waits for the second to be a minute old */
-    waited = until_redial(20000);
-    since = hp_now_ms() - first;
-    hp_check(waited > 0 && since >= 64000, "the sixth start comes a minute after the second (%d ms after the first)", (int) since);
-    for (int day = 0; day < 30; day++) {  /* 30 days on, the four old dials hold nothing: 2^31 ms wrap the signed difference */
-        hp_advance_ms(86400000);
+    hp_check(count == STARTS, "the dials keep coming (%d)", count);
+    int most = 0;
+    for (int first = 0; first < count; first++) {        /* starts inside any 60 s from a start: the server's window */
+        int inside = 0;
+        for (int next = first; next < count && started[next] - started[first] < 60000; next++) {
+            inside++;
+        }
+        most = inside > most ? inside : most;
     }
-    hp_tick();
-    dial_runs_out();
-    waited = until_redial(70000);
-    hp_check(waited > 0 && waited < 26000, "30 days later only the 20 s wait of a long absence holds (%d)", waited);
-    fake_mqtt_connect();                  /* a session ends the count; a long wait later no old dial holds the next */
+    hp_check(most <= 4, "never more than four dials that ran out their time in a minute (%d)", most);
+    hp_check(most >= 3, "and no slower than they need be (%d)", most);
+
+    fake_mqtt_connect();                                 /* a session lost starts the fast count afresh */
     fake_mqtt_subscribed();
     hp_advance_ms(1000);
     hp_tick();
     fake_mqtt_disconnect();
-    waited = until_redial(5000);
+    int waited = until_redial(5000);
     hp_check(waited > 0 && waited < 1400, "after a session, a lost link is redialed in a second (%d)", waited);
-    return hp_done("mqtt-link holds dials that ran out their time to four a minute (plugin)");
+    return hp_done("mqtt-link leaves a dial open and never starts five in a minute (plugin)");
 }
