@@ -139,7 +139,7 @@ static struct {
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
  * is the frame on the glass, written in place when a second will not fit. */
 typedef struct {
-    uint32_t slot, box, src, expires_s;   /* `src` the link asked, hashed; the frame it confirms stands until then */
+    uint32_t slot, box, expires_s;   /* the frame this fetch confirms stands until then */
     cap_https_meta_t meta;
     char inm[72];
     uint8_t *buf, *lent;
@@ -150,7 +150,7 @@ typedef struct {
 
 /* What the job hands back; `buf` is the renderer's until put or abandoned. */
 typedef struct {
-    uint32_t slot, box, src, expires_s;
+    uint32_t slot, box, expires_s;
     int status;
     esp_err_t err;
     uint8_t *buf, *lent;
@@ -162,18 +162,6 @@ typedef struct {
     char etag[72];
 } cam_done_t;
 
-static int64_t now_ms(void)
-{
-    return esp_timer_get_time() / 1000;
-}
-
-static uint32_t cam_hash(const char *s)
-{
-    uint32_t h = 2166136261u;
-    while (*s) h = (h ^ (uint8_t) *s++) * 16777619u;
-    return h ? h : 1;
-}
-
 #define STAND_MAX_S 86400
 
 /* The seconds a link's `stand=N` names, a day at most so no expiry wraps; 0 for a link without it, a picture meant to
@@ -183,110 +171,6 @@ static uint32_t link_stand(const char *src)
     const char *p = strstr(src, "stand=");
     unsigned long stand = p && p > src && (p[-1] == '?' || p[-1] == '&') ? strtoul(p + 6, NULL, 10) : 0;
     return stand < STAND_MAX_S ? (uint32_t) stand : STAND_MAX_S;
-}
-
-/* `<key>.secondsSinceUpdate`, the panel's own state key: whole seconds since the live picture whose link `<key>` holds
- * last brought a frame or a 304, -1 before the first. Kept only for the keys the document reads. While no picture of
- * such a link is fetched (hidden, another page), the panel asks the link itself at SINCE_BOX, no sooner than
- * SINCE_CHECK_MS after the last answer, so the age stays true and draws nothing. @req PLG-95 */
-#define SINCE_SUFFIX ".secondsSinceUpdate"
-#define SINCE_NAMES_MAX 8
-#define SINCE_NAME_MAX 32
-#define SINCE_LINK_MAX 512
-#define SINCE_CHECK_MS 5000
-#define SINCE_BOX 16              /* the side of the frame a check asks for, and drops */
-#define SINCE_SLOT 0x80000000u    /* a check's slot, over its link's hash; the renderer's ids count up from 1 */
-typedef struct {
-    char name[SINCE_NAME_MAX + 1];
-    char *link;     /* the live link `name` holds now, NULL when it holds none */
-    uint32_t seen_after_boot;  /* when it was last confirmed, seconds up plus 1; 0: never */
-    int32_t shown;  /* what the last render was given */
-    cam_t camera;   /* the checks of it */
-} since_t;
-static since_t *s_since;   /* UI task, as is all of this; NULL while the document reads none */
-static size_t s_since_count;
-
-typedef struct {
-    char word[SINCE_NAME_MAX + sizeof SINCE_SUFFIX];
-    size_t length;   /* sizeof word: too long to be one of ours */
-    bool escaped;
-    char names[SINCE_NAMES_MAX][SINCE_NAME_MAX + 1];
-    size_t count;
-} since_scan_t;
-
-static int32_t since_age(const since_t *since)
-{
-    return since->seen_after_boot ? (int32_t) ((uint32_t) (now_ms() / 1000) + 1u - since->seen_after_boot) : -1;
-}
-
-static void since_word(since_scan_t *scan)
-{
-    size_t tail = sizeof SINCE_SUFFIX - 1, length = scan->length;
-    scan->length = 0;
-    if (length <= tail || length >= sizeof scan->word || scan->word[0] == '.' ||
-        memcmp(scan->word + length - tail, SINCE_SUFFIX, tail)) return;
-    length -= tail;
-    scan->word[length] = '\0';
-    for (size_t i = 0; i < scan->count; i++)
-        if (!strcmp(scan->names[i], scan->word)) return;
-    if (scan->count < SINCE_NAMES_MAX) memcpy(scan->names[scan->count++], scan->word, length + 1);
-}
-
-static bool since_scan(void *context, const char *piece, size_t length)
-{
-    since_scan_t *scan = context;
-    for (size_t i = 0; i < length; i++) {
-        char c = piece[i];
-        bool part = !scan->escaped && (c == '_' || c == '.' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-                                       (c >= 'A' && c <= 'Z'));
-        scan->escaped = !scan->escaped && c == '\\';
-        if (!part) since_word(scan);
-        else if (scan->length < sizeof scan->word) scan->word[scan->length++] = c;
-    }
-    return true;
-}
-
-/* The keys `document` reads; none for NULL, or with no memory to look. A key read before keeps what was seen. */
-static void since_read(const plug_doc_t *document)
-{
-    since_scan_t *scan = document ? calloc(1, sizeof *scan) : NULL;
-    if (scan) plug_doc_json(document, since_scan, scan);
-    size_t count = scan ? scan->count : 0;
-    since_t *next = count ? calloc(count, sizeof *next) : NULL;
-    if (!next) count = 0;
-    for (size_t i = 0; i < count; i++) {
-        memcpy(next[i].name, scan->names[i], sizeof next[i].name);
-        next[i].shown = -1;
-        for (size_t old = 0; old < s_since_count; old++) {
-            if (strcmp(s_since[old].name, next[i].name)) continue;
-            next[i] = s_since[old];
-            s_since[old].link = NULL;
-        }
-    }
-    for (size_t old = 0; old < s_since_count; old++) free(s_since[old].link);
-    free(s_since);
-    free(scan);
-    s_since = next;
-    s_since_count = count;
-}
-
-/* A frame or a 304 for the link hashed `link`. */
-static void since_confirm(uint32_t link)
-{
-    for (size_t i = 0; i < s_since_count; i++)
-        if (s_since[i].link && cam_hash(s_since[i].link) == link)
-            s_since[i].seen_after_boot = (uint32_t) (now_ms() / 1000) + 1u;
-}
-
-static cam_t *cam_of(uint32_t slot, bool make);
-
-/* What a fetch's result belongs to: a picture's slot or a key's checks; NULL when it has gone. */
-static cam_t *since_camera(uint32_t slot)
-{
-    if (!(slot & SINCE_SLOT)) return cam_of(slot, false);
-    for (size_t i = 0; i < s_since_count; i++)   /* the first key holding the link: the one since_next() asks for */
-        if (s_since[i].link && (SINCE_SLOT | cam_hash(s_since[i].link)) == slot) return &s_since[i].camera;
-    return NULL;
 }
 
 static void report_json(const char *json)
@@ -765,7 +649,6 @@ static bool take_mail(void)
         s_doc = doc;
         s_server = s_doc != NULL;
         s_repaint = true;
-        since_read(s_doc);
         if (!s_doc) s_id[0] = '\0';   /* a cleared retain: back to the placeholder */
     }
     if (state) hold_state(state, whole);
@@ -952,70 +835,9 @@ static plug_doc_t *render_state(void)
     return with_sources(state);
 }
 
-static bool since_feed(void *context, const char *piece, size_t length)
-{
-    return json_pick_feed(context, piece, length);
-}
-
-/* A key that takes a link another holds: the age is the link's, and it is asked for soon. */
-static void since_share(since_t *since)
-{
-    if (!since->link) return;
-    for (size_t i = 0; i < s_since_count; i++)
-        if (&s_since[i] != since && s_since[i].link && !strcmp(s_since[i].link, since->link) &&
-            s_since[i].seen_after_boot > since->seen_after_boot) since->seen_after_boot = s_since[i].seen_after_boot;
-    since_camera(SINCE_SLOT | cam_hash(since->link))->due_ms = 0;
-}
-
-/* The live link `state` holds under `since`'s key, noted: none for a text too long for one. */
-static void since_note(since_t *since, const plug_doc_t *state)
-{
-    char path[SINCE_NAME_MAX + 2];
-    snprintf(path, sizeof path, "/%s", since->name);
-    const char *paths[1] = { path };
-    json_pick_t *pick = json_pick_open(paths, 1, SINCE_LINK_MAX);
-    bool read = pick && plug_doc_json(state, since_feed, pick) && json_pick_end(pick);
-    const char *link = read ? json_pick_first(pick, 0, JSON_STREAM_STRING) : NULL;
-    if (link && !link_stand(link)) link = NULL;
-    if (read && (!link || !since->link || strcmp(link, since->link))) {
-        free(since->link);
-        since->link = link ? malloc(strlen(link) + 1) : NULL;
-        if (since->link) strcpy(since->link, link);
-        since->camera.due_ms = 0;
-        since_share(since);
-    }
-    json_pick_close(pick);
-}
-
-/* `state` with each read key's age over it, the links it holds noted; NULL when there is no memory. */
-static plug_doc_t *with_since(plug_doc_t *state)
-{
-    plug_doc_writer_t *w = plug_doc_write_begin();
-    plug_doc_write(w, "{");
-    for (size_t i = 0; i < s_since_count; i++) {
-        since_t *since = &s_since[i];
-        since_note(since, state);
-        since->shown = since_age(since);
-        plug_doc_writef(w, "\"%s" SINCE_SUFFIX "\":%d,", since->name, (int) since->shown);
-    }
-    plug_doc_write(w, "}");
-    plug_doc_t *ages = plug_doc_write_end(w, NULL);
-    if (ages) add_values(&state, ages);
-    plug_doc_free(ages);
-    return state;
-}
-
-/* A read key's age that the screen does not show yet asks for a repaint. */
-static void since_follow(void)
-{
-    for (size_t i = 0; s_server && i < s_since_count; i++)
-        if (since_age(&s_since[i]) != s_since[i].shown) s_dirty = true;
-}
-
 static void refresh(void)
 {
     plug_doc_t *state = render_state();
-    if (state && s_server && s_since_count) state = with_since(state);
     if (!state) {                 /* no room for it: the screen up stays, and the next tick tries */
         s_dirty = true;
         return;
@@ -1096,6 +918,11 @@ static const char *view(void)
     plug_doc_t *doc = s_doc;
     s_doc = NULL;
     return plug_view_parsed(doc);
+}
+
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
 }
 
 /* Pieces of a frame into the buffer, sized once from Content-Length. */
@@ -1234,7 +1061,7 @@ static void cam_fetch(void *arg)
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
-    cam_done_t done = { .slot = j->slot, .box = j->box, .src = j->src, .expires_s = j->expires_s, .status = j->meta.status,
+    cam_done_t done = { .slot = j->slot, .box = j->box, .expires_s = j->expires_s, .status = j->meta.status,
                         .err = outcome, .buf = j->buf,
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
@@ -1297,15 +1124,8 @@ static void camera_expire(cam_t *camera, int64_t now)
 /* A whole frame to the renderer: drawn, its ETag kept for the box it was asked for, or refused and reported. */
 static void camera_draw(const cam_done_t *done, cam_t *camera)
 {
-    if (done->slot & SINCE_SLOT) {   /* a check's frame is not for the glass */
-        plug_image_abandon(done->buf);
-        memcpy(camera->etag, done->etag, sizeof camera->etag);
-        since_confirm(done->src);
-        return;
-    }
     if (plug_image_put(done->slot, done->buf, done->len)) {
         camera->expires_s = done->expires_s;
-        since_confirm(done->src);
         if (done->box == camera->box) memcpy(camera->etag, done->etag, sizeof camera->etag);   /* not another size's */
         return;
     }
@@ -1317,21 +1137,19 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
  * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS. */
 static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
 {
-    int64_t earliest = done->slot & SINCE_SLOT ? now + SINCE_CHECK_MS : now;
     if (whole || done->retry_after >= 0) {
         camera->wait_ms = 0;
-        int64_t asked = now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
-        return asked > earliest ? asked : earliest;
+        return now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
     }
     camera->wait_ms = camera->wait_ms ? camera->wait_ms * 2 : CAMERA_RETRY_MS;
     if (camera->wait_ms > CAMERA_NO_ROOM_MS) camera->wait_ms = CAMERA_NO_ROOM_MS;
-    return now + camera->wait_ms > earliest ? now + camera->wait_ms : earliest;
+    return now + camera->wait_ms;
 }
 
 /* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
 static void cam_took(const cam_done_t *d)
 {
-    cam_t *c = since_camera(d->slot);
+    cam_t *c = cam_of(d->slot, false);
     int64_t answered_ms = now_ms();
     if (d->lent != d->buf) plug_image_abandon(d->lent);   /* lent and not needed: given back */
     bool whole = d->err == ESP_OK && d->status == 200 && !d->refused && d->buf && (int64_t) d->len == d->expect;
@@ -1343,10 +1161,17 @@ static void cam_took(const cam_done_t *d)
     else cam_missed(d, c, answered_ms);
     if (c && d->err == ESP_OK && d->status == 304) {
         c->expires_s = d->expires_s;
-        since_confirm(d->src);
+        plug_image_unchanged(d->slot);
     }
     /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
     if (c && c->changed && c->due_ms > answered_ms + CAM_CHANGE_GAP_MS) c->due_ms = answered_ms + CAM_CHANGE_GAP_MS;
+}
+
+static uint32_t cam_hash(const char *s)
+{
+    uint32_t h = 2166136261u;
+    while (*s) h = (h ^ (uint8_t) *s++) * 16777619u;
+    return h ? h : 1;
 }
 
 /* Slots gone from the glass are forgotten, before anything is counted over
@@ -1410,7 +1235,7 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
     cam_job_t *job = plug_heap_room(sizeof *job + room) ? malloc(sizeof *job + room) : NULL;
     if (!job) return;
     uint32_t stand = link_stand(w->src);   /* counted from the request, so a late answer is no newer than it is */
-    *job = (cam_job_t) { .slot = w->slot, .box = c->box, .src = cam_hash(w->src),
+    *job = (cam_job_t) { .slot = w->slot, .box = c->box,
                          .expires_s = stand ? (uint32_t) (now / 1000) + stand : 0 };
     size_t most = camera_url(job->url, room, w);
     void *probe = plug_image_begin(most);
@@ -1457,32 +1282,6 @@ static bool camera_collect(void)
     return done != NULL;
 }
 
-/* Whether a picture of the link hashed `link` is on the glass and fetched: its fetches say its age. */
-static bool camera_shows(uint32_t link)
-{
-    for (size_t i = 0; i < CAM_SLOTS; i++)
-        if (s_cam[i].slot && s_cam[i].src == link) return true;
-    return false;
-}
-
-/* A read key's live link with no picture fetched, due before `first` (NULL: none is): its own want into `want`. */
-static cam_t *since_next(cam_t *first, int64_t now, plug_image_want_t *want)
-{
-    cam_t *next = NULL;
-    for (size_t i = 0; s_server && i < s_since_count; i++) {
-        since_t *since = &s_since[i];
-        if (!since->link || since_camera(SINCE_SLOT | cam_hash(since->link)) != &since->camera) continue;   /* one a link */
-        if (camera_shows(cam_hash(since->link)) || now < since->camera.due_ms) continue;
-        if (first && since->camera.done_ms >= first->done_ms) continue;
-        first = next = &since->camera;
-        next->src = cam_hash(since->link);
-        next->box = (uint32_t) SINCE_BOX << 16 | SINCE_BOX;
-        *want = (plug_image_want_t) { .slot = SINCE_SLOT | next->src, .src = since->link,
-                                      .w = SINCE_BOX, .h = SINCE_BOX };
-    }
-    return next;
-}
-
 /* The slot due longest since its last answer, fetched on the worker, so one fast camera never starves another; never
  * in the tick that took a frame, so the next is asked for once this LVGL pass has drawn it. */
 static void cam_tick(void)
@@ -1506,12 +1305,7 @@ static void cam_tick(void)
             }
         }
     }
-    cam_t *check = since_next(first, now, &w);
-    if (check) {
-        if (idle) cam_submit(check, &w, now);
-    } else if (first && idle && plug_image_want(next, &w)) {
-        cam_submit(first, &w, now);
-    }
+    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
     cam_report(now, over, wanted);
 }
 
@@ -1572,7 +1366,6 @@ static void tick(void)
     bool mail = take_mail();
     cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
     bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
-    since_follow();
     bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
     bool changed = mail || link != s_link || s_dirty ||
                    (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));

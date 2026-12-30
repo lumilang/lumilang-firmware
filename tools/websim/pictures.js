@@ -21,8 +21,8 @@ const FRAME_MAX = 12 + AREA_MAX * 2;             // the largest frame a box can 
 const HEADER_MAGIC = 0x19;                       // an LVGL v9 image header's first byte
 const STALE_MS = 2000, FREE_MS = 10000;
 const FLOOR_MS = 250, FETCH_MS = 15000;                            // the least between two fetches of a link whose server names no pace
-const CHECK_MS = 5000;                           // and between two checks of a link that is only asked for its age (slot < 0)
 const RETRY_MS = 500, RETRY_MAX_MS = 60000;      // lumilang_remote.c's CAMERA_RETRY_MS, and the most a failure waits
+const CHECK_SLOT = 0x80000000;   // and up: a link no node shows, listed for its age alone (PLG-95)
 const ENTRIES_MAX = 16, FETCHES_MAX = 4, PUTS_MAX = 8;   // PUTS_MAX: host_render.c takes this many --picture a call
 const IMAGE = /^@@IMAGE (\{.*\})$/gm, PICTURE = /^@@PICTURE (\{.*\})$/gm;
 
@@ -105,23 +105,29 @@ function forgetUnnamed(owner) {
 
 const due = (view, now) => !view.inflight && !view.barred && now >= view.due;
 
-/** `--picture` arguments and the files behind them for the frames the panel `owner` has not been handed. */
+/** `--picture` arguments and the files behind them for the frames the panel `owner` has not been handed; `SLOT=` with
+ * no file for a link that answered with no frame the panel lacks, which the engine takes as "unchanged". */
 function deliver(owner) {
     const files = [], args = [];
     owner.given ??= new Map();
     for (const [slot, view] of owner.views ?? []) {
-        const bytes = view.bytes ?? owner.carry?.get(slot);
-        if (slot < 0 || !bytes || owner.given.get(slot) === bytes || args.length >= 2 * PUTS_MAX) continue;
-        owner.given.set(slot, bytes);
-        files.push([`pics/${slot}`, bytes]);
-        args.push("--picture", `${slot}=/pics/${slot}`);
+        if (args.length >= 2 * PUTS_MAX) break;
+        const bytes = slot < CHECK_SLOT ? view.bytes ?? owner.carry?.get(slot) : null;
+        if (bytes && owner.given.get(slot) !== bytes) {
+            if (view.error) continue;   // a kept frame of a failing link is no new arrival
+            owner.given.set(slot, bytes);
+            files.push([`pics/${slot}`, bytes]);
+            args.push("--picture", `${slot}=/pics/${slot}`);
+        } else if (view.answers !== owner.told.get(slot)) args.push("--picture", `${slot}=`);
+        else continue;
+        owner.told.set(slot, view.answers);
     }
     return { args, files };
 }
 
 /** The slots of the last frame with their state: ok, waiting or failed, and the reason of one that failed. */
 function status(owner) {
-    return [...(owner.views ?? [])].filter(([slot]) => slot >= 0).map(([slot, view]) => ({ slot, state: view.error ? "failed" : view.bytes ? "ok" : "waiting",
+    return [...(owner.views ?? [])].filter(([slot]) => slot < CHECK_SLOT).map(([slot, view]) => ({ slot, state: view.error ? "failed" : view.bytes ? "ok" : "waiting",
         ...(view.error ? { code: view.error.code, reason: view.error.text } : {}) }));
 }
 
@@ -168,7 +174,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
     async function accepted(view, r, after) {
         const body = await bodyOf(r, FRAME_MAX);
         if (!body || body.length <= 12 || body[0] !== HEADER_MAGIC) return failed(view, "format", "the link did not serve a picture", null);
-        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? 0, view.floor), version: view.version + 1, confirmed: clock() });
+        Object.assign(view, { bytes: body, etag: r.headers?.get("etag") ?? "", error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? 0, FLOOR_MS), version: view.version + 1, answers: view.answers + 1 });
     }
 
     /* Anything else: a reason, in the server's words where it gave some. */
@@ -180,7 +186,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
     /* What the server answered: a 304 is the frame held. */
     async function took(view, r) {
         const after = paceOf(r);
-        if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? RETRY_MS, view.floor), confirmed: clock() });
+        if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, answers: view.answers + 1, due: clock() + Math.max(after ?? RETRY_MS, FLOOR_MS) });
         else if (r.ok) await accepted(view, r, after);
         else await refused(view, r, after);
     }
@@ -212,7 +218,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
             if (!old || now - old.seen < STALE_MS) return null;
             views.delete(old.url);
         }
-        view = { url, src, floor: FLOOR_MS, etag: "", bytes: null, version: 0, error: null,
+        view = { url, etag: "", bytes: null, version: 0, answers: 0, error: null,
             due: now, wait: RETRY_MS, inflight: false, seen: now, barred: reason };
         if (reason) view.error = { code: "address", text: "the picture's link is not one to fetch" };
         views.set(url, view);
@@ -236,22 +242,19 @@ function pictureStore(fetcher, clock, visible, guarded) {
             const before = owner.views ?? new Map();
             owner.views = new Map();
             owner.carry ??= new Map();
+            owner.told ??= new Map();
             for (const { slot, src, w, h } of wants) {
                 const view = viewFor(src, w, h, now) ?? { error: { code: "many", text: "too many pictures at once" } };
                 view.seen = now;
-                view.floor = slot < 0 ? CHECK_MS : FLOOR_MS;
                 carry(owner, slot, view, before.get(slot));
                 owner.views.set(slot, view);
+                if (!owner.told.has(slot)) owner.told.set(slot, view.answers);
                 if (visible() && inflight() < FETCHES_MAX && due(view, now)) load(view);
             }
             forgetUnnamed(owner);
             sweep();
         },
         deliver,
-        /** The store's clock, in ms. */
-        now: clock,
-        /** When `src` last answered with a frame or "unchanged", at any box; 0 for never. */
-        confirmed: (src) => Math.max(0, ...[...views.values()].filter((v) => v.src === src).map((v) => v.confirmed ?? 0)),
         status,
         /** The module refused a frame (no room, a header it would not take): the node keeps what it had. */
         refused(owner, slot) {

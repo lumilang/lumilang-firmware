@@ -1544,14 +1544,19 @@ static void do_again(const render_opts_t *o, int first_nodes)
  * for every geometry, regardless of which of the two `open_screen()`
  * paths put the screen up. */
 /* --picture SLOT=FILE: each frame a link's image node wants, from a file the host wrote, put through its slot as
- * lumilang_remote.c's fetch does (PLG-95). One @@PICTURE line each: whether the engine took it. @req WEB-133 */
+ * lumilang_remote.c's fetch does (PLG-95). One @@PICTURE line each: whether the engine took it. `SLOT=` with no file
+ * says the link answered "unchanged". @req WEB-133 */
 static void pictures_put(const render_opts_t *o)
 {
     for (int i = 0; i < o->n_pictures; i++) {
         unsigned slot = 0;
         int at = 0;
         bool shown = false;
-        if (sscanf(o->pictures[i], "%u=%n", &slot, &at) == 1 && at > 0) {
+        if (sscanf(o->pictures[i], "%u=%n", &slot, &at) == 1 && at > 0 && !o->pictures[i][at]) {   /* no file: a 304 */
+            lumilang_image_unchanged(slot);
+            continue;
+        }
+        if (at > 0) {
             FILE *file = fopen(o->pictures[i] + at, "rb");
             long size = file && !fseek(file, 0, SEEK_END) ? ftell(file) : -1;
             void *image = size > 0 && !fseek(file, 0, SEEK_SET) ? lumilang_image_begin((size_t) size) : NULL;

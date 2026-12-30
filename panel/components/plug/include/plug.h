@@ -522,6 +522,7 @@ typedef struct {
     void *(*lend)(uint32_t slot, size_t *bytes);
     bool  (*put)(uint32_t slot, void *image, size_t bytes);
     void  (*abandon)(void *image);
+    void  (*unchanged)(uint32_t slot);
 } plug_image_ops_t;
 void plug_set_image_ops(const plug_image_ops_t *ops);
 /* The `i`th slot on the glass; false past the last. */
@@ -537,6 +538,8 @@ void *plug_image_lend(uint32_t slot, size_t *bytes);
  * renderer either way. */
 bool  plug_image_put(uint32_t slot, void *image, size_t bytes);
 void  plug_image_abandon(void *image);
+/* The slot's link answered 304: its picture has not changed. UI task. */
+void  plug_image_unchanged(uint32_t slot);
 
 /* Give the active app its tick, if it asked for one. Called by the application
  * from the UI loop; plugins do not call this. */

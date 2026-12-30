@@ -41,11 +41,8 @@ later asks for the document again.
 and no "unchanged" answer has confirmed it for N seconds: the server failing, out of reach, or the link ended. It comes
 back with the next frame. A link without it keeps its last picture.
 
-**Its age**: for such a link held by the state key `<key>`, `<key>.secondsSinceUpdate` is a key of its own, the whole
-seconds since the last new frame or "unchanged" answer, -1 before the first. It is there for every key the document
-reads, on any node and page, `/<key>.secondsSinceUpdate` inside a component, and counts on while the server or the camera
-is unreachable or the link is taken away. A picture that is not on the glass is asked after at 16 x 16 pixels every five
-seconds or as the server says, and nothing is drawn for it. A document that reads none costs no fetch and no redraw. The browser host (`tools/websim`) provides the same key.
+The plugin tells the renderer of each new frame and each "unchanged" answer; the age a design reads of it
+(`<key>.secondsSinceUpdate`) is the engine's.
 
 **A new screen from the server** takes the glass by itself only from the home
 screen or a panel nobody has touched for a minute (PLG-94). Anywhere else
