@@ -130,6 +130,12 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     return board_io_spi_io_open(&io_config, io);
 }
 
+/* @req HW-288: the row the setup's own table brought (`sent`), else the one for `kind`. */
+static const board_io_panel_driver_t *driver_of(board_io_panel_kind_t kind, const board_io_panel_driver_t *sent)
+{
+    return sent ? sent : board_io_panel_driver(kind);
+}
+
 static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_screen_t *screen, const board_io_panel_driver_t *sent)
 {
     *screen = (board_io_screen_t) {.epd = board_io_screen_is_epd(config->controller, config->bus)};
@@ -160,7 +166,7 @@ static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_sc
         .ssd1677_part = board_io_ssd1677_part(config->controller),
 #endif
     };
-    error = (sent ? sent : board_io_panel_driver(screen->kind))->create(&args, &screen->panel);
+    error = driver_of(screen->kind, sent)->create(&args, &screen->panel);
     if (error) {
         return error;
     }
