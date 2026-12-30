@@ -16,8 +16,7 @@ static inline void https_answer_line(const cap_https_request_t *request, const c
                                      const char *value, size_t value_length)
 {
     if (!request || !request->answer_headers) return;
-    size_t used = strlen(request->answer_headers), room = request->answer_room - used;
-    char *at = request->answer_headers + used;
-    int bytes = snprintf(at, room, "%.*s: %.*s\n", (int) name_length, name, (int) value_length, value);
-    if (bytes < 0 || (size_t) bytes >= room) *at = '\0';
+    size_t used = strlen(request->answer_headers);
+    if (used + name_length + value_length + 4 > request->answer_room) return;   /* before a byte is written: a script may be reading */
+    snprintf(request->answer_headers + used, request->answer_room - used, "%.*s: %.*s\n", (int) name_length, name, (int) value_length, value);
 }

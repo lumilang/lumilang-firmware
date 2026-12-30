@@ -193,10 +193,11 @@ static mp_obj_t response_header(mp_obj_t self_in, mp_obj_t name_in)
     response_t *self = MP_OBJ_TO_PTR(self_in);
     size_t length;
     const char *name = mp_obj_str_get_data(name_in, &length);
-    for (const char *line = self->job ? self->job->answer_headers : ""; *line; line = strchr(line, '\n') + 1) {
-        const char *value = line + length + 2;
-        if (!strncasecmp(line, name, length) && line[length] == ':')
-            return python_device_text(value, (size_t) (strchr(value, '\n') - value), false);
+    const char *line = self->job ? self->job->answer_headers : "", *end;
+    for (; (end = strchr(line, '\n')); line = end + 1) {   /* a trailer being written has no end yet: not read */
+        size_t bytes = (size_t) (end - line);
+        if (bytes >= length + 2 && !strncasecmp(line, name, length) && line[length] == ':')
+            return python_device_text(line + length + 2, bytes - length - 2, false);
     }
     return mp_const_none;
 }
