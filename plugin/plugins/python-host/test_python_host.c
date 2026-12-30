@@ -127,7 +127,7 @@ static void asked_before_the_network(void)
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
     hp_check(*python_host_api.own_view, "the question is the host's own view, so a press by hand may answer it (SEC-63)");
-    hp_check(has("any device on your home network and any server on the internet"), "which says what it may reach");
+    hp_check(has("your whole home network and the internet"), "which says what it may reach");
     hp_check(nothing_lent() && secrets_of(""), "and is lent no network and no secret");
     hp_emit("network");
     hp_emit(NULL);

@@ -52,12 +52,18 @@ def question(kept: tuple = ()) -> dict:
     return json.loads(text.replace("$", ""))
 
 
-def text_problems(scratch: Path, name: str, kept: tuple, screen: tuple) -> list:
-    """Every line of the text whole, and both answers on the glass while it scrolls; the plain question scrolls nowhere. @req PLG-150 @req SEC-67"""
-    asked = question(kept)
+def texts_of(asked: dict) -> list:
+    """The question's texts, each with an id to find it by in the dump."""
     labels = [node for node in nodes_of(asked["root"]) if node["type"] == "label" and "refused_title" not in node.get("id", "")]
     for at, node in enumerate(labels):
         node["id"] = f"text_{at}"
+    return labels
+
+
+def text_problems(scratch: Path, name: str, kept: tuple, screen: tuple) -> list:
+    """Every line of the text whole, and both answers on the glass while it scrolls; the plain question scrolls nowhere. @req PLG-150 @req SEC-67"""
+    asked = question(kept)
+    labels = texts_of(asked)
     document, shown = scratch / "asked.lumi.json", []
     for lines in (None, 20):
         for node in labels:
