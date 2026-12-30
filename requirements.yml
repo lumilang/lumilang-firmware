@@ -4098,6 +4098,14 @@ requirements:
     depends_on: [PLG-49, PLG-103, PLG-107]
     text: requirements/PLG-186.md
 
+  - id: PLG-190
+    title: A Python app that failed or was stopped says so on the panel
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-103, PLG-124, PLG-150]
+    text: requirements/PLG-190.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next

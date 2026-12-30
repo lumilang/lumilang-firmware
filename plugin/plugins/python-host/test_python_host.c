@@ -236,6 +236,73 @@ static void the_question_is_for_the_app_drawn(void)
     hp_open("python-host");
 }
 
+/* A script that failed or was stopped takes its screen with it: old figures never stand as if they were new. @req PLG-190 */
+static void a_stopped_app_says_so(void)
+{
+    s_allowed = true;
+    hp_open("tiny");
+    hp_tick();
+    hp_check(app_shown(), "a running app keeps its screen");
+    fake_python_over = "KeyError: \"a\\{b}\"";
+    hp_tick();
+    hp_check(has("App stopped") && has("KeyError: \\\"a") && has("\\\\{b") && !has("tiny_n"), "a stopped one says that and why, its text no expression");
+    fake_python_over = NULL;
+    hp_tick();
+    hp_check(has("App stopped"), "and the words stay");
+    hp_emit("app.again");
+    hp_check(app_shown() && lent(), "Start again shows the app, with its network");
+    hp_emit("app.again");
+    hp_check(app_shown(), "which is no verb of the app's");
+    fake_python_over = "K\xc3\xbc" "che \xe2\x82";
+    hp_tick();
+    hp_check(has("K\xc3\xbc" "che ?") && !has("\xe2\x82"), "a letter past ASCII is kept, one cut in half is not");
+    hp_emit("app.again");
+    fake_python_over = "a\xed\xa0\x80" "b";
+    hp_tick();
+    hp_check(has("App stopped") && !has("\xed\xa0\x80"), "half a surrogate pair, which the parser refuses, is not");
+    hp_emit("app.again");
+    fake_python_over = "another script took its place";
+    hp_tick();
+    hp_open("python-host");
+    hp_tick();
+    hp_check(has("python_host_none"), "and leaving it drops the words");
+    s_allowed = false;
+    hp_open("tiny");
+    hp_tick();
+    hp_check(asks(), "the network question is not replaced");
+    hp_open("python-host");
+    fake_python_over = NULL;
+}
+
+/* The stopped screen is no question: nothing on it, nor its button, grants an app that was swapped in under it. @req SEC-63 */
+static void a_stopped_app_grants_nothing(void)
+{
+    s_allowed = true;
+    s_copy = GRANTED;
+    hp_open("tiny");
+    fake_python_over = "ValueError: stopped";
+    hp_tick();
+    fake_python_over = NULL;
+    hp_check(has("App stopped") && !*python_host_api.own_view, "a stopped app's screen is up, where no hand verb counts");
+    hp_emit("network.allow");
+    hp_emit("network.deny");
+    hp_check(has("App stopped"), "and no answer to the question is one there");
+    s_allowed = false;
+    hp_check(python_host_api.reload((const uint8_t *) EVIL, strlen(EVIL)) == ESP_OK, "another script is loaded under it");
+    hp_emit("network.allow");
+    hp_emit("app.again");
+    hp_emit("network.allow");
+    hp_check(nothing_lent() && !app_shown(), "neither a yes nor Start again lends or shows it before its question was drawn");
+    const char *drawn = python_host_api.view();
+    hp_check(drawn && strstr(drawn, "Allow tiny network access?"), "its question then stands");
+    hp_emit("app.again");
+    hp_check(nothing_lent(), "and Start again is no answer to it");
+    hp_emit("network.allow");
+    hp_check(lent_digest_ends(0x99), "a yes to the drawn question is");
+    hp_open("python-host");
+    s_allowed = false;
+}
+
 int main(void)
 {
     hp_boot();
@@ -243,5 +310,7 @@ int main(void)
     asked_before_the_network();
     other_shapes_are_refused();
     the_question_is_for_the_app_drawn();
+    a_stopped_app_says_so();
+    a_stopped_app_grants_nothing();
     return hp_done("python-host");
 }
