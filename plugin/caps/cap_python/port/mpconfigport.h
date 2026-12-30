@@ -39,6 +39,10 @@
 #define MICROPY_ENABLE_VM_ABORT                 (1)
 #define MICROPY_PY_BUILTINS_HELP                (0)
 
+#if PANEL_DEV_PYTHON && !defined(CAP_PYTHON_SESSION)
+#define CAP_PYTHON_SESSION 1   /* a dev session runs on the app session's worker */
+#endif
+
 /* The budget (cap_python.c): every 64th branch or return asks the clock. */
 #define MICROPY_VM_HOOK_COUNT                   (64)
 #define MICROPY_VM_HOOK_INIT                    static unsigned int vm_hook_divisor = MICROPY_VM_HOOK_COUNT;
@@ -47,20 +51,32 @@
         python_budget_poll(); \
 }
 #define MICROPY_VM_HOOK_LOOP                    MICROPY_VM_HOOK_POLL
+#if CAP_PYTHON_SESSION
+/* A return only counts: a task's overrun is raised by the next branch, inside the task and never in the loop it returned to. */
+#define MICROPY_VM_HOOK_RETURN                  if (vm_hook_divisor > 1) vm_hook_divisor--;
+#else
 #define MICROPY_VM_HOOK_RETURN                  MICROPY_VM_HOOK_POLL
+#endif
 void python_budget_poll(void);
 /* A document's print() and tracebacks go to the console and cap_python_log() (cap_python.c). @req PLG-186 */
 #include <stddef.h>
 void python_document_print(const char *text, size_t length);
-#if PANEL_DEV_PYTHON && !defined(CAP_PYTHON_SESSION)
-#define CAP_PYTHON_SESSION 1   /* a dev session runs on the app session's worker */
-#endif
 #if CAP_PYTHON_SESSION
 
 /* A session's print() and tracebacks go to the dev ring or an app's log (python_dev_vm.c); a document's to the log. */
 void python_dev_print(const char *text, size_t length);
 #define MP_PLAT_PRINT_STRN(str, len) python_dev_print(str, len)
 #define MICROPY_ENABLE_FINALISER                (1)   /* a Response the script drops gives its transfer back (python_dev_http.c) */
+/* `await` for an app (python_dev_async.c): MicroPython's scheduler in C, its Python half frozen (freeze_asyncio.py). @req PLG-191 */
+#define MICROPY_PY_ASYNC_AWAIT                  (1)
+#define MICROPY_PY_ASYNCIO                      (1)
+#define MICROPY_PY_TIME_TICKS_PERIOD            (0x40000000)   /* a panel's small int, on a 64-bit host too */
+#define MICROPY_MODULE_FROZEN_MPY               (1)
+#define MICROPY_QSTR_EXTRA_POOL                 mp_qstr_frozen_const_pool
+#if !defined(__LP64__)   /* a 64-bit host's small int holds as much, and objint_longlong.c is for 32-bit words */
+#define MICROPY_LONGINT_IMPL                    (MICROPY_LONGINT_IMPL_LONGLONG)   /* Unix seconds are past a panel's small int */
+#endif
+#define mp_builtin___import__                   python_import   /* py/builtin.h's hook: asyncio, time and calendar in a session only */
 #else
 #define MP_PLAT_PRINT_STRN(str, len) python_document_print(str, len)
 #endif

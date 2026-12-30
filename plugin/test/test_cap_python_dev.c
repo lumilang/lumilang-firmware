@@ -1895,6 +1895,8 @@ static void case_release(void)
     ok(held_back(0, s_held_at_up, named, sizeof named, 3000) && c.upload_errors == 1, "a refused PYGO gives them back too (%s)", named);
 }
 
+#include "python_async_cases.h"
+
 typedef struct { const char *name; void (*run)(void); } case_t;
 static const case_t CASES[] = {
     {"unarmed", case_unarmed}, {"remote_arm", case_remote_arm}, {"hello", case_hello}, {"traceback", case_traceback}, {"sha", case_sha},
@@ -1904,6 +1906,7 @@ static const case_t CASES[] = {
     {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"one_call", case_one_call}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
     {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
+    {"async", case_async}, {"clock", case_clock},
 };
 
 int main(int argc, char **argv)

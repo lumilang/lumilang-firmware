@@ -2,7 +2,8 @@
  * Response, run on the session's http task through cap_https_request_stream(_from). Bodies pass through rings (4 KB
  * back, drained by Response.read(n); 2 KB out, filled from body.read(n)), never held whole. A job lives outside the
  * interpreter's heap; whichever of script and task lets go last frees it. Secrets are never logged or put in an
- * event. Compiled under CAP_PYTHON_SESSION. @req DEV-49 @req PLG-124 */
+ * event. fetch() is the same request for a task: `await` gives an Answer, whose body text(), json() and `async for` give; a
+ * task's requests wait their turn on the one http task. Compiled under CAP_PYTHON_SESSION. @req DEV-49 @req PLG-124 @req PLG-191 */
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -15,12 +16,15 @@
 #include "cap_https.h"
 #include "cap_secret.h"
 #include "python_dev.h"
+#include "python_dev_async.h"
+#include "python_json.h"
 #include "python_url.h"
 #include "python_lumilang_core.h"
 
 #define HEADER_TEXT_MAX 2048u
 #define JOBS_MAX 4u
 #define ANSWER_HEADERS_MAX 4096u   /* api.github.com sends 1.4 to 2.6 KB of them */
+#define ANSWER_BODY_MAX 16384u     /* text() and json(); a longer body is read with `async for` */
 
 typedef struct {
     /* the request, owned by the job */
@@ -45,6 +49,8 @@ typedef struct {
     esp_err_t result;
     char why[96];
     int refs;   /* the script's Response and the task */
+    uint32_t touched_ms;   /* the script's: it was started, answered or read */
+    struct answer *answer;   /* the Answer that holds it; NULL for a Response */
 } job_t;
 
 static job_t *s_jobs[JOBS_MAX];   /* the session's, for the end: each still held by its Response */
@@ -158,6 +164,23 @@ static bool readable(void *context)
     return ready;
 }
 
+typedef enum { BODY_PIECE, BODY_WAIT, BODY_END, BODY_BROKE } body_t;
+
+/* What the ring holds, `room` bytes at most, into `out`; with nothing in it, whether more can come. */
+static body_t body_take_piece(job_t *job, uint8_t *out, size_t room, size_t *took, char why[sizeof ((job_t *) 0)->why])
+{
+    python_dev_lock();
+    size_t have = job->w - job->r, take = have < room ? have : room;
+    for (size_t index = 0; index < take; index++) out[index] = job->ring[(job->r + index) % PYTHON_DEV_HTTP_RING];
+    job->r += take;
+    body_t state = take ? BODY_PIECE : !job->finished ? BODY_WAIT : job->result == ESP_OK ? BODY_END : BODY_BROKE;
+    memcpy(why, job->why, sizeof job->why);
+    python_dev_unlock();
+    job->touched_ms = python_dev_now_ms();
+    *took = take;
+    return state;
+}
+
 /* Response.read(n=1024): at most 1 KB, b"" at the end; OSError when the transfer broke. */
 static mp_obj_t response_read(size_t count, const mp_obj_t *arguments)
 {
@@ -168,15 +191,9 @@ static mp_obj_t response_read(size_t count, const mp_obj_t *arguments)
     job_t *job = self->job;
     python_dev_waited(python_dev_wait(readable, job, PYTHON_DEV_CALL_MS), "Response.read()");
     uint8_t bytes[PYTHON_DEV_READ_MAX];
-    python_dev_lock();
-    size_t have = job->w - job->r, take = have < (size_t) wanted ? have : (size_t) wanted;
-    for (size_t index = 0; index < take; index++) bytes[index] = job->ring[(job->r + index) % PYTHON_DEV_HTTP_RING];
-    job->r += take;
-    bool broke = !take && job->finished && job->result != ESP_OK;
     char why[sizeof job->why];
-    memcpy(why, job->why, sizeof why);
-    python_dev_unlock();
-    if (broke) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why);
+    size_t take = 0;
+    if (body_take_piece(job, bytes, (size_t) wanted, &take, why) == BODY_BROKE) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why);
     return mp_obj_new_bytes(bytes, take);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(response_read_obj, 1, 2, response_read);
@@ -187,20 +204,33 @@ static mp_obj_t response_close(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(response_close_obj, response_close);
 
-/* Response.header(name): that header's value as a str, None when the answer has none. Any case of the name. @req PLG-187 */
-static mp_obj_t response_header(mp_obj_t self_in, mp_obj_t name_in)
+/* That header's value in `line`, one a line, as a str, None when it is not there. Any case of the name. @req PLG-187 */
+static mp_obj_t header_of(const char *line, const char *name, size_t length)
 {
-    response_t *self = MP_OBJ_TO_PTR(self_in);
-    size_t length;
-    const char *name = mp_obj_str_get_data(name_in, &length);
-    for (const char *line = self->job ? self->job->answer_headers : ""; *line; line = strchr(line, '\n') + 1) {
+    for (; *line; line = strchr(line, '\n') + 1) {
         const char *value = line + length + 2;
         if (!strncasecmp(line, name, length) && line[length] == ':')
             return python_device_text(value, (size_t) (strchr(value, '\n') - value), false);
     }
     return mp_const_none;
 }
+
+/* Response.header(name). */
+static mp_obj_t response_header(mp_obj_t self_in, mp_obj_t name_in)
+{
+    response_t *self = MP_OBJ_TO_PTR(self_in);
+    size_t length;
+    const char *name = mp_obj_str_get_data(name_in, &length);
+    return header_of(self->job ? self->job->answer_headers : "", name, length);
+}
 static MP_DEFINE_CONST_FUN_OBJ_2(response_header_obj, response_header);
+
+/* -1 when the server named none; a length past a small int (1 GB) is said as -1 too, not raised. */
+static mp_obj_t answer_length(const job_t *job)
+{
+    long long length = job->reply.length;
+    return MP_OBJ_NEW_SMALL_INT(MP_SMALL_INT_FITS(length) ? (mp_int_t) length : -1);
+}
 
 static void response_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destination)
 {
@@ -218,9 +248,7 @@ static void response_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destinatio
     } else if (self->job && attribute == MP_QSTR_status) {
         destination[0] = mp_obj_new_int(self->job->reply.status);
     } else if (self->job && attribute == MP_QSTR_length) {
-        /* -1 when the server named none; a length past a small int (1 GB) is said as -1 too, not raised */
-        long long length = self->job->reply.length;
-        destination[0] = mp_obj_new_int(MP_SMALL_INT_FITS(length) ? (mp_int_t) length : -1);
+        destination[0] = answer_length(self->job);
     } else if (self->job && attribute == MP_QSTR_content_type) {
         destination[0] = python_device_text(self->job->reply.content_type, strlen(self->job->reply.content_type), false);
     }
@@ -370,30 +398,41 @@ static size_t free_slot(void)
     return slot;
 }
 
-/* A new job, held by a new Response in a free slot; a transfer still running is ended first (one at a time), and its
- * Response raises once what it received is read. Slots all held: a collection closes the Responses the script dropped. */
-static response_t *job_open(void)
+/* A new job for `holder` in a free slot, its script's share the holder's from here: close(), its collection or the session's
+ * end frees it. */
+static void job_give(response_t *holder)
 {
-    if (free_slot() == JOBS_MAX) gc_collect();
-    for (size_t slot = 0; slot < JOBS_MAX; slot++)
-        if (s_jobs[slot]) {
-            python_dev_lock();
-            s_jobs[slot]->cancel = true;
-            python_dev_unlock();
-        }
-    response_t *response = mp_obj_malloc_with_finaliser(response_t, &response_type);   /* first: its MemoryError leaks no job */
-    response->job = NULL;   /* the finaliser reads it if no job follows */
+    holder->job = NULL;   /* the finaliser reads it if no job follows */
     job_t *job = python_dev_alloc(sizeof *job);
     if (!job) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("http: no PSRAM for a request"));
     memset(job, 0, sizeof *job);
     job->refs = 1;
-    response->job = job;   /* from here the Response owns it: close(), its collection or the session's end frees it */
+    job->touched_ms = python_dev_now_ms();
+    holder->job = job;
     size_t slot = free_slot();
     if (slot == JOBS_MAX) {
-        response_close_job(response);
+        response_close_job(holder);
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("http: 4 responses open is the bound; close() one"));
     }
     s_jobs[slot] = job;
+}
+
+static void job_cancel(job_t *job)
+{
+    python_dev_lock();
+    job->cancel = true;
+    python_dev_unlock();
+}
+
+/* A new job, held by a new Response; a transfer still running is ended first (one at a time), and its Response raises once
+ * what it received is read. Slots all held: a collection closes the Responses the script dropped. */
+static response_t *job_open(void)
+{
+    if (free_slot() == JOBS_MAX) gc_collect();
+    for (size_t slot = 0; slot < JOBS_MAX; slot++)
+        if (s_jobs[slot]) job_cancel(s_jobs[slot]);
+    response_t *response = mp_obj_malloc_with_finaliser(response_t, &response_type);   /* first: its MemoryError leaks no job */
+    job_give(response);
     return response;
 }
 
@@ -444,14 +483,15 @@ static bool auth_take(job_t *job, size_t *used, mp_obj_t auth)
     return true;
 }
 
-/* A str or bytes body is copied whole; anything else is streamed from its read(), bound into `reader`. */
-static void body_take(job_t *job, mp_obj_t body, mp_obj_t reader[2])
+/* A str or bytes body is copied whole; anything else is streamed from its read(), bound into `reader` (NULL: a fetch(), which streams none). */
+static void body_take(job_t *job, mp_obj_t body, mp_obj_t *reader)
 {
     if (body == mp_const_none) return;
     if (!mp_obj_is_str(body) && !mp_obj_is_type(body, &mp_type_bytes)) {
 #if !PANEL_DEV_PYTHON
         mp_raise_TypeError(MP_ERROR_TEXT("http: an app's body is str or bytes; a streamed body is a dev session's"));
 #endif
+        if (!reader) mp_raise_TypeError(MP_ERROR_TEXT("http: a fetch()'s body is str or bytes"));
         mp_load_method(body, MP_QSTR_read, reader);   /* AttributeError when it has none */
         job->streamed = true;
         return;
@@ -500,6 +540,16 @@ static void upload_stream(job_t *job, const mp_obj_t reader[2])
     }
 }
 
+/* The transfer ended before a status, `why` saying so. */
+static bool no_status(job_t *job, char why[sizeof ((job_t *) 0)->why])
+{
+    python_dev_lock();
+    bool failed = job->finished && job->result != ESP_OK && job->reply.status == 0;
+    memcpy(why, job->why, sizeof job->why);
+    python_dev_unlock();
+    return failed;
+}
+
 /* Waits for the answer's headers: OSError past timeout_ms (up to the per-call bound) or when the transfer failed
  * before a status. */
 static void answer_wait(job_t *job, mp_int_t timeout)
@@ -510,19 +560,15 @@ static void answer_wait(job_t *job, mp_int_t timeout)
     if (known == DEV_BUDGET && bound <= PYTHON_DEV_CALL_MS)
         mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: no answer within timeout_ms=%d"), (int) timeout);
     python_dev_waited(known, "http.request() waiting for the answer's headers");
-    python_dev_lock();
-    bool failed = job->finished && job->result != ESP_OK && job->reply.status == 0;
     char why[sizeof job->why];
-    memcpy(why, job->why, sizeof why);
-    python_dev_unlock();
-    if (failed) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why);
+    if (no_status(job, why)) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why);
+    job->touched_ms = python_dev_now_ms();
 }
 
-enum { METHOD, URL, HEADERS, BODY, AUTH, TIMEOUT };
+enum { METHOD, URL, HEADERS, BODY, AUTH, TIMEOUT, ARGUMENTS };
 
-/* The request into its job, the transfer started and its body sent, the answer's headers waited for; raises on any
- * refusal or failure, the caller closing the Response. */
-static void request_send(job_t *job, const mp_arg_val_t *value)
+/* The request into its job; ValueError for what no request can be. `reader` as body_take()'s. */
+static void request_fill(job_t *job, const mp_arg_val_t *value, mp_obj_t *reader)
 {
     size_t method_length = 0, url_length = 0, used = 0;
     const char *method = mp_obj_str_get_data(value[METHOD].u_obj, &method_length);
@@ -534,16 +580,24 @@ static void request_send(job_t *job, const mp_arg_val_t *value)
     if (user_length < 0) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes, with no space or control character"));
     headers_take(job, &used, value[HEADERS].u_obj);
     if (!auth_take(job, &used, value[AUTH].u_obj) && user_length) userinfo_take(job, &used, user, (size_t) user_length);
-    mp_obj_t reader[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
     body_take(job, value[BODY].u_obj, reader);
+}
+
+/* The request filled in, the transfer started and its body sent, the answer's headers waited for; raises on any
+ * refusal or failure, the caller closing the Response. */
+static void request_send(job_t *job, const mp_arg_val_t *value)
+{
+    mp_obj_t reader[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
+    request_fill(job, value, reader);
     python_dev_waited(python_dev_wait(spawned, job, PYTHON_DEV_CALL_MS), "http.request() waiting for the last transfer to close");
     upload_stream(job, reader);
     answer_wait(job, value[TIMEOUT].u_int);
 }
 
-static mp_obj_t http_request(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
+/* request()'s and fetch()'s. */
+static void arguments_read(size_t count, const mp_obj_t *arguments, mp_map_t *keywords, mp_arg_val_t value[ARGUMENTS])
 {
-    static const mp_arg_t allowed[] = {
+    static const mp_arg_t allowed[ARGUMENTS] = {
         { MP_QSTR_method, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_url, MP_ARG_REQUIRED | MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
         { MP_QSTR_headers, MP_ARG_OBJ, {.u_obj = mp_const_none} },
@@ -551,9 +605,13 @@ static mp_obj_t http_request(size_t count, const mp_obj_t *arguments, mp_map_t *
         { MP_QSTR_auth, MP_ARG_OBJ, {.u_obj = mp_const_none} },
         { MP_QSTR_timeout_ms, MP_ARG_INT, {.u_int = PYTHON_DEV_CALL_MS} },
     };
-    mp_arg_val_t value[MP_ARRAY_SIZE(allowed)];
-    mp_arg_parse_all(count, arguments, keywords, MP_ARRAY_SIZE(allowed), allowed, value);
+    mp_arg_parse_all(count, arguments, keywords, ARGUMENTS, allowed, value);
+}
 
+static mp_obj_t http_request(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
+{
+    mp_arg_val_t value[ARGUMENTS];
+    arguments_read(count, arguments, keywords, value);
     response_t *response = job_open();
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
@@ -566,9 +624,362 @@ static mp_obj_t http_request(size_t count, const mp_obj_t *arguments, mp_map_t *
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(http_request_obj, 2, http_request);
 
+/* ------------------------------------------------------------------------------------- fetch() -- @req PLG-191 */
+
+/* What `await fetch()` gives. Its status, length and headers outlast close(), which reading to the end does by itself. */
+typedef struct answer {
+    response_t transfer;   /* first: a Response's own functions close it */
+    int status;
+    mp_obj_t length;
+    mp_obj_t headers;      /* the job's text once that is gone, as bytes; MP_OBJ_NULL before */
+    bool stood_still;      /* given up: a later read says so */
+} answer_t;
+
+/* What a task awaits: a request's turn and answer, or its body whole or by the piece. While its task sleeps it stands in the list. */
+typedef enum { WAIT_ANSWER, WAIT_TEXT, WAIT_JSON, WAIT_PIECE, WAIT_OVER } wait_kind_t;
+static const char *const WAIT_NAMES[] = {"fetch", "text", "json", "chunk", "fetch"};
+typedef struct wait {
+    mp_obj_base_t base;
+    uint8_t kind;
+    bool listed, collected;   /* its task sleeps, or was just woken; a collection was tried for its slot */
+    struct wait *next;
+    mp_obj_t task;
+    mp_arg_val_t *request;    /* a WAIT_ANSWER's arguments */
+    answer_t *answer;         /* NULL until the request's turn */
+    mp_obj_t refused;         /* raised by the request's start, for its task */
+    vstr_t body;
+} wait_t;
+
+MP_REGISTER_ROOT_POINTER(void *lumilang_waits);   /* wait_t, the oldest first */
+#define WAITS ((wait_t *) MP_STATE_VM(lumilang_waits))
+
+bool python_waits_any(void) { return WAITS != NULL; }
+
+static void wait_enlist(wait_t *wait)
+{
+    wait->task = python_task_current();
+    wait->next = NULL;
+    wait->listed = true;
+    if (wait->answer && wait->answer->transfer.job) wait->answer->transfer.job->touched_ms = python_dev_now_ms();
+    wait_t *last = WAITS;
+    while (last && last->next) last = last->next;
+    if (last) last->next = wait;
+    else MP_STATE_VM(lumilang_waits) = wait;
+}
+
+static void wait_delist(wait_t *wait)
+{
+    wait_t *before = WAITS == wait ? NULL : WAITS;
+    while (before && before->next != wait) before = before->next;
+    if (before) before->next = wait->next;
+    else MP_STATE_VM(lumilang_waits) = wait->next;
+    wait->next = NULL;
+}
+
+/* The transfer given back, the answer's words kept. */
+static void answer_close(answer_t *answer)
+{
+    job_t *job = answer->transfer.job;
+    if (!job) return;
+    answer->headers = mp_obj_new_bytes((const uint8_t *) job->answer_headers, strlen(job->answer_headers));
+    response_close_job(&answer->transfer);
+}
+
+void python_wait_remove(mp_obj_t task)
+{
+    wait_t *wait = WAITS;
+    while (wait && wait->task != task) wait = wait->next;
+    if (!wait) return;
+    wait_delist(wait);
+    wait->kind = WAIT_OVER;
+    if (wait->answer) answer_close(wait->answer);
+}
+
+/* A transfer that has held the wire for the call bound with nobody reading, or a finished one that holds the last slot. */
+static bool stands_still(job_t *job, uint32_t bound, bool wanted)
+{
+    if (python_dev_now_ms() - job->touched_ms < bound) return false;
+    python_dev_lock();
+    bool running = !job->finished;
+    python_dev_unlock();
+    return running || wanted;
+}
+
+/* What stands still is given up, so that no forgotten answer holds the next request. */
+static void give_up_still(const wait_t *next)
+{
+    bool full = free_slot() == JOBS_MAX;
+    for (size_t slot = 0; slot < JOBS_MAX; slot++) {
+        job_t *job = s_jobs[slot];
+        if (!job || (!job->answer && !next)) continue;
+        uint32_t bound = PYTHON_DEV_CALL_MS;
+        for (wait_t *wait = WAITS; wait; wait = wait->next)
+            if (wait->kind == WAIT_ANSWER && wait->answer && wait->answer->transfer.job == job) bound = (uint32_t) wait->request[TIMEOUT].u_int;
+        if (!stands_still(job, bound, full && next)) continue;
+        if (!job->answer) {
+            job_cancel(job);   /* a Response of the blocking request(), which says "cut short" */
+            continue;
+        }
+        job->answer->stood_still = true;
+        answer_close(job->answer);
+    }
+}
+
+static const mp_obj_type_t answer_type;
+
+/* The oldest request that waits for its turn started; what that raises is kept for its task. */
+static void wait_start(wait_t *wait)
+{
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        answer_t *answer = mp_obj_malloc_with_finaliser(answer_t, &answer_type);
+        answer->transfer.job = NULL;
+        answer->headers = MP_OBJ_NULL;
+        answer->stood_still = false;
+        wait->answer = answer;
+        job_give(&answer->transfer);
+        job_t *job = answer->transfer.job;
+        job->answer = answer;
+        request_fill(job, wait->request, NULL);
+        spawned(job);   /* never refused: the caller saw the http task free, and only this task takes it */
+        job->touched_ms = python_dev_now_ms();   /* after the secret was read: timeout_ms counts from here */
+        nlr_pop();
+        return;
+    }
+    wait->refused = MP_OBJ_FROM_PTR(nlr.ret_val);
+    if (wait->answer) response_close_job(&wait->answer->transfer);
+}
+
+static bool wait_ready(const wait_t *wait)
+{
+    if (wait->refused != MP_OBJ_NULL) return true;
+    if (!wait->answer) return false;
+    job_t *job = wait->answer->transfer.job;
+    return !job || (wait->kind == WAIT_ANSWER ? headers_known(job) : readable(job));
+}
+
+/* @cost O(waiting tasks) per pass */
+bool python_waits_serve(void)
+{
+    wait_t *next = WAITS;
+    while (next && (next->answer || next->refused != MP_OBJ_NULL)) next = next->next;
+    give_up_still(next);
+    if (next && !python_dev_transferring()) {
+        if (free_slot() == JOBS_MAX && !next->collected) {
+            next->collected = true;
+            gc_collect();   /* closes the answers the script dropped */
+        }
+        if (free_slot() < JOBS_MAX) wait_start(next);
+    }
+    bool woken = false;
+    for (wait_t *wait = WAITS, *after; wait; wait = after) {
+        after = wait->next;
+        if (!wait_ready(wait)) continue;
+        wait_delist(wait);
+        python_task_wake(wait->task);
+        woken = true;
+    }
+    return woken;
+}
+
+static MP_NORETURN void wait_fail(wait_t *wait, mp_obj_t exception)
+{
+    wait->kind = WAIT_OVER;
+    if (wait->answer) answer_close(wait->answer);
+    nlr_raise(exception);
+}
+
+static MP_NORETURN void wait_broke(wait_t *wait, const char *why)
+{
+    wait_fail(wait, mp_obj_new_exception_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why));
+}
+
+static MP_NORETURN void body_too_long(wait_t *wait)
+{
+    wait_fail(wait, mp_obj_new_exception_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("http: a body over %d bytes: read it with 'async for chunk in r'"), (int) ANSWER_BODY_MAX));
+}
+
+/* The answer's body so far into `wait`; true once it is whole. */
+static bool body_gather(wait_t *wait)
+{
+    if (MP_OBJ_SMALL_INT_VALUE(wait->answer->length) > (mp_int_t) ANSWER_BODY_MAX) body_too_long(wait);
+    uint8_t bytes[PYTHON_DEV_READ_MAX];
+    char why[sizeof ((job_t *) 0)->why];
+    for (;;) {
+        size_t took = 0;
+        body_t state = body_take_piece(wait->answer->transfer.job, bytes, sizeof bytes, &took, why);
+        if (state == BODY_WAIT || state == BODY_END) return state == BODY_END;
+        if (state == BODY_BROKE) wait_broke(wait, why);
+        if (wait->body.len + took > ANSWER_BODY_MAX) body_too_long(wait);
+        vstr_add_strn(&wait->body, (const char *) bytes, took);
+    }
+}
+
+/* The body's next piece; StopAsyncIteration after the last. */
+static mp_obj_t body_piece(wait_t *wait)
+{
+    uint8_t bytes[PYTHON_DEV_READ_MAX];
+    char why[sizeof ((job_t *) 0)->why];
+    size_t took = 0;
+    body_t state = body_take_piece(wait->answer->transfer.job, bytes, sizeof bytes, &took, why);
+    if (state == BODY_BROKE) wait_broke(wait, why);
+    if (state == BODY_END) wait_fail(wait, mp_obj_new_exception(&mp_type_StopAsyncIteration));
+    return state == BODY_PIECE ? mp_obj_new_bytes(bytes, took) : MP_OBJ_NULL;
+}
+
+/* What the wait was for, once its task was woken; MP_OBJ_NULL: not yet whole, the task sleeps on. */
+static mp_obj_t wait_result(wait_t *wait)
+{
+    if (wait->refused != MP_OBJ_NULL) wait_fail(wait, wait->refused);
+    if (!wait->answer) return MP_OBJ_NULL;
+    answer_t *answer = wait->answer;
+    job_t *job = answer->transfer.job;
+    if (!job && wait->kind == WAIT_ANSWER && answer->stood_still)
+        wait_fail(wait, mp_obj_new_exception_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: no answer within timeout_ms=%d"), (int) wait->request[TIMEOUT].u_int));
+    if (!job) wait_broke(wait, answer->stood_still ? "the answer stood still for 15 s, so it was closed" : "the answer was closed");
+    if (wait->kind == WAIT_PIECE) return body_piece(wait);
+    if (wait->kind == WAIT_ANSWER) {
+        char why[sizeof job->why];
+        if (no_status(job, why)) wait_broke(wait, why);
+        job->touched_ms = python_dev_now_ms();
+        answer->status = job->reply.status;
+        answer->length = answer_length(job);
+        return MP_OBJ_FROM_PTR(answer);
+    }
+    if (!body_gather(wait)) return MP_OBJ_NULL;
+    bool text = wait->kind == WAIT_TEXT;
+    wait->kind = WAIT_OVER;
+    answer_close(answer);
+    return text ? python_device_text(wait->body.buf, wait->body.len, false) : (mp_obj_t) python_json_read(wait->body.buf, wait->body.len);
+}
+
+/* `await`: the task sleeps at least once, so that a body which comes faster than it is read lets taps and timers in. */
+static mp_obj_t wait_iternext(mp_obj_t self)
+{
+    wait_t *wait = MP_OBJ_TO_PTR(self);
+    if (wait->kind == WAIT_OVER)
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("http: await each fetch(), text() and json() once"));
+    mp_obj_t result = wait->listed ? wait_result(wait) : MP_OBJ_NULL;
+    if (result != MP_OBJ_NULL) {
+        wait->kind = WAIT_OVER;
+        return mp_make_stop_iteration(result);
+    }
+    wait_enlist(wait);
+    return mp_const_none;
+}
+
+/* As a task's coroutine, which wait_for(), gather() and create_task() make of it. */
+static mp_obj_t wait_send(mp_obj_t self, mp_obj_t value)
+{
+    (void) value;
+    mp_obj_t result = wait_iternext(self);
+    if (result == MP_OBJ_STOP_ITERATION) mp_raise_StopIteration(MP_STATE_THREAD(stop_iteration_arg));
+    return result;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(wait_send_obj, wait_send);
+
+static mp_obj_t wait_throw(mp_obj_t self, mp_obj_t exception) { wait_fail(MP_OBJ_TO_PTR(self), mp_make_raise_obj(exception)); }
+static MP_DEFINE_CONST_FUN_OBJ_2(wait_throw_obj, wait_throw);
+
+static void wait_attr(mp_obj_t self, qstr attribute, mp_obj_t *destination)
+{
+    if (destination[0] != MP_OBJ_NULL || (attribute != MP_QSTR_send && attribute != MP_QSTR_throw)) return;
+    destination[0] = attribute == MP_QSTR_send ? MP_OBJ_FROM_PTR(&wait_send_obj) : MP_OBJ_FROM_PTR(&wait_throw_obj);
+    destination[1] = self;
+}
+
+static void wait_print(const mp_print_t *print, mp_obj_t self, mp_print_kind_t kind)
+{
+    (void) kind;
+    mp_printf(print, "<'%s' to await>", WAIT_NAMES[((wait_t *) MP_OBJ_TO_PTR(self))->kind]);
+}
+MP_DEFINE_CONST_OBJ_TYPE(python_wait_type, MP_QSTR_fetch, MP_TYPE_FLAG_ITER_IS_ITERNEXT, print, wait_print, attr, wait_attr, iter, wait_iternext);
+
+static mp_obj_t wait_new(wait_kind_t kind, answer_t *answer)
+{
+    if (kind != WAIT_ANSWER && !answer->transfer.job && !answer->stood_still)
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("http: this answer's body was read already, or closed"));
+    wait_t *wait = m_new0(wait_t, 1);
+    wait->base.type = &python_wait_type;
+    wait->kind = (uint8_t) kind;
+    wait->answer = answer;
+    if (kind == WAIT_TEXT || kind == WAIT_JSON) {
+        mp_int_t length = MP_OBJ_SMALL_INT_VALUE(answer->length);
+        vstr_init(&wait->body, length > 0 && length < (mp_int_t) ANSWER_BODY_MAX ? (size_t) length + 1 : 256);
+    }
+    return MP_OBJ_FROM_PTR(wait);
+}
+
+static mp_obj_t answer_text(mp_obj_t self) { return wait_new(WAIT_TEXT, MP_OBJ_TO_PTR(self)); }
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_text_obj, answer_text);
+static mp_obj_t answer_json(mp_obj_t self) { return wait_new(WAIT_JSON, MP_OBJ_TO_PTR(self)); }
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_json_obj, answer_json);
+static mp_obj_t answer_anext(mp_obj_t self) { return wait_new(WAIT_PIECE, MP_OBJ_TO_PTR(self)); }
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_anext_obj, answer_anext);
+static mp_obj_t answer_aiter(mp_obj_t self) { return self; }
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_aiter_obj, answer_aiter);
+
+static mp_obj_t answer_closed(mp_obj_t self)
+{
+    answer_close(MP_OBJ_TO_PTR(self));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_closed_obj, answer_closed);
+
+static const char *answer_lines(const answer_t *answer)
+{
+    if (answer->transfer.job) return answer->transfer.job->answer_headers;
+    return answer->headers == MP_OBJ_NULL ? "" : mp_obj_str_get_data(answer->headers, &(size_t) {0});
+}
+
+static mp_obj_t answer_header(mp_obj_t self, mp_obj_t name_in)
+{
+    size_t length;
+    const char *name = mp_obj_str_get_data(name_in, &length);
+    return header_of(answer_lines(MP_OBJ_TO_PTR(self)), name, length);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(answer_header_obj, answer_header);
+
+static const mp_rom_map_elem_t answer_methods_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_text), MP_ROM_PTR(&answer_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_json), MP_ROM_PTR(&answer_json_obj) },
+    { MP_ROM_QSTR(MP_QSTR_header), MP_ROM_PTR(&answer_header_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&answer_closed_obj) },
+    { MP_ROM_QSTR(MP_QSTR___aiter__), MP_ROM_PTR(&answer_aiter_obj) },
+    { MP_ROM_QSTR(MP_QSTR___anext__), MP_ROM_PTR(&answer_anext_obj) },
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&response_close_obj) },   /* in a collection: keeps nothing, allocates nothing */
+};
+static MP_DEFINE_CONST_DICT(answer_methods, answer_methods_table);
+
+static void answer_attr(mp_obj_t self_in, qstr attribute, mp_obj_t *destination)
+{
+    answer_t *self = MP_OBJ_TO_PTR(self_in);
+    if (destination[0] != MP_OBJ_NULL) return;   /* read only */
+    if (attribute == MP_QSTR_status) destination[0] = MP_OBJ_NEW_SMALL_INT(self->status);
+    else if (attribute == MP_QSTR_length) destination[0] = self->length;
+    else if (attribute == MP_QSTR_content_type) {
+        mp_obj_t type = header_of(answer_lines(self), "Content-Type", 12);
+        destination[0] = type == mp_const_none ? MP_OBJ_NEW_QSTR(MP_QSTR_) : type;
+    } else destination[1] = MP_OBJ_SENTINEL;   /* the methods */
+}
+static MP_DEFINE_CONST_OBJ_TYPE(answer_type, MP_QSTR_Answer, MP_TYPE_FLAG_NONE, attr, answer_attr, locals_dict, &answer_methods);
+
+/* lumilang.http.fetch(...): request()'s arguments, for `await`. */
+static mp_obj_t http_fetch(size_t count, const mp_obj_t *arguments, mp_map_t *keywords)
+{
+    mp_arg_val_t *value = m_new(mp_arg_val_t, ARGUMENTS);
+    arguments_read(count, arguments, keywords, value);
+    if (value[TIMEOUT].u_int < 1) value[TIMEOUT].u_int = 1;
+    wait_t *wait = MP_OBJ_TO_PTR(wait_new(WAIT_ANSWER, NULL));
+    wait->request = value;
+    return MP_OBJ_FROM_PTR(wait);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(http_fetch_obj, 2, http_fetch);
+
 static const mp_rom_map_elem_t http_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_http) },
     { MP_ROM_QSTR(MP_QSTR_request), MP_ROM_PTR(&http_request_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fetch), MP_ROM_PTR(&http_fetch_obj) },
 };
 static MP_DEFINE_CONST_DICT(http_globals, http_globals_table);
 const mp_obj_module_t python_dev_http_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &http_globals };

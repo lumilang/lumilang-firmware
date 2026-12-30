@@ -71,6 +71,7 @@ def big_byte(index: int) -> int:
 class Server(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     seen: list = []
+    held = most = 0   # /after/ requests being answered, and the most at once
 
     def log_message(self, *args):   # quiet
         pass
@@ -133,6 +134,21 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(STATES))
             self.end_headers()
             self.wfile.write(bytes(1000))
+            self.close_connection = True
+            return None
+        if self.path.startswith("/after/"):   # PLG-191: late, and never two at once
+            _, _, wait, text = self.path.split("/")
+            Server.held += 1
+            Server.most = max(Server.most, Server.held)
+            time.sleep(int(wait) / 1000)
+            Server.held -= 1
+            return self.reply(200, text.encode())
+        if self.path in ("/cut/", "/stall/"):   # headers and 1000 of 2000 bytes, then the end, or nothing for longer than the call bound
+            self.send_response(200)
+            self.send_header("Content-Length", "2000")
+            self.end_headers()
+            self.wfile.write(bytes(1000))
+            time.sleep(1.5 if self.path == "/stall/" else 0)
             self.close_connection = True
             return None
         if self.path == "/slow":   # headers past the test's 800 ms per-call bound
@@ -230,19 +246,19 @@ def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
                                     "python_dev_http.c", "python_json.c", "python_math.c", "python_dev_codec.c",
-                                    "python_dev_stream.c")]
+                                    "python_dev_stream.c", "python_dev_async.c", "python_time.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
                    CAPS / "cap_ssdp" / "cap_ssdp_python.c", CAPS / "cap_ssdp" / "cap_ssdp.c", HOST / "fakes" / "fake_wall_clock.c",
-                   CAPS / "cap_secret" / "cap_secret.c", HOST / "fakes" / "fake_cap_keep.c",
+                   CAPS / "cap_time" / "cap_time.c", HOST / "fakes" / "fake_cap_time.c", CAPS / "cap_secret" / "cap_secret.c", HOST / "fakes" / "fake_cap_keep.c",
                    CAPS / "cap_ble" / "cap_ble_python.c", CAPS / "cap_ble" / "cap_ble.c", HOST / "fakes" / "fake_cap_ble.c",
                    HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c",
                    COMPONENTS / "json_stream" / "json_stream.c", harness.lwjson_source(), COMPONENTS / "xml_stream" / "xml_stream.c"]
 
 
 def secret_includes() -> list:
-    return [CAPS / "cap_secret" / "include", CAPS / "cap_keep" / "include"]
+    return [CAPS / "cap_secret" / "include", CAPS / "cap_keep" / "include", CAPS / "cap_time" / "include"]
 
 
 def stream_includes() -> list:
@@ -320,6 +336,18 @@ def app_prints_to_the_log(binary: Path, port: str) -> bool:
     return held
 
 
+def tasks_report(binary: Path, port: str) -> bool:
+    """PLG-191: a task's exception is in the log whole, the line that names it led by the app; the requests went one at a time."""
+    Server.most = 0
+    run = subprocess.run([str(binary), port, "async"], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT)
+    wanted = ['pyapp:   File "script", line 10, in deep', 'the app: on("bad"), line 10: ValueError: lost?',
+              "RuntimeError: ran 0 s without an await; that task ended, the app goes on"]
+    missing = [text for text in wanted if text not in run.stderr]
+    held = run.returncode == 0 and not missing and Server.most <= 1
+    print(f"  {'ok  ' if held else 'FAIL'}  a task's fault goes to the log, requests one at a time{f' (missing {missing}, {Server.most} at once)' if not held else ''}")
+    return held
+
+
 def line_bounds_agree() -> bool:
     """mqtt-link's dev-image line bound is the session's longest line (it cannot include the dev header)."""
     header = (CAP / "include" / "cap_python_dev.h").read_text()
@@ -379,6 +407,8 @@ def cases_pass(out: Path, port: str, cases: list) -> bool:
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
         return False
     if (not cases or "app" in cases) and not app_prints_to_the_log(binary, port):
+        return False
+    if (not cases or "async" in cases) and not tasks_report(binary, port):
         return False
     if not cases and not held_search_aborts(binary, port):
         return False

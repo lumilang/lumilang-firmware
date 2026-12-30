@@ -9,6 +9,7 @@
 
 #include "cap_python.h"
 #include "py/nlr.h"
+#include "py/obj.h"
 
 /* Measured at -O2: mp_compile() takes under 900 B and 208 B a node (xtensa `try`); remeasure on a MicroPython bump. */
 #define PYTHON_COMPILE_BASE_BYTES  1024u
@@ -48,6 +49,17 @@ bool python_vm_frame(uint32_t now_ms);    /* false: no handler, or it failed */ 
 bool python_vm_has_timers(void);
 uint32_t python_vm_handlers_run(void);   /* every handler and top level since boot */
 bool python_vm_between_calls(void);   /* no handler runs: every live object is reachable from the roots */
+
+#if CAP_PYTHON_SESSION
+uint32_t python_vm_period(unsigned timer);   /* that every()'s, ms */   // namecheck: ok python_vm.c's prefix
+bool python_vm_loop(mp_obj_t loop);          /* asyncio's loop as one guarded call, until no task is left; false: the run is over */   // namecheck: ok python_vm.c's prefix
+
+/* python_dev_async.c, for python_vm.c. A registration is an on()'s verb or an every()'s number. @req PLG-191 */
+void python_tasks_reset(void);                      /* a new interpreter: no asyncio, no task */
+bool python_task_busy(mp_obj_t registration);       /* the task its handler last started has not ended */
+void python_task_forget(mp_obj_t registration);     /* registered anew */
+void python_task_take(mp_obj_t returned, mp_obj_t registration);   /* a coroutine becomes a task; TypeError outside a session */
+#endif
 
 /* The document's route (python_vm.c), over the cap_python.c functions below. */
 extern const python_route_t PYTHON_DOCUMENT_ROUTE;

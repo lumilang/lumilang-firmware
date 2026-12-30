@@ -300,7 +300,8 @@ typedef struct {
     char *app_source;   /* PSRAM, the worker's once taken */
     size_t app_bytes;
     bool app_go, app;
-    uint32_t call_start_ms, call_waited_ms;   /* the handler running, for an app's per-call bound */
+    uint32_t call_start_ms, call_waited_ms;   /* the handler or the task's step running, for an app's per-call bound */
+    bool step, overran;   /* it is a task's step; the task was told that it ran too long */
     char app_line[160];
     size_t app_line_used;
     /* the one cap_https job */
@@ -668,7 +669,14 @@ void python_dev_poll(void)
     bool app = session.app;
     uint32_t cpu = app ? now - session.call_start_ms - (session.waited_ms - session.call_waited_ms) : now - session.run_start_ms - session.waited_ms;
     bool yield = now - session.yielded_ms >= 100;
+    bool tell = app && session.step && !session.overran && cpu > PYTHON_APP_CALL_CPU_MS;
+    if (session.overran) cpu = cpu > PYTHON_APP_STEP_GRACE_MS ? cpu - PYTHON_APP_STEP_GRACE_MS : 0;
+    session.overran |= tell;
     python_dev_unlock();
+    if (tell && !stop) {   /* the task alone ends, unless it goes on all the same */
+        python_dev_step_overran();
+        return;
+    }
     if (!stop && cpu > (app ? PYTHON_APP_CALL_CPU_MS : PYTHON_DEV_CPU_BOUND)) {
         char detail[64];
         if (app) snprintf(detail, sizeof detail, "one handler ran past %u ms of interpreter time", PYTHON_APP_CALL_CPU_MS);
@@ -694,9 +702,11 @@ void python_dev_poll(void)
     }
 }
 
-void python_dev_call_begin(void)
+void python_dev_call_begin(bool step)
 {
     python_dev_lock();
+    session.step = step;
+    session.overran = false;
     session.call_start_ms = python_dev_now_ms();
     session.call_waited_ms = session.waited_ms;
     python_dev_unlock();
@@ -738,6 +748,18 @@ void python_dev_error(const char *phase, const char *detail)
     control_locked("error", ",\"phase\":\"%s\",\"detail\":\"%s\"", phase, safe);
     python_dev_unlock();
     pump();
+}
+
+void python_dev_task_failed(const char *text, bool alone)
+{
+    char safe[160];
+    json_text(safe, sizeof safe, text);
+    python_dev_lock();
+    bool app = session.app;
+    if (app) APP_SAY("%s: %s%s", session.owner[0] ? session.owner : "the app", text, alone ? "; that task ended, the app goes on" : "");
+    else control_locked("error", ",\"phase\":\"run\",\"detail\":\"%s\"", safe);
+    python_dev_unlock();
+    if (!app) pump();
 }
 
 typedef struct { const char *key, *literal, *verb; const double *value; } queued_t;
@@ -891,6 +913,14 @@ bool python_dev_spawn(void (*body)(void *context), void *context)
     if (free_task) wake(session.http);
     python_dev_unlock();
     return free_task;
+}
+
+bool python_dev_transferring(void)
+{
+    python_dev_lock();
+    bool taken = session.http_busy;
+    python_dev_unlock();
+    return taken;
 }
 
 static const cap_python_dev_renderer_t *s_renderer;
