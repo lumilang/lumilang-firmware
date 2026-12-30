@@ -1022,6 +1022,46 @@ static void app_gave_back(void)
     ok(!tasks && !strstr(named, "literals") && !strstr(named, "app source"), "an app's worker, http task and literals end with it (%s)", named);
 }
 
+/* The document's script `source`, `verb` sent to it unless NULL, is over by `want` alone. */
+static void over_by(const char *what, const char *source, const char *verb, const char *want)
+{
+    cap_python_start(source, strlen(source));
+    if (verb) cap_python_verb(verb);
+    ok(cap_python_over() && !strcmp(cap_python_over(), want), "%s: a script is over by its error alone (%s)", what, cap_python_over());
+}
+
+/* The error is cut out of the report whatever stands around it, and is gone with its script. @req PLG-190 */
+static void error_alone(void)
+{
+    over_by("a syntax error", "x = = 1\n", NULL, "SyntaxError: invalid syntax");
+    over_by("a break at the end", "raise ValueError('ends with break\\n')\n", NULL, "ValueError: ends with break");
+    over_by("a long verb", "import lumilang\ndef find_the_room():\n    raise ValueError('no such room in this house')\n"
+            "def tapped_the_button():\n    find_the_room()\nlumilang.on('kitchen.lights.togglex', tapped_the_button)\n",
+            "kitchen.lights.togglex", "ValueError: no such room in this house");
+    const char *lives = "import lumilang\nlumilang.on('tap', lambda: None)\n";
+    ok(cap_python_start(lives, strlen(lives)) && !cap_python_over(), "the next script runs");
+    cap_python_dev_arm(5);
+    run_script("o1", "print('ran')\n", NULL, 1, 3000);
+    ok(cap_python_over() && !strcmp(cap_python_over(), "the document's script stopped: a Python session took the interpreter"),
+       "and is over in other words, whole (%s)", cap_python_over());
+}
+
+/* After an app ended past its bound: what its screen can say, and what is no fault. @req PLG-190 */
+static void app_over(void)
+{
+    uint8_t digest[32];
+    ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
+    const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
+    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && !strcmp(cap_python_over(), "ZeroDivisionError: divide by zero"), "a document's script that raises is over too, by its error alone (%s)", cap_python_over());
+    error_alone();
+    const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
+    fake_set("drawn", "0");
+    sha_of(drawn, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over() && frames_until("drawn", "4", 3000) && app_gone(3000) && !cap_python_over(), "nor is an app that did");
+}
+
 /* @req PLG-124 */
 static void case_app(void)
 {
@@ -1052,6 +1092,7 @@ static void case_app(void)
     ok(frames_until("state", "\"PLAYING\"", 5000), "its blocking request and stream ran there, its set applied by a frame");
     ok(frames_until("stdin", "0", 3000), "an app's stdin is empty (%s)", literal_of("stdin"));   /* each key of a set is queued alone: it may land a frame after `state` */
     ok(cap_python_verb("tap") && frames_until("tapped", "5", 3000), "a tap reaches its on() and lumilang.get() answers");
+    ok(!cap_python_over(), "a running app is not over");
     cap_python_stop();
     ok(app_gone(3000), "the app ends when its document goes");
 
@@ -1065,6 +1106,7 @@ static void case_app(void)
     cap_python_lend_network(digest);
     ok(cap_python_start(spin, strlen(spin)) && frames_until("spun", "1", 3000), "a granted script that spins starts");
     ok(app_gone(PYTHON_APP_CALL_CPU_MS + 3000), "and is ended past the per-call bound");
+    app_over();
 
     app_fills_its_heap();
 
@@ -1598,19 +1640,6 @@ static void case_check(void)
     ok(!strcmp(c.done, "ok") && out_has("next\n"), "the next run starts (%s: %s)", c.done, c.done_detail);
 }
 
-static void case_expiry(void)
-{
-    consumer_reset("e1", 1);
-    const char *source = "import lumilang\nlumilang.every(50, lambda: None)\n";
-    ok(upload("e1", source, strlen(source), NULL), "uploaded");
-    line("PYGO e1");
-    for (int index = 0; index < 100; index++) step();
-    ok(!finished(), "a script with every() keeps the session");
-    cap_python_dev_arm(0);
-    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped"), "disarming stops it (%s: %s)", c.done, c.done_detail);
-    cap_python_dev_arm(5);
-}
-
 static size_t s_held_at_up;   /* python_dev_held() once the transport is up: the session's state alone */
 
 /* The census back to the transport's own state within `ms`, the UI task ticking; what is held, named, into `named`. */
@@ -1623,6 +1652,152 @@ static bool held_back(unsigned want_tasks, size_t want_bytes, char *named, size_
         if (tasks == want_tasks && bytes == want_bytes) return true;
     }
     return false;
+}
+
+static bool disarmed(void) { return !cap_python_dev_armed(); }
+static bool app_is_over(void) { return cap_python_over() != NULL; }
+
+/* An app that counts its taps on the screen. */
+static const char COUNTER[] =
+    "import lumilang\ncount = [0]\ndef tapped():\n    count[0] += 1\n    lumilang.set(taps=count[0])\n"
+    "lumilang.on('tap', tapped)\nlumilang.set(taps=0)\n";
+
+/* One tap of the open app counted within a second: it still runs. */
+static bool app_answers(int count)
+{
+    char want[12];
+    snprintf(want, sizeof want, "%d", count);
+    return cap_python_verb("tap") && frames_until("taps", want, 1000) && !cap_python_over();
+}
+
+/* A script uploaded before the app opened waits for the interpreter; disarming ends its wait, not the app. @req PLG-190 */
+static void app_outlives_a_waiting_session(void)
+{
+    char named[300];
+    cap_python_stop();
+    ok(app_gone(3000), "the app before is gone");
+    consumer_reset("e2", 1);
+    const char *source = "print('never')\n";
+    ok(upload("e2", source, strlen(source), NULL), "a script is uploaded");
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "then an app opens");
+    line("PYGO e2");
+    ok(app_answers(1), "which runs on while the script waits");
+    cap_python_dev_arm(0);
+    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped") && !out_has("never"), "disarming ends the waiting script (%s)", c.done_detail);
+    ok(app_answers(2), "and not the app");
+    cap_python_stop();
+    ok(app_gone(3000), "which ends with its document");
+    cap_python_dev_arm(5);
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000), "and the script that never ran holds nothing (%s)", named);
+}
+
+/* The interpreter is one: PYRUN takes it from the open app, whose screen can say so, and an app opened meanwhile too. @req PLG-190 */
+static void app_gives_way_to_a_session(void)
+{
+    char named[300];
+    consumer_reset("e2", 1);
+    const char *waits = "print('never')\n", *stays = "import lumilang\nlumilang.every(50, lambda: None)\n";
+    ok(upload("e2", waits, strlen(waits), NULL), "a script is uploaded");
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "an app opens beside it");
+    line("PYGO e2");
+    line("PYSTOP e2");
+    ok(run_until(finished, 2000) && app_answers(1), "the script waited and was called off");
+    for (int index = 0; index < 100; index++) step();   /* its last PYACK comes while the app still runs */
+    cap_python_stop();
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000), "and holds nothing once the app ended (%s)", named);
+    fake_set("busy", "");
+    ok(app_starts("import lumilang\nlumilang.set(busy=1)\nwhile True:\n    lumilang.ssdp.search('urn:nobody:device:Nothing:1', 100)\n")
+       && frames_until("busy", "1", 3000), "an app that never waits for an event is next");
+    consumer_reset("e3", 1);
+    ok(upload("e3", stays, strlen(stays), NULL), "a second one is uploaded");
+    ok(cap_python_over() && strstr(cap_python_over(), "another script"), "the app gave way, and why (%s)", cap_python_over() ? cap_python_over() : "nothing");
+    line("PYGO e3");
+    for (int index = 0; index < 100; index++) step();
+    ok(!app_starts(COUNTER), "an app opened now is refused");
+    ok(run_until(app_is_over, 1000), "and its screen can say why (%s)", cap_python_over() ? cap_python_over() : "nothing");
+    line("PYSTOP e3");
+    ok(run_until(finished, 2000), "the session ends");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000) && !cap_python_over(), "and the app starts again");
+    cap_python_stop();
+    ok(app_gone(3000), "until its document goes");
+}
+
+/* An app that ends by itself while a script waits: what it set last is applied before the script runs. @req PLG-124 */
+static void last_writes_land(void)
+{
+    const char *source = "print('ran')\n", *ends = "import lumilang\nlumilang.set(first=1)\n"
+        "lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300)\nlumilang.set(last=1)\n";
+    consumer_reset("e6", 1);
+    ok(upload("e6", source, strlen(source), NULL), "e6 is uploaded");
+    fake_set("first", ""), fake_set("last", "");
+    ok(app_starts(ends) && frames_until("first", "1", 3000), "an app that ends soon opens");
+    line("PYGO e6");
+    python_dev_sleep_ms(700);   /* no UI frame meanwhile, as in a slow draw */
+    ok(frames_until("last", "1", 1500) && run_until(finished, 3000) && out_has("ran"), "its last write lands and the script runs");
+    cap_python_stop();
+}
+
+/* PYGO behind an open app: it runs once that app ended, however it ended, and then the app opened after it. @req PLG-190 */
+static void a_waiting_session_runs(const char *session_id, bool replaced)
+{
+    consumer_reset(session_id, 1);
+    const char *source = "print('ran')\n";
+    ok(upload(session_id, source, strlen(source), NULL), "%s is uploaded", session_id);
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "%s: an app opens", session_id);
+    char go[16];
+    snprintf(go, sizeof go, "PYGO %s", session_id);
+    line(go);
+    fake_set("next", "");
+    if (replaced) ok(app_starts("import lumilang\nlumilang.set(next=1)\nlumilang.on('tap', lambda: None)\n"), "%s: another app takes its place", session_id);
+    else cap_python_stop();
+    ok(run_until(finished, 3000) && !strcmp(c.done, "ok") && out_has("ran"), "%s: the script ran (%s: %s)", session_id, c.done, c.done_detail);
+    if (replaced) ok(frames_until("next", "1", 5000), "%s: and then the app", session_id);
+    cap_python_stop();
+    ok(app_gone(3000), "%s: it ends", session_id);
+}
+
+/* The arming ends what it let in - a session, an upload - and never the installed app that is open. @req PLG-190 */
+static void app_outlives_the_arming(void)
+{
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "an installed app starts");
+    ok(app_answers(1), "and answers a tap");
+    python_dev_minute_ms = 300;
+    cap_python_dev_arm(1);
+    python_dev_minute_ms = 60000;
+    ok(run_until(disarmed, 3000), "the arming runs out");
+    ok(app_answers(2), "the app goes on (%s)", cap_python_over() ? cap_python_over() : "");
+    cap_python_dev_arm(5);
+    line("PYSTOP e1");
+    ok(app_answers(3), "a PYSTOP for the session before it leaves it alone");
+    cap_python_dev_arm(0);
+    ok(app_answers(4), "and so does devpy=0");
+    cap_python_dev_arm(5);
+    app_outlives_a_waiting_session();
+    cap_python_stop();
+    ok(app_gone(3000), "it ends with its document");
+    cap_python_dev_arm(5);
+}
+
+static void case_expiry(void)
+{
+    consumer_reset("e1", 1);
+    const char *source = "import lumilang\nlumilang.every(50, lambda: None)\n";
+    ok(upload("e1", source, strlen(source), NULL), "uploaded");
+    line("PYGO e1");
+    for (int index = 0; index < 100; index++) step();
+    ok(!finished(), "a script with every() keeps the session");
+    cap_python_dev_arm(0);
+    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped"), "disarming stops it (%s: %s)", c.done, c.done_detail);
+    cap_python_dev_arm(5);
+    app_outlives_the_arming();
+    app_gives_way_to_a_session();
+    last_writes_land();
+    a_waiting_session_runs("e4", false);
+    a_waiting_session_runs("e5", true);
 }
 
 /* A run gives back its tasks, literals, source and rings once it ended and every event is acked. @req DEV-49 */

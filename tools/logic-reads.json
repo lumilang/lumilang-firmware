@@ -14940,6 +14940,7 @@
   ],
   "espsim rereads a widget tree the console garbled": [
    "panel/test/+",
+   "panel/test/test_espsim_console.py",
    "panel/test/test_espsim_tree.py",
    "panel/tools/espsim.py",
    "plugin/+",

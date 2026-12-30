@@ -6,9 +6,9 @@
  *
  * The home screen's tiles, and what it offers from the board's storage.
  *
- *     python3 plugin/host/harness.py test launcher
+ *     python3 plugin/host/harness.py test launcher [--with python-host]
  *
- * This pins the "nothing here can run stored bytes" side; a stored app's tile is python-host's.
+ * Alone, nothing here can run stored bytes; with python-host a stored app has its tile.
  */
 #include <stdio.h>
 #include <string.h>
@@ -67,6 +67,22 @@ static void writer(void)
              err.why);
 }
 
+/* The home screen while an app is installed, by any path; needs an app that runs stored bytes, so `--with python-host`. @req PLG-49 */
+static void home_shows_a_new_app(void)
+{
+    hp_home();
+    hp_tick();
+    hp_check(!has("open_late"), "an app not installed has no tile");
+    unsigned views = hp_view_reads();
+    hp_advance_ms(2100);
+    hp_tick();
+    hp_check(hp_view_reads() == views, "and nothing is drawn anew while nothing changed");
+    fake_plugins_hold("late", "1", 512);
+    hp_advance_ms(2100);
+    hp_tick();
+    hp_check(has("open_late"), "one installed while home is up has its tile");
+}
+
 int main(void)
 {
     hp_boot();
@@ -88,6 +104,10 @@ int main(void)
     hp_check(hp_view_reads() > views, "the home screen is read as a view: a state's braces stay text, so its hidden would never hide");
 
     fake_plugins_provide_defaults();
+    if (plug_find("python-host")) {
+        home_shows_a_new_app();
+        return hp_done("launcher");
+    }
     fake_plugins_hold("probe", "1", 512);
     hp_home();
     hp_check(!has("open_probe"),

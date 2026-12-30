@@ -36,24 +36,31 @@ static unsigned s_timer_count;   /* s_timer_times' rows in use, read by the rend
 static struct { bool handled, owed; uint32_t last_ms; } s_frame;   /* on_frame(): set, not yet run, its last run */
 
 /* An exception's traceback as one line, its tail kept: the innermost frame and the error. */
-typedef struct { char *text; size_t used, room; } text_sink_t;
+typedef struct { char *text; size_t used, room, line; } text_sink_t;   /* `line`: characters since the last break within the text */
 
 static void sink_write(void *data, const char *text, size_t length)
 {
     text_sink_t *sink = data;
     for (size_t index = 0; index < length; index++) {
         if (sink->used + 1 == sink->room) memmove(sink->text, sink->text + 1, --sink->used);
-        sink->text[sink->used++] = text[index] == '\n' ? ' ' : text[index];
+        bool broken = sink->used && sink->text[sink->used - 1] == '\n';
+        if (broken && text[index] == '\n') continue;
+        if (broken) sink->text[sink->used - 1] = ' ', sink->line = 0;
+        sink->text[sink->used++] = text[index];
+        sink->line++;
     }
     sink->text[sink->used] = '\0';
 }
 
-static void exception_text(mp_obj_t exception, char *out, size_t room)
+/* The length of its last line, the error, is returned. */
+static size_t exception_text(mp_obj_t exception, char *out, size_t room)
 {
-    text_sink_t sink = { out, 0, room };
+    text_sink_t sink = { out, 0, room, 0 };
     mp_print_t print = { &sink, sink_write };
     out[0] = '\0';
     mp_obj_print_exception(&print, exception);
+    if (sink.used && out[sink.used - 1] == '\n') out[--sink.used] = '\0', sink.line--;
+    return sink.line < sink.used ? sink.line : sink.used;
 }
 
 /* `handler` run under `budget` ms, given `argument` unless it is MP_OBJ_NULL; false when it raised, ran past the budget
@@ -180,8 +187,12 @@ static void write_one(mp_obj_t key, mp_obj_t value)
     size_t length = 0;
     const char *text = mp_obj_str_get_data(key, &length);
     require_screen_text(text, length, false);
-    if (mp_obj_is_str(value)) {
-        text = mp_obj_str_get_data(value, &length);
+    size_t count = 1;
+    mp_obj_t *items = &value;
+    if (mp_obj_is_type(value, &mp_type_list) || mp_obj_is_type(value, &mp_type_tuple)) mp_obj_get_array(value, &count, &items);
+    for (size_t index = 0; index < count; index++) {
+        if (!mp_obj_is_str(items[index])) continue;
+        text = mp_obj_str_get_data(items[index], &length);
         require_screen_text(text, length, true);
     }
     vstr_t literal;   /* on the GC heap: a 1 KB value never sits on the interpreter's stack @req PLG-120 */
@@ -334,11 +345,13 @@ static const mp_obj_module_t lumilang_module = {
 
 static void document_failed(void *exception, const char *what, uint32_t budget_ms)
 {
-    char text[CAP_PYTHON_REPORT_BYTES - 48] = "";
-    if (exception) exception_text(MP_OBJ_FROM_PTR(exception), text, sizeof text);
+    char text[CAP_PYTHON_REPORT_BYTES] = "";
+    size_t room = sizeof text - (what ? strlen(what) : 0) - 32;   /* the words below around it: the report is never cut at its end */
+    size_t error = exception ? exception_text(MP_OBJ_FROM_PTR(exception), text, room) : 0;
     if (!what) python_say("the script does not compile: %s", text);
     else if (!exception) python_say("%s ran past its %u ms budget: script stopped", what, (unsigned) budget_ms);
     else python_say("%s raised, script stopped: %s", what, text);
+    python_say_error(error);
     python_vm_stop();
 }
 

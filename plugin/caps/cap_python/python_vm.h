@@ -56,6 +56,7 @@ extern const python_route_t PYTHON_DOCUMENT_ROUTE;
 void python_budget_begin(uint32_t milliseconds);
 void python_budget_poll(void);   /* the VM hook (port/mpconfigport.h) */
 void python_say(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void python_say_error(size_t length);   /* the last python_say() ended with an error of that many bytes: cap_python_over() says it alone */
 bool python_read(const char *key, cap_python_value_t *out);
 const char *python_write(const char *key, const char *literal);   /* NULL: queued, else why not */
 size_t python_read_text(const char *key, char *out, size_t room);
