@@ -40,11 +40,11 @@
     0xe6, 1, 0x00, \
     END
 
-/* Seed-Studio/Seeed_GFX@0dfdd713 TFT_Drivers/ED2208_Init.h (MIT), the reTerminal E1002 and XIAO EE04 7.3" Spectra 6. */
+/* Seed-Studio/Seeed_GFX@0dfdd713 TFT_Drivers/ED2208_Init.h (TFT_eSPI's BSD licence, NOTICE), the reTerminal E1002 and XIAO EE04 7.3" Spectra 6. */
 static const uint8_t ED2208_SEEED[] = {ED2208_OPEN, ED2208_BOOSTERS(0x16, 0x25), ED2208_CLOSE(0x02, 0x01)};
-/* Waveshare e-Paper Arduino epd7in3f.cpp lines 52-147, the 7.3" ACeP seven-colour (F) module. */
+/* Waveshare e-Paper Arduino epd7in3f.cpp lines 52-147 (MIT, NOTICE), the 7.3" ACeP seven-colour (F) module. */
 static const uint8_t ACEP73_WAVESHARE[] = {ED2208_OPEN, ED2208_BOOSTERS(0x1f, 0x22), ED2208_CLOSE(0x3c, 0x00)};
-/* Waveshare PhotoPainter (7.3" Spectra 6) display_bsp.cpp lines 186-251; it sends BTST2 again after power-on (lines 149-167). */
+/* Waveshare PhotoPainter (7.3" Spectra 6) display_bsp.cpp lines 186-251; it sends BTST2 again after power-on (lines 149-167). MIT, NOTICE. */
 static const uint8_t PHOTOPAINTER[] = {
     0xaa, 6, 0x49, 0x55, 0x20, 0x08, 0x09, 0x18,
     0x01, 1, 0x3f,
@@ -81,7 +81,7 @@ static const uint8_t UC8159_ACEP[] = {
     END,
 };
 
-/* Seeed_GFX@0dfdd713 TFT_Drivers/T133A01_Defines.h lines 58-80 and 178-219 (MIT), the reTerminal E1004 and XIAO EE02 13.3" Spectra 6:
+/* Seeed_GFX@0dfdd713 TFT_Drivers/T133A01_Defines.h lines 58-80 and 178-219 (TFT_eSPI's BSD licence, NOTICE), the reTerminal E1004 and XIAO EE02 13.3" Spectra 6:
  * a step without its second chip select goes to the master alone. */
 static const uint8_t T133A01_SEEED[] = {
     0x74, MASTER | 9, 0x00, 0x0c, 0x0c, 0xd9, 0xdd, 0xdd, 0x15, 0x15, 0x55,
@@ -105,7 +105,7 @@ static const uint8_t T133A01_SEEED[] = {
 };
 static const uint8_t T133A01_SEEED_DATA[] = {0xe0, 1, 0x01, END};
 
-/* Waveshare 13.3" E6 epaper_port.c lines 18-73 and 285-358 (Apache-2.0). TRES 1200 x 800 for a 1200 x 1600 glass split in
+/* Waveshare 13.3" E6 epaper_port.c lines 18-73 and 285-358 (Apache-2.0, NOTICE). TRES 1200 x 800 for a 1200 x 1600 glass split in
  * columns is what every vendor sends; none explains it. */
 static const uint8_t T133_WAVESHARE[] = {
     0x74, MASTER | 9, 0xc0, 0x1c, 0x1c, 0xcc, 0xcc, 0xcc, 0x15, 0x15, 0x55,

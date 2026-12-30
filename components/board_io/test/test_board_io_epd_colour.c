@@ -287,7 +287,7 @@ static void check_one_controller(void)
     free(frame);
 }
 
-/* @req HW-251. Bring-up and one frame, byte for byte, as the reference drivers send them (facts only; log notation of on_tx):
+/* @req HW-251. Bring-up and one frame, byte for byte, as the reference drivers send them (licences: NOTICE; log notation of on_tx):
  * Seeed_GFX2 src/driver/epaper/Driver_ED2208.cpp and Driver_T133A01.cpp @81680a7 (MIT) for init, CCSET and PON/DRF/POF to both;
  * Waveshare e-Paper Arduino/epd7in3f/epd7in3f.cpp and epd5in65f/epd5in65f.cpp @d28b3c4c (MIT) for the per-frame PON, DRF 00, POF 00
  * (7.3") and the bare PON, DRF, POF of a UC8159. Seeed sends PON last in its init; here it goes per frame as Waveshare's. The
