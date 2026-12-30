@@ -177,7 +177,7 @@ static const struct {
      "M:74 00 0C 0C D9 DD DD 15 15 55; F0 49 55 13 5D 05 10; 00 DF 69; 30 08; M:A5 44 54 00; 50 37; 60 03 03; 86 10; E3 22;"
      "61 04 B0 03 20; M:01 0F 00 28 2C 28 38; M:B6 07; M:06 E0 20; M:B7 01; M:05 E0 20; M:B0 01; M:B1 02", 41},
     {"soldered_inkplate_6color", "UC8159",
-     "00 C7 08; 01 07 00 05 05; 03 00; 06 C7 C7 1D; 30 3C; 41 00; 50 37; 60 22; 61 02 58 01 C0", -1},
+     "00 CF 08; 01 07 00 05 05; 03 00; 06 C7 C7 1D; 30 3C; 41 00; 50 37; 60 22; 61 02 58 01 C0", -1},
     {"waveshare_133e6", "T133A01",
      "M:74 C0 1C 1C CC CC CC 15 15 55; F0 49 55 13 5D 05 10; 00 DF 69; 50 F7; 60 03 03; 86 10; E3 22; E0 01; 61 04 B0 03 20;"
      "M:01 0F 00 28 2C 28 38; M:B6 07; M:06 E8 28; M:B7 01; M:05 E8 28; M:B0 01; M:B1 02", 3},
@@ -308,7 +308,7 @@ static const struct {
      "B:E3 22; B:61 04 B0 03 20; M:01 0F 00 28 2C 28 38; M:B6 07; M:06 E0 20; M:B7 01; M:05 E0 20; M:B0 01; M:B1 02; "
      "B:E0 01; M:10 <data>; S:10 <data>; B:04; B:12 00; B:02 00; "},
     {"soldered_inkplate_6color", "SPD1656",
-     "M:00 C7 08; M:01 07 00 05 05; M:03 00; M:06 C7 C7 1D; M:30 3C; M:41 00; M:50 37; M:60 22; M:61 02 58 01 C0; "
+     "M:00 CF 08; M:01 07 00 05 05; M:03 00; M:06 C7 C7 1D; M:30 3C; M:41 00; M:50 37; M:60 22; M:61 02 58 01 C0; "
      "M:10 <data>; M:04; M:12; M:02; "},
 };
 
@@ -354,7 +354,7 @@ static void check_uc8159_after_power_off(void)
     clear_log();
     panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
     expect(epd_stub_now_ms - started < 1000, "the next UC8159 frame starts at once, not after BUSY_N's cap");
-    expect(!strncmp(s_log, "M:00 C7 08;", 11), "the next UC8159 frame resets and inits first");
+    expect(!strncmp(s_log, "M:00 CF 08;", 11), "the next UC8159 frame resets and inits first");
     esp_task_wdt_reset();
     epd_stub_advance(40000);
     clear_log();

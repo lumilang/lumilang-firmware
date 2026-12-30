@@ -65,10 +65,11 @@ static const uint8_t PHOTOPAINTER_POWERED[] = {0x06, 4, 0x6f, 0x1f, 0x17, 0x49, 
 
 /* UC8159 (the SPD1656 command set), 600 x 448 ACeP seven-colour. Commands and bit fields: UltraChip's UC8159c datasheet B0.5.
  * Values: Waveshare's public specification of its 5.65" ACeP module (the command table), else the datasheet's default (PFS,
- * PLL 50 Hz, TSE, VSH/VSL LV, TCON); PWR's supplies all internal, CDI's border white, PSR's scan directions the default.
+ * PLL 50 Hz, TSE, VSH/VSL LV, TCON); PWR's supplies all internal, CDI's border white, PSR's scan direction
+ * up (UD 1), as Waveshare's epd5in65f sends it for this glass.
  * TRES is kept by the controller until power is removed, so no frame writes it again. */
 static const uint8_t UC8159_ACEP[] = {
-    0x00, 2, 0xc7, 0x08,                /* PSR: 600 x 448, default scan, booster on */
+    0x00, 2, 0xcf, 0x08,                /* PSR: 600 x 448, scan up, booster on */
     0x01, 4, 0x07, 0x00, 0x05, 0x05,    /* PWR */
     0x03, 1, 0x00,                      /* PFS */
     0x06, 3, 0xc7, 0xc7, 0x1d,          /* BTST */
