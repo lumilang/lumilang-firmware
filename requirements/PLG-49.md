@@ -10,6 +10,7 @@ PLUGLIST (PLG-37, extended by PLG-41) answers what this image's own composed set
 - an id present in both the composed set and PluginFS is reported once, by the existing per-set loop, not twice
 - a board with no persistent plugin storage mounted contributes nothing extra - PLUGLIST's shape on such a board is unchanged
 - `plug_open(<id>)` for an id PluginFS holds and this image's set does not carry opens it as an app: its bytes are mapped read-only off the storage partition (no copy in RAM), lent to the first running app whose `reload()` accepts them, and that app is put on screen
+- the home screen shows a stored app's tile, or drops it, within two seconds of an install or a removal by any path (`plugin/plugins/launcher/test_launcher.c`)
 - when it leaves the screen (`plug_home()`, back, another app) the loan ends and the host runs its own bytes again
 - bytes no app accepts are refused by name - `@@OPEN {"id":...,"refused":...}` - and nothing on screen changes
 - while a stored app is open its blocks are pinned: removing it (`dn/plug/remove` or the panel's own remove) or pushing over its id is refused by name, and a defrag leaves it where it is
