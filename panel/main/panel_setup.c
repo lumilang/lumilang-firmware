@@ -57,6 +57,10 @@
 
 extern void plug_stack_watch(const char *label, void *task, uint32_t size) __attribute__((weak));
 
+/* A secret is for an app with the network: only an image that can ask for that has the door's `secret`. @req SEC-67 */
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
+#define DOOR_SECRETS 1
+#endif
 #include "../../plugin/caps/cap_secret/include/cap_secret.h"
 #pragma weak cap_secret_put
 #pragma weak cap_secret_row
@@ -1442,6 +1446,11 @@ static void cmd_keep(char *args)
     }
     char got[257];                         /* CAP_KEEP_VALUE_MAX and its NUL */
     esp_err_t e;
+#if DOOR_SECRETS
+    if (strncmp(plugin, CAP_SECRET_OWNER, sizeof CAP_SECRET_OWNER - 1) == 0) {
+        e = ESP_ERR_NOT_ALLOWED;           /* `secret`'s rows: a half-written one would lose its value and keep its name @req SEC-67 */
+    } else
+#endif
     if (strcmp(args, "get") == 0) {
         e = cap_keep_get(plugin, key, got, sizeof(got));
         e = e == ESP_OK && keep_holds_secret(key, got) ? ESP_ERR_NOT_ALLOWED : e;
@@ -1463,6 +1472,9 @@ static void cmd_keep(char *args)
         emit("{\"t\":\"keep\",\"ok\":true}");
     }
 }
+
+#if DOOR_SECRETS
+#define SECRET_USAGE "secret set <app> <name> <https://host> <value>, secret list, secret erase <app> [name]"
 
 static void secret_rows(void)
 {
@@ -1501,10 +1513,10 @@ static void cmd_secret(char *args)   // namecheck: ok the door's cmd_<verb> tabl
     if (done == ESP_OK) {
         emit("{\"t\":\"secret\",\"ok\":true}");
     } else {
-        emit("{\"t\":\"secret\",\"err\":\"%s\",\"note\":\"secret set <app> <name> <https://host> <value>, secret list, secret erase <app> [name]\"}",
-             esp_err_to_name(done));
+        emit("{\"t\":\"secret\",\"err\":\"%s\",\"note\":\"%s\"}", esp_err_to_name(done), SECRET_USAGE);
     }
 }
+#endif
 
 /* RFC 4648 base64 of n bytes; out holds 4 * ceil(n / 3) + 1. */
 static void base64(char *out, const uint8_t *in, size_t n)
@@ -1709,8 +1721,9 @@ static void cmd_help(char *args)
          "forget' erases it; 'wifi scan' lists the networks in reach\"}");
     emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
          "<key> [value]  a plugin's keep; a secret is never printed\"}");
-    emit("{\"t\":\"help\",\"cmd\":\"secret set <app> <name> <https://host> <value> | list | erase <app> [name]  what a "
-         "Python app signs in with, sent to that host only; never printed\"}");
+#if DOOR_SECRETS
+    emit("{\"t\":\"help\",\"cmd\":\"%s  what an app signs in with; never printed\"}", SECRET_USAGE);
+#endif
     emit("{\"t\":\"help\",\"cmd\":\"ident state|cert|reset   the cloud identity's "
          "state and id, its self-signed certificate; 'reset' erases its key, a new key is a new id\"}");
     emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
@@ -1735,7 +1748,10 @@ static const struct {
     void (*run)(char *args);
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
-    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident}, {"secret", cmd_secret},
+    {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
+#if DOOR_SECRETS
+    {"secret", cmd_secret},
+#endif
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"confirm", cmd_confirm}, {"help", cmd_help},
     {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
 };

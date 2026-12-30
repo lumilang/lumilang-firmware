@@ -22,11 +22,11 @@ static void whose_and_for_where(void)
 {
     char out[CAP_SECRET_VALUE_BYTES];
     ok(cap_secret_put("gh", "api", HUB, "one") == ESP_OK && cap_secret_put("other", "api", "http://10.0.2.2:8080", "two") == ESP_OK, "two apps keep one name each");
-    ok(cap_secret_use("gh", "api", HUB "/x?y", out, sizeof out) == ESP_OK && !strcmp(out, "one"), "each reads its own");
+    ok(cap_secret_use("gh", "api", HUB, out, sizeof out) == ESP_OK && !strcmp(out, "one"), "each reads its own");
     ok(cap_secret_use("other", "api", "http://10.0.2.2:8080", out, sizeof out) == ESP_OK && !strcmp(out, "two"), "and the other its own");
     ok(cap_secret_use("gh", "nope", HUB, out, sizeof out) == ESP_ERR_NOT_FOUND && cap_secret_use("third", "api", HUB, out, sizeof out) == ESP_ERR_NOT_FOUND
        && cap_secret_use("", "api", HUB, out, sizeof out) == ESP_ERR_NOT_FOUND && cap_secret_use(NULL, "api", HUB, out, sizeof out) == ESP_ERR_NOT_FOUND, "nobody else has one");
-    static const char *const OUTSIDE[] = {"http://api.example.com/", HUB ".evil.example/", HUB "@evil.example/", HUB ":444/", "https://api.example.co", "HTTPS://API.EXAMPLE.COM/", ""};
+    static const char *const OUTSIDE[] = {"http://api.example.com", HUB ".evil.example", HUB "@evil.example", HUB ":444", HUB "/", "https://api.example.co", "HTTPS://API.EXAMPLE.COM", ""};
     for (size_t at = 0; at < sizeof OUTSIDE / sizeof OUTSIDE[0]; at++) {
         strcpy(out, "-");
         ok(cap_secret_use("gh", "api", OUTSIDE[at], out, sizeof out) == ESP_ERR_NOT_ALLOWED && !strcmp(out, "-"), OUTSIDE[at]);
@@ -40,12 +40,12 @@ static void replaced_erased_and_full(void)
 {
     char out[CAP_SECRET_VALUE_BYTES], name[2] = "a";
     ok(cap_secret_put("gh", "api", "https://two.example", "new") == ESP_OK && rows() == 2, "a second put replaces");
-    ok(cap_secret_use("gh", "api", HUB, out, sizeof out) == ESP_ERR_NOT_ALLOWED && cap_secret_use("gh", "api", "https://two.example/", out, sizeof out) == ESP_OK
+    ok(cap_secret_use("gh", "api", HUB, out, sizeof out) == ESP_ERR_NOT_ALLOWED && cap_secret_use("gh", "api", "https://two.example", out, sizeof out) == ESP_OK
        && !strcmp(out, "new"), "value and origin together");
     for (; rows() < CAP_SECRET_ROWS; name[0]++) ok(cap_secret_put("gh", name, HUB, "v") == ESP_OK, "until the rows are taken");
     ok(cap_secret_put("gh", "more", HUB, "v") == ESP_ERR_NO_MEM && rows() == CAP_SECRET_ROWS, "and one more is refused");
     ok(cap_secret_erase("gh", "a") == ESP_OK && cap_secret_erase("gh", "a") == ESP_ERR_NOT_FOUND && rows() == CAP_SECRET_ROWS - 1, "one is erased by its name");
-    ok(cap_secret_erase("gh", NULL) == ESP_OK && rows() == 1 && cap_secret_use("other", "api", "http://10.0.2.2:8080/", out, sizeof out) == ESP_OK, "or all of one app, and no other's");
+    ok(cap_secret_erase("gh", NULL) == ESP_OK && rows() == 1 && cap_secret_use("other", "api", "http://10.0.2.2:8080", out, sizeof out) == ESP_OK, "or all of one app, and no other's");
     ok(cap_keep_get("secret-0", "app", out, sizeof out) == ESP_ERR_NOT_FOUND && cap_keep_get("secret-0", "value", out, sizeof out) == ESP_ERR_NOT_FOUND, "with nothing left behind");
 }
 

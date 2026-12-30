@@ -15,7 +15,7 @@ typedef struct { char id[12]; } owner_t;
 static owner_t owner_of(size_t index)
 {
     owner_t owner;
-    snprintf(owner.id, sizeof owner.id, "secret-%u", (unsigned) (index % CAP_SECRET_ROWS));
+    snprintf(owner.id, sizeof owner.id, CAP_SECRET_OWNER "%u", (unsigned) (index % CAP_SECRET_ROWS));
     return owner;
 }
 
@@ -25,7 +25,7 @@ static bool id_ok(const char *text)
     return length > 0 && length < CAP_SECRET_ID_BYTES && strspn(text, "abcdefghijklmnopqrstuvwxyz0123456789-_") == length;
 }
 
-/* http:// or https://, then a host and perhaps a port: no user, path, query or upper case, so a prefix test is exact. */
+/* http:// or https://, then a host and perhaps a port: no user, path, query or upper case. */
 static bool origin_ok(const char *origin)
 {
     size_t length = origin ? strlen(origin) : 0;
@@ -41,12 +41,6 @@ static bool value_ok(const char *value)
     for (size_t at = 0; at < length; at++)
         if (value[at] <= ' ' || value[at] > '~') return false;
     return length > 0 && length < CAP_SECRET_VALUE_BYTES;
-}
-
-static bool inside(const char *origin, const char *url)
-{
-    size_t length = strlen(origin);
-    return url && !strncmp(url, origin, length) && (url[length] == '\0' || strchr("/?#", url[length]));
 }
 
 static void row_drop(size_t index)
@@ -98,14 +92,14 @@ esp_err_t cap_secret_put(const char *app, const char *name, const char *origin, 
     return kept;
 }
 
-esp_err_t cap_secret_use(const char *app, const char *name, const char *url, char *out, size_t room)
+esp_err_t cap_secret_use(const char *app, const char *name, const char *origin, char *out, size_t room)
 {
     if (!id_ok(app) || !id_ok(name)) return ESP_ERR_NOT_FOUND;
     cap_secret_row_t row;
     size_t index = find(app, name, &row, NULL);
     if (index == CAP_SECRET_ROWS) return ESP_ERR_NOT_FOUND;
     if (!out) return ESP_OK;
-    if (!inside(row.origin, url)) return ESP_ERR_NOT_ALLOWED;
+    if (!origin || strcmp(row.origin, origin)) return ESP_ERR_NOT_ALLOWED;
     return cap_keep_get_secret(owner_of(index).id, "value", out, room);
 }
 
