@@ -1130,6 +1130,13 @@ checks:
     tier: gate
     owner: code-style engineer
     reviewed: 2026-11-09
+  - step: "probe/Each display bus keeps the drive strength the probe sets, on QEMU (the scheduled run)"
+    catches: an ESP-IDF bus driver that starts to set a pad's drive strength, a chip whose reset strengths board_io_pad.h states wrongly, or a picture that leaves a pad at another strength than it found (HW-8)
+    evidence: "none yet, review by 2027-03-30"
+    cost_s: 300
+    tier: nightly
+    owner: probe owner
+    reviewed: 2026-12-30
   - step: probe/The same inputs build the published probe's bytes
     catches: a probe image whose bytes change while its version (the hash of its inputs) stays, because an input is missing from tools/probe_version.py or the build holds a date, time or path (CI-59)
     evidence: "none yet, review by 2027-03-09"

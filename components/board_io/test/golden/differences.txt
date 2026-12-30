@@ -1,5 +1,5 @@
 # Expected differences between the probe's and the panel's streams for one board (tools/lcdgolden.py).
-# clock: probe opens its panel io at 10 MHz; the panel at 40 MHz (spi, qspi) or 20 MHz (i80)
+# clock: before the person confirmed the screen the probe opens its panel io at 10 MHz at most; the panel at 40 MHz (spi, qspi), 20 MHz (i80) or an e-paper's own (HW-8)
 # queue: probe queues 4 transfers; the panel 10
 # callback: probe registers the transfer-done callback when it opens the io; the panel registers it after LVGL starts
 # buffer: the panel gives the ILI9488 a staging buffer sized from its draw buffer; the probe lets the driver choose
@@ -65,10 +65,13 @@ trmnl-og-75	callback	io_spi.done probe=1 panel=0
 trmnl-og-75	queue	io_spi.queue probe=4 panel=10
 trmnl-og-75	probe-only	panel_swap_xy panel_mirror panel_invert epd_draw panel_del io_del spi_bus_free
 trmnl-og-75	order	probe: panel_reset panel_init panel_disp_on panel_disp_on | panel: panel_reset panel_init panel_disp_on
+jc3248w535	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 jc3248w535	queue	io_spi.queue probe=4 panel=10
 jc3248w535	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+sh8601_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 sh8601_class	queue	io_spi.queue probe=4 panel=10
 sh8601_class	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+co5300_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 co5300_class	queue	io_spi.queue probe=4 panel=10
 co5300_class	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 hx8357d_featherwing	callback	io_spi.done probe=1 panel=0

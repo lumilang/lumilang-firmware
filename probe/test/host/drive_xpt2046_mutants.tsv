@@ -1,0 +1,2 @@
+# name	sed edit on probe/main/xpt2046.c
+the resistive select stays weak	s/^        probe_release_one(job->chip_selects\[index\]);$//
