@@ -197,7 +197,7 @@ draw-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/lamp.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=lamp.c TSV=draw_mutants.tsv CASES=draw_cases.sh LABEL=draw sh mutants.sh
 
 # HW-8: the drive cases fail on each planted slip in what sets, checks and gives back a pad's strength (drive_<file>_mutants.tsv).
-DRIVE_MUTANTS := $(addprefix drive-mutants-,display lamp pins handoff xpt2046)
+DRIVE_MUTANTS := $(addprefix drive-mutants-,display lamp pins handoff xpt2046 i2cscan)
 drive-mutants: $(DRIVE_MUTANTS)
 $(DRIVE_MUTANTS): drive-mutants-%: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/$*.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=$*.c TSV=drive_$*_mutants.tsv CASES=drive_cases.sh LABEL=drive_$* sh mutants.sh

@@ -165,11 +165,13 @@ static void dispatch_until_reset(const char *command)
     if (setjmp(target)) {
         s_reset_target = NULL;
         i2cbus_reset();
+        i2c_buses_reset();
         probe_emitf("{\"t\":\"sim\",\"msg\":\"the board reset\"}");
         probe_expander_boot();
         return;
     }
     probe_console_dispatch(command, NULL);
+    i2c_buses_note();   /* a bus a command leaves up, a panel's expander among them */
     s_reset_target = NULL;
 }
 

@@ -124,13 +124,13 @@ static void i2c_line_note(int gpio) { s_i2c_at[g_gpio.drive[gpio]] |= 1ULL << gp
 /* As `1:10,2:10`, pad:mA; a pad seen at two strengths is there twice. */
 void i2c_drive_text(char *out, size_t size)
 {
-    static const int MILLIAMPS[] = {5, 10, 20, 40};
+    static const int NOMINAL_CURRENT[] = {5, 10, 20, 40};
     size_t used = 0;
     out[0] = '\0';
     for (int gpio = 0; gpio <= 48; gpio++) {
         for (int strength = 0; strength < 4 && used + 8 < size; strength++) {
             if (s_i2c_at[strength] >> gpio & 1ULL) {
-                used += (size_t) snprintf(out + used, size - used, "%s%d:%d", used ? "," : "", gpio, MILLIAMPS[strength]);
+                used += (size_t) snprintf(out + used, size - used, "%s%d:%d", used ? "," : "", gpio, NOMINAL_CURRENT[strength]);
             }
         }
     }
@@ -553,7 +553,7 @@ esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t d)
  * one word per call (`open:CH422G@0x24/21,22`, `P4=1`, `dsi:open:...`, `close`), read back as expander_ops=. SIM_EXPANDER_ABSENT=1: no chip answers. */
 static char s_expander_log[2048];
 static void expander_note(const char *format, ...) __attribute__((format(printf, 1, 2)));
-static void i2c_buses_note(void);   /* every call of the log is traffic on a leased bus */
+void i2c_buses_note(void);   /* every call of the log is traffic on a leased bus */
 static void expander_note(const char *format, ...)
 {
     i2c_buses_note();
@@ -576,7 +576,10 @@ struct board_io_expander_s { board_io_expander_kind_t kind; int address; };   //
 
 static struct { i2c_master_bus_handle_t bus; int sda, scl, leases; } s_leased[4];   /* as the real registry: one bus a pair, counted */
 
-static void i2c_buses_note(void)
+/* A reset takes every driver with it, so no bus stays leased. */
+void i2c_buses_reset(void) { memset(s_leased, 0, sizeof s_leased); }
+
+void i2c_buses_note(void)
 {
     for (int slot = 0; slot < 4; slot++) {
         if (s_leased[slot].bus) {
