@@ -382,26 +382,10 @@ void probe_find_touch_int(int seconds)
 /* ---- driving, and then checking that it worked --------------------------
  *
  * @req HW-8
- *
- * Every drive before the person confirmed the screen is at GPIO_DRIVE_CAP_0, about 5 mA. That is
- * why a mistake here is survivable. It is not why it is correct, and the two
- * get confused: a weak drive makes a contest cheap, it does not make it
- * unlikely, and 5 mA into something that is holding the line is 5 mA flowing
- * for as long as nobody looks. A pin measured as free can still be wired to
- * something that drives it - a measurement is one instant and a bus is not.
- *
- * So look. The pad's input path is left enabled while the pin is driven, and
- * the level is read back off the pad rather than off the output register. At
- * this drive strength the readback is a genuine test: 5 mA developed across
- * whatever is holding the line does not reach a logic high, so a pin that
- * loses a contest reads back as the *other* level. A short reads low. That is
- * the whole check, and it costs a couple of hundred microseconds.
- *
- * A pin that fails is released at once and struck off for the rest of the
- * run. Nothing retries at a higher drive strength: winning the contest is the
- * one outcome that could actually damage something, so a pin that cannot be
- * driven gently is not driven at all.
- */
+ * Until the person confirmed the screen every output is at GPIO_DRIVE_CAP_0, about 5 mA. That makes a contest survivable, not unlikely:
+ * a pin measured free can still be wired to something that drives it. So the level is read back off the pad, with its input left on:
+ * 5 mA does not lift a held line to a logic high, so a pin that loses reads back as the other level. It is released at once and never
+ * tried harder: winning a contest is the outcome that could damage something. */
 /* How long a pad is given to arrive, how often it is looked at, and the point
  * past which arriving is worth reporting. */
 #define DRIVE_SETTLE_US  8000
