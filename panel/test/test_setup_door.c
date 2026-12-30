@@ -1399,7 +1399,7 @@ static void test_setup_xpt2046(void)
     CHECK(s_stored.touch_calibration[0] == -1 && s_stored.touch_calibration[4] == -1, "nor a fit: none was said");
 }
 
-/* @req HW-40: a touch chip on SPI pins of its own, whole or refused, on any display bus. */
+/* @req HW-281: a touch chip on SPI pins of its own, whole or refused, on any display bus. */
 static void test_setup_touch_bus(void)
 {
     static const char *LINE = "setup id=glass ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,27 tctrl=XPT2046 tcs=33 tmiso=39 ";
@@ -1416,8 +1416,10 @@ static void test_setup_touch_bus(void)
     CHECK(strstr(door(line), "half a touch bus") && !s_stored.id[0], "a clock with no data out is refused");
     snprintf(line, sizeof(line), "%stmosi=32", LINE);
     CHECK(strstr(door(line), "half a touch bus") && !s_stored.id[0], "and data out with no clock");
-    snprintf(line, sizeof(line), "%stsck=30 tmosi=32", LINE);
-    CHECK(strstr(door(line), "own flash bus") && !s_stored.id[0], "a clock on the flash's own pins is refused");
+    s_chip = SETUP_CHIP_S3;
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=39 tsck=30 tmosi=12"),
+                 "\"gpio\":30") && !s_stored.id[0], "a clock on an S3 flash pin is refused");
+    s_chip = SETUP_CHIP_NONE;
     snprintf(line, sizeof(line), "%.*s", (int) strlen(LINE) - 1, LINE);
     CHECK(strstr(door(line), "\"stored\":true") && s_stored.touch_sck == -1 && s_stored.touch_mosi == -1, "without the two the touch is on the display's bus");
 }

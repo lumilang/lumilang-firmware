@@ -447,6 +447,23 @@ def test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole():
     check("the display's bus names no bus of its own", "tcs=38" in line_of(offered["shared"]) and "tsck=" not in line_of(offered["shared"]), line_of(offered["shared"]))
 
 
+def test_an_epaper_without_psram_is_not_offered():
+    """HW-276: the panel keeps an e-paper's picture in PSRAM, so an image (or a board) without it offers no install, and says why."""
+    def held(image, chip, technology="epaper", **mcu):
+        return boardsite.epaper_without_psram({"epaper": technology == "epaper"}, {"mcu": {"chip": chip, **mcu}}, {"chipFamily": chip, "class": image})
+    check("an ESP32 and an ESP32-C3 image has none", held("esp32-4mb", "ESP32") and held("esp32c3-4mb", "ESP32-C3") and held("esp32-4mb-exp", "ESP32", psram_mb=8))
+    check("an S3 image with PSRAM draws it", not held("esp32s3-4mb", "ESP32-S3") and not held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=2))
+    check("the quad image on a board without PSRAM does not", held("esp32s3-4mb-quad", "ESP32-S3", psram_mb=0))
+    check("a colour display keeps no picture there", not held("esp32c3-4mb", "ESP32-C3", technology="lcd"))
+    builds = [{"chipFamily": "ESP32-C3", "class": "esp32c3-4mb", "parts": []}]
+    pins = {"sck": 8, "mosi": 10, "cs": 3, "dc": 5, "rst": 2, "busy": 4}
+    board = {"id": "paper", "name": "Paper", "mcu": {"chip": "ESP32-C3", "flash_mb": 4},
+             "panel": {"interface": "spi", "controller": "UC8179", "width": 800, "height": 480, "technology": "epaper", "pins": pins, **pins}}
+    with tempfile.TemporaryDirectory() as scratch:
+        listed, _ = boardsite.install_entry(board, builds, [], Path(scratch), "1", SUPPORT)
+    check("the list names the reason", listed["status"] == "unsupported" and "PSRAM" in listed["why"], listed)
+
+
 def test_an_id_with_a_hand_written_file_is_left_out():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -571,7 +588,7 @@ def main():
                test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
                test_a_charger_status_pin_reaches_the_battery_sense_field,
                test_a_light_sensor_with_its_circuit_reaches_the_line, test_the_light_driver_is_on_exactly_where_a_board_carries_one,
-               test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
+               test_an_epaper_without_psram_is_not_offered, test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
                test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
                test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)

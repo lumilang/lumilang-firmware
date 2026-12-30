@@ -80,6 +80,11 @@ asked_again() {   # ENV-ASSIGNMENT COUNT TOP-LEFT: how many corners are asked ag
 asked_again SIM_XPT_SLIP_ONCE=45 1 2
 asked_again SIM_XPT_SLIP=50 2 2
 asked_again SIM_XPT_SLIP=0 0 1
+# @req HW-280: a touch chip on SPI pins of its own is asked again and fitted the same way
+if [ "$T" = t_display_s3_rail_hypothesis ]; then
+    env SIM_XPT_CS=21 SIM_XPT_OWN=13,14,3 SIM_XPT_SLIP_ONCE=45 SIM_TOUCH_MARK=1 $B console $T '"bus":"own"|"phase":"again","cs":21|"outcome":"passed"|"tcal":"368,' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' \
+        'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'touch spi cs=21 sck=13 mosi=14 miso=3' >/dev/null || { echo "touch: a chip on its own pins is not fitted as one on the display's"; exit 1; }
+fi
 # @req HW-280 @req HW-191: the fit is made in the panel's frame for the line's touch-only keys and mounting rotation: a mirrored key turns the counts round, a quarter mount exchanges the axes
 spi_map() {   # MAP-WORDS NEEDLES
     env SIM_XPT_CS=21 SIM_TOUCH_MARK=1 $B console $T "$2" "rail hold $RAIL" "$MAP" "$SIG" "lamp map $1" 'touch spi cs=21' >/dev/null || { echo "touch: spi map $1 lacks $2"; exit 1; }

@@ -2635,6 +2635,14 @@ requirements:
     depends_on: [HW-40, HW-73, HW-87, HW-107, HW-191]
     text: requirements/HW-280.md
 
+  - id: HW-281
+    title: A resistive touch chip wired to SPI pins of its own works, whatever bus the display is on
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-40, HW-107]
+    text: requirements/HW-281.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done

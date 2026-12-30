@@ -1217,7 +1217,34 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     return ESP_OK;
 }
 
-/* @req HW-40 @req HW-66. An SPI touch controller on the panel's bus or, with tsck, on its own: an STMPE610 when named, else the XPT2046,
+#if PANEL_HAS_XPT2046
+static bool open_stmpe610(const panel_config_t *c, const board_io_touch_spi_bus_t *own_bus)
+{
+    bool across = board_io_touch_across(panel_touch_swapped(c), c->rotation_mount);   /* @req HW-191 */
+    const board_io_touch_spi_t part = {
+        .own_bus = own_bus, .chip_select = c->touch_cs, .x_max = across ? c->height : c->width, .y_max = across ? c->width : c->height,
+        .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
+    };
+    if (board_io_touch_open_spi(BOARD_IO_TOUCH_STMPE610, &part, &s_touch, NULL) != ESP_OK) {
+        return false;
+    }
+    ESP_LOGW(TAG, "touch: STMPE610 on %s spi bus, cs %d, at the driver's fixed range, not fitted",
+             own_bus ? "its own" : "the panel's", c->touch_cs);
+    return true;
+}
+
+static bool open_xpt2046(const panel_config_t *c, const board_io_touch_spi_bus_t *own_bus)
+{
+    if (panel_xpt2046_open(c, own_bus, &s_touch) != ESP_OK) {
+        return false;
+    }
+    s_touch_resistive = true;
+    ESP_LOGI(TAG, "touch: XPT2046 on %s spi bus, cs %d", own_bus ? "its own" : "the panel's", c->touch_cs);
+    return true;
+}
+#endif
+
+/* @req HW-40 @req HW-66 @req HW-281. An SPI touch controller on the panel's bus or, with tsck, on its own: an STMPE610 when named, else the XPT2046,
  * mapped by the configuration's tcal (the board-settings test fits one that has none). */
 static void open_spi_touch(const panel_config_t *c)
 {
@@ -1225,25 +1252,12 @@ static void open_spi_touch(const panel_config_t *c)
         return;
     }
 #if PANEL_HAS_XPT2046
-    bool across = board_io_touch_across(panel_touch_swapped(c), c->rotation_mount);   /* @req HW-191 */
-    const bool own = c->touch_sck >= 0, reachable = own || c->bus == PANEL_BUS_SPI;
-    const board_io_touch_spi_bus_t pins = {c->touch_sck, c->touch_mosi, c->touch_miso};
-    const board_io_touch_spi_t stmpe610 = {
-        .own_bus = own ? &pins : NULL, .chip_select = c->touch_cs, .x_max = across ? c->height : c->width,
-        .y_max = across ? c->width : c->height,
-        .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
-    };
-    if (board_io_touch_kind(c->touch_controller) == BOARD_IO_TOUCH_STMPE610 && reachable
-        && board_io_touch_open_spi(BOARD_IO_TOUCH_STMPE610, &stmpe610, &s_touch, NULL) == ESP_OK) {
-        ESP_LOGW(TAG, "touch: STMPE610 on %s spi bus, cs %d, at the driver's fixed range, not fitted",
-                 own ? "its own" : "the panel's", c->touch_cs);
-        return;
-    }
-    if (board_io_touch_kind(c->touch_controller) != BOARD_IO_TOUCH_STMPE610 && reachable
-        && panel_xpt2046_open(c, own ? &pins : NULL, &s_touch) == ESP_OK) {
-        s_touch_resistive = true;
-        ESP_LOGI(TAG, "touch: XPT2046 on %s spi bus, cs %d", own ? "its own" : "the panel's", c->touch_cs);
-        return;
+    const board_io_touch_spi_bus_t pins = {c->touch_sck, c->touch_mosi, c->touch_miso}, *own_bus = c->touch_sck >= 0 ? &pins : NULL;
+    if (own_bus || c->bus == PANEL_BUS_SPI) {
+        bool stmpe610 = board_io_touch_kind(c->touch_controller) == BOARD_IO_TOUCH_STMPE610;
+        if (stmpe610 ? open_stmpe610(c, own_bus) : open_xpt2046(c, own_bus)) {
+            return;
+        }
     }
 #endif
     ESP_LOGW(TAG, "touch on spi cs %d: this image drives no %s there - carrying on without it",

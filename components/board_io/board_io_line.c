@@ -412,7 +412,7 @@ static bool pin_stated(const board_io_line_t *line, const char *key)
     return value && strtol(value, NULL, 0) >= 0;
 }
 
-/* @req HW-40. tsck and tmosi give the touch chip an SPI bus of its own, whole or refused: both, its data line and its chip select. */
+/* @req HW-281. tsck and tmosi give the touch chip an SPI bus of its own, whole or refused: both, its data line and its chip select. */
 static void check_touch_bus(board_io_line_t *line)
 {
     static const char *const KEYS[] = {"tsck", "tmosi", "tmiso", "tcs"};
