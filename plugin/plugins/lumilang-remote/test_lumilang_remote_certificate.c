@@ -61,28 +61,28 @@ int main(void)
     s_day = "2026-12-30";
     start("wss://home.example.org:443/api/lumilang/mqtt", "name:home.example.org");
     refused_with(BADCERT_EXPIRED, "Certificate expired",
-                 "The certificate has run out. The panel's date is %s. If that is right, renew it on your server. The panel keeps trying.",
+                 "Panel's date: %s. If that is right, check the server's certificate.",
                  "an expired certificate");
     fake_mqtt_connect();
     pass();
     s_language = "de";
     refused_with(BADCERT_EXPIRED, "Zertifikat abgelaufen",
-                 "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat auf deinem Server. Das Panel versucht es weiter.",
+                 "Datum des Panels: %s. Stimmt das Datum, prüfe das Zertifikat des Servers.",
                  "the same in German");
     fake_mqtt_connect();
     pass();
     s_language = "en";
     refused_with(BADCERT_FUTURE, "Certificate not valid yet",
-                 "The certificate starts after the panel's date, %s. If that date is wrong, the panel asks for the time again. It keeps trying.",
+                 "Panel's date: %s. If that is right, check the server's certificate.",
                  "one not yet valid");
     fake_mqtt_connect();
     pass();
     refused_with(BADCERT_NOT_TRUSTED, "Server could not be proved",
-                 "Someone on the network may be interfering. The panel keeps trying. Check the network first.", "one no authority vouches for");
+                 "Check the network: someone may be interfering.", "one no authority vouches for");
     fake_mqtt_connect();
     pass();
     s_language = "de";
     refused_with(BADCERT_NOT_TRUSTED, "Server nicht bestätigt",
-                 "Jemand im Netzwerk könnte stören. Das Panel versucht es weiter. Prüfe zuerst das Netzwerk.", "the same in German, not proved");
+                 "Prüfe das Netzwerk: jemand könnte stören.", "the same in German, not proved");
     return hp_done("lumilang-remote says what is wrong with a certificate and the way out (plugin)");
 }
