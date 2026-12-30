@@ -265,6 +265,8 @@ static void the_question_names_the_secrets(void)
     hp_open("python-host");
     fake_python_kept[0] = fake_python_kept[1] = NULL;
     s_copy = GRANTED;
+}
+
 /* A script that failed or was stopped takes its screen with it: old figures never stand as if they were new. @req PLG-190 */
 static void a_stopped_app_says_so(void)
 {
