@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The dev Python session (DEV-49) on QEMU esp32s3 with quad PSRAM, end to end over a broker on the lab's loopback.
 
-    python3 panel/test/qemu_dev_python.py [--no-build]
+    python3 panel/test/qemu_dev_python.py [--no-build] [--question]
 
 Builds launcher, clock-faces and mqtt-link for esp32s3 with PANEL_DEV_PYTHON=1, PANEL_SIM=1, PANEL_PSRAM=quad and the
 OpenCores NIC, dialling a recording broker that is this process (10.0.2.2 from the guest), and drives the wire contract of
@@ -12,7 +12,7 @@ than the 128 KB ring, lumilang.http GET and a streamed POST against a server on 
 loop, a server that never answers, a stored secret (SEC-67), an installed app's network question beside a running script
 (SEC-63), PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read
 back from the widget tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab
-runs it.
+runs it. `--question` proves the network question alone; CI runs that (SEC-63, SEC-67).
 
 @req DEV-49 @req PLG-119 @req PLG-121
 """
@@ -44,6 +44,7 @@ CHUNK = 450                  # bytes in one PYSRC/PYIN chunk: 600 base64 charact
 WINDOW = 4
 BIG_OUTPUT = 300 * 1024      # past the 128 KB output ring: print() must block, not drop
 UPLOAD = 64 * 1024           # a streamed POST body, from stdin
+LENT = (("home", f"http://10.0.2.2:{HTTP_PORT}"), ("far", "http://10.0.2.9"))
 
 
 def build():
@@ -385,13 +386,17 @@ def prove_silence(wire):
 MADE_UP = "made-up-value-67"
 
 
+def store_secrets(panel):
+    """Two made-up secrets for the app `lab`: one for the server on this host's loopback, one for a second address."""
+    for name, address in LENT:
+        panel.send(f"secret set lab {name} {address} {MADE_UP}")
+        check(panel.wait(r'"t":"secret","ok":true', 10) is not None, f"the door stores a secret for {address}")
+
+
 def prove_secret(panel, wire):
     """A secret stored at the door reaches its origin alone; the script, the console and the broker never see it. @req SEC-67"""
     begun = len(panel.log)
-    panel.send(f"secret set lab home http://10.0.2.2:{HTTP_PORT} {MADE_UP}")
-    check(panel.wait(r'"t":"secret","ok":true', 10) is not None, "the door stores a secret")
-    panel.send(f"secret set lab far http://10.0.2.9 {MADE_UP}")
-    check(panel.wait(r'"t":"secret","ok":true', 10) is not None, "and another for a second address")
+    store_secrets(panel)
     for line in ("keep secret secret-0 value other", "keep erase secret-0 value"):
         panel.send(line)
         check(panel.wait(r"ESP_ERR_NOT_ALLOWED", 10) is not None, f"the door refuses `{line.rsplit(' ', 1)[0]}`")
@@ -439,12 +444,13 @@ def install(wire, app):
 
 def prove_question(panel, wire):
     """The network question on the glass takes its yes from a press by hand; a running script's emit is no press. @req SEC-63"""
+    store_secrets(panel)
     check(install(wire, "lab"), "an app that asks for the network is stored")
     check(tap_node(panel, go_home(panel), "open_lab"), "its tile is on the home screen")
     panel.drain(4)
     widgets = panel.tree()
     check(asks(panel), "its first open asks")
-    check(all(any(address in line and name in line for line in widgets) for name, address in (("home", "http://10.0.2.2"), ("far", "http://10.0.2.9"))),
+    check(all(any(address in line and name in line for line in widgets) for name, address in LENT),
           "and names each secret stored for it with its address")
     panel.send("HANDGATE 1")
     check(panel.wait(r"@@OK HANDGATE 1", 10) is not None, "only a press by hand counts")
@@ -544,8 +550,11 @@ def prove_i2c(panel, wire):
     check(panel.wait(r"@@HERE", 10) is not None, "the panel still answers its console")
 
 
-def proofs(panel, wire):
+def proofs(panel, wire, question):
     prove_arming(panel, wire)
+    if question:
+        prove_question(panel, wire)
+        return
     prove_source_and_input(wire)
     prove_json_numbers(wire)
     prove_errors(wire)
@@ -575,7 +584,7 @@ def report_health(panel):
     check(not dropped, f"the emulated network card dropped no frame ({dropped} drop reports)")
 
 
-def boot_and_prove(panel, recorder):
+def boot_and_prove(panel, recorder, question):
     check(panel.wait(r"@@READY", 300) is not None, "the PANEL_DEV_PYTHON=1 esp32s3 image boots to @@READY")
     check(not any("@@ERR dev-python" in line for line in panel.log), "dev-python comes up (PSRAM for its workers)")
     panel_id = panel_id_of(recorder, 180)
@@ -583,7 +592,7 @@ def boot_and_prove(panel, recorder):
     if panel_id:
         wire = Wire(recorder, panel_id)
         try:
-            proofs(panel, wire)
+            proofs(panel, wire, question)
         finally:
             Path("/tmp/qemu_dev_python_wire.log").write_text("".join(f"{at:.3f} {way} {text}\n" for at, way, text in wire.transcript))
     report_health(panel)
@@ -592,6 +601,7 @@ def boot_and_prove(panel, recorder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
+    parser.add_argument("--question", action="store_true", help="the network question beside a running script, alone")
     arguments = parser.parse_args()
     recorder = Recorder(BROKER_PORT)
     recorder.start()
@@ -602,7 +612,7 @@ def main():
     # Real time, no -icount: with sleep=off an idle guest jumps its clock, and esp-mqtt's 1 s mid-message read times out.
     panel = Panel(merged(ROOT / "panel" / "sets" / "esp32s3" / SET / "build"), icount=None)
     try:
-        boot_and_prove(panel, recorder)
+        boot_and_prove(panel, recorder, arguments.question)
     finally:
         panel.drain(2)
         panel.stop()
