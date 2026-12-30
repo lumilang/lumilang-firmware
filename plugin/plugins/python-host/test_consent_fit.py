@@ -89,7 +89,8 @@ def text_problems(scratch: Path, name: str, kept: tuple, screen: tuple) -> list:
 
 def secret_problems(panel: dict, drawn: int, kept: int) -> list:
     """A line for every secret, and the first one begins in view, so a person sees there is more to scroll to."""
-    problems = [] if drawn == TEXTS + kept else [f"{drawn} texts are drawn, not {TEXTS + kept}"]
+    texts = TEXTS + kept if kept else TEXTS - 1
+    problems = [] if drawn == texts else [f"{drawn} texts are drawn, not {texts}"]
     nodes = {node["name"]: node for node in panel["nodes"]}
     text, secret = nodes["python_host_ask_box"], nodes.get(f"text_{TEXTS}")
     end = text["y"] + text["h"]
