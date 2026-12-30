@@ -42,7 +42,13 @@ int tls_dates_last_flags(void)
  * at the end of the chain (final_verdict), from what an authority nobody vouches for would have refused anyway. */
 static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
-    uint32_t dates = judge && tls_dates_clock_known(NULL) ? *flags & DATE_FLAGS : 0;
+    if (!judge || !tls_dates_clock_known(NULL)) {
+        *flags &= ~DATE_FLAGS;
+        return esp_crt_verify_callback(context, certificate, depth, flags);
+    }
+    /* The bundle's synthetic root (no raw bytes, no validity window) is left to the bundle, which clears the date flags mbedTLS puts on it. */
+    if (certificate->raw.p == NULL) return esp_crt_verify_callback(context, certificate, depth, flags);
+    uint32_t dates = *flags & DATE_FLAGS;
     *flags &= ~DATE_FLAGS;
     int result = esp_crt_verify_callback(context, certificate, depth, flags);
     *flags |= dates;
