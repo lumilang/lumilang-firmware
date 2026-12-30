@@ -532,14 +532,10 @@ static void draw_record(const draw_pattern_t *pattern, const char *drawn, const 
                 pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped, refreshes, pl_at_name(at), shown ? probe_panel_clock_hz() : 0);
 }
 
-/* The pattern `words` names, its hold and what it is driven at, or NULL having said why. */
-static const draw_pattern_t *draw_parse(char *words, int *hold_ms, pl_at_t *at)
+/* The `hold=` and `at=` words left in `save`: false when one names no setting. */
+static bool draw_words(char *save, int *hold_ms, pl_at_t *at)
 {
-    char *save = NULL, *name = strtok_r(words, " ", &save);
-    const draw_pattern_t *pattern = NULL;
     bool known = true;
-    *hold_ms = LAMP_HOLD_MS;
-    *at = PL_AT_GENTLE;
     for (char *word = strtok_r(NULL, " ", &save); word; word = strtok_r(NULL, " ", &save)) {
         if (!strncmp(word, "hold=", 5)) {
             *hold_ms = atoi(word + 5);
@@ -547,6 +543,17 @@ static const draw_pattern_t *draw_parse(char *words, int *hold_ms, pl_at_t *at)
             known = known && pl_at_parse(word + 3, at);
         }
     }
+    return known;
+}
+
+/* The pattern `words` names, its hold and what it is driven at, or NULL having said why. */
+static const draw_pattern_t *draw_parse(char *words, int *hold_ms, pl_at_t *at)
+{
+    char *save = NULL, *name = strtok_r(words, " ", &save);
+    const draw_pattern_t *pattern = NULL;
+    *hold_ms = LAMP_HOLD_MS;
+    *at = PL_AT_GENTLE;
+    bool known = draw_words(save, hold_ms, at);
     for (size_t index = 0; name && index < sizeof PATTERNS / sizeof PATTERNS[0]; index++) {
         pattern = !strcmp(name, PATTERNS[index].name) ? &PATTERNS[index] : pattern;
     }

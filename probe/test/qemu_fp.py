@@ -38,7 +38,7 @@ def build():
     BUILD_DIRECTORY.mkdir(exist_ok=True)
     fragment = BUILD_DIRECTORY / "qemu.defaults"
     fragment.write_text(("CONFIG_SPIRAM_MODE_QUAD=y\nCONFIG_ESP_CONSOLE_SECONDARY_NONE=y\n" if CHIP == "esp32s3" else "")   # v6.1.1's USB monitor spins in QEMU's BBPLL
-                    + ("CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n\n" if CHIP == "esp32c3" else "")   # probe/qemu/soc/reg_base.h puts the pads there
+                    + ("CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n\n" if CHIP == "esp32c3" else "")   # probe/main/qemu/soc/reg_base.h puts the pads there
                     + "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y\n")
     defaults = "sdkconfig.defaults" + (";sdkconfig.defaults.esp32s3" if CHIP == "esp32s3" else "")
     # Configured by idf.py, built by ninja at four jobs: a lab shares its node's memory.

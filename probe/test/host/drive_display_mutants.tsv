@@ -8,6 +8,6 @@ the backlight starts strong	s/probe_pad_strength(pin, s_at != PL_AT_FIRMWARE);/p
 the read strobe starts strong	s/probe_pad_strength(rd, s_at != PL_AT_FIRMWARE);/probe_pad_strength(rd, false);/
 i80 runs the panel's clock before the yes	s/int pclk_hz = BOARD_IO_I80_PCLK_HZ;/int pclk_hz = BOARD_IO_I80_PCLK_HZ; s_at = PL_AT_FIRMWARE;/
 SPI's panel clock is not the panel's	s/int pclk_hz = BOARD_IO_SPI_PCLK_HZ;/int pclk_hz = 20000000;/
-the RGB clock ignores the setting	s/t.pclk_hz = pl_picture_clock_hz(s_at, t.pclk_hz, true);//
+the RGB clock ignores the setting	s/pl_picture_clock_hz(s_at, t.pclk_hz, true)/t.pclk_hz/
 the lost pin is not named	s/^    \*failed |= s_failed;$//
 a pin's stray clock edge reaches a panel with no select	s/ ? 1 : 8;/ ? 1 : 1;/

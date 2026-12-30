@@ -2,28 +2,18 @@
 
 ## need
 
-This firmware drives pins on unidentified hardware. Every drive goes out at
-the weakest strength the silicon has, about 5 mA, and a picture's bus runs no
-faster than that strength carries, until the person has confirmed what the
-screen shows. That makes a mistake survivable, not unlikely. At this strength
-the pad itself answers: 5 mA across whatever holds a line does not reach a
-logic high, so a pin that loses a contest reads back as the level it was not
-given, and a short reads low.
+This firmware drives pins on unidentified hardware, and a pin measured as free
+can still be wired to something that drives it. The weakest drive the silicon
+has, about 5 mA, makes that mistake survivable, not unlikely. It also lets the
+pad answer: 5 mA does not lift a held line to a logic high, so a pin that
+loses a contest reads back as the other level. Winning a contest is the only
+outcome that could damage something. A pin a peripheral clocks cannot be
+sampled at all.
 
-Two follow. A pin that fails is released and struck off for the run, never
-retried harder, since winning the contest is the only outcome that could
-damage something. And a pin is given time to arrive before it is accused: a
-long flex or a series resistor is slower than a read microseconds later, while
-a pad something else holds never arrives. A pin a peripheral clocks cannot be
-sampled, so it is checked before handover.
-
-A gentle picture proves the wiring, not the panel firmware, which runs the
-same pins at the pads' reset strength and a faster clock. So once the person
-has confirmed the screen, the picture is shown again at exactly those
-settings, on pins that have just passed the read-back. The confirmation is
-what makes it safe: by then the pins are known to be this screen's. If that
-picture breaks up, the wiring is still right and the board is not called
-wrong; both settings are reported.
+A picture at 5 mA and a slow clock proves the wiring, not the panel firmware,
+which runs the same pins harder and faster. Only a person's yes to that
+picture shows the pins are this screen's, and only then may they be driven
+that way. A picture that then breaks up says nothing against the wiring.
 
 ## accepts
 

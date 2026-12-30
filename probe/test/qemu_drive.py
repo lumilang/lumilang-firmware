@@ -4,7 +4,7 @@ at `gentle` every output of the map is at 5 mA, at `firmware` at its reset stren
 
 The registers are read from outside through QEMU's monitor, so this holds IDF's bus drivers (which must not touch a strength), the chips'
 register layout and board_io_pad.h's table against each other. QEMU has no pad model and its SPI and LCD peripherals finish no transfer,
-so the PROBE_QEMU image keeps both register blocks in RTC memory (probe/qemu/soc/reg_base.h), skips the read-back, asks for no yes and
+so the PROBE_QEMU image keeps both register blocks in RTC memory (probe/main/qemu/soc/reg_base.h), skips the read-back, asks for no yes and
 stops before the controller's init: the host simulator holds those.
 No QEMU runs an ESP32-P4.
 
@@ -88,6 +88,39 @@ def milliamps(monitor, gpio):
     return MILLIAMPS[{1: 2, 2: 1}.get(field, field) if gpio in SWAPPED else field]
 
 
+def since(console, command):
+    return console.out.split(f"> {command}".encode())[-1]
+
+
+def pictures(bus, console, monitor, check):
+    """One bus at both settings: its pads while it is open and after it closed."""
+    words, pins, gentle_mhz, firmware_mhz = MAPS[CHIP][bus]
+    reset = {pin: RESET.get(pin, 20) for pin in pins}
+    for word in ["clear", *words]:
+        console.send("lamp map " + word)
+    for at, mhz, expected in (("gentle", gentle_mhz, dict.fromkeys(pins, 5)), ("firmware", firmware_mhz, reset)):
+        command = f"draw stripes hold=3000 at={at}"
+        console.send(command)
+        if bus == "rgb" and at == "gentle":
+            console.until(lambda _: b'"id":"rgb.go","seq"' in since(console, command), 60)   # asked once a run, before some 20 pins are driven
+            console.send("go")
+        console.until(lambda _: DRIVE_LINE.search(since(console, command)) or b'"t":"draw"' in since(console, command), 60)
+        match = DRIVE_LINE.search(since(console, command))
+        if not match:
+            check(f"{bus} at {at}: the bus opens", False, since(console, command).decode(errors="replace")[-600:])
+            continue
+        # The driving line's own reading, by IDF from the registers, then the registers from outside: held for as long as the picture is.
+        line = json.loads(match.group(1))
+        reported = {pin: int(strength) for strength, listed in line["pads"].items() for pin in listed}
+        check(f"{bus} at {at}: {mhz} MHz", line["at"] == at and line["pclk_hz"] == mhz * 1000000, line)
+        check(f"{bus} at {at}: the pads as the probe reads them", {pin: reported.get(pin) for pin in pins} == expected, reported)
+        seen = {pin: milliamps(monitor, pin) for pin in pins}
+        check(f"{bus} at {at}: the pads' registers", seen == expected, seen)
+        console.until(lambda _: b'"t":"draw"' in since(console, command), 60)
+        seen = {pin: milliamps(monitor, pin) for pin in pins}
+        check(f"{bus} after {at}: every pad at its reset strength", seen == reset, seen)
+
+
 def main():
     if "-h" in sys.argv or "--help" in sys.argv:
         print(__doc__.strip())
@@ -105,35 +138,8 @@ def main():
 
     check("the probe boots", console.until(lambda output: b'"t":"state"' in output, 240))
     monitor = Monitor(socket_path)
-    for bus, (words, pins, gentle_mhz, firmware_mhz) in MAPS[CHIP].items():
-        console.send("lamp map clear")
-        for word in words:
-            console.send("lamp map " + word)
-        for at, mhz in (("gentle", gentle_mhz), ("firmware", firmware_mhz)):
-            command = f"draw stripes hold=3000 at={at}"
-            expected = {pin: 5 if at == "gentle" else RESET.get(pin, 20) for pin in pins}
-            console.send(command)
-
-            def since(output, command=command):
-                return output.split(f"> {command}".encode())[-1]
-            if bus == "rgb" and at == "gentle":
-                console.until(lambda output: b'"id":"rgb.go","seq"' in since(output), 60)   # asked once a run, before some 20 pins are driven
-                console.send("go")
-            opened = console.until(lambda output: DRIVE_LINE.search(since(output)) or b'"t":"draw"' in since(output), 60)
-            match = DRIVE_LINE.search(since(console.out))
-            if not (opened and match):
-                check(f"{bus} at {at}: the bus opens", False, since(console.out).decode(errors="replace")[-600:])
-                continue
-            # The driving line's own reading, by IDF from the registers, then the registers from outside: held for as long as the picture is.
-            line = json.loads(match.group(1))
-            reported = {pin: int(strength) for strength, listed in line["pads"].items() for pin in listed}
-            check(f"{bus} at {at}: {mhz} MHz", line["at"] == at and line["pclk_hz"] == mhz * 1000000, line)
-            check(f"{bus} at {at}: the pads as the probe reads them", {pin: reported.get(pin) for pin in pins} == expected, reported)
-            seen = {pin: milliamps(monitor, pin) for pin in pins}
-            check(f"{bus} at {at}: the pads' registers", seen == expected, seen)
-            console.until(lambda output: b'"t":"draw"' in since(output), 60)
-            seen = {pin: milliamps(monitor, pin) for pin in pins}
-            check(f"{bus} after {at}: every pad at its reset strength", seen == {pin: RESET.get(pin, 20) for pin in pins}, seen)
+    for bus in MAPS[CHIP]:
+        pictures(bus, console, monitor, check)
     console.p.kill()
     if failures:
         print(console.out.decode(errors="replace")[-3000:])
