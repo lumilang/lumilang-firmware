@@ -623,6 +623,76 @@ static void camera_room(void)
 
 }
 
+/* A live link (`stand=N`) keeps its picture while frames or 304s confirm it, and loses it N seconds after the last one:
+ * a server that fails, one that cannot be reached, and a link that turns into one without `stand`. A link without it
+ * (cover art) keeps its picture. @req PLG-95 */
+static void camera_live(void)
+{
+    static const char *const live = "https://ha.local:8123/api/lumilang/camera/live?stand=30";
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"l1\"");
+    s_box_width = s_box_height = 96;
+    s_lent_len = 12 + 96 * 96 * 2;
+    s_lent = malloc(s_lent_len);   /* the frame on the glass */
+    s_slot = 40;
+    s_src = live;
+    fetch_round(0);
+    for (int i = 0; i < 12; i++) fetch_round(10000);   /* two minutes of 304 */
+    int puts = s_puts;
+    fetch_round(29000);
+    hp_eq_int(s_puts, puts, "a picture the server keeps confirming stays");
+
+    static const struct { int status; const char *how; } outages[] = { { 503, "a failing source" }, { 0, "no server" } };
+    for (size_t i = 0; i < 2; i++) {
+        fake_https_reset();
+        fake_https_reply_of_size("/api/lumilang/camera/", 0);
+        if (outages[i].status) fake_https_status(outages[i].status);
+        else fake_https_fail("/api/lumilang/camera/", ESP_FAIL);
+        puts = s_puts;
+        fetch_round(1000);
+        fetch_round(25000);
+        hp_check(s_puts == puts, "%s: the picture stands for a while", outages[i].how);
+        fetch_round(5000);
+        hp_check(s_puts == puts + 1 && s_put_len == 0, "%s: then it leaves the glass", outages[i].how);
+        fetch_round(70000);
+        hp_check(s_puts == puts + 1, "%s: once", outages[i].how);
+        fake_https_reset();
+        fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+        fake_https_etag("\"l1\"");
+        fetch_round(70000);
+        hp_check(s_puts == puts + 2 && s_put_len > 0, "%s: a new frame brings it back", outages[i].how);
+        hp_check(!fake_https_last_header() || !*fake_https_last_header(), "asked for whole");
+    }
+
+    s_src = "https://ha.local:8123/api/lumilang/camera/art";
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 0);
+    fake_https_status(503);
+    puts = s_puts;
+    fetch_round(1000);
+    fetch_round(30000);
+    hp_check(s_puts == puts + 1 && s_put_len == 0, "a live frame left under another link still expires");
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fetch_round(70000);
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 0);
+    fake_https_status(503);
+    puts = s_puts;
+    for (int i = 0; i < 20; i++) fetch_round(60000);
+    hp_eq_int(s_puts, puts, "a picture from a link without stand stays");
+
+    s_slot = 0;
+    fetch_round(70000);
+    free(s_lent);
+    s_lent = NULL;
+    s_loans = 0;
+    fake_https_reset();
+    s_box_width = 480;
+    s_box_height = 320;
+}
+
 /* An unchanged frame costs a 304 and no put, keyed by the slot so a rotated link revalidates too; a frame with no
  * room is refused before its fetch starts, and one the renderer refuses is reported. @req PLG-95 */
 static void camera_frames(void)
@@ -698,6 +768,7 @@ static void camera_frames(void)
     s_box_height = 320;
     link_addresses();
     camera_sizes();
+    camera_live();
     plug_set_image_ops(NULL);
 }
 

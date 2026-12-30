@@ -37,6 +37,10 @@ itself when the status changes, and a document replaces it all.
 A refusal that lasts half a minute takes the server's document off the glass for this screen (SEC-40); a connection
 later asks for the document again.
 
+**A live picture** - a link whose query names `stand=N` - leaves the glass for the image's plain box when no new frame
+and no "unchanged" answer has confirmed it for N seconds: the server failing, out of reach, or the link ended. It comes
+back with the next frame. A link without it keeps its last picture.
+
 **A new screen from the server** takes the glass by itself only from the home
 screen or a panel nobody has touched for a minute (PLG-94). Anywhere else
 the app in use stays and the server is told it was held; the screen is there

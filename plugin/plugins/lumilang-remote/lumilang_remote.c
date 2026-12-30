@@ -100,7 +100,8 @@ static char s_next_id[40]; /* the document last handed over, until reported */
 static size_t s_next_bytes;
 
 /* A camera link, fetched on the worker and revalidated by ETag: the next frame is asked for once the last is drawn,
- * no sooner than the server's Retry-After, one fetch at a time. @req PLG-95 */
+ * no sooner than the server's Retry-After, one fetch at a time. A link with `stand=N` names a live picture: one not
+ * confirmed (a new frame or a 304) for N seconds leaves the glass. @req PLG-95 */
 #define CAMERA_NO_ROOM_MS 60000   /* a frame that did not fit is not asked for again sooner; the most a failure waits */
 #define CAMERA_RETRY_MS 500       /* the first wait after an answer with no new frame and no Retry-After; it doubles */
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
@@ -123,6 +124,7 @@ typedef struct {
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
     bool changed;   /* the link or the box changed since the last fetch was submitted */
+    uint32_t expires_s;   /* when the frame on the glass must go unless confirmed again, seconds up; 0: never */
     uint32_t barred;   /* the hash of the link last refused for its address or its query, reported once */
     char etag[72];
 } cam_t;
@@ -137,7 +139,7 @@ static struct {
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
  * is the frame on the glass, written in place when a second will not fit. */
 typedef struct {
-    uint32_t slot, box;
+    uint32_t slot, box, expires_s;   /* the frame this fetch confirms stands until then */
     cap_https_meta_t meta;
     char inm[72];
     uint8_t *buf, *lent;
@@ -148,7 +150,7 @@ typedef struct {
 
 /* What the job hands back; `buf` is the renderer's until put or abandoned. */
 typedef struct {
-    uint32_t slot, box;
+    uint32_t slot, box, expires_s;
     int status;
     esp_err_t err;
     uint8_t *buf, *lent;
@@ -1048,7 +1050,8 @@ static void cam_fetch(void *arg)
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
-    cam_done_t done = { .slot = j->slot, .box = j->box, .status = j->meta.status, .err = outcome, .buf = j->buf,
+    cam_done_t done = { .slot = j->slot, .box = j->box, .expires_s = j->expires_s, .status = j->meta.status,
+                        .err = outcome, .buf = j->buf,
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
@@ -1094,10 +1097,24 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
 }
 
+/* A live picture not confirmed for its time is taken off the glass, and asked for whole. A frame lent to a fetch waits
+ * for that answer. @req PLG-95 */
+static void camera_expire(cam_t *camera, int64_t now)
+{
+    if (!camera->expires_s || now < camera->expires_s * 1000LL) return;
+    size_t bytes;
+    void *frame = plug_image_lend(camera->slot, &bytes);
+    if (!frame) return;
+    plug_image_put(camera->slot, frame, 0);   /* no frame: the renderer drops to the placeholder */
+    camera->etag[0] = '\0';
+    camera->expires_s = 0;
+}
+
 /* A whole frame to the renderer: drawn, its ETag kept for the box it was asked for, or refused and reported. */
 static void camera_draw(const cam_done_t *done, cam_t *camera)
 {
     if (plug_image_put(done->slot, done->buf, done->len)) {
+        camera->expires_s = done->expires_s;
         if (done->box == camera->box) memcpy(camera->etag, done->etag, sizeof camera->etag);   /* not another size's */
         return;
     }
@@ -1131,6 +1148,7 @@ static void cam_took(const cam_done_t *d)
     }
     if (whole && c) camera_draw(d, c);
     else cam_missed(d, c, answered_ms);
+    if (c && d->err == ESP_OK && d->status == 304) c->expires_s = d->expires_s;
     /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
     if (c && c->changed && c->due_ms > answered_ms + CAM_CHANGE_GAP_MS) c->due_ms = answered_ms + CAM_CHANGE_GAP_MS;
 }
@@ -1140,6 +1158,13 @@ static uint32_t cam_hash(const char *s)
     uint32_t h = 2166136261u;
     while (*s) h = (h ^ (uint8_t) *s++) * 16777619u;
     return h ? h : 1;
+}
+
+/* The seconds a link's `stand=N` names; 0 for a link without it, a picture meant to stay. */
+static uint32_t link_stand(const char *src)
+{
+    const char *p = strstr(src, "stand=");
+    return p && p > src && (p[-1] == '?' || p[-1] == '&') ? (uint32_t) strtoul(p + 6, NULL, 10) : 0;
 }
 
 /* Slots gone from the glass are forgotten, before anything is counted over
@@ -1195,20 +1220,21 @@ static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
     return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
-/* A fetch for `w`, started only when the largest frame its box can bring fits in free memory or in the frame on
- * the glass; else refused and asked for again after CAMERA_NO_ROOM_MS. */
+/* A fetch for `w`, started only when the largest frame its box can bring fits in free memory or, lent then, in the
+ * frame on the glass; else refused and asked for again after CAMERA_NO_ROOM_MS. */
 static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
 {
     size_t room = strlen(w->src) + CAMERA_QUERY_ROOM;
     cam_job_t *job = plug_heap_room(sizeof *job + room) ? malloc(sizeof *job + room) : NULL;
     if (!job) return;
-    *job = (cam_job_t) { .slot = w->slot, .box = c->box };
-    job->lent = plug_image_lend(w->slot, &job->lent_len);
+    uint32_t stand = link_stand(w->src);   /* counted from the request, so a late answer is no newer than it is */
+    *job = (cam_job_t) { .slot = w->slot, .box = c->box,
+                         .expires_s = stand ? (uint32_t) (now / 1000) + stand : 0 };
     size_t most = camera_url(job->url, room, w);
-    bool lent_fits = job->lent && job->lent_len >= most;
-    void *probe = lent_fits ? NULL : plug_image_begin(most);
+    void *probe = plug_image_begin(most);
     plug_image_abandon(probe);
-    if (!lent_fits && !probe) {
+    if (!probe) job->lent = plug_image_lend(w->slot, &job->lent_len);   /* only then: a lent frame cannot expire */
+    if (!probe && !(job->lent && job->lent_len >= most)) {
         plug_image_abandon(job->lent);
         free(job);
         c->due_ms = now + CAMERA_NO_ROOM_MS;
@@ -1265,6 +1291,7 @@ static void cam_tick(void)
         if (!c) over = true;
         else {
             camera_note_link(c, &w, now);
+            camera_expire(c, now);
             if (now >= c->due_ms && (!first || c->done_ms < first->done_ms)) {
                 first = c;
                 next = i;
