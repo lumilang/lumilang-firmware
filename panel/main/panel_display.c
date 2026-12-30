@@ -1113,12 +1113,22 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
     }
 }
 
-#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283 */
+/* @req HW-283: false in an image without the 18-bit driver. */
 static bool ili9488_over_spi(const panel_config_t *config)
 {
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
     return config->bus == PANEL_BUS_SPI && strstr(config->controller, "9488");
-}
+#else
+    (void) config;
+    return false;
 #endif
+}
+
+/* @req HW-193 @req HW-283: the 18-bit converter reads native RGB565 whatever the setup line says. */
+static lv_color_format_t draw_format(const panel_config_t *config)
+{
+    return config->swap_bytes && !ili9488_over_spi(config) ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565;
+}
 
 /* @req UI-127. LumiLang's frame draws two dirty areas as one when the pixels their union adds cost less than the band it
  * saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
@@ -1139,11 +1149,9 @@ static void start_area_join(const panel_config_t *config, int span)
         .data_lines = config->data_width, .cpu = JOIN_CPU, .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         .overlapped = s_flush_async && draw_buffer_count(config, span) == 2,
     };
-#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283 */
-    if (ili9488_over_spi(config)) {
+    if (ili9488_over_spi(config)) {   /* @req HW-283 */
         board.bus = BOARD_IO_FLUSH_SPI_18BIT;
     }
-#endif
     uint32_t slack = board_io_join_slack_px(&board);
     lumilang_set_join_slack(slack);
     ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) slack);
@@ -1224,11 +1232,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     }
     if (!s_is_epd) {
         ESP_RETURN_ON_FALSE(PANEL_SWAP_RGB565 || !c->swap_bytes, ESP_ERR_NOT_SUPPORTED, TAG, "swap_bytes needs PANEL_LVGL_SWAP_RGB565");   /* @req HW-193 */
-        bool swapped = c->swap_bytes;
-#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283: the 18-bit converter reads native RGB565 */
-        swapped = swapped && !ili9488_over_spi(c);
-#endif
-        lv_display_set_color_format(s_lv_disp, swapped ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565);
+        lv_display_set_color_format(s_lv_disp, draw_format(c));
     }
     return ESP_OK;
 }

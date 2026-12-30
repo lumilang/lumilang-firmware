@@ -205,8 +205,14 @@ def touch_of(entry, panel_pins, classifier):
     return i2c_touch(touch, known)
 
 
-def touch_problem(entry, classifier):
-    """An I2C touch part the source puts on SPI: its two lines would be driven as a chip select and a bus it is not on (HW-74)."""
+def wiring_problem(entry, classifier):
+    """Why the stated wiring is not safe to drive, or None (HW-74): the sources disagree on a display pin or on the touch chip
+    select, or an I2C touch part is put on SPI, whose lines would be driven as a chip select and a bus it is not on."""
+    disputed = set(entry.get("conflict_on") or []) if entry.get("conflict") else set()
+    if {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & disputed:
+        return "the sources disagree on a display pin"
+    if "touch.cs" in disputed:
+        return "the sources disagree on the touch chip select, a line the panel drives"
     touch = entry.get("touch")
     if not isinstance(touch, dict) or touch.get("bus") != "spi" or not touch.get("controller"):
         return None
@@ -661,11 +667,7 @@ def candidate(entry, table, support, taken):
     expander, expander_why = (None, None) if why else expander_of(entry, support.oracle)
     pins, why = (None, why) if why else display_pins(entry, expander)
     why = expander_why if why and expander_why else why   # a pin missing because its expander is not driven says so
-    if not why and entry.get("conflict") and {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & set(entry.get("conflict_on") or []):
-        why = "the sources disagree on a display pin"
-    if not why and entry.get("conflict") and "touch.cs" in (entry.get("conflict_on") or []):
-        why = "the sources disagree on the touch chip select, a line the panel drives"   # @req HW-74
-    why = why or touch_problem(entry, support.oracle)
+    why = why or wiring_problem(entry, support.oracle)
     if why:
         return None, why
     scan, why = scan_of(entry, expander)

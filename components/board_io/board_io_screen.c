@@ -141,9 +141,6 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .io = screen->io,
         .reset_gpio = config->signals[bus == BOARD_IO_SCREEN_SPI ? 5 : bus == BOARD_IO_SCREEN_QSPI ? 6 : 4],
         .quad = bus == BOARD_IO_SCREEN_QSPI,
-#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
-        .serial = bus == BOARD_IO_SCREEN_SPI,
-#endif
         .bgr = config->bgr,
         .buffer_pixels = config->buffer_pixels,
         .busy_gpio = screen->epd ? config->busy_gpio : -1,
@@ -161,6 +158,7 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .ssd1677_part = board_io_ssd1677_part(config->controller),
 #endif
     };
+    BOARD_IO_SAY_SERIAL(args, bus == BOARD_IO_SCREEN_SPI);
     error = board_io_panel_driver(screen->kind)->create(&args, &screen->panel);
     if (error) {
         return error;

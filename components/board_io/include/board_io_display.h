@@ -121,6 +121,13 @@ typedef struct {
 #endif
 } board_io_panel_args_t;
 
+/* Says whether the io is one-wire SPI; nothing where no driver asks, so those images are unchanged. */
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
+#define BOARD_IO_SAY_SERIAL(args, value) ((args).serial = (value))
+#else
+#define BOARD_IO_SAY_SERIAL(args, value) ((void) 0)
+#endif
+
 /* The clock of a one-wire SPI display that is not e-paper. */
 static inline int board_io_spi_pclk_hz(board_io_panel_kind_t kind)
 {
