@@ -116,8 +116,8 @@ size_t python_dev_vm_heap_free(void);   /* the session ended: every request stil
 
 /* ---------------------------------------------------------------- an app, for cap_python.c -- @req PLG-124 */
 
-/* `source` copied and run on the worker once the run before it ends; false (said) with no PSRAM or under a dev session. */
-bool python_app_start(const char *source, size_t length);
+/* `source` copied and run on the worker once the run before it ends; NULL, or why not: no PSRAM or a dev session. */
+const char *python_app_start(const char *source, size_t length);
 void python_app_stop(void);              /* the app ends at its next hook or wait; nothing it queued is applied */
 bool python_app_running(void);           /* started or waiting to and not told to stop, or its last writes not yet applied */
 const char *python_app_over(void);       /* why the last app ended by no choice of its own; NULL for none @req PLG-190 */
