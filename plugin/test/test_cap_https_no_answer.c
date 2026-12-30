@@ -58,8 +58,20 @@ static esp_err_t ask(bool streamed, int64_t fetch, int status, cap_https_reply_t
                     : cap_https_request_stream(&request, reply, sink, NULL);
 }
 
+/* The whole-buffer path, which a plugin's plain fetch takes. */
+static void a_plain_fetch(void)
+{
+    char buffer[32];
+    size_t length = 0;
+    s_server = (struct esp_http_client) { .fetch = 5, .status = 200, .body = "hello" };
+    ok(cap_https_get("http://10.0.2.2/x", buffer, sizeof buffer, &length) == ESP_OK && length == 5 && !strcmp(buffer, "hello"), "a plain fetch hears a server that answers");
+    s_server = (struct esp_http_client) { .fetch = -0x7007, .status = -1, .body = "" };
+    ok(cap_https_get("http://10.0.2.2/x", buffer, sizeof buffer, &length) == ESP_FAIL && !strncmp(cap_https_why(), "no answer after ", 16), "and says when none comes");
+}
+
 int main(void)
 {
+    a_plain_fetch();
     for (int streamed = 0; streamed < 2; streamed++) {
         cap_https_reply_t reply;
         ok(ask(streamed, 5, 200, &reply) == ESP_OK && reply.status == 200 && !strcmp(s_got, "hello"), "a server that answers is heard");

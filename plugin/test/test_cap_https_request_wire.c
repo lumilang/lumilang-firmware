@@ -28,6 +28,7 @@ static void ok(int cond, const char *what)
 #define PORT 41917
 #define BIG_LENGTH 262144
 #define URL(path) "http://127.0.0.1:41917" path
+#define REQUEST(...) { __VA_ARGS__, NULL, 0 }   /* one that keeps no header of the answer */
 
 static unsigned char pattern_at(size_t index) { return (unsigned char) ((index * 31 + 7) & 0xFF); }
 
@@ -131,6 +132,14 @@ static bool collect(const void *data, size_t count, void *context)
     return !client->stop_after || client->length < client->stop_after;
 }
 
+/* A request with no header and no body, its answer into `got`. */
+static esp_err_t plain(const char *method, const char *url, cap_https_reply_t *reply, collect_t *got, unsigned char *buffer, size_t stop_after)
+{
+    cap_https_request_t request = REQUEST(method, url, NULL, 0, NULL, 0);
+    *got = (collect_t) { .data = buffer, .cap = BIG_LENGTH, .stop_after = stop_after };
+    return cap_https_request_stream(&request, reply, collect, got);
+}
+
 /* The answer's headers, whole lines only. @req PLG-187 */
 static void answer_headers(cap_https_reply_t *reply, unsigned char *buffer)
 {
@@ -157,7 +166,7 @@ int main(void)
     for (size_t method_index = 0; method_index < 3; method_index++) {
         const unsigned char body[] = { 0x00, 'a', 0xFF, 0x00, 'z' };
         cap_https_header_t headers[] = { { "X-Test", "hello world" }, { "Content-Type", "application/octet-stream" } };
-        cap_https_request_t request = { METHODS[method_index], URL("/echo"), headers, 2, body, sizeof(body), NULL, 0 };
+        cap_https_request_t request = REQUEST(METHODS[method_index], URL("/echo"), headers, 2, body, sizeof(body));
         memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
         esp_err_t result = cap_https_request_stream(&request, &reply, collect, &got);
         char want[64];
@@ -167,47 +176,33 @@ int main(void)
         ok(got.length == (size_t) count + sizeof(body) && !memcmp(buffer, want, (size_t) count) && !memcmp(buffer + count, body, sizeof(body)), "method, header and binary body reach the server as sent");
     }
     {
-        cap_https_request_t request = { "GET", URL("/echo"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        ok(cap_https_request_stream(&request, &reply, collect, &got) == ESP_OK && !strncmp((char *) buffer, "GET\n", 4), "a GET with no headers");
+        ok(plain("GET", URL("/echo"), &reply, &got, buffer, 0) == ESP_OK && !strncmp((char *) buffer, "GET\n", 4), "a GET with no headers");
     }
     {   /* any status streams its body */
-        cap_https_request_t request = { "GET", URL("/missing"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        ok(cap_https_request_stream(&request, &reply, collect, &got) == ESP_OK && reply.status == 404 && got.length == 4 && !memcmp(buffer, "nope", 4) && !strcmp(reply.content_type, "text/plain"), "a 404 is ESP_OK with its body streamed");
+        ok(plain("GET", URL("/missing"), &reply, &got, buffer, 0) == ESP_OK && reply.status == 404 && got.length == 4 && !memcmp(buffer, "nope", 4) && !strcmp(reply.content_type, "text/plain"), "a 404 is ESP_OK with its body streamed");
     }
     answer_headers(&reply, buffer);
     {   /* a redirect is returned */
-        cap_https_request_t request = { "GET", URL("/moved"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        esp_err_t result = cap_https_request_stream(&request, &reply, collect, &got);
+        esp_err_t result = plain("GET", URL("/moved"), &reply, &got, buffer, 0);
         ok(result == ESP_OK && reply.status == 302 && got.length == 5, "a 302 is returned, not followed");
     }
     {   /* a body larger than any buffer, in pieces, byte-exact */
-        cap_https_request_t request = { "GET", URL("/big"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        esp_err_t result = cap_https_request_stream(&request, &reply, collect, &got);
+        esp_err_t result = plain("GET", URL("/big"), &reply, &got, buffer, 0);
         bool same = got.length == BIG_LENGTH;
         for (size_t index = 0; same && index < BIG_LENGTH; index++) same = buffer[index] == pattern_at(index);
         ok(result == ESP_OK && reply.status == 200 && reply.length == BIG_LENGTH, "a 256 KB answer is ESP_OK with its length");
         ok(same && got.calls > 4, "and arrives byte-exact in several pieces");
     }
     {   /* the sink stops it */
-        cap_https_request_t request = { "GET", URL("/big"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer); got.stop_after = 10000;
-        esp_err_t result = cap_https_request_stream(&request, &reply, collect, &got);
+        esp_err_t result = plain("GET", URL("/big"), &reply, &got, buffer, 10000);
         ok(result == ESP_OK && got.length >= 10000 && got.length < BIG_LENGTH, "a sink that stops early ends the call with ESP_OK");
     }
     {   /* HEAD streams nothing but reports the headers */
-        cap_https_request_t request = { "HEAD", URL("/big"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        esp_err_t result = cap_https_request_stream(&request, &reply, collect, &got);
+        esp_err_t result = plain("HEAD", URL("/big"), &reply, &got, buffer, 0);
         ok(result == ESP_OK && reply.status == 200 && reply.length == BIG_LENGTH && got.calls == 0, "HEAD reports status and length and streams nothing");
     }
     {   /* the next request works after all of that */
-        cap_https_request_t request = { "GET", URL("/missing"), NULL, 0, NULL, 0, NULL, 0 };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        ok(cap_https_request_stream(&request, &reply, collect, &got) == ESP_OK && got.length == 4, "a request after a stopped one works");
+        ok(plain("GET", URL("/missing"), &reply, &got, buffer, 0) == ESP_OK && got.length == 4, "a request after a stopped one works");
     }
     /* Refusals, before anything is sent. */
     {
@@ -216,16 +211,16 @@ int main(void)
         for (int index = 0; index < 9; index++) { nine[index].name = "X-A"; nine[index].value = "v"; }
         cap_https_header_t host[] = { { "host", "evil" } }, line[] = { { "X-A", "a\r\nB: c" } }, bad[] = { { "X A", "v" } }, length[] = { { "Content-Length", "1" } };
         struct { cap_https_request_t received; const char *what; } bad_requests[] = {
-            { { "PATCH", URL("/echo"), NULL, 0, NULL, 0, NULL, 0 }, "a method outside the five" },
-            { { "get", URL("/echo"), NULL, 0, NULL, 0, NULL, 0 }, "a lower case method" },
-            { { "GET", URL("/echo"), NULL, 0, body, 1, NULL, 0 }, "a body on GET" },
-            { { "HEAD", URL("/echo"), NULL, 0, body, 1, NULL, 0 }, "a body on HEAD" },
-            { { "GET", URL("/echo"), nine, 9, NULL, 0, NULL, 0 }, "nine headers" },
-            { { "GET", URL("/echo"), host, 1, NULL, 0, NULL, 0 }, "a Host header" },
-            { { "GET", URL("/echo"), length, 1, NULL, 0, NULL, 0 }, "a Content-Length header" },
-            { { "GET", URL("/echo"), line, 1, NULL, 0, NULL, 0 }, "a line break in a value" },
-            { { "GET", URL("/echo"), bad, 1, NULL, 0, NULL, 0 }, "a name that is not a token" },
-            { { NULL, URL("/echo"), NULL, 0, NULL, 0, NULL, 0 }, "no method" },
+            { REQUEST("PATCH", URL("/echo"), NULL, 0, NULL, 0), "a method outside the five" },
+            { REQUEST("get", URL("/echo"), NULL, 0, NULL, 0), "a lower case method" },
+            { REQUEST("GET", URL("/echo"), NULL, 0, body, 1), "a body on GET" },
+            { REQUEST("HEAD", URL("/echo"), NULL, 0, body, 1), "a body on HEAD" },
+            { REQUEST("GET", URL("/echo"), nine, 9, NULL, 0), "nine headers" },
+            { REQUEST("GET", URL("/echo"), host, 1, NULL, 0), "a Host header" },
+            { REQUEST("GET", URL("/echo"), length, 1, NULL, 0), "a Content-Length header" },
+            { REQUEST("GET", URL("/echo"), line, 1, NULL, 0), "a line break in a value" },
+            { REQUEST("GET", URL("/echo"), bad, 1, NULL, 0), "a name that is not a token" },
+            { REQUEST(NULL, URL("/echo"), NULL, 0, NULL, 0), "no method" },
         };
         for (size_t index = 0; index < sizeof(bad_requests) / sizeof(bad_requests[0]); index++) {
             memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);

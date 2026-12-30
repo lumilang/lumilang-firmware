@@ -450,21 +450,18 @@ static bool client_complete(void *client)
     return esp_http_client_is_complete_data_received(client);
 }
 
-static esp_err_t run(esp_http_client_handle_t cli, const char *url,
-                     const char *body, char *buf, size_t cap, size_t *out_len,
-                     diag_t *d)
+/* The server took the request and sent no whole header: no answer, never one with status -1 or an empty body. @req PLG-187 */
+static esp_err_t unanswered(esp_http_client_handle_t cli, int64_t began)
 {
-    /* open()/write(), not perform(): perform() would need the response to
-     * fit before it is known how large it is. But open() is the low-level
-     * path, and on it the post field is not sent for us - the body has to be
-     * written by hand after the headers. Before this was done every POST
-     * from this capability went out with Content-Length: 0, and the Sonos
-     * mock, which reads the action from the SOAPACTION header and the
-     * arguments from the body, answered every Get* correctly and every Set*
-     * with the arguments missing. The fixture-driven remote is what found
-     * it; nothing before it had ever needed a POST body to arrive. */
-    int blen = body ? (int) strlen(body) : 0;
+    esp_http_client_close(cli);
+    snprintf(s_why, sizeof(s_why), "no answer after %u ms", since(began));
+    return ESP_FAIL;
+}
 
+/* The connection opened, the body sent and the answer's headers read; any other end has closed it and said why. */
+static esp_err_t answer_begin(esp_http_client_handle_t cli, const char *url, const void *body, int body_bytes, int64_t began,
+                              diag_t *d, int *status, int64_t *length)
+{
     char host[64];
     int  port = 0;
     host_of(url, host, sizeof(host), &port);
@@ -480,23 +477,44 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
     d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
 
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t err = esp_http_client_open(cli, blen);
-    if (err != ESP_OK) {
-        return classify(cli, url, err, since(t0), d);
+    esp_err_t opened = esp_http_client_open(cli, body_bytes);
+    if (opened != ESP_OK) {
+        return classify(cli, url, opened, since(began), d);
     }
-    ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
-
-    if (blen > 0 && esp_http_client_write(cli, body, blen) != blen) {
+    ESP_LOGI(TAG, "net open=ok ms=%u", since(began));
+    if (body_bytes > 0 && esp_http_client_write(cli, body, body_bytes) != body_bytes) {
         esp_http_client_close(cli);
         snprintf(s_why, sizeof(s_why), "the request body was not sent");
-        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
+        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(began));
         return ESP_FAIL;
     }
-    int64_t len = esp_http_client_fetch_headers(cli);
-    int status = esp_http_client_get_status_code(cli);
-    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
-             since(t0));
+    *length = esp_http_client_fetch_headers(cli);
+    *status = esp_http_client_get_status_code(cli);
+    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", *status, (long long) *length, since(began));
+    return *length < 0 ? unanswered(cli, began) : ESP_OK;
+}
+
+static esp_err_t run(esp_http_client_handle_t cli, const char *url,
+                     const char *body, char *buf, size_t cap, size_t *out_len,
+                     diag_t *d)
+{
+    /* open()/write(), not perform(): perform() would need the response to
+     * fit before it is known how large it is. But open() is the low-level
+     * path, and on it the post field is not sent for us - the body has to be
+     * written by hand after the headers. Before this was done every POST
+     * from this capability went out with Content-Length: 0, and the Sonos
+     * mock, which reads the action from the SOAPACTION header and the
+     * arguments from the body, answered every Get* correctly and every Set*
+     * with the arguments missing. The fixture-driven remote is what found
+     * it; nothing before it had ever needed a POST body to arrive. */
+    int blen = body ? (int) strlen(body) : 0;
+
+    int64_t t0 = esp_timer_get_time(), len = 0;
+    int status = 0;
+    esp_err_t err = answer_begin(cli, url, body, blen, t0, d, &status, &len);
+    if (err != ESP_OK) {
+        return err;
+    }
     if (len >= (int64_t) cap) {
         esp_http_client_close(cli);
         snprintf(s_why, sizeof(s_why), "the answer is %lld bytes, the buffer %u", (long long) len, (unsigned) cap);
@@ -525,12 +543,7 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
     return ESP_OK;
 }
 
-/* @req PLG-58, issue #456. Deliberately a separate function from run()
- * rather than a branch folded into it: run()'s whole-buffer read is
- * well-worn and this does not touch it, at the cost of repeating its
- * open()/write()/fetch_headers() prologue (the part before the two read
- * strategies actually diverge) rather than risk a shared refactor
- * regressing the path every existing caller depends on. */
+/* @req PLG-58, issue #456. run_stream() is not a branch of run(): they share answer_begin() and read the body differently. */
 #define CAP_HTTPS_STREAM_CHUNK 512
 
 /* A conditional GET's status and length into its meta; false when the body is not the sink's. */
@@ -549,50 +562,17 @@ static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status,
     return status >= 200 && status <= 299;
 }
 
-/* The server took the request and sent no whole header: no answer, never one with status -1 or an empty body. @req PLG-187 */
-static esp_err_t unanswered(esp_http_client_handle_t cli, int64_t began)
-{
-    esp_http_client_close(cli);
-    snprintf(s_why, sizeof(s_why), "no answer after %u ms", since(began));
-    return ESP_FAIL;
-}
-
 static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
                             const void *body, size_t body_length, cap_https_sink_t sink, void *sink_context,
                             diag_t *d)
 {
     int body_bytes = body ? (int) body_length : 0;
 
-    char host[64];
-    int  port = 0;
-    host_of(url, host, sizeof(host), &port);
-    ESP_LOGI(TAG, "net req host=%s port=%d tls=%d to=%d stream=1",
-             host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
-             timeout_for(url));
-
-    d->heap_free  = (unsigned) heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    d->heap_block = (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
-
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t opened = esp_http_client_open(cli, body_bytes);
-    if (opened != ESP_OK) {
-        return classify(cli, url, opened, since(t0), d);
-    }
-    ESP_LOGI(TAG, "net open=ok ms=%u", since(t0));
-
-    if (body_bytes > 0 && esp_http_client_write(cli, body, body_bytes) != body_bytes) {
-        esp_http_client_close(cli);
-        snprintf(s_why, sizeof(s_why), "the request body was not sent");
-        ESP_LOGW(TAG, "net done=body-unsent ms=%u", since(t0));
-        return ESP_FAIL;
-    }
-    int64_t len = esp_http_client_fetch_headers(cli);
-    int status = esp_http_client_get_status_code(cli);
-    ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
-             since(t0));
-    if (len < 0) {
-        return unanswered(cli, t0);
+    int64_t t0 = esp_timer_get_time(), len = 0;
+    int status = 0;
+    esp_err_t begun = answer_begin(cli, url, body, body_bytes, t0, d, &status, &len);
+    if (begun != ESP_OK) {
+        return begun;
     }
     if (!meta_wants_body(cli, d, status, len) || d->head) {
         esp_http_client_close(cli);
