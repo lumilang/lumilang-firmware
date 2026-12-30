@@ -177,11 +177,50 @@ static void other_shapes_are_refused(void)
     python_host_api.reload(NULL, 0);
 }
 
+/* A script that failed or was stopped takes its screen with it: old figures never stand as if they were new. @req PLG-190 */
+static void a_stopped_app_says_so(void)
+{
+    s_allowed = true;
+    hp_open("tiny");
+    hp_tick();
+    hp_check(app_shown(), "a running app keeps its screen");
+    fake_python_over = "KeyError: \"a\\{b}\"";
+    hp_tick();
+    hp_check(has("App stopped") && has("KeyError: \\\"a") && has("\\\\{b") && !has("tiny_n"), "a stopped one says that and why, its text no expression");
+    fake_python_over = NULL;
+    hp_tick();
+    hp_check(has("App stopped"), "and the words stay");
+    hp_emit("app.again");
+    hp_check(app_shown() && lent(), "Start again shows the app, with its network");
+    hp_emit("app.again");
+    hp_check(app_shown(), "which is no verb of the app's");
+    fake_python_over = "K\xc3\xbc" "che \xe2\x82";
+    hp_tick();
+    hp_check(has("K\xc3\xbc" "che ?") && !has("\xe2\x82"), "a letter past ASCII is kept, one cut in half is not");
+    hp_emit("app.again");
+    fake_python_over = "a\xed\xa0\x80" "b";
+    hp_tick();
+    hp_check(has("App stopped") && !has("\xed\xa0\x80"), "half a surrogate pair, which the parser refuses, is not");
+    hp_emit("app.again");
+    fake_python_over = "another script took its place";
+    hp_tick();
+    hp_open("python-host");
+    hp_tick();
+    hp_check(has("python_host_none"), "and leaving it drops the words");
+    s_allowed = false;
+    hp_open("tiny");
+    hp_tick();
+    hp_check(asks(), "the network question is not replaced");
+    hp_open("python-host");
+    fake_python_over = NULL;
+}
+
 int main(void)
 {
     hp_boot();
     taken_and_left();
     asked_before_the_network();
     other_shapes_are_refused();
+    a_stopped_app_says_so();
     return hp_done("python-host");
 }
