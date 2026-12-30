@@ -21,7 +21,9 @@
 
 <p align="center"><sub>Real renders by the LumiLang engine. Tap one to try it in your browser.</sub></p>
 
-> LumiLang is an early preview. This repository publishes no firmware releases yet.
+> LumiLang is an early preview. The [releases](https://github.com/lumilang/lumilang-firmware/releases) hold firmware
+> images built by CI; they are not signed for release, and the files inside carry build provenance. To put LumiLang on a board, use
+> [lumilang.ai/install](https://lumilang.ai/install/).
 
 ## What it is
 
