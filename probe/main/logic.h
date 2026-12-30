@@ -335,6 +335,7 @@ typedef struct {
     int dsi_link[4];   /* @req HW-154. dsi=lanes,Mbps a lane,LDO channel,LDO mV; the timing is rgb= */
     pl_rgb_timing_t rgb;
     char ignored[96];   /* keys kept out, comma-separated */
+    char shape[8];      /* shape=round: the corner marks stand inside the glass circle */
 } lamp_map_t;
 
 /* ---- gentle until the person confirmed the screen (HW-8) ------------------ */
@@ -446,8 +447,10 @@ void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x
 #define TOUCH_SQUARE_HALF 24     /* probe_mark_corner()'s 48 px square, centre to edge */
 #define TOUCH_TOLERANCE_MILLIMETRES 6     /* a finger lands this far past the square's edge and still counts */
 
+/* How far a corner mark stands in from each edge: 0 on a rectangle; on a round glass the whole 48 px square lies inside the circle. */
+int touch_mark_inset(int width, int height, bool round);
 /* The centre of corner mark `corner` (0 TL, 1 TR, 2 BL, 3 BR) in a width x height frame. */
-void touch_mark_centre(int corner, int width, int height, int *x, int *y);
+void touch_mark_centre(int corner, int width, int height, bool round, int *x, int *y);
 /* Pixels from a mark's centre within which a tap is a hit: the square's half plus the tolerance, the millimetres turned to
  * pixels by the width, else the diagonal, else 150 dpi. */
 int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres);

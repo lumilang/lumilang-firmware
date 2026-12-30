@@ -715,8 +715,8 @@ int sim_op_ask(const char *id, const char *question, int ui, const void *vopts,
         size_t l = strlen(vals);
         snprintf(vals + l, sizeof vals - l, "%s%s", i ? "," : "", o[i].value);
     }
-    probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"sim_k\":%d,\"opts\":\"%s\"}",
-                id, k, vals);
+    probe_emitf("{\"t\":\"ask\",\"id\":\"%s\",\"sim_k\":%d,\"opts\":\"%s\"%s}",
+                id, k, vals, probe_ask_box_member());
     probe_emitf("{\"t\":\"answer\",\"id\":\"%s\",\"value\":\"%s\",\"honest\":"
                 "\"%s\",\"sim\":\"%s%s%s\"}", id, o[idx].value, h ? h : "",
                 (flags & OPF_UNREP) ? "unrepresentable " : "",

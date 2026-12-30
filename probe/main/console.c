@@ -320,6 +320,24 @@ bool probe_console_line_waiting(void)
     return false;
 }
 
+static int s_ask_box;   /* probe_ask_box(): the inset of the marks the next question is about, 0 for none */
+
+void probe_ask_box(int inset)
+{
+    s_ask_box = inset;
+}
+
+const char *probe_ask_box_member(void)
+{
+    static char box[48];
+    box[0] = '\0';
+    if (s_ask_box) {
+        snprintf(box, sizeof box, ",\"box\":[%d,%d,%d,%d]", s_ask_box, s_ask_box, probe_panel_width() - 2 * s_ask_box, probe_panel_height() - 2 * s_ask_box);
+        s_ask_box = 0;
+    }
+    return box;
+}
+
 static int console_ask(const char *id, const char *question, probe_ui_t ui,
                        const probe_option_t *opts, size_t n, int timeout_ms)
 {
@@ -349,7 +367,7 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
                          "%s{\"v\":\"%s\",\"l\":\"%s\"}",
                          i ? "," : "", jesc(e1, sizeof(e1), opts[i].value),
                          jesc(e2, sizeof(e2), opts[i].label));
-        if (w < 0 || len + w >= (int) bufsz - 32) {   /* 32 for the tail */
+        if (w < 0 || len + w >= (int) bufsz - 96) {   /* 96 for the tail */
             ok = false;
             break;
         }
@@ -357,7 +375,7 @@ static int console_ask(const char *id, const char *question, probe_ui_t ui,
     }
     if (ok) {
         int w = snprintf(buf + len, bufsz - len,
-                         "],\"timeout_ms\":%d}", timeout_ms);
+                         "]%s,\"timeout_ms\":%d}", probe_ask_box_member(), timeout_ms);   /* the box: for the page's drawing of each answer */
         ok = (w > 0 && len + w < (int) bufsz);
     }
     if (!ok) {

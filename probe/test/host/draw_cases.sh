@@ -44,4 +44,11 @@ one draw.letter=turn_ccw '"answer":"turn_ccw"|"obs":{"image.shape":"turn_ccw"}' 
 one draw.letter=none '"answer":"none","mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{}' 'draw letter hold=1000'
 one draw.letter=unknown '"answer":"unknown","mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{}' 'draw letter hold=1000'
 one '' 'usage: draw bars|stripes|blue|red|green|white|corner|corners|letter' 'draw wave'
+# @req HW-107: on a round glass the corner squares are inside the circle (SIM_ROUND_GLASS ends the run otherwise), and the question says where.
+export SIM_ROUND_GLASS=240
+DISC='lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=240 h=240 dw=8 pwr=15:1 shape=round'
+for pattern in corner corners; do
+    $B console $T '"box":[36,36,168,168]|"drawn":true' "$DISC" "$MAP2" "draw $pattern hold=1000" >/dev/null || { echo "draw: $pattern on a round glass"; exit 1; }
+done
+unset SIM_ROUND_GLASS
 echo "draw cases: ok"

@@ -787,6 +787,7 @@ static const struct {
     {"expup", LAMP_NUMBER, offsetof(lamp_map_t, expander_pull_up), 1, 0, 127},
     {"rotm", LAMP_NUMBER, offsetof(lamp_map_t, mount), 1, -1, 270},
     {"dsi", LAMP_PINS, offsetof(lamp_map_t, dsi_link), 4, 0, 4000},
+    {"shape", LAMP_NAME, offsetof(lamp_map_t, shape), sizeof ((lamp_map_t *) 0)->shape, 0, 0},
     {"exhold", LAMP_HOLDS, offsetof(lamp_map_t, expander_holds), sizeof ((lamp_map_t *) 0)->expander_holds, 0, 0},
 };
 
@@ -1174,10 +1175,16 @@ void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x
 /* @req end */
 
 /* @req HW-107 begin */
-void touch_mark_centre(int corner, int width, int height, int *x, int *y)
+int touch_mark_inset(int width, int height, bool round)
 {
-    *x = corner & 1 ? width - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
-    *y = corner & 2 ? height - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
+    return round ? ((width < height ? width : height) * 3 + 19) / 20 : 0;   /* 15 %: over (1 - 1/sqrt 2) / 2, where the square's outer corner meets the circle */
+}
+
+void touch_mark_centre(int corner, int width, int height, bool round, int *x, int *y)
+{
+    int in = TOUCH_SQUARE_HALF + touch_mark_inset(width, height, round);
+    *x = corner & 1 ? width - in : in;
+    *y = corner & 2 ? height - in : in;
 }
 
 int touch_pixels(int tenths_millimetre, int width, int height, int width_millimetres, int diagonal_millimetres)

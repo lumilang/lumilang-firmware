@@ -585,6 +585,9 @@ static int draw_asked(const draw_pattern_t *pattern, int hold_ms, pl_at_t at, in
     int answer;
     do {
         *drawn = epaper ? epd_picture(pattern, at, failed) : draw_picture(pattern, at) ? "true" : "\"failed\"";
+        if (probe_panel_round() && (pattern->options == CORNER || pattern->options == CORNERS)) {
+            probe_ask_box(touch_mark_inset(probe_panel_width(), probe_panel_height(), true));
+        }
         answer = !strcmp(*drawn, "true") ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, option_count(pattern, at), hold_ms) : -1;
         (*shown)++;
     } while (answer >= 0 && !strcmp(pattern->options[answer].value, "again") && *shown < LAMP_SHOW_MAX);
