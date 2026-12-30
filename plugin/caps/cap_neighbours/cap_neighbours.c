@@ -236,7 +236,7 @@ int32_t cap_neighbours_sweep_start(bool check_ports, const char *owner)
     unlock();
     if (refusal) return cap_neighbours_refuse(refusal, owner);
 
-    ESP_LOGW(TAG, "sweep %d begins %s for %s: %u addresses, ports %s", (int) sweep, subnet, owner, (unsigned) total,
+    ESP_LOGW(TAG, "sweep %d begins <Redact>%s</Redact> for %s: %u addresses, ports %s", (int) sweep, subnet, owner, (unsigned) total,
              check_ports ? "yes" : "no");
     net_console_log("scanning %s 0/%u", subnet, (unsigned) total);
     if (platform->launch(sweep_body, NULL) != 0) {
@@ -389,7 +389,7 @@ static void sweep_body(void *unused)
     unlock();
     char subnet[24];
     print_subnet(subnet, sizeof subnet);
-    ESP_LOGW(TAG, "sweep %d ended %s %s: asked %u of %u, answered %u, kept %u, dropped %u, ports unchecked %u, %u ms",
+    ESP_LOGW(TAG, "sweep %d ended %s <Redact>%s</Redact>: asked %u of %u, answered %u, kept %u, dropped %u, ports unchecked %u, %u ms",
              (int) done.sweep, cap_neighbours_end_name(done.end), subnet, (unsigned) done.asked, (unsigned) done.total,
              (unsigned) done.answered, (unsigned) done.kept, (unsigned) done.dropped, (unsigned) done.ports_unchecked,
              (unsigned) (done.ended_ms - done.started_ms));

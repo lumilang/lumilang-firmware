@@ -409,7 +409,9 @@ void ui_settings_hide(void)
 
 void ui_settings_show(void)
 {
+#if PANEL_UPDATE_CHANNEL
     hand_channel_asks(channel_asks);   /* SEC-63: from here on the row says whether a tap on it asks */
+#endif
     char *state = sheet_state();
     lumilang_report_t report;
     /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer_load */
@@ -423,6 +425,7 @@ void ui_settings_show(void)
     if (!s_up) {
         /* DEV-9: a refused load leaves no layer up, so the app stays on the glass. */
         ESP_LOGE(TAG, "the settings sheet did not render (%s)", esp_err_to_name(result));
+        if (result == LUMILANG_ERR_NO_MEM) panel_no_room();   /* @req DEV-72 */
         return;
     }
     printf("@@SETTINGS {\"open\":true}\n");

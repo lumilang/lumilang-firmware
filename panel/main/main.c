@@ -395,6 +395,40 @@ static bool admitted(const char *doc)
     return false;
 }
 
+/* A screen there was no memory to build says so for NO_ROOM_MS, then home. The unload frees what the screen
+ * held, so the words need no document of their own. Said once until a render succeeds, so a home screen that does
+ * not fit either is not tried in a loop. @req DEV-72 */
+#define NO_ROOM_MS 4000
+static bool s_no_room_said;
+
+static void no_room_end(void)
+{
+    if (ota_screen_up() || !lumilang_unloaded()) return;   /* an update has the glass, or gave it back already */
+    lumilang_resume();
+    if (!panel_confirm_showing()) panel_gesture_enable(true);   /* a trial that began since keeps them off */
+    panel_home();
+}
+
+static void no_room_over(lv_timer_t *timer)
+{
+    lv_timer_delete(timer);
+    no_room_end();
+}
+
+void panel_no_room(void)
+{
+    if (s_no_room_said || lumilang_unloaded() || panel_confirm_showing()) return;   /* a trial's picture stays (HW-73) */
+    s_no_room_said = true;
+    ESP_LOGE(TAG, "not enough memory: the glass says so, then home");
+    ui_settings_hide();
+    ui_settings_took_back();   /* else home's view stays held for a pairing screen that is gone (SEC-32) */
+    panel_gesture_enable(false);
+    lumilang_unload();
+    lumilang_unload_notice("Not enough memory to show this");
+    s_glass_app = NULL;
+    if (!lv_timer_create(no_room_over, NO_ROOM_MS, NULL)) no_room_end();   /* never a notice nothing ends */
+}
+
 static void render(const plug_entry_t *app, const char *state_json)
 {
     /* An update (OTA-14) or a screen the person opened (SEC-32) holds the glass; the app keeps its view till it is back. */
@@ -417,9 +451,13 @@ static void render(const plug_entry_t *app, const char *state_json)
     if (err == ESP_OK) {
         s_glass_app = app;
         s_glass_id = lumilang_doc_id();
+        s_no_room_said = false;
         doc_guard_rendered();
     }
     render_result(app, err, &rep);
+    /* Opening an app: without this the screen left stays up and a second tap does nothing. A document an app on the
+     * glass could not take keeps that app's screen, as before (DEV-9). */
+    if (err == ESP_ERR_NO_MEM && app && app != s_glass_app) panel_no_room();
 }
 
 /* A new state against the app's own document on the glass; view() is asked

@@ -171,7 +171,7 @@ FOUR_MB_PATHS = ("panel/main/idf_component.yml", "panel/main/panel_display.c", "
 # @req OTA-11 - the 4 MB classes chain-load: their table, the loader and its component change their image.
 CHAIN_PATHS = ("panel/partitions.chain-4mb.csv", "panel/components/chainload/*", "loader/*")
 ESP32C3_4MB_PATHS = ("panel/sdkconfig.esp32c3-4mb", "panel/main/board.h") + FOUR_MB_PATHS + CHAIN_PATHS
-ESP32S3_4MB_PATHS = ("panel/sdkconfig.esp32s3-4mb", "panel/sdkconfig.esp32s3-quad", "panel/sdkconfig.defaults.esp32s3", "panel/sdkconfig.psram") + FOUR_MB_PATHS + CHAIN_PATHS
+ESP32S3_4MB_PATHS = ("panel/sdkconfig.esp32s3-4mb", "panel/sdkconfig.esp32s3-quad", "panel/sdkconfig.defaults.esp32s3", "panel/sdkconfig.psram", "*xpt2046*") + FOUR_MB_PATHS + CHAIN_PATHS
 ESP32_4MB_PATHS = ("panel/sdkconfig.esp32-4mb", "panel/sdkconfig.defaults.esp32", "*xpt2046*") + FOUR_MB_PATHS + CHAIN_PATHS
 # @req HW-274 - on a pull request the experimental images build only when what sets them apart changes; a push to main builds them with
 # their class whenever it publishes.
@@ -1364,7 +1364,7 @@ def check_both_abis(root=None):
 KERNEL_PARTS, COSTS_FLAG = ("frames", "costs"), "run_kernel_costs"
 CHIP_ONLY = {"build_p4": ("*esp32p4*",), "build_esp32c3_4mb": ("*esp32c3*",),
              "build_esp32s3_4mb": ("*esp32s3-4mb*", "*esp32s3-quad*"),
-             "build_esp32_4mb": ("*esp32-4mb*", "*sdkconfig.defaults.esp32", "*xpt2046*")}
+             "build_esp32_4mb": ("*esp32-4mb*", "*sdkconfig.defaults.esp32")}
 
 
 def one_target(out, paths):
@@ -2061,6 +2061,8 @@ def _selftest_check_reads(check):
         check(f"the {cls} class image builds for its own files and not for a shared panel file or a board file (HW-54)",
               uploads([own])["build_" + cls] and not uploads(["panel/main/ui_settings.c"])["build_" + cls]
               and not uploads(["boards/novel-tft.yml"])["build_" + cls])
+    check("the SPI touch reader builds the ESP32 and ESP32-S3 classes, which link it, and not the ESP32-C3's (HW-40)",
+          [uploads(["panel/main/panel_xpt2046.c"])["build_" + name] for name in ("esp32_4mb", "esp32s3_4mb", "esp32c3_4mb")] == [True, True, False])
     check("an LVGL patch builds every 4 MB class (HW-55)",
           all(uploads(["panel/main/patches/lvgl/0011-pool-bytes.patch"])["build_" + c] for c in ("esp32c3_4mb", "esp32s3_4mb", "esp32_4mb")))
     check("a loader change builds every chain class, the classic ESP32 one included (OTA-11)",

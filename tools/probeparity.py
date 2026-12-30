@@ -27,16 +27,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 import experimental_boards  # noqa: E402
-import firmware_headers  # noqa: E402
 import hwsupport  # noqa: E402
+from probeimages import BUS_ENUM, BUSES, CHIPS, carried_buses, probe_gate, read_sources  # noqa: E402
 import test_board_io  # noqa: E402  (hwsupport puts its directory on the path)
 
 GAPS = ROOT / "components/board_io/probe_gaps.yml"
 RANKER = ROOT / "lumilang-tools/packages/board-fingerprint/rank.js"
-BUSES = ("spi", "i80", "qspi", "rgb", "dsi")
-# The call that opens each display bus; a firmware drives a bus when its sources make the call.
-BUS_OPENS = {"spi": r"board_io_spi_bus_open", "i80": r"board_io_i80_bus_open", "qspi": r"board_io_qspi_bus_open",
-             "rgb": r"board_io_rgb_open|esp_lcd_new_rgb_panel", "dsi": r"board_io_dsi_open"}
 # A path a panel's lines take that is not a bus: the call that takes it, in the sources of each firmware.
 PATHS = {
     "expander-lines": (r"board_io_expander_lines_start", "reset, backlight and power of the panel switched through an IO expander (HW-67)"),
@@ -58,21 +54,10 @@ COPIES = {
 }
 EXPANDER_ROLES = experimental_boards.EXPANDER_ROLES
 GUESS = {"spi": "st7789", "i80": "ili9488"}   # probe/main/display.c choose_driver
-CHIPS = ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-P4")
-CHIP_ENUM = {"ESP32": "PL_CHIP_ESP32", "ESP32-S3": "PL_CHIP_S3", "ESP32-C3": "PL_CHIP_C3", "ESP32-P4": "PL_CHIP_P4"}
-BUS_ENUM = {"spi": "PL_BUS_SPI", "i80": "PL_BUS_I80", "qspi": "PL_BUS_QSPI", "rgb": "PL_BUS_RGB", "dsi": "PL_BUS_DSI"}
 # A bus on a chip needs its peripheral; spi and qspi (SPI2) every built chip has (soc_caps.h, hwsupport.lcd_bus_chips()).
 PERIPHERAL = hwsupport.lcd_bus_chips()
 NO_FINDING = ""
 FINDINGS = ("gap", "service-yes-probe-no", "stale-table", "probe-only", "policy")
-
-
-def read_sources(root=ROOT):
-    """{firmware: text} of the display sources whose calls say what each firmware drives."""
-    probe = "\n".join(path.read_text() for path in sorted((root / "probe/main").glob("*.c")))
-    panel = "\n".join([(root / "panel/main" / name).read_text() for name in ("panel_display.c", "panel_xpt2046.c")]
-                      + [(root / "components/board_io/board_io_screen.c").read_text()])
-    return {"panel": panel, "probe": probe}
 
 
 def probe_text(root=ROOT):
@@ -89,30 +74,8 @@ def copies(texts):
     return found
 
 
-def carried_buses(source):
-    return {bus for bus, call in BUS_OPENS.items() if re.search(call, source)}
-
-
 def carried_paths(source):
     return {path for path, (call, _) in PATHS.items() if re.search(call, source)}
-
-
-def probe_gate():
-    """{(chip, bus): bool} from pl_bus_probe_draws compiled out of probe/main/logic.c; a bus the probe's enum lacks is False."""
-    cases = "".join(f'printf("%s %s %d\\n", "{chip}", "{bus}", pl_bus_probe_draws({BUS_ENUM[bus]}, {CHIP_ENUM[chip]}));'
-                    for chip in CHIPS for bus in BUS_ENUM)
-    program = f'#include <stdio.h>\n#include "logic.h"\nint main(void) {{ {cases} return 0; }}\n'
-    firmware_headers.write(["probe"])
-    with tempfile.TemporaryDirectory() as directory:
-        Path(directory, "gate.c").write_text(program)
-        subprocess.run(["cc", f"-I{ROOT / 'probe/main'}", f"-I{ROOT / 'components/board_fp/include'}", f"-I{ROOT / 'components/board_io/include'}", "-o", f"{directory}/gate", f"{directory}/gate.c",
-                        str(ROOT / "probe/main/logic.c"), str(ROOT / "components/board_fp/bfp_core.c"), "-lm"], check=True)
-        answer = subprocess.run([f"{directory}/gate"], capture_output=True, text=True, check=True).stdout.split("\n")
-    gate = {(chip, bus): False for chip in CHIPS for bus in BUSES}
-    for line in filter(None, answer):
-        chip, bus, value = line.split()
-        gate[(chip, bus)] = value == "1"
-    return gate
 
 
 def run_ranker(script, argument=""):

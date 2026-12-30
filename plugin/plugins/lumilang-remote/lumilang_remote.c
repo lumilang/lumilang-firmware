@@ -25,8 +25,10 @@
 #include "cap_tcp.h"
 #include "cap_time.h"
 #include "cap_mqtt.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "image_decode.h"
 #include "json_pick.h"
 #include "plug.h"
 
@@ -110,10 +112,23 @@ static size_t s_next_bytes;
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
                "camera_url() halves an oversized box once");
-/* The frame format asked for: raw (one LVGL RGB565 binary) until cam_fetch decodes jpeg, then jpeg only where
- * CONFIG_SOC_JPEG_DECODE_SUPPORTED (image_decode's codec). */
-#define CAMERA_FORMAT "raw"
-#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=" CAMERA_FORMAT
+/* The frame format asked for, always at the drawn box's size: jpeg where image_decode unpacks it in software and the
+ * board has PSRAM for the body, the decoder and the picture (HW-282), else raw (one LVGL RGB565 binary). Asked at run
+ * time: one S3 image boots boards with PSRAM and without (HW-94). */
+#ifdef IMAGE_DECODE_SOFTWARE
+#define CAMERA_JPEG_MAX (256 * 1024)   /* a body over this is refused before a byte is kept */
+#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=jpeg"
+static bool camera_wants_jpeg(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+}
+#else
+#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=raw"
+static bool camera_wants_jpeg(void)
+{
+    return false;
+}
+#endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
 typedef struct {
@@ -143,6 +158,11 @@ typedef struct {
     uint8_t *buf, *lent;
     size_t len, lent_len;
     bool refused;
+#ifdef IMAGE_DECODE_SOFTWARE
+    bool jpeg;         /* asked for as JPEG */
+    uint8_t *packed;   /* the JPEG body, unpacked on the worker once whole */
+    size_t most;       /* the largest frame the box asked for can bring */
+#endif
     char url[];
 } cam_job_t;
 
@@ -156,6 +176,9 @@ typedef struct {
     int64_t expect;   /* Content-Length */
     int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
+#ifdef IMAGE_DECODE_SOFTWARE
+    bool bad_picture;    /* a whole JPEG body that is no picture for the box */
+#endif
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
 } cam_done_t;
@@ -969,7 +992,7 @@ static int64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
-/* Pieces of a frame into the buffer, sized once from Content-Length. */
+/* Pieces of a raw frame into the buffer, sized once from Content-Length. */
 static bool cam_sink(const void *data, size_t n, void *ctx)
 {
     cam_job_t *j = ctx;
@@ -990,6 +1013,67 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     j->len += n;
     return true;
 }
+
+#ifdef IMAGE_DECODE_SOFTWARE
+/* Pieces of a JPEG body into its PSRAM buffer, sized once from Content-Length. */
+static bool cam_sink_jpeg(const void *data, size_t n, void *ctx)
+{
+    cam_job_t *j = ctx;
+    int64_t len = j->meta.length;
+    if (!j->packed && len > 0 && len <= CAMERA_JPEG_MAX)
+        j->packed = heap_caps_malloc((size_t) len, MALLOC_CAP_SPIRAM);
+    if (!j->packed || j->len + n > (size_t) len) {
+        j->refused = true;
+        return false;
+    }
+    memcpy(j->packed + j->len, data, n);
+    j->len += n;
+    return true;
+}
+
+/* A 200 whose body arrived to its last byte. */
+static bool camera_body_whole(const cam_job_t *job, const cam_done_t *done)
+{
+    return done->err == ESP_OK && done->status == 200 && !job->refused && job->packed
+           && (int64_t) job->len == job->meta.length;
+}
+
+/* A whole body into one LVGL RGB565 image: a new frame, or the lent one when a second will not fit. `done` then reads as
+ * a fetched raw frame does; a body cut short leaves both frames untouched. @req HW-282 */
+static void cam_unpack(cam_job_t *j, cam_done_t *done)
+{
+    bool whole = camera_body_whole(j, done);
+    done->len = 0;
+    if (!whole) return;
+    image_jpeg_info_t info;
+    bool picture = image_decode_probe(j->packed, j->len, &info) == IMAGE_DECODE_OK
+                   && (uint64_t) info.width * info.height <= (j->most - CAMERA_HEADER) / 2;
+    size_t bytes = picture ? CAMERA_HEADER + (size_t) info.width * info.height * 2 : 0;
+    uint8_t *frame = picture ? plug_image_begin(bytes) : NULL;
+    if (picture && !frame && j->lent && bytes <= j->lent_len) frame = j->lent;
+    if (!frame) {
+        done->refused = true;
+        done->bad_picture = !picture;
+        done->expect = (int64_t) bytes;
+        return;
+    }
+    done->buf = frame;
+    done->len = bytes;
+    done->expect = (int64_t) bytes;
+    image_decode_status_t status = image_decode_jpeg_into(j->packed, j->len, &info,
+                                                          (uint16_t *) (void *) (frame + CAMERA_HEADER));
+    if (status != IMAGE_DECODE_OK) {
+        done->refused = true;
+        if (status == IMAGE_DECODE_NO_MEMORY) done->len = 0;   /* nothing written: a lent frame stays on the glass */
+        else done->bad_picture = true;
+        return;
+    }
+    unsigned w = info.width, h = info.height, stride = w * 2;
+    const uint8_t header[CAMERA_HEADER] = { 0x19, 0x12, 0, 0, (uint8_t) w, (uint8_t) (w >> 8), (uint8_t) h,
+                                            (uint8_t) (h >> 8), (uint8_t) stride, (uint8_t) (stride >> 8), 0, 0 };
+    memcpy(frame, header, sizeof header);
+}
+#endif
 
 /* An IPv4 address a document's link may not reach: this network (0/8), loopback (127/8), link-local (169.254/16, the
  * cloud metadata address among them), multicast, reserved and broadcast (224/3). */
@@ -1103,15 +1187,22 @@ static void cam_fetch(void *arg)
     esp_err_t outcome = link_address(j->url, address, &barred);
     j->meta.address = address[0] ? address : NULL;   /* the checked address: no second DNS answer */
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
+#ifdef IMAGE_DECODE_SOFTWARE
+    else if (outcome == ESP_OK && j->jpeg) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink_jpeg, j);
+#endif
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
     cam_done_t done = { .slot = j->slot, .box = j->box, .status = j->meta.status, .err = outcome, .buf = j->buf,
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
+#ifdef IMAGE_DECODE_SOFTWARE
+    if (j->jpeg) cam_unpack(j, &done);
+    free(j->packed);
+#endif
     if (!plug_publish(&done, sizeof done)) {
-        plug_image_abandon(j->buf);
-        if (j->lent != j->buf) plug_image_abandon(j->lent);
+        plug_image_abandon(done.buf);   /* the fetched frame, or the one unpacked into */
+        if (j->lent != done.buf) plug_image_abandon(j->lent);
     }
     free(j);
 }
@@ -1127,6 +1218,18 @@ static cam_t *cam_of(uint32_t slot, bool make)
     return make ? free_one : NULL;
 }
 
+/* A link refused for its address or its query: counted, reported once a link. */
+static void cam_barred(const cam_done_t *d, cam_t *c, int64_t soonest)
+{
+    s_cam_log.barred++;
+    char json[96];
+    snprintf(json, sizeof json, "{\"t\":\"refused\",\"what\":\"image\",\"why\":\"%s\",\"n\":%u}", d->barred,
+             s_cam_log.barred);
+    if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
+    if (c) c->barred = c->src;
+    if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
+}
+
 /* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported. */
 static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 {
@@ -1137,15 +1240,15 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         plug_image_abandon(d->buf);
     }
     if (d->barred) {
-        s_cam_log.barred++;
-        char json[96];
-        snprintf(json, sizeof json, "{\"t\":\"refused\",\"what\":\"image\",\"why\":\"%s\",\"n\":%u}", d->barred,
-                 s_cam_log.barred);
-        if (c && c->barred != c->src) report_json(json);   /* once a link; every one counted */
-        if (c) c->barred = c->src;
-        if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
+        cam_barred(d, c, soonest);
         return;
     }
+#ifdef IMAGE_DECODE_SOFTWARE
+    if (d->bad_picture) {   /* the next one may be sound: asked for as after any answer with no frame */
+        refuse("image", "jpeg", (size_t) d->expect);
+        return;
+    }
+#endif
     if (!d->refused) return;
     if (c) c->due_ms = soonest + CAMERA_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
@@ -1248,7 +1351,7 @@ static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
         height /= 2;
     }
     char joint = strchr(want->src, '?') ? '&' : '?';
-    snprintf(url, room, "%s%cw=%u&h=%u&fmt=" CAMERA_FORMAT, want->src, joint, width, height);
+    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s", want->src, joint, width, height, camera_wants_jpeg() ? "jpeg" : "raw");
     return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
@@ -1272,6 +1375,10 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
         refuse("image", "no_room", most);
         return;
     }
+#ifdef IMAGE_DECODE_SOFTWARE
+    job->most = most;
+    job->jpeg = camera_wants_jpeg();
+#endif
     memcpy(job->inm, c->etag, sizeof job->inm);
     job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
     if (!plug_submit(cam_fetch, job)) {

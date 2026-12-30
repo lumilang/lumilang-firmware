@@ -2,4 +2,4 @@
 #include "idf_all.h"
 #include <stdlib.h>
 
-static inline void esp_restart(void) { abort(); }
+void esp_restart(void);   /* simhw.c: the board's reset, pads as they are */

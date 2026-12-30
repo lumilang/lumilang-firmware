@@ -8,3 +8,4 @@ the host keeps driving SDA through the read	s/if (bit == 0 \&\& path == ID_PATH_
 the pins stay driven after the read	s/            probe_release_one(pins\[index\]);/            (void) pins[index];/
 an e-paper map is read	s/probe_epaper_map(map) ? "epaper" : //
 a row loses its citation	s/"GalaxyCore GC9107 datasheet V1.2 2021-01-22: /"GalaxyCore GC9107: /
+the pins are not read back before the read	s/if (!why \&\& !outputs_follow(&s_scratch/if (0 \&\& !outputs_follow(\&s_scratch/

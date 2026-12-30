@@ -179,6 +179,13 @@
             run: |
               python3 tools/ci_shard.py --step 'logic/A firmware names its chip from its target' --check || exit 0
               python3 tools/chipname.py selftest && python3 tools/chipname.py check
+          # What the probe confirms, each published image drives, or an exception names its issue. Reads builds and code; no corpus. @req HW-276
+          - name: What the probe confirms every image drives
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/What the probe confirms every image drives' --check || exit 0
+              python3 tools/test_probeimages.py && python3 tools/probeimages.py check
           # A capture of a real device is committed redacted or not at all; the selftest first. @req PLAB-9
           - name: No unredacted device capture is committed
             timeout-minutes: 10

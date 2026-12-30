@@ -75,6 +75,7 @@ typedef struct {
     /* @req HW-40. An SPI touch controller (XPT2046) on the panel's own bus: its CS and the
      * bus's MISO, which a write-only panel does not name. -1 = no SPI touch. */
     int         touch_cs, touch_miso;
+    int         touch_sck, touch_mosi;   /* @req HW-281. `tsck`, `tmosi`: with touch_miso, the touch chip's own SPI bus; -1 = the display's */
     /* @req HW-40. An XPT2046's fit, tcal= (board_io's xpt2046_fit.h xpt_cal_t: x0, x1, y0, y1, swap); -1 throughout = none. */
     int         touch_calibration[5];
     panel_rgb_timing_t rgb;              /* bus == PANEL_BUS_RGB, or the DPI timing on DSI */
@@ -736,6 +737,8 @@ bool  ui_wifi_event(const char *verb);
  * Unlike the screens above it draws onto the display's top layer, so it can be
  * pulled down over whatever an app is showing without disturbing it. */
 void ui_settings_show(void);
+/* A screen that found no memory: the glass says so for a few seconds, then home. UI task. @req DEV-72 */
+void panel_no_room(void);
 void ui_settings_hide(void);
 bool ui_settings_visible(void);
 /* Handles a `sys.` verb from its own sheet. Returns whether it was one. */

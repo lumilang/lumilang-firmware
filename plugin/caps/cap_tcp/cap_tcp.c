@@ -251,7 +251,7 @@ esp_err_t cap_tcp_up(void)
             esp_netif_t *n = esp_netif_find_if(holds_an_address, NULL);
             if (n && esp_netif_get_ip_info(n, &ip) == ESP_OK) {
                 const char *who = esp_netif_get_desc(n);
-                ESP_LOGI(TAG, "net link=up addr=" IPSTR " gw=" IPSTR " if=%s",
+                ESP_LOGI(TAG, "net link=up addr=<Redact>" IPSTR "</Redact> gw=<Redact>" IPSTR "</Redact> if=%s",
                          IP2STR(&ip.ip), IP2STR(&ip.gw), who ? who : "?");
             }
         } else {

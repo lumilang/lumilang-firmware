@@ -71,8 +71,8 @@ def hung_display_start(work):
     seeded(flash, nvs_image(NEW, "hang", previous=OLD))
     board = first.Board("esp32s3", flash)
     try:
-        asked = board.wait(r"no verdict in 60 s", 300)
-        check(asked is not None, "a display start that never returns: the guard's timer ends the trial after 60 s")
+        asked = board.wait(r"no verdict in 90 s", 300)
+        check(asked is not None, "a display start that never returns: the guard's timer ends the trial after 90 s")
         reverted = board.wait(r'"t":"confirm","state":"reverted".*"reason":"restarted".*"back_on":"qemu-old"', 300)
         check(reverted is not None, "the second boot reverts it, back on the old configuration")
         ready = board.wait(r"@@READY", 300)

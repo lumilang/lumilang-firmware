@@ -1,0 +1,2 @@
+# name	sed edit on probe/main/handoff.c
+a restart keeps the pads weak	s/^    probe_pads_restore();.*$//
