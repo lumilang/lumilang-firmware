@@ -8,7 +8,7 @@
  * (cap_https_get_stream()/post_stream(), cap_https.h) with json-stream's
  * byte-agnostic path-query engine (json_stream_feed(), json_stream.h) so a
  * plugin author never has to touch either directly for the common case - a
- * URL, a handful of JSONPointer-style paths, and the values that matched.
+ * URL, a handful of jq paths, and the values that matched.
  * Nobody here has to think about chunk boundaries, esp_http_client read
  * loops, or jsonsl tokens; the fetch, the streaming, and the extraction all
  * happen underneath, in flat memory that does not grow with the response.
@@ -21,14 +21,14 @@
  *
  * USAGE:
  *
- *     const char *paths[] = { "/device/modelName", "/device/wifiMac" };
+ *     const char *paths[] = { ".device.modelName", ".device.wifiMac" };
  *     https_json_value_t out[2] = {0};
  *     esp_err_t err = https_json_get(url, paths, out, 2);
  *     if (err == ESP_OK && out[0].found) {
  *         printf("model: %.*s\n", (int) out[0].len, out[0].buf);
  *     }
  *
- * A `^` wildcard path (`/items/^/id`) still works through this call, but
+ * A `[]` path (`.items[].id`) still works through this call, but
  * `out[i]` only ever holds the LAST value it matched - fetching the whole
  * response and keeping only the last of N matches, same total bandwidth as
  * keeping all of them, less caller-visible complexity for the common

@@ -496,8 +496,8 @@ static bool tv_info(const char *ip)
     snprintf(url, sizeof(url), "http://%s:%d/api/v2/", ip, PORT_INFO);
 
     static const char *const paths[] = {
-        "/device/modelName", "/device/name", "/device/wifiMac",
-        "/device/PowerState",
+        ".device.modelName", ".device.name", ".device.wifiMac",
+        ".device.PowerState",
     };
     https_json_value_t out[4] = {0};
     if (https_json_get(url, paths, out, 4) != ESP_OK) {

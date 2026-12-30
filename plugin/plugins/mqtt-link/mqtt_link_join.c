@@ -205,7 +205,7 @@ void join_window_open(join_window_t *window, pair_random_t random_fill)
     window->round++;
 }
 
-static const char *const ADOPT_PATHS[] = {"/v", "/server", "/uri", "/login", "/password", "/tls"};
+static const char *const ADOPT_PATHS[] = {".v", ".server", ".uri", ".login", ".password", ".tls"};
 enum { ADOPT_VERSION, ADOPT_SERVER, ADOPT_URI, ADOPT_LOGIN, ADOPT_PASSWORD, ADOPT_TLS, ADOPT_PATH_COUNT };
 
 static bool fits(const char *text, size_t room, bool required)

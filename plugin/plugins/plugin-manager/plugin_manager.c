@@ -173,7 +173,7 @@ static bool plain_text(const char *text, size_t room)
 }
 
 /* device.json's members this reads; a member named twice is its first (PLG-133). */
-static const char *const CATALOGUE_PATHS[] = {"/sets", "/sets/^", "/sets/^/id", "/sets/^/title", "/sets/^/state", "/sets/^/target"};
+static const char *const CATALOGUE_PATHS[] = {".sets", ".sets[]", ".sets[].id", ".sets[].title", ".sets[].state", ".sets[].target"};
 enum { CATALOGUE_SETS, CATALOGUE_SET, SET_ID, SET_TITLE, SET_STATE, SET_TARGET, CATALOGUE_PATH_COUNT };
 
 /* The id goes into a widget id and the channel's URL. @req SEC-30 */
@@ -299,8 +299,8 @@ enum { FIELD_ID, FIELD_KIND, FIELD_VERSION, FIELD_URL, FIELD_BYTES, FIELD_SHA256
        FIELD_BUNDLE_URL, FIELD_BUNDLE_BYTES, FIELD_BUNDLE_SHA256, FIELD_TARGET, FIELD_REQUIRE };
 
 static const char *const APP_PATHS[] = {
-    "/apps/^/id", "/apps/^/kind", "/apps/^/version", "/apps/^/url", "/apps/^/bytes", "/apps/^/sha256",
-    "/apps/^/bundle/url", "/apps/^/bundle/bytes", "/apps/^/bundle/sha256", "/apps/^/targets/^", "/apps/^/requires/^",
+    ".apps[].id", ".apps[].kind", ".apps[].version", ".apps[].url", ".apps[].bytes", ".apps[].sha256",
+    ".apps[].bundle.url", ".apps[].bundle.bytes", ".apps[].bundle.sha256", ".apps[].targets[]", ".apps[].requires[]",
 };
 
 /* What reading apps.json does with each row: list the runnable ones, or find one by id for a tap. */

@@ -1510,7 +1510,7 @@ static void on_time(const char *leaf, char *msg, size_t n)
 {
     (void) leaf;
     s_heard = true;
-    static const char *const paths[] = {"/posix", "/utc"};
+    static const char *const paths[] = {".posix", ".utc"};
     json_pick_t *told = msg ? json_pick_read(paths, 2, msg, strnlen(msg, n)) : NULL;
     const char *rule = json_pick_first(told, 0, JSON_STREAM_STRING);
     const char *utc = json_pick_first(told, 1, JSON_STREAM_NUMBER);
@@ -1541,7 +1541,7 @@ static void on_rev(const char *leaf, char *message, size_t bytes)
 {
     (void) leaf;
     s_heard = true;
-    static const char *const paths[] = {"/r", "/doc", "/state"};
+    static const char *const paths[] = {".r", ".doc", ".state"};
     json_pick_t *rev = message ? json_pick_read(paths, 3, message, strnlen(message, bytes)) : NULL;
     const char *counter = json_pick_first(rev, 0, JSON_STREAM_NUMBER);
     double count = counter ? strtod(counter, NULL) : -1;

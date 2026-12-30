@@ -9,8 +9,8 @@
 #include "json_stream.h"
 
 static const char *const QUERY_PATHS[] = {
-    "/device/modelName", "/device/PowerState", "/items/^/id", "/^/id",
-    "/^", "/^/^/^", "/a", "/a/b/c/d/e/f/g/h",
+    ".device.modelName", ".device.PowerState", ".items[].id", ".[].id",
+    ".[]", ".[][][]", ".a", ".a.b.c.d.e.f.g.h",
 };
 #define QUERY_PATH_COUNT (sizeof QUERY_PATHS / sizeof QUERY_PATHS[0])
 
