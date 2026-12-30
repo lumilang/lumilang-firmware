@@ -1822,9 +1822,9 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"one_call", case_one_call}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
-    {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
+    {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check}, {"one_call", case_one_call},
 };
 
 int main(int argc, char **argv)
