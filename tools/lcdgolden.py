@@ -26,11 +26,11 @@ ROOT = Path(__file__).resolve().parent.parent
 BOARD_IO = ROOT / "components/board_io"
 GOLDEN = BOARD_IO / "test/golden"
 PROBE_HOST = ROOT / "probe/test/host"
-TRUTH = "t_display_s3_rail_hypothesis"
+TRUTH = "t_bare_s3"   # no pin is held, so the read-back before a map is driven (HW-8) lets every map through
 
 # Why a probe stream and a panel stream for one board may differ. A difference of any other kind fails the check.
 KNOWN_KINDS = {
-    "clock": "probe opens its panel io at 10 MHz; the panel at 40 MHz (spi, qspi) or 20 MHz (i80)",
+    "clock": "before the person confirmed the screen the probe opens its panel io at 8 MHz at most; the panel at 40 MHz (spi, qspi), 20 MHz (i80) or an e-paper's own (HW-8)",
     "queue": "probe queues 4 transfers; the panel 10",
     "callback": "probe registers the transfer-done callback when it opens the io; the panel registers it after LVGL starts",
     "buffer": "the panel gives the ILI9488 a staging buffer sized from its draw buffer; the probe lets the driver choose",

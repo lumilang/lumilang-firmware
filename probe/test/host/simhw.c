@@ -14,6 +14,7 @@
 #include "lcd_trace.h"
 #include "board_io_display.h"
 #include "board_io_expander.h"
+#include "board_io_pad.h"
 #include "board_io_sequences.h"
 #include "dcs_panel.h"
 #include "epd_panel.h"
@@ -113,7 +114,14 @@ static void edge_note(int gpio)
     s_edge_last[gpio] = ++s_edge_count;
 }
 
-static uint64_t s_ever_driven;
+static uint64_t s_ever_driven, s_ever_strong;
+
+static void strong_note(int gpio)
+{
+    if ((g_gpio.mode[gpio] == GM_OUTPUT || g_gpio.lcd[gpio]) && g_gpio.drive[gpio] > BOARD_IO_PAD_GENTLE) {
+        s_ever_strong |= 1ULL << gpio;
+    }
+}
 
 /* The pins `chosen` picks, as `43,44`; empty when none. */
 static void pins_text(char *out, size_t size, bool (*chosen)(int gpio))
@@ -130,6 +138,19 @@ static void pins_text(char *out, size_t size, bool (*chosen)(int gpio))
 static bool in_output_mode(int gpio) { return g_gpio.mode[gpio] != GM_INPUT; }
 static bool held(int gpio) { return in_output_mode(gpio) || g_gpio.lcd[gpio]; }
 static bool ever_driven(int gpio) { return s_ever_driven >> gpio & 1ULL; }
+static bool ever_strong(int gpio) { return s_ever_strong >> gpio & 1ULL; }
+static bool off_default(int gpio) { return g_gpio.drive[gpio] != board_io_pad_default(gpio); }
+
+/* @req HW-8. The pads the run ever drove push-pull, or gave a peripheral, above the weakest strength; and those not back at their reset strength. */
+void pins_ever_strong_text(char *out, size_t size)
+{
+    pins_text(out, size, ever_strong);
+}
+
+void pads_off_default_text(char *out, size_t size)
+{
+    pins_text(out, size, off_default);
+}
 
 /* The pins still in an output mode; empty when the run let go of every one. */
 void pins_left_driven_text(char *out, size_t size)
@@ -188,6 +209,7 @@ esp_err_t gpio_config(const gpio_config_t *cfg)
                         || cfg->mode == GPIO_MODE_INPUT_OUTPUT_OD) ? GM_OD : GM_INPUT;
         g_gpio.mode[g] = mode;
         s_ever_driven |= mode != GM_INPUT ? 1ULL << g : 0;
+        strong_note(g);
         edge_note(g);
         g_gpio.pull[g] = (cfg->pull_up_en ? GP_UP : GP_NONE) | (cfg->pull_down_en ? GP_DOWN : GP_NONE);
         if (mode != GM_INPUT) {
@@ -244,6 +266,13 @@ esp_err_t gpio_reset_pin(int gpio)
     return ESP_OK;
 }
 
+/* A CPU reset, which leaves each pad's strength as it was. */
+void esp_restart(void)
+{
+    simulated_board_reset();
+    abort();
+}
+
 /* One pull bit, the other left as it is: the read path puts back the pulls a channel configuration took off. */
 static esp_err_t pull_bit(int gpio, int bit, bool on)
 {
@@ -262,7 +291,20 @@ esp_err_t gpio_pulldown_dis(int gpio) { return pull_bit(gpio, GP_DOWN, false); }
 
 esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap)
 {
-    (void) gpio; (void) cap;
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    g_gpio.drive[gpio] = cap;
+    strong_note(gpio);
+    return ESP_OK;
+}
+
+esp_err_t gpio_get_drive_capability(int gpio, gpio_drive_cap_t *cap)
+{
+    if (gpio < 0 || gpio > 48) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *cap = (gpio_drive_cap_t) g_gpio.drive[gpio];
     return ESP_OK;
 }
 
@@ -570,6 +612,7 @@ static void route(int g, bool on)
 {
     if (g >= 0 && g <= 48) {
         g_gpio.lcd[g] = on;
+        strong_note(g);
         if (on) {
             world_note_drive(g, -1, true);
         }
@@ -912,6 +955,9 @@ static void lcd_forget(void)
 void simhw_reset(void)
 {
     memset(&g_gpio, 0, sizeof(g_gpio));
+    for (int gpio = 0; gpio < 64; gpio++) {
+        g_gpio.drive[gpio] = board_io_pad_default(gpio);
+    }
     free(g_lcd.fb);
     memset(&g_lcd, 0, sizeof(g_lcd));
     g_lcd.sck = g_lcd.mosi = g_lcd.miso = g_lcd.cs = g_lcd.dc = g_lcd.wr = -1;

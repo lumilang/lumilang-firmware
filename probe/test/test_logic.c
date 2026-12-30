@@ -1085,6 +1085,74 @@ static void test_letter_inside_round(void)
     }
 }
 
+/* @req HW-8 */
+static void test_picture_clock(void)
+{
+    pl_at_t at = PL_AT_SLOW;
+    check(pl_at_parse("gentle", &at) && at == PL_AT_GENTLE && pl_at_parse("slow", &at) && at == PL_AT_SLOW
+          && pl_at_parse("firmware", &at) && at == PL_AT_FIRMWARE && !strcmp(pl_at_name(at), "firmware"), "the three settings by name");
+    check(!pl_at_parse("", &at) && !pl_at_parse("strong", &at) && at == PL_AT_FIRMWARE, "any other word is none, and changes nothing");
+    static const struct { pl_at_t at; int firmware_hz; bool rgb; int expected; } ROWS[] = {
+        {PL_AT_GENTLE, 40000000, false, 8000000},  {PL_AT_SLOW, 40000000, false, 4000000},  {PL_AT_FIRMWARE, 40000000, false, 40000000},
+        {PL_AT_GENTLE, 2000000, false, 2000000},   {PL_AT_SLOW, 2000000, false, 2000000},   {PL_AT_FIRMWARE, 2000000, false, 2000000},
+        {PL_AT_GENTLE, 20000000, true, 16000000},  {PL_AT_SLOW, 20000000, true, 8000000},   {PL_AT_FIRMWARE, 20000000, true, 20000000},
+        {PL_AT_GENTLE, 9000000, true, 9000000},    {PL_AT_SLOW, 9000000, true, 8000000},
+    };
+    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
+        int clock = pl_picture_clock_hz(ROWS[row].at, ROWS[row].firmware_hz, ROWS[row].rgb);
+        checkf(clock == ROWS[row].expected, "clock row %d: %d, not %d", (int) row, clock, ROWS[row].expected);
+    }
+}
+
+static const char *const YES[][2] = {{"stripes", "ok"}, {"blue", "blue"}, {"red", "red"}, {"green", "green"}, {"white", "white"}};
+
+static pl_confirmed_t confirmed_on(const lamp_map_t *map, pl_at_t at)
+{
+    pl_confirmed_t confirmed;
+    memset(&confirmed, 0, sizeof confirmed);
+    for (int picture = 0; picture < 5; picture++) {
+        checkf(!pl_confirmed(&confirmed, map), "confirmed after %d of the five pictures", picture);
+        pl_confirm_note(&confirmed, map, at, YES[picture][0], YES[picture][1]);
+    }
+    check(pl_confirmed(&confirmed, map), "all five as drawn confirm the screen");
+    return confirmed;
+}
+
+/* @req HW-8. Every key a repair may change keeps the yes; every key that says what is driven, and how, takes it away. */
+static void test_confirmation(void)
+{
+    lamp_map_t map, other;
+    lamp_map_clear(&map);
+    lamp_map_word(&map, "ctrl", "ST7789");
+    lamp_map_word(&map, "bus", "spi");
+    lamp_map_word(&map, "sig", "1,2,-1,3,4,5,6");
+    pl_confirmed_t confirmed = confirmed_on(&map, PL_AT_GENTLE);
+    confirmed_on(&map, PL_AT_SLOW);
+    static const char *const KEYS[][2] = {{"bgr", "1"}, {"invert", "1"}, {"swap_bytes", "1"}, {"swap_xy", "1"}, {"mirror_x", "1"}, {"mirror_y", "1"},
+                                          {"gap", "35,0"}, {"tswap_xy", "1"}, {"tmirror_x", "1"}, {"tmirror_y", "1"}, {"wmm", "50"}, {"dmm", "60"},
+                                          {"tsda", "8"},   /* a key the probe ignores, listed */
+                                          /* and from here on, the wiring */
+                                          {"ctrl", "ILI9341"}, {"bus", "i80"}, {"sig", "1,2,-1,3,4,5,7"}, {"data", "9"}, {"dw", "8"}, {"w", "320"}, {"h", "320"},
+                                          {"pwr", "15:1"}, {"bl_low", "1"}, {"ispi", "9,10,11"}, {"rgb", "15000000,48,40,40,1,31,13,8"}, {"exp", "TCA9554"},
+                                          {"borrow", "1"}, {"id", "another"}};
+    for (int key = 0; key < (int) (sizeof KEYS / sizeof KEYS[0]); key++) {
+        memcpy(&other, &map, sizeof other);
+        const char *why = lamp_map_word(&other, KEYS[key][0], KEYS[key][1]);
+        checkf(!why, "%s was not taken: %s", KEYS[key][0], why);
+        checkf(pl_confirmed(&confirmed, &other) == (key <= 12), "%s %s the yes", KEYS[key][0], key <= 12 ? "lost" : "kept");
+    }
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", NULL);
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "letter", "none");
+    pl_confirm_note(&confirmed, &map, PL_AT_FIRMWARE, "stripes", "garbled");
+    check(pl_confirmed(&confirmed, &map), "no answer, another picture and a picture at the panel's settings leave the yes");
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "unknown");
+    check(!pl_confirmed(&confirmed, &map), "an answer that is not the colour takes it back");
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "red");
+    check(pl_confirmed(&confirmed, &map), "and the right one gives it again");
+    pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "red");
+    check(!pl_confirmed(&confirmed, &map), "another setting starts again");
+}
+
 int main(void)
 {
     printf("probe logic tests\n");
@@ -1123,6 +1191,8 @@ int main(void)
     test_letter_is_asymmetric();
     test_letter_inside_round();
     test_ramps();
+    test_picture_clock();
+    test_confirmation();
     if (fails) {
         printf("%d FAILED\n", fails);
         return 1;

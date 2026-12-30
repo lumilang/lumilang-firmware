@@ -25,6 +25,7 @@
 static lamp_map_t s_map;
 static bool lines_refused(void);
 static bool s_map_cleared;
+static pl_confirmed_t s_confirmed;   /* @req HW-8. This boot's: gone with a restart, as the panel in front of the person may be */
 
 typedef struct {
     int pins[LAMP_GROUP_MAX], levels[LAMP_GROUP_MAX], count;
@@ -128,10 +129,15 @@ static bool lamp_parse(lamp_step_t *step, char *words)
 }
 
 /* The map's power enables held through their soft start; `failed` gains an enable whose readback did not arrive. */
-static void power_hold(unsigned long long *failed)
+static void power_hold(pl_at_t at, unsigned long long *failed)
 {
     for (int index = 0; index < s_map.power_count; index++) {
-        *failed |= probe_drive_checked(s_map.power[index][0], s_map.power[index][1]) ? 0 : 1ULL << s_map.power[index][0];
+        int gpio = s_map.power[index][0];
+        if (!probe_drive_checked(gpio, s_map.power[index][1])) {
+            *failed |= 1ULL << gpio;
+        } else if (at == PL_AT_FIRMWARE) {
+            probe_pad_strength(gpio, false);
+        }
     }
     vTaskDelay(pdMS_TO_TICKS(LAMP_SOFT_START_MS));
 }
@@ -143,10 +149,10 @@ static void power_release(void)
     }
 }
 
-static bool map_up(unsigned long long *failed)
+static bool map_up(pl_at_t at, unsigned long long *failed)
 {
-    power_hold(failed);
-    return probe_panel_up_map(&s_map);
+    power_hold(at, failed);
+    return (at != PL_AT_FIRMWARE || !*failed) && probe_panel_up_map(&s_map, at, failed);
 }
 
 static void map_down(void)
@@ -183,7 +189,7 @@ static bool lines_refused(void)
 
 static const char *lamp_white(unsigned long long *failed)
 {
-    return map_up(failed) && probe_fill(0xFFFF) ? "true" : "\"failed\"";
+    return map_up(PL_AT_GENTLE, failed) && probe_fill(0xFFFF) ? "true" : "\"failed\"";
 }
 
 /* The group blinks, or with no pins the frame goes white and black, on a task while the question is open. */
@@ -385,7 +391,7 @@ const char *probe_staged_up(void)
         probe_rgb_consent();
     }
     unsigned long long failed = 0;
-    return map_up(&failed) ? NULL : "other";
+    return map_up(pl_confirmed(&s_confirmed, &s_map) ? s_confirmed.at : PL_AT_GENTLE, &failed) ? NULL : "other";   /* the setting its colours were right at */
 }
 
 void probe_staged_down(void)
@@ -424,12 +430,14 @@ static const probe_option_t CORNERS[] = {
     {"both", "Both squares sit exactly in their corners"}, {"right", "Too far right: a gap at the left edge"},
     {"left", "Too far left: cut off at the left edge"}, {"down", "Too far down: a gap at the top edge"},
     {"up", "Too far up: cut off at the top edge"}, {"cut", "A square is missing entirely"}, {"skip", "Cannot tell"},
+    {"garbled", "The picture is broken up"},   /* offered at the panel's settings only, as LETTER's */
 };
 /* The seven turns of the F the picture can show, by the page's names (tools/fpflow.js ORIENT_SHAPES); "ok" is the F as drawn. */
 static const probe_option_t LETTER[] = {
     {"ok", "Like the F"}, {"mirror_x", "Mirrored left-right"}, {"upside_down", "Upside down"}, {"mirror_y", "Mirrored top-bottom"},
     {"turn_cw", "Quarter turn right"}, {"turn_ccw", "Quarter turn left"}, {"transpose", "Transposed"},
     {"transpose_anti", "Transposed, other way"}, {"none", "No letter"}, {"unknown", "I do not know"},
+    {"garbled", "The picture is broken up"},
 };
 static const probe_option_t MILLIMETRES[] = {
     {"1", "About 1 mm"}, {"2", "About 2 mm"}, {"3", "About 3 mm"}, {"5", "About 5 mm"}, {"8", "8 mm or more"}, {"unknown", "I do not know"},
@@ -447,7 +455,14 @@ static const draw_pattern_t PATTERNS[] = {
     {"letter", "draw.letter", "A white F was drawn. Which looks like it on the glass?", LETTER, 10, 0},
 };
 
-static bool draw_picture(const draw_pattern_t *pattern)
+/* @req HW-8. How many of the pattern's answers this picture offers: the letter and the corners also carry the look at the panel's own
+ * drive and clock, where "broken up" is the answer that matters. */
+static int option_count(const draw_pattern_t *pattern, pl_at_t at)
+{
+    return pattern->count + (at == PL_AT_FIRMWARE && (pattern->options == LETTER || pattern->options == CORNERS));
+}
+
+static bool draw_picture(const draw_pattern_t *pattern, pl_at_t at)
 {
     const char *name = pattern->name;
     if (pattern->fill) {
@@ -460,7 +475,7 @@ static bool draw_picture(const draw_pattern_t *pattern)
         return probe_ramps();
     }
     if (!strcmp(name, "letter")) {
-        return probe_letter();
+        return probe_letter() && (at != PL_AT_FIRMWARE || probe_letter_band());
     }
     bool drawn = probe_fill(0x0000) && probe_mark_corner(0, 0xFFFF);
     return !strcmp(name, "corners") ? drawn && probe_mark_corner(3, 0xFFFF) : drawn;
@@ -478,12 +493,14 @@ static const struct {
     {"bars", "unknown", "\"colour.order\":\"unknown\",\"colour.inverted\":\"unknown\""},
     {"stripes", "ok", "\"image.garbled\":false"},
     {"stripes", "garbled", "\"image.garbled\":true"},
+    {"letter", "garbled", "\"image.garbled\":true"},
+    {"corners", "garbled", "\"image.garbled\":true"},
 };
 
 static void draw_observed(char *out, size_t size, const char *pattern, const char *answer)
 {
     out[0] = '\0';
-    if (!strcmp(pattern, "letter") && strcmp(answer, "none") && strcmp(answer, "unknown") && answer[0]) {
+    if (!strcmp(pattern, "letter") && strcmp(answer, "none") && strcmp(answer, "unknown") && strcmp(answer, "garbled") && answer[0]) {
         snprintf(out, size, "\"image.shape\":\"%s\"", answer);   /* "ok" is the F upright */
         return;
     }
@@ -495,7 +512,7 @@ static void draw_observed(char *out, size_t size, const char *pattern, const cha
 }
 
 static void draw_record(const draw_pattern_t *pattern, const char *drawn, const char *answer, int millimetres,
-                        unsigned long long failed, int hold_ms, int shown)
+                        unsigned long long failed, int hold_ms, int shown, pl_at_t at)
 {
     char failed_list[64], quoted[16] = "null", observed[96];
     pl_join_bits(failed_list, sizeof failed_list, failed);
@@ -510,49 +527,58 @@ static void draw_record(const draw_pattern_t *pattern, const char *drawn, const 
         snprintf(refreshes, sizeof refreshes, ",\"refreshes\":%d", probe_epd_refreshes());
     }
     probe_emitf("{\"t\":\"draw\",\"pattern\":\"%s\",\"map\":\"%s\",\"drawn\":%s,\"answer\":%s,\"mm\":%d,\"failed\":[%s],"
-                "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s},\"rgb565\":%u,\"bus\":\"%s\",\"bgr\":%d,\"invert\":%d,\"swap_bytes\":%d,\"swap_applied\":%d%s}",
+                "\"hold_ms\":%d,\"shown\":%d,\"obs\":{%s},\"rgb565\":%u,\"bus\":\"%s\",\"bgr\":%d,\"invert\":%d,\"swap_bytes\":%d,\"swap_applied\":%d%s,\"at\":\"%s\",\"pclk_hz\":%d}",
                 pattern->name, s_map.id, drawn, quoted, millimetres, failed_list, hold_ms, shown, observed, pattern->fill,
-                pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped, refreshes);
+                pl_bus_name(s_map.bus), s_map.bgr, s_map.invert, s_map.swap_bytes, swapped, refreshes, pl_at_name(at), shown ? probe_panel_clock_hz() : 0);
 }
 
-/* The pattern `words` names and its hold, or NULL having said why. */
-static const draw_pattern_t *draw_parse(char *words, int *hold_ms)
+/* The pattern `words` names, its hold and what it is driven at, or NULL having said why. */
+static const draw_pattern_t *draw_parse(char *words, int *hold_ms, pl_at_t *at)
 {
-    char *save = NULL, *name = strtok_r(words, " ", &save), *hold_word = strtok_r(NULL, " ", &save);
+    char *save = NULL, *name = strtok_r(words, " ", &save);
     const draw_pattern_t *pattern = NULL;
-    *hold_ms = hold_word && !strncmp(hold_word, "hold=", 5) ? atoi(hold_word + 5) : LAMP_HOLD_MS;
+    bool known = true;
+    *hold_ms = LAMP_HOLD_MS;
+    *at = PL_AT_GENTLE;
+    for (char *word = strtok_r(NULL, " ", &save); word; word = strtok_r(NULL, " ", &save)) {
+        if (!strncmp(word, "hold=", 5)) {
+            *hold_ms = atoi(word + 5);
+        } else if (!strncmp(word, "at=", 3)) {
+            known = known && pl_at_parse(word + 3, at);
+        }
+    }
     for (size_t index = 0; name && index < sizeof PATTERNS / sizeof PATTERNS[0]; index++) {
         pattern = !strcmp(name, PATTERNS[index].name) ? &PATTERNS[index] : pattern;
     }
-    if (pattern && *hold_ms >= LAMP_HOLD_MIN_MS && *hold_ms <= LAMP_HOLD_MAX_MS && lamp_map_ready(staged())
+    if (pattern && known && *hold_ms >= LAMP_HOLD_MIN_MS && *hold_ms <= LAMP_HOLD_MAX_MS && lamp_map_ready(staged())
         && !probe_safe_mode() && !probe_panel_is_up() && !lines_refused()) {
         return pattern;
     }
-    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS, %d-%d] - after lamp map, "
+    probe_emitf("{\"t\":\"err\",\"msg\":\"usage: draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS, %d-%d] [at=gentle|slow|firmware] - after lamp map, "
                 "not while a panel is up or in safe mode\"}", LAMP_HOLD_MIN_MS, LAMP_HOLD_MAX_MS);
     return NULL;
 }
 
 /* @req HW-98. An e-paper's picture: up, one refresh, down, all before the question, so no pin is driven while it is open. */
-static const char *epd_picture(const draw_pattern_t *pattern, unsigned long long *failed)
+static const char *epd_picture(const draw_pattern_t *pattern, pl_at_t at, unsigned long long *failed)
 {
     static const char *const WORDS[] = {"true", "\"failed\"", "\"none\""};   /* by probe_epd_t */
     if (!probe_epd_may_draw(s_map.id, pattern->name)) {
         return WORDS[PROBE_EPD_NONE];
     }
-    const char *drawn = map_up(failed) ? WORDS[probe_epd_draw(pattern->name)] : WORDS[PROBE_EPD_STUCK];
+    const char *drawn = map_up(at, failed) ? WORDS[probe_epd_draw(pattern->name)] : WORDS[PROBE_EPD_STUCK];
     map_down();
     return drawn;
 }
 
 /* The picture drawn and asked until it is answered; `again` is a request, so it is drawn afresh, at most LAMP_SHOW_MAX times. */
-static int draw_asked(const draw_pattern_t *pattern, int hold_ms, int *shown, const char **drawn, unsigned long long *failed)
+static int draw_asked(const draw_pattern_t *pattern, int hold_ms, pl_at_t at, int *shown, const char **drawn, unsigned long long *failed)
 {
     bool epaper = probe_epaper_map(&s_map);
     int answer;
     do {
-        *drawn = epaper ? epd_picture(pattern, failed) : draw_picture(pattern) ? "true" : "\"failed\"";
-        answer = !strcmp(*drawn, "true") ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, pattern->count, hold_ms) : -1;
+        *drawn = epaper ? epd_picture(pattern, at, failed) : draw_picture(pattern, at) ? "true" : "\"failed\"";
+        answer = !strcmp(*drawn, "true") ? probe_ask(pattern->id, pattern->question, PROBE_UI_BUTTONS, pattern->options, option_count(pattern, at), hold_ms) : -1;
         (*shown)++;
     } while (answer >= 0 && !strcmp(pattern->options[answer].value, "again") && *shown < LAMP_SHOW_MAX);
     return answer >= 0 && !strcmp(pattern->options[answer].value, "again") ? -1 : answer;
@@ -568,16 +594,33 @@ static int draw_millimetres(const draw_pattern_t *pattern, int answer, int hold_
     return pick >= 0 && pick < 5 ? atoi(MILLIMETRES[pick].value) : -1;
 }
 
-/* `draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS]`: the staged map up with its power enables, one picture, one question. */
+/* @req HW-8. Whether a picture may go out at the panel's own drive and clock: false, said, before the person confirmed the screen on this
+ * wiring, and on an RGB map whose timing is a guess the panel would not run. */
+static bool firmware_allowed(void)
+{
+#if PROBE_QEMU
+    return true;   /* no one looks at an emulator, and qemu_drive.py reads the pads at both settings */
+#endif
+    const char *why = !pl_confirmed(&s_confirmed, &s_map) ? "the ramps and the four colours have not all been answered as drawn on this wiring since boot"
+                    : s_map.bus == PL_BUS_RGB && !s_map.rgb_set ? "the map states no rgb= timing, so what the panel runs is not known" : NULL;
+    if (why) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"at\":\"firmware\",\"msg\":\"%s\"}", s_map.id, why);
+    }
+    return !why;
+}
+
+/* `draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=MS] [at=gentle|slow|firmware]`: the staged map up with its power
+ * enables, one picture, one question. */
 void probe_draw_command(char *words)
 {
     int hold_ms;
-    const draw_pattern_t *pattern = draw_parse(words, &hold_ms);
+    pl_at_t at;
+    const draw_pattern_t *pattern = draw_parse(words, &hold_ms, &at);
     if (!pattern) {
         return;
     }
-    if (!probe_driver_check(&s_map)) {
-        draw_record(pattern, "\"none\"", NULL, -1, 0, hold_ms, 0);
+    if (!probe_driver_check(&s_map) || (at == PL_AT_FIRMWARE && !firmware_allowed())) {
+        draw_record(pattern, "\"none\"", NULL, -1, 0, hold_ms, 0, at);
         return;
     }
     if (s_map.bus == PL_BUS_RGB) {
@@ -586,12 +629,14 @@ void probe_draw_command(char *words)
     unsigned long long failed = 0;
     int shown = 0, answer = -1;
     const char *drawn = "\"failed\"";
-    if (probe_epaper_map(&s_map) || map_up(&failed)) {
-        answer = draw_asked(pattern, hold_ms, &shown, &drawn, &failed);
+    if (probe_epaper_map(&s_map) || map_up(at, &failed)) {
+        answer = draw_asked(pattern, hold_ms, at, &shown, &drawn, &failed);
     }
     int millimetres = draw_millimetres(pattern, answer, hold_ms);
     map_down();
-    draw_record(pattern, drawn, answer >= 0 ? pattern->options[answer].value : NULL, millimetres, failed, hold_ms, shown);
+    const char *said = answer >= 0 ? pattern->options[answer].value : NULL;
+    pl_confirm_note(&s_confirmed, &s_map, at, pattern->name, said);
+    draw_record(pattern, drawn, said, millimetres, failed, hold_ms, shown, at);
 }
 
 /* `display_id`: the staged map's power enables held while its controller id is read (HW-112). */
@@ -602,7 +647,7 @@ void probe_display_id_command(char *words)
         return;
     }
     unsigned long long failed = 0;
-    power_hold(&failed);
+    power_hold(PL_AT_GENTLE, &failed);
     probe_display_id(&s_map);
     power_release();
 }

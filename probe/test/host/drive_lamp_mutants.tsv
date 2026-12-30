@@ -1,0 +1,9 @@
+# name	sed edit on probe/main/lamp.c
+the panel's settings need no yes	s/!pl_confirmed(\&s_confirmed, \&s_map) ? "the ramps/0 ? "the ramps/
+an RGB guess runs at the panel's settings	s/s_map.bus == PL_BUS_RGB \&\& !s_map.rgb_set/0/
+the lamp runs at the panel's settings	s/map_up(PL_AT_GENTLE, failed) \&\&/map_up(PL_AT_FIRMWARE, failed) \&\&/
+broken up is not offered	s/pattern->count + (at == PL_AT_FIRMWARE \&\&/pattern->count + (0 \&\&/
+broken up settles nothing	s/{"letter", "garbled", "\\"image.garbled\\":true"},//
+an unknown setting is gentle	s/known = known \&\& pl_at_parse/known = known | pl_at_parse/
+the power enable stays weak	s/} else if (at == PL_AT_FIRMWARE) {/} else if (0) {/
+answers are not noted	s/^    pl_confirm_note(.*;$//

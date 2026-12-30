@@ -1,0 +1,13 @@
+# name	sed edit on probe/main/display.c
+the bus opens at the pads' reset strength	s/outputs_take(pins, count, s_at != PL_AT_FIRMWARE);/outputs_take(pins, count, false);/
+the panel's settings stay at 5 mA	s/outputs_take(pins, count, s_at != PL_AT_FIRMWARE);/outputs_take(pins, count, true);/
+a held pin is drawn on anyway	s/if (!outputs_follow(b, pins, count)) {/if (!outputs_follow(b, pins, count) \&\& 0) {/
+an untested pin gets the panel's strength	s/if (s_at == PL_AT_FIRMWARE \&\& s_untested) {/if (0) {/
+the outputs are kept after the picture	s/^    outputs_release();$//
+the backlight starts strong	s/probe_pad_strength(pin, s_at != PL_AT_FIRMWARE);/probe_pad_strength(pin, false);/
+the read strobe starts strong	s/probe_pad_strength(rd, s_at != PL_AT_FIRMWARE);/probe_pad_strength(rd, false);/
+i80 runs the panel's clock before the yes	s/int pclk_hz = BOARD_IO_I80_PCLK_HZ;/int pclk_hz = BOARD_IO_I80_PCLK_HZ; s_at = PL_AT_FIRMWARE;/
+SPI's panel clock is not the panel's	s/int pclk_hz = BOARD_IO_SPI_PCLK_HZ;/int pclk_hz = 20000000;/
+the RGB clock ignores the setting	s/t.pclk_hz = pl_picture_clock_hz(s_at, t.pclk_hz, true);//
+the lost pin is not named	s/^    \*failed |= s_failed;$//
+a pin's stray clock edge reaches a panel with no select	s/ ? 1 : 8;/ ? 1 : 1;/

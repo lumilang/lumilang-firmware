@@ -116,7 +116,7 @@ static const char *refused_word(const char *word)
  * line would be a second source of truth for the same fact. */
 static char s_last_board[320];
 /* Longest ask is draw.corners, 579 bytes at INT_MAX seq/run/stage; the option loop keeps 32 for the tail. */
-static char s_ask_line[640];
+static char s_ask_line[704];
 static char s_ask_id[64];
 static bool s_ask_open;
 
@@ -587,7 +587,7 @@ static const char *HELP[] = {
     "expander sda=S scl=C addr=A chip=K pin=N level=L [hold=ms] [pairs=...]   switch one IO expander pin briefly, re-read, put it back; expander [clear] lists or empties the blacklist",
     "touchrst rst=G pair=sda/scl [int=G] [level=0|1]   pulse a touch reset candidate with a GT911's INT strap, then scan the pair",
     "lamp map KEY=VALUE ... | lamp [pins=G:L,...] [white=0|1] [hold=ms] [blink=ms]   hold a group, draw white through the staged map, ask if lit (blink=ms: the group or, with no pins, the frame blinks), let go",
-    "draw bars|stripes|blue|red|green|white|corner|corners [hold=ms]   one picture through the staged map, one question about it",
+    "draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms] [at=gentle|slow|firmware]   one picture through the staged map, one question about it; firmware: the panel's own drive and clock, once the screen is confirmed",
     "display_id   read the staged map's controller id on its pins, before any picture: one {t:tid} line",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
@@ -837,10 +837,7 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
         }
         if (next_int(&p, &n) && next_int(&p, &level) && force) {
             /* Explicitly asked for, so it is on the operator - but say so. */
-            gpio_set_level(n, level ? 1 : 0);   /* latch before enabling */
-            gpio_config_t cfg = {.pin_bit_mask = 1ULL << n, .mode = GPIO_MODE_OUTPUT};
-            gpio_config(&cfg);
-            gpio_set_level(n, level ? 1 : 0);
+            probe_pad_output(n, level ? 1 : 0);
             probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d,\"forced\":true,"
                         "\"note\":\"contention check skipped on request\"}",
                         n, level ? 1 : 0);
@@ -863,10 +860,7 @@ void probe_console_dispatch(const char *line, probe_sink_fn reply)
                             "one pin is a short, not a glitch\",\"pin\":%d,\"mv\":%d,"
                             "\"override\":\"gpio force <n> <0|1>\"}", st, n, mv);
             } else {
-                gpio_set_level(n, level ? 1 : 0);   /* latch before enabling */
-                gpio_config_t cfg = {.pin_bit_mask = 1ULL << n, .mode = GPIO_MODE_OUTPUT};
-                gpio_config(&cfg);
-                gpio_set_level(n, level ? 1 : 0);
+                probe_pad_output(n, level ? 1 : 0);
                 probe_emitf("{\"t\":\"gpio\",\"pin\":%d,\"level\":%d,\"was\":\"free\"}",
                             n, level ? 1 : 0);
             }

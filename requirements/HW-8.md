@@ -50,5 +50,5 @@ that a contested pad reads back wrong, only a board can show.
 Three things stay outside the first line. I2C lines are open-drain and pull
 low at the pads' reset strength. MIPI-DSI lanes are a PHY with no such
 setting. A pin the chip keeps for flash, PSRAM or the console cannot be read
-back, so a map that names one is drawn gently and never at the panel
-firmware's settings.
+back, so a map that names one is drawn at the gentle clock only, never at the
+panel firmware's settings; a pad the chip already runs keeps its strength.

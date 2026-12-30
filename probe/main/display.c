@@ -45,6 +45,7 @@
 #include "probe.h"
 #include "board_io_display.h"
 #include "board_io_flush_cost.h"
+#include "board_io_pad.h"
 #include "board_io_letter.h"
 #include "board_io_expander_lines.h"
 #include "epd_panel.h"
@@ -84,7 +85,6 @@ _Static_assert(sizeof ((lamp_map_t *) 0)->expander_holds <= BOARD_IO_HOLD_TEXT &
 
 /* Bus timing and shape. Each is a documented cause of "commands land, pixels
  * do not", and each needs the bus rebuilt to change. */
-static int  s_pclk_hz = 10 * 1000 * 1000;
 static bool s_pclk_neg;
 static bool s_dc_data_low;
 static int  s_width_override;      /* 0 = use the candidate's own width */
@@ -100,6 +100,14 @@ static int  s_width_override;      /* 0 = use the candidate's own width */
  * edit, so we hand esp_lcd the halves the other way round, which is the same
  * thing by a different route. */
 static bool s_swap_data_halves;
+
+/* @req HW-8. What the panel is driven at (PL_AT_*), the clock its bus opened at, and per bring-up the pins that lost the read-back,
+ * the ones nothing may read back, and the outputs the bring-up took. */
+static pl_at_t s_at;
+static int s_clock_hz;
+static unsigned long long s_failed, s_untested, s_outputs;
+
+int probe_panel_clock_hz(void) { return s_clock_hz; }
 
 /* Pins no bring-up may drive this run, whatever map names them. @req HW-8 */
 static unsigned long long s_never_drive;
@@ -164,21 +172,17 @@ bool probe_panel_rgb_used(pl_rgb_timing_t *out)
 /* @req HW-31. The 3-wire init bus of the candidate being driven, -1 for none. */
 static signed char s_init_spi[3] = {-1, -1, -1};
 
-/* The init pins this firmware made outputs, and so reserved: IDF v6.1's
- * gpio_config() reserves every output pin (esp_driver_gpio/src/gpio.c:390,
- * esp_gpio_reserve) and only gpio_reset_pin() revokes (gpio.c:513), so
- * without handing them back the next init of the same map read its own pins
- * as taken and refused. Released whenever the panel comes down. @req HW-31 */
-static uint64_t s_init_owned;
-
-static void release_init_pins(void)
+/* The outputs the last bring-up took go back to floating inputs at their reset strength: IDF v6.1's gpio_config() reserves every
+ * output pin (esp_driver_gpio/src/gpio.c:390) and only gpio_reset_pin() revokes (gpio.c:513), so without this the next init of the
+ * same map read its own pins as taken and refused. @req HW-31 @req HW-8 @req HW-98 */
+static void outputs_release(void)
 {
-    for (int p = 0; p < 64; p++) {
-        if (s_init_owned >> p & 1ULL) {
-            probe_release_one(p);
+    for (int gpio = 0; gpio < 64; gpio++) {
+        if (s_outputs >> gpio & 1ULL) {
+            probe_release_one(gpio);
         }
     }
-    s_init_owned = 0;
+    s_outputs = 0;
 }
 
 static bool s_init_sent;
@@ -201,15 +205,6 @@ void probe_panel_swap_halves(bool on)
 bool probe_panel_halves_swapped(void)
 {
     return s_swap_data_halves;
-}
-
-void probe_panel_bus_opts(int pclk_hz, bool pclk_neg, bool dc_data_low,
-                          int width_override)
-{
-    s_pclk_hz = pclk_hz;
-    s_pclk_neg = pclk_neg;
-    s_dc_data_low = dc_data_low;
-    s_width_override = width_override;
 }
 
 /* Read back what the run settled on, so the final report does not have to be
@@ -321,6 +316,17 @@ static int backlight_pin(const probe_board_t *b, int *active)
     return lcd_pin(b->sig[probe_backlight_slot(b)]);
 }
 
+/* @req HW-8. An output of the map at 5 mA, read back at the pad. QEMU has no pad to read, so its image takes the drive's word for it. */
+static bool output_follows(int gpio, int level)
+{
+#if PROBE_QEMU
+    probe_pad_output(gpio, level);
+    return true;
+#else
+    return probe_drive_checked(gpio, level);
+#endif
+}
+
 static void backlight(const probe_board_t *b, bool on)
 {
     if (board_io_expander_lines_role(BOARD_IO_EXPANDER_BACKLIGHT, on)) {   /* as the panel: an expander backlight wins over sig */
@@ -336,18 +342,11 @@ static void backlight(const probe_board_t *b, bool on)
     if (pin < 0 || probe_pin_is_dangerous(pin) || probe_pin_never_drive(pin)) {
         return;
     }
-    /* Latch the level *before* enabling the driver. Enabling first drives
-     * whatever the output register happened to hold - a momentary push-pull
-     * of unknown polarity into circuitry we have not identified. M5Unified
-     * orders it this way for the same reason and says so in a comment. */
-    int level = on ? active : !active;
-    gpio_set_level(pin, level);
-    gpio_config_t cfg = {
-        .pin_bit_mask = 1ULL << pin,
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    gpio_config(&cfg);
-    gpio_set_level(pin, level);
+    if (!output_follows(pin, on ? active : !active)) {
+        s_failed |= 1ULL << pin;
+        return;
+    }
+    probe_pad_strength(pin, s_at != PL_AT_FIRMWARE);
 }
 
 bool probe_panel_is_up(void)
@@ -431,16 +430,6 @@ bool probe_driver_check(const lamp_map_t *map)
     return driver != NULL;
 }
 
-/* @req HW-98. An e-paper's sck, mosi, cs, dc, rst and busy go back to floating inputs: none is driven while the question is open. */
-static void epd_release_pins(void)
-{
-    static const int SLOTS[] = {0, 1, 3, 4, 5, 7};
-    for (size_t slot = 0; s_epd_board && slot < sizeof SLOTS / sizeof SLOTS[0]; slot++) {
-        probe_release_one(lcd_pin(s_epd_board->sig[SLOTS[slot]]));
-    }
-    s_epd_board = NULL;
-}
-
 void probe_panel_down(void)
 {
     /* Hand the backlight back as an input rather than leaving it driven; a
@@ -460,7 +449,6 @@ void probe_panel_down(void)
         }
     }
     s_sync_draw = false;
-    release_init_pins();
 #if SOC_MIPI_DSI_SUPPORTED
     if (s_dsi)   { board_io_dsi_close(s_panel, s_io); s_panel = NULL; s_io = NULL; s_dsi = false; }
 #endif
@@ -470,7 +458,11 @@ void probe_panel_down(void)
     if (s_i80)   { esp_lcd_del_i80_bus(s_i80);  s_i80 = NULL; }
 #endif
     if (s_spi_bus_up) { board_io_spi_bus_close(); s_spi_bus_up = false; }
-    epd_release_pins();
+    if (s_epd_board) {
+        probe_release_one(lcd_pin(s_epd_board->sig[7]));   /* its BUSY, an input the driver pulled */
+        s_epd_board = NULL;
+    }
+    outputs_release();
     board_io_expander_lines_stop();   /* last: the panel is told to stop scanning before its power goes */
     s_up = NULL;
 }
@@ -559,7 +551,6 @@ static bool rgb_send_init(const probe_board_t *b)
         return false;
     }
     s_init_sent = true;
-    s_init_owned |= m;
     int steps = 0;
     board_io_st7701_sequence(b->id, &steps);
     steps += s_bgr;
@@ -644,6 +635,7 @@ static bool rgb_panel_up(const probe_board_t *b)
         return false;
     }
 
+    t.pclk_hz = pl_picture_clock_hz(s_at, t.pclk_hz, true);
     /* @req HW-152. The panel is board_io's (board_io_rgb_panel_new, the code the panel runs); the probe takes one frame buffer,
      * not two: it draws a pattern in strips, and with two each strip would land in whichever is the back one, so the
      * operator would be asked to describe a picture that never existed whole. */
@@ -690,7 +682,6 @@ static bool rgb_panel_up(const probe_board_t *b)
                     "pins or this timing, or would not start refreshing\",\"esp_err\":%d,\"id\":\"%s\"}",
                     (int) opened, b->id);
         s_panel = NULL;
-        probe_panel_down();                 /* the init pins, if the controller's init took any */
         return false;
     }
     /* Recorded here rather than where t was chosen: this is the first point at
@@ -698,6 +689,7 @@ static bool rgb_panel_up(const probe_board_t *b)
      * is not one to hand on. */
     s_rgb_used = t;
     s_rgb_used_set = true;
+    s_clock_hz = t.pclk_hz;
     /* Mirrors are a software transform on this bus and cost a full-frame copy
      * per draw, so a refusal is worth reporting rather than hiding - but it is
      * not a reason to stop, because an upside-down picture still answers the
@@ -788,6 +780,7 @@ static bool dsi_panel_up(const probe_board_t *board)
     }
     dsi.controller = board_io_dsi_driven_controller();   /* HW-90: the glass's own where it named another */
     s_dsi = true;
+    s_clock_hz = dsi.pclk_hz;   /* the lanes are a PHY with no drive setting, so their clock is the same at every setting */
     s_sync_draw = true;
     panel_now_up(board, (board_io_flip_t) {0});   /* board_io_dsi_open takes no flip: the marks stay in the glass's own frame */
     probe_emitf("{\"t\":\"roles\",\"bus\":\"dsi\",\"reset\":%d,\"backlight\":%d}", board->sig[0], board->sig[1]);
@@ -804,43 +797,132 @@ static bool dsi_panel_up(const probe_board_t *board)
 }
 #endif
 
-/* The first pin this bring-up would give full drive that s_never_drive holds,
- * or -1. Only driven roles count: SPI MISO and an EPD's own BUSY slot are
- * inputs here and are never configured as outputs. */
+/* One output of a map, and the level it rests at while the others are tried: a select, a read strobe and a reset rest high. */
+typedef struct {
+    int gpio;
+    bool rests_high, clock;
+} output_pin_t;
+#define OUTPUT_PINS_MAX 27   /* an RGB map: 3 init lines, 2, 3 syncs and a spare, 16 data, clock, reset */
+
+/* Every pin a map makes an output but the backlight, which is backlight()'s; SPI MISO and an e-paper's BUSY are inputs. In the order the
+ * read-back takes them: the select first, so a clock edge reaches no controller, the clock near last, the reset last. */
+static int output_pins(const probe_board_t *board, output_pin_t pins[OUTPUT_PINS_MAX])
+{
+    static const struct {
+        signed char select, read, others[4], clock, reset;   /* sig slots, -1 none */
+    } SLOTS[] = {
+        [BUS_SPI]  = {3, -1, {1, 4, -1, -1}, 0, 5},
+        [BUS_QSPI] = {5, -1, {1, 2, 3, 4}, 0, 6},
+        [BUS_I80]  = {3, 1, {2, -1, -1, -1}, 0, 4},
+        [BUS_RGB]  = {-1, -1, {0, 1, 2, -1}, 3, -1},
+        [BUS_DSI]  = {-1, -1, {-1, -1, -1, -1}, -1, 0},
+    };
+    int count = 0;
+    for (int line = 0; board->bus == BUS_RGB && line < 3; line++) {   /* the three-wire init's cs, sck, sda: board_io sends the reset before them */
+        pins[count++] = (output_pin_t) {.gpio = s_init_spi[line], .rests_high = line == 0};
+    }
+#define SLOT_PIN(slot) ((slot) < 0 ? -1 : board->sig[slot])
+    pins[count++] = (output_pin_t) {.gpio = SLOT_PIN(SLOTS[board->bus].select), .rests_high = true};
+    pins[count++] = (output_pin_t) {.gpio = SLOT_PIN(SLOTS[board->bus].read), .rests_high = true};
+    for (int other = 0; other < 4; other++) {
+        pins[count++] = (output_pin_t) {.gpio = SLOT_PIN(SLOTS[board->bus].others[other])};
+    }
+    for (int line = 0; (board->bus == BUS_RGB || board->bus == BUS_I80) && line < 16; line++) {
+        pins[count++] = (output_pin_t) {.gpio = board->data[line]};
+    }
+    pins[count++] = (output_pin_t) {.gpio = SLOT_PIN(SLOTS[board->bus].clock), .clock = true};
+    pins[count++] = (output_pin_t) {.gpio = SLOT_PIN(SLOTS[board->bus].reset), .rests_high = true};
+#undef SLOT_PIN
+    return count;
+}
+
+/* The first pin this bring-up would drive that s_never_drive holds, or -1. */
 static int never_driven_hit(const probe_board_t *b)
 {
-    int p[32], n = 0;
-    if (b->bus == BUS_SPI) {
-        static const int SPI_OUT[] = {0, 1, 3, 4, 5};   /* sck mosi cs dc rst */
-        for (int i = 0; i < 5; i++) {
-            p[n++] = b->sig[SPI_OUT[i]];
-        }
-    } else if (b->bus == BUS_QSPI) {
-        for (int slot = 0; slot < 7; slot++) {   /* sclk d0-d3 cs rst; the backlight is backlight()'s */
-            p[n++] = b->sig[slot];
-        }
-    } else if (b->bus == BUS_DSI) {
-        p[n++] = b->sig[0];   /* the reset; the backlight is backlight()'s */
-    } else {
-        int ns = (b->bus == BUS_RGB) ? 4 : 5;   /* rgb de..pclk; i80 wr..rst */
-        for (int i = 0; i < ns; i++) {
-            p[n++] = b->sig[i];
-        }
-        for (int i = 0; i < 16; i++) {
-            p[n++] = b->data[i];
-        }
-        if (b->bus == BUS_RGB) {
-            for (int i = 0; i < 3; i++) {
-                p[n++] = s_init_spi[i];
-            }
-        }
-    }
-    for (int i = 0; i < n; i++) {
-        if (probe_pin_never_drive(p[i])) {
-            return p[i];
+    output_pin_t pins[OUTPUT_PINS_MAX];
+    int count = output_pins(b, pins);
+    for (int index = 0; index < count; index++) {
+        if (probe_pin_never_drive(pins[index].gpio)) {
+            return pins[index].gpio;
         }
     }
     return -1;
+}
+
+/* @req HW-8. Each output low and high at the weakest strength, the pad read each time, before a peripheral has it: false, said, at the
+ * first that does not follow. All are let go again, so the peripheral finds them unreserved. With no select a controller hears the clock,
+ * so it gets eight edges with every other line low: one whole 0x00, which is NOP, and no bit left over. */
+static bool outputs_follow(const probe_board_t *board, const output_pin_t *pins, int count)
+{
+    bool held = true;
+    int tried = 0, select = board->bus == BUS_SPI || board->bus == BUS_I80 ? board->sig[3] : board->bus == BUS_QSPI ? board->sig[5] : -1;
+    int edges = select >= 0 && !probe_pin_is_dangerous(select) ? 1 : 8;
+    for (; tried < count && held; tried++) {
+        int gpio = pins[tried].gpio;
+        if (gpio < 0) {
+            continue;
+        }
+        if (probe_pin_is_dangerous(gpio)) {
+            s_untested |= 1ULL << gpio;   /* the chip's own table keeps it, so it is never read back - nor driven at the panel's strength */
+            continue;
+        }
+        for (int edge = pins[tried].clock ? edges : 1; edge > 0 && held; edge--) {
+            held = output_follows(gpio, !pins[tried].rests_high) && output_follows(gpio, pins[tried].rests_high);
+        }
+        if (!held) {
+            s_failed |= 1ULL << gpio;
+            probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"pin\":%d,\"msg\":\"GPIO %d did not follow a gentle drive, so something else "
+                        "holds it and nothing is drawn on this map\"}", board->id, gpio, gpio);
+        }
+    }
+    while (tried-- > 0) {
+        if (pins[tried].gpio >= 0 && !(s_untested >> pins[tried].gpio & 1ULL)) {
+            probe_release_one(pins[tried].gpio);
+        }
+    }
+    return held;
+}
+
+/* The outputs of a bring-up at one strength, and theirs to give back when it comes down. */
+static void outputs_take(const output_pin_t *pins, int count, bool gentle)
+{
+    for (int index = 0; index < count; index++) {
+        if (pins[index].gpio >= 0) {
+            probe_pad_strength(pins[index].gpio, gentle);
+            s_outputs |= 1ULL << pins[index].gpio;
+        }
+    }
+}
+
+/* What the pads hold now, read back from the chip, in mA; the backlight among them. */
+static void drive_report(const probe_board_t *board)
+{
+    output_pin_t pins[OUTPUT_PINS_MAX];
+    int count = output_pins(board, pins);
+    static const int MILLIAMPS[] = {5, 10, 20, 40};   /* gpio_drive_cap_t */
+    unsigned long long by_strength[4] = {0}, all = 0;
+    for (int index = 0; index < count; index++) {
+        all |= pins[index].gpio >= 0 ? 1ULL << pins[index].gpio : 0;
+    }
+    int light = lcd_pin(board->sig[probe_backlight_slot(board)]);
+    all |= light >= 0 && !s_epd_board && !(s_failed >> light & 1ULL) && !probe_pin_is_dangerous(light) ? 1ULL << light : 0;
+    for (int gpio = 0; gpio < 64; gpio++) {
+        gpio_drive_cap_t strength;
+        if (all >> gpio & 1ULL && gpio_get_drive_capability(gpio, &strength) == ESP_OK) {
+            by_strength[strength] |= 1ULL << gpio;
+        }
+    }
+    char pads[180] = "", list[128];
+    for (int strength = 0; strength < 4; strength++) {
+        if (by_strength[strength]) {
+            size_t used = strlen(pads);
+            pl_join_bits(list, sizeof list, by_strength[strength]);
+            snprintf(pads + used, sizeof pads - used, "%s\"%d\":[%s]", used ? "," : "", MILLIAMPS[strength], list);
+        }
+    }
+    pl_join_bits(list, sizeof list, s_untested);
+    probe_emitf("{\"t\":\"drive\",\"map\":\"%s\",\"at\":\"%s\",\"bus\":\"%s\",\"pclk_hz\":%d,\"pads\":{%s},\"untested\":[%s]}", board->id,
+                pl_at_name(s_at), pl_bus_name((pl_bus_t) board->bus), s_clock_hz, pads, list);
 }
 
 /* The last checks before real pins move, so they live here and not only in
@@ -872,16 +954,18 @@ static bool bring_up_refused(const probe_board_t *b)
     return false;
 }
 
-/* @req HW-251. The ladder's clock, at most a colour e-paper's vendor clock (the Inkplate 6COLOR's UC8159 runs at 2 MHz), as the
- * panel drives it. */
+/* @req HW-251 @req HW-8. The clock the panel firmware runs this SPI map at (a colour e-paper's vendor clock: the Inkplate 6COLOR's UC8159
+ * runs at 2 MHz), and at most a gentle one until the person confirmed the screen. */
 static int spi_clock_hz(const probe_board_t *board)
 {
+    int pclk_hz = BOARD_IO_SPI_PCLK_HZ;
+    if (s_epd_board) {
+        pclk_hz = BOARD_IO_EPD_PCLK_HZ;
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
-    return epd_colour_clock_hz(board->id, board->controller, s_pclk_hz);
-#else
-    (void) board;
-    return s_pclk_hz;
+        pclk_hz = epd_colour_clock_hz(board->id, board->controller, pclk_hz);
 #endif
+    }
+    return pl_picture_clock_hz(s_at, pclk_hz, false);
 }
 
 /* The controller's driver on s_io, reset, initialised, oriented and lit. The swap goes in
@@ -889,7 +973,14 @@ static int spi_clock_hz(const probe_board_t *board)
  * its end, which looks like a dead data bus and is not one. False, said, with the bus down. */
 static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t *driver, int reset_gpio)
 {
-    s_epd_board = (driver->buses & BOARD_IO_BUS_EPD) ? board : NULL;
+#if PROBE_QEMU
+    /* QEMU's SPI and LCD_CAM never complete a panel transaction, so the init would stall the console: the bus is open and its pads are
+     * set, which qemu_drive.py reads (HW-8), and nothing is sent. */
+    drive_report(board);
+    vTaskDelay(pdMS_TO_TICKS(3000));   /* as long as a person would look, for the reader outside */
+    probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"msg\":\"a QEMU image draws on no panel\"}", board->id);
+    return false;
+#endif
     board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI,
                                   .width = board->width, .height = board->height};
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR   /* @req HW-251 */
@@ -927,10 +1018,11 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
      * same reason. Hold it high for the whole session. */
     int rd = lcd_pin(board->sig[1]);
     if (rd >= 0 && !probe_pin_is_dangerous(rd)) {
-        gpio_set_level(rd, 1);
-        gpio_config_t rdc = {.pin_bit_mask = 1ULL << rd, .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&rdc);
-        gpio_set_level(rd, 1);
+        if (!output_follows(rd, 1)) {
+            s_failed |= 1ULL << rd;
+            return false;
+        }
+        probe_pad_strength(rd, s_at != PL_AT_FIRMWARE);
     }
 
     int dw = s_width_override ? s_width_override : board->data_width;
@@ -954,9 +1046,11 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
         return false;
     }
 
+    int pclk_hz = BOARD_IO_I80_PCLK_HZ;
+    s_clock_hz = pl_picture_clock_hz(s_at, pclk_hz, false);
     board_io_i80_io_t io_cfg = {
         .cs = lcd_pin(board->sig[3]),
-        .pclk_hz = s_pclk_hz,
+        .pclk_hz = s_clock_hz,
         .queue_depth = 4,
         .dc_data_low = s_dc_data_low,
         .pclk_neg = s_pclk_neg,
@@ -1012,9 +1106,11 @@ static bool qspi_panel_up(const probe_board_t *board, const board_io_panel_drive
         return false;
     }
     s_spi_bus_up = true;
+    int pclk_hz = BOARD_IO_QSPI_PCLK_HZ;
+    s_clock_hz = pl_picture_clock_hz(s_at, pclk_hz, false);
     board_io_qspi_io_t io_config = {
         .cs = lcd_pin(board->sig[5]),
-        .pclk_hz = BOARD_IO_QSPI_PCLK_HZ,
+        .pclk_hz = s_clock_hz,
         .spi_mode = board_io_qspi_mode(driver->kind),
         .queue_depth = 4,
     };
@@ -1038,14 +1134,11 @@ static bool qspi_panel_up(const probe_board_t *board, const board_io_panel_drive
     return true;
 }
 
-bool probe_panel_up(const probe_board_t *b)
+/* The panel on its bus, its outputs read back and at the strength s_at names. Whatever a refusal leaves behind is the caller's to take down. */
+static bool panel_open(const probe_board_t *b)
 {
-    probe_panel_down();
-#if PROBE_QEMU
-    /* QEMU's SPI and LCD_CAM never complete a panel transaction, so a bring-up would stall the console. */
-    probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"msg\":\"a QEMU image draws on no panel\"}", b->id);
-    return false;
-#endif
+    output_pin_t pins[OUTPUT_PINS_MAX];
+    int count = output_pins(b, pins);
     if (bring_up_refused(b)) {
         return false;
     }
@@ -1053,14 +1146,17 @@ bool probe_panel_up(const probe_board_t *b)
     if (board_io_expander_lines_start(&s_expander_wiring) != ESP_OK) {   /* the panel's order: expander first, then the bus */
         probe_emitf("{\"t\":\"err\",\"msg\":\"io expander %s at 0x%02x on sda %d scl %d did not start - the panel behind it is not driven\"}",
                     s_expander_wiring.chip, s_expander_wiring.address, s_expander_wiring.bus[0], s_expander_wiring.bus[1]);
-        board_io_expander_lines_stop();
         return false;
     }
-
-    /* Whatever happens next, these are the pins this run is about to drive -
-     * which is the field "the backlight just came on" looks in. Recorded here
-     * rather than in the caller because this is where the driving happens, and
-     * every path to a lit pin comes through it. */
+    if (!outputs_follow(b, pins, count)) {   /* after the expander, so the panel has its supply and a line it holds shows */
+        return false;
+    }
+    if (s_at == PL_AT_FIRMWARE && s_untested) {
+        probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"msg\":\"this map has a pin the chip keeps for itself, which cannot be read back, so it is "
+                    "not driven at the panel's strength\"}", b->id);
+        return false;
+    }
+    outputs_take(pins, count, s_at != PL_AT_FIRMWARE);
 
     if (b->bus == BUS_RGB) {
         return rgb_panel_up(b);
@@ -1075,6 +1171,7 @@ bool probe_panel_up(const probe_board_t *b)
     if (!driver) {
         return false;
     }
+    s_epd_board = (driver->buses & BOARD_IO_BUS_EPD) ? b : NULL;
 
     if (b->bus == BUS_SPI) {
         /* sig is sck, mosi, miso, cs, dc, rst, backlight */
@@ -1089,10 +1186,11 @@ bool probe_panel_up(const probe_board_t *b)
             return false;
         }
         s_spi_bus_up = true;
+        s_clock_hz = spi_clock_hz(b);
         board_io_spi_io_t io_cfg = {
             .cs = lcd_pin(b->sig[3]),
             .dc = lcd_pin(b->sig[4]),
-            .pclk_hz = spi_clock_hz(b),
+            .pclk_hz = s_clock_hz,
             .queue_depth = 4,
 #if BOARD_IO_WITH_IT8951
             .command_bits = board_io_spi_command_bits(driver->kind),   /* @req HW-241 */
@@ -1128,6 +1226,19 @@ bool probe_panel_up(const probe_board_t *b)
     }
 
     return i80_panel_up(b, driver);
+}
+
+bool probe_panel_up(const probe_board_t *b)
+{
+    probe_panel_down();
+    s_clock_hz = 0;
+    s_failed = s_untested = 0;
+    if (!panel_open(b) || (s_at == PL_AT_FIRMWARE && s_failed)) {   /* a backlight that lost its read-back is as good a reason */
+        probe_panel_down();
+        return false;
+    }
+    drive_report(b);
+    return true;
 }
 
 /* Every draw reads s_up's size. A rebuild that failed leaves no panel, and
@@ -1280,6 +1391,31 @@ bool probe_letter(void)
     return drawn;
 }
 
+/* @req HW-8. A strip under the F whose pixels alternate all lines on and off, then every other line: what a picture of flat areas never
+ * asks of the data lines at the panel's clock. */
+bool probe_letter_band(void)
+{
+    board_io_letter_rect_t rects[BOARD_IO_LETTER_RECTS];
+    board_io_letter_rects(s_up->width, s_up->height, rects);
+    int left = rects[0].x, top = rects[0].y + rects[0].height, width = rects[0].width + rects[1].width;
+    int rows = rects[1].height / 2 < STRIP_ROWS ? rects[1].height / 2 : STRIP_ROWS;
+    uint16_t *strip = heap_caps_malloc((size_t) width * rows * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!strip) {
+        return false;
+    }
+    for (int pixel = 0; pixel < width * rows; pixel++) {
+        bool upper = pixel / width < rows / 2, even = pixel % width % 2 == 0;
+        strip[pixel] = upper ? (even ? 0xFFFF : 0x0000) : (even ? 0xAAAA : 0x5555);
+    }
+    int gap = rows / 2;   /* clear of the stem, so the F keeps its foot */
+    bool drawn = esp_lcd_panel_draw_bitmap(s_panel, left, top + gap, left + width, top + gap + rows, strip) == ESP_OK;
+    if (drawn && !s_sync_draw) {
+        xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
+    }
+    free(strip);
+    return drawn;
+}
+
 /* @req end */
 
 /* ---- primitives the guided flow drives -------------------------------- */
@@ -1405,6 +1541,7 @@ probe_touch_open_t probe_touch_open(const probe_touch_part_t *part)
     if (!touch_bus_leased(part, kind)) {
         return PROBE_TOUCH_UNUSABLE;
     }
+    probe_pad_strength(part->reset, true);   /* @req HW-8 */
     board_io_touch_t touch = touch_config_for(part);
     if (board_io_touch_open_kind(s_tbus, kind, &touch, &s_touch, &s_tio) != ESP_OK) {
         bool idle = gpio_get_level(part->sda) && gpio_get_level(part->scl);
@@ -1427,6 +1564,7 @@ probe_touch_open_t probe_touch_open_spi(int chip_select, bool *carried)
     board_io_touch_t frame = touch_config_for(&(probe_touch_part_t) {.reset = -1});
     board_io_touch_spi_t spi = {.chip_select = chip_select, .x_max = frame.x_max, .y_max = frame.y_max,
                                 .swap_xy = frame.swap_xy, .mirror_x = frame.mirror_x, .mirror_y = frame.mirror_y};
+    probe_pad_strength(chip_select, true);   /* @req HW-8 */
     esp_err_t error = board_io_touch_open_spi(BOARD_IO_TOUCH_STMPE610, &spi, &s_touch, &s_tio);
     *carried = error != ESP_ERR_NOT_SUPPORTED;
     return error == ESP_OK ? PROBE_TOUCH_OPENED : PROBE_TOUCH_UNUSABLE;
@@ -1524,7 +1662,7 @@ static void scratch_from_map(const lamp_map_t *map)
 }
 
 /* @req HW-86. A map the server sent; its power enables are the caller's (lamp.c). */
-bool probe_panel_up_map(const lamp_map_t *map)
+bool probe_panel_up_map(const lamp_map_t *map, pl_at_t at, unsigned long long *failed)
 {
     if (map->bus == PL_BUS_RGB && !rgb_consent_given(map->id)) {
         return false;
@@ -1546,8 +1684,10 @@ bool probe_panel_up_map(const lamp_map_t *map)
     strlcpy(s_expander_wiring.chip, map->expander, sizeof s_expander_wiring.chip);
     memcpy(s_expander_wiring.pins, map->expander_pins, sizeof s_expander_wiring.pins);
     strlcpy(s_expander_wiring.holds, map->expander_holds, sizeof s_expander_wiring.holds);
-    if (!probe_panel_up(&s_scratch)) {
-        board_io_expander_lines_stop();   /* a bring-up that stopped short leaves the chip powered, and the touch step never calls down */
+    s_at = at;
+    bool up = probe_panel_up(&s_scratch);
+    *failed |= s_failed;
+    if (!up) {
         return false;
     }
     probe_panel_invert(map->invert);
@@ -1669,13 +1809,9 @@ static id_path_t read_path(const lamp_map_t *map, const display_id_row_t *row)
 
 static void id_output(int gpio, int level)
 {
-    if (gpio < 0) {
-        return;
+    if (gpio >= 0) {
+        probe_pad_output(gpio, level);
     }
-    gpio_set_level(gpio, level);   /* latch before enabling */
-    gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
-    gpio_config(&output);
-    gpio_set_level(gpio, level);
 }
 
 /* Pulled up, so a line nothing drives reads 0xFF: no answer, never an id. */
@@ -1845,6 +1981,11 @@ void probe_display_id(const lamp_map_t *map)
     scratch_from_map(map);
     if (!why && bring_up_refused(&s_scratch)) {
         why = "refused";
+    }
+    output_pin_t pins[OUTPUT_PINS_MAX];
+    s_failed = s_untested = 0;
+    if (!why && !outputs_follow(&s_scratch, pins, output_pins(&s_scratch, pins))) {   /* @req HW-8 */
+        why = "contention";
     }
     if (!why) {
         found = id_read_all(map, path, own, read, sizeof read);

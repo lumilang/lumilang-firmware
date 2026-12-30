@@ -139,6 +139,7 @@ esp_err_t gpio_pullup_dis(int gpio);
 esp_err_t gpio_pulldown_en(int gpio);
 esp_err_t gpio_pulldown_dis(int gpio);
 esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap);
+esp_err_t gpio_get_drive_capability(int gpio, gpio_drive_cap_t *cap);
 bool esp_gpio_is_reserved(uint64_t mask);
 
 /* ---- adc ------------------------------------------------------------------ */

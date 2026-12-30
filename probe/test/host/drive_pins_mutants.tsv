@@ -1,0 +1,3 @@
+# name	sed edit on probe/main/pins.c
+a released pin stays weak	s/^    probe_pad_strength(gpio, false);$//
+the output is enabled before it is weak	s/^    probe_pad_strength(gpio, true);$//

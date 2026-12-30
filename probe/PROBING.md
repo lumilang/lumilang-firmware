@@ -89,7 +89,7 @@ WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 
 ### 0.7 Display draw test
 
-`draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
+`draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms] [at=...]` (`at` in 0.7.1) brings the staged map up and draws one picture in 20-row strips: four RGBW
 bars (kept for a service that still orders them), colour ramps (`stripes`, WEB-106), a pure blue, red, green or white fill, or 48 px
 white squares on black. One question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a
 millimetre question; `letter` (HW-163) draws one white F, 10 units of a thirteenth of the short side tall, centred on black inside the inscribed circle, and asks which of seven turns and mirrors of it the glass shows (`image.shape`; hello carries `"letter":true`). The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
@@ -103,7 +103,7 @@ and B in white at the black end with a 0 above it, all inside the inscribed circ
 the page's preview is the same picture: an inverted glass starts the ramps white, a red/blue swap shows the R ramp blue, a mirror shows
 the labels mirrored, and a stuck or swapped data line breaks a ramp into steps or bands. It offers ok, garbled, dark, again and unknown;
 which data line is at fault is no longer named (the sixteen bit-stripes did that, and nothing read it). Each ask line stays under the
-640-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight
+704-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight
 pictures in all, then the answer is null. The `draw` record carries `shown` and `obs`, the facts the answer settles, named for the
 service; a name the answer leaves open is absent:
 

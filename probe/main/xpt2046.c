@@ -113,14 +113,6 @@ static bool job_refused(const job_t *job)
 
 /* ---- the bus ------------------------------------------------------------ */
 
-static void output_high(int gpio)
-{
-    gpio_set_level(gpio, 1);   /* latch before enabling */
-    gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
-    gpio_config(&output);
-    gpio_set_level(gpio, 1);
-}
-
 static void input(int gpio)
 {
     bool pull = !pin_read_only(probe_chip_kind(), gpio);
@@ -139,17 +131,16 @@ static void bus_open(const job_t *job)
                                                .data_out = job->data_out, .data_in = job->data_in};
     }
     if (job->clock >= 0) {
-        gpio_set_level(job->clock, 0);
-        gpio_set_level(job->data_out, 0);
-        gpio_config_t clock = {.pin_bit_mask = 1ULL << job->clock | 1ULL << job->data_out, .mode = GPIO_MODE_OUTPUT};
-        gpio_config(&clock);
+        probe_pad_output(job->clock, 0);
+        probe_pad_output(job->data_out, 0);
         input(job->data_in);
         for (int index = 0; index < job->chip_select_count; index++) {
-            output_high(job->chip_selects[index]);
+            probe_pad_output(job->chip_selects[index], 1);
         }
         return;
     }
     for (int index = 0; index < job->chip_select_count; index++) {
+        probe_pad_strength(job->chip_selects[index], true);
         if (!board_io_xpt2046_attach(&s_wires[index])) {
             probe_emitf("{\"t\":\"err\",\"msg\":\"xpt2046: the display's spi bus refused CS %d\"}",
                         job->chip_selects[index]);

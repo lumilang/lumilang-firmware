@@ -18,6 +18,7 @@
 #include "panel_map.h"
 #include "logic.h"
 #include "probe.h"
+#include "board_io_pad.h"
 
 /* ---- observing what a pin is actually doing ----------------------------- */
 
@@ -37,6 +38,7 @@
  * there returned a confident, repeatable, entirely false ACK.
  */
 #include "driver/gpio.h"
+#include "esp_private/esp_gpio_reserve.h"
 #include "driver/i2c_master.h"
 #include "esp_rom_sys.h"
 #include "esp_adc/adc_oneshot.h"
@@ -381,7 +383,7 @@ void probe_find_touch_int(int seconds)
  *
  * @req HW-8
  *
- * Every drive in this firmware is at GPIO_DRIVE_CAP_0, about 5 mA. That is
+ * Every drive before the person confirmed the screen is at GPIO_DRIVE_CAP_0, about 5 mA. That is
  * why a mistake here is survivable. It is not why it is correct, and the two
  * get confused: a weak drive makes a contest cheap, it does not make it
  * unlikely, and 5 mA into something that is holding the line is 5 mA flowing
@@ -420,6 +422,41 @@ void probe_release_one(int gpio)
     }
     /* Revokes the reservation an output config took, then a plain floating input. @req HW-8 */
     bfp_esp_release(gpio);
+    probe_pad_strength(gpio, false);
+}
+
+/* The pads this run weakened and has not put back: a restart into the panel keeps the setting, so they are put back before one. */
+static unsigned long long s_weakened;
+
+/* @req HW-8. The one place a drive strength is set. The bus drivers and gpio_config() never touch it, so what is set before a bus opens
+ * holds while it runs. A pad the chip itself took (flash, PSRAM) is left alone, and so is one with no output. */
+void probe_pad_strength(int gpio, bool gentle)
+{
+    if (gpio < 0 || gpio > 63 || pin_read_only(probe_chip_kind(), gpio)
+        || (gentle && probe_pin_is_dangerous(gpio) && esp_gpio_is_reserved(1ULL << gpio))) {
+        return;
+    }
+    gpio_set_drive_capability(gpio, gentle ? BOARD_IO_PAD_GENTLE : board_io_pad_default(gpio));
+    s_weakened = gentle ? s_weakened | 1ULL << gpio : s_weakened & ~(1ULL << gpio);
+}
+
+void probe_pads_restore(void)
+{
+    for (int gpio = 0; gpio < 64; gpio++) {
+        if (s_weakened >> gpio & 1ULL) {
+            probe_pad_strength(gpio, false);
+        }
+    }
+}
+
+/* A push-pull output at the weakest strength, for a line a bit-banged bus toggles; the level is latched before the output is enabled. */
+void probe_pad_output(int gpio, int level)
+{
+    gpio_set_level(gpio, level);
+    probe_pad_strength(gpio, true);
+    gpio_config_t output = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&output);
+    gpio_set_level(gpio, level);
 }
 
 /* HW-23: BUSY-gated bring-up. RockBase's own hardware test log measured a
@@ -485,10 +522,10 @@ bool probe_drive_checked(int gpio, int level)
      * the question. */
     gpio_config_t out = {.pin_bit_mask = 1ULL << gpio,
                          .mode = GPIO_MODE_INPUT_OUTPUT};
+    probe_pad_strength(gpio, true);
     if (gpio_config(&out) != ESP_OK) {
         return false;
     }
-    gpio_set_drive_capability(gpio, GPIO_DRIVE_CAP_0);
     gpio_set_level(gpio, level);
 
     /* A pad does not arrive instantly, and how long it takes is a fact about
