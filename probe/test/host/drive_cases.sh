@@ -52,7 +52,7 @@ one 'a yes taken back' draw.white=white,draw.white=grey "$NOT_YET|$NONE|pins_eve
 one 'another pin' '' "$NOT_YET|$NONE" "$MAP1" "$MAP2" "$S" "$BLUE" "$R" "$G" "$W" 'lamp map sig=8,9,7,6,16,38,-1' "$F"
 one 'a colour flag keeps the yes' '' "${AT}true|\"at\":\"firmware\",\"pclk_hz\":20000000}" "$MAP1" "$MAP2" "$S" "$BLUE" "$R" "$G" "$W" 'lamp map mirror_x=1' "$F"
 one 'slow is a yes as well' '' "${AT}true|\"at\":\"firmware\",\"pclk_hz\":20000000}" "$MAP1" "$MAP2" "$S at=slow" "$BLUE at=slow" "$R at=slow" "$G at=slow" "$W at=slow" "$F"
-one 'half at each setting is none' '' "$NOT_YET|$NONE" "$MAP1" "$MAP2" "$S" "$BLUE" "$R at=slow" "$G at=slow" "$W at=slow" "$F"
+one 'some at each setting is a yes' '' "${AT}true|\"at\":\"firmware\",\"pclk_hz\":20000000}" "$MAP1" "$MAP2" "$S" "$BLUE" "$R at=slow" "$G at=slow" "$W at=slow" "$F"
 
 # Right gently and broken up at the panel's settings: a fact of its own, and the wiring stays confirmed.
 one 'broken up at the panel settings' draw.letter=garbled "${AT}true,\"answer\":\"garbled\"|\"obs\":{\"image.garbled\":true}|\"at\":\"firmware\"|\"pattern\":\"corners\",\"map\":\"board\",\"drawn\":true" \
@@ -79,7 +79,7 @@ RGB3='lamp map rgb=20000000,48,40,40,1,31,13,8'
 one 'the RGB panel settings' $YES '"at":"gentle","bus":"rgb","pclk_hz":16000000,"pads":{"5":[1,2,3,|"at":"firmware","bus":"rgb","pclk_hz":20000000,"pads":{"20":[1,2,3,4,5,6,7,8,9,14,15,16,21,39,40,41,42,45,46,47,48]}|pads_off_default=
 |pins_left_driven=
 ' "$RGB1" "$RGB2" "$RGB3" "$S" "$BLUE" "$R" "$G" "$W" "$F"
-one 'the slow RGB setting' '' '"at":"slow","bus":"rgb","pclk_hz":8000000' "$RGB1" "$RGB2" "$RGB3" 'draw stripes hold=1000 at=slow'
+one 'the slow RGB setting: 30 frames a second' '' '"at":"slow","bus":"rgb","pclk_hz":14616000' "$RGB1" "$RGB2" "$RGB3" 'draw stripes hold=1000 at=slow'
 one 'an RGB map with no timing' $YES "the map states no rgb= timing|$NONE|pins_ever_strong=
 " "$RGB1" "$RGB2" "$S" "$BLUE" "$R" "$G" "$W" "$F"
 
@@ -88,8 +88,66 @@ one 'an RGB map with no timing' $YES "the map states no rgb= timing|$NONE|pins_e
 one 'a pin that cannot be read back' $YES '"untested":[36]|cannot be read back, so it is not driven at the panel|"pattern":"letter","map":"board","drawn":"failed"|pins_ever_strong=15,36
 ' "$SPI1" 'lamp map sig=36,8,-1,18,7,5,38' "$S" "$BLUE" "$R" "$G" "$W" "$F"
 
-# With no chip select the panel hears the read-back's clock, so it is one whole byte, 0x00 (NOP); with one it is a single edge.
-one 'eight edges with no select' '' '10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:F@' \
-    "$SPI1" 'lamp map sig=10,8,-1,-1,7,-1,-1' "$S"
-one 'one edge with a select' '' '10:H@0,10:L@0,10:F@' "$SPI1" 'lamp map sig=10,8,-1,18,7,-1,-1' "$S" "$S"
+# With no chip select the panel hears every clock edge, so between its reset and the first command there are whole bytes only (0x00, NOP), over a
+# second picture too, with a line that floats high (18, the touch pair's pull-up) and with the reset on an expander, pulsed before the read-back.
+one 'whole bytes with no select' '' '10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:H@0,10:L@0,10:F@|clock_bits_over=0
+' "$SPI1" 'lamp map sig=10,8,-1,-1,7,-1,-1' "$S" "$BLUE"
+one 'a clock that floats high' '' 'clock_bits_over=0
+' "$SPI1" 'lamp map sig=18,8,-1,-1,7,-1,-1' "$S"
+one 'whole bytes after an expander reset' '' '0x43.P4=0 0x43.P4=1|clock_bits_over=0
+' "$SPI1 exp=PI4IOE5V6408 expa=67 expbus=1,2" 'lamp map sig=10,8,-1,-1,7,-1,-1 expio=-1,4,-1,-1,-1,-1,-1' "$S" "$BLUE"
+one 'one edge with a select' '' '10:L@0,10:H@0,10:L@0,10:F@' "$SPI1" 'lamp map sig=10,8,-1,18,7,-1,-1' "$S" "$S"
+
+# QSPI: 40 MHz at the panel's settings, its four data lines, clock, select and reset at one strength.
+QSPI1='lamp map id=board ctrl=SH8601 bus=qspi w=368 h=448'
+QSPI2='lamp map sig=47,21,48,40,39,41,42,-1'
+one 'the QSPI panel settings' $YES '"at":"gentle","bus":"qspi","pclk_hz":8000000,"pads":{"5":[21,39,40,41,42,47,48]},|"at":"firmware","bus":"qspi","pclk_hz":40000000,"pads":{"20":[21,39,40,41,42,47,48]},|pads_off_default=
+' "$QSPI1" "$QSPI2" "$S" "$BLUE" "$R" "$G" "$W" "$F"
+
+# An ST7701's three-wire init pins are outputs as well (10, 12 and 13), read back and gentle.
+one 'the init pins' '' '"via":"gpio","cs":10,"sck":12,"sda":13|"at":"gentle","bus":"rgb","pclk_hz":15000000,"pads":{"5":[1,2,3,4,5,6,7,8,9,10,12,13,14,15,16,21,39,40,41,42,45,46,47,48]}' \
+    'lamp map id=board ctrl=ST7701 bus=rgb w=480 h=480 dw=16 ispi=10,12,13' "$RGB2" 'lamp map rgb=15000000,48,40,40,1,31,13,8' "$S"
+
+# Nothing at the panel's strength when one pin fails in that same bring-up: a backlight or a power enable something holds (44), a line another
+# chip switches while it is let go (7: read back it follows).
+held() {   # NAME NEEDLES COMMAND...: on the board that holds GPIO 44, the yes given
+    name=$1; needles=$2; shift 2
+    out=$(SIM_ANSWERS=$YES $B console $H "$needles" "$@" "$S" "$BLUE" "$R" "$G" "$W" "$F") || { echo "$out"; echo "drive: $name"; exit 1; }
+}
+FAILED='"pattern":"letter","map":"board","drawn":"failed","answer":null,"mm":-1,"failed":[44]'
+held 'a held backlight' "\"pattern\":\"white\",\"map\":\"board\",\"drawn\":true|$FAILED|pins_ever_strong=
+|pads_off_default=
+|pins_left_driven=
+" 'lamp map id=board ctrl=ST7789 bus=spi w=170 h=320 sig=17,8,-1,18,7,5,44 bl_low=1'
+held 'a held power enable' "\"pattern\":\"white\",\"map\":\"board\",\"drawn\":true|$FAILED|pins_ever_strong=
+|pads_off_default=
+|pins_left_driven=
+" 'lamp map id=board ctrl=ST7789 bus=spi w=170 h=320 sig=17,8,-1,18,7,5,-1 pwr=44:0'
+out=$(SIM_ANSWERS=$YES SIM_PRESS=7@0+900000000~900000000 $B console t_bare_s3 '"t":"refused","id":"board","pin":7,"msg":"GPIO 7 moves while the probe lets go of it|"pattern":"letter","map":"board","drawn":"failed"|pins_ever_strong=
+' 'lamp map id=board ctrl=ST7789 bus=spi w=170 h=320 sig=17,8,-1,18,7,5,-1' "$S" "$BLUE" "$R" "$G" "$W" "$F" 2>&1) || { echo "$out"; echo 'drive: a line another chip switches'; exit 1; }
+
+# The touch test after the yes stays gentle, and gives back its own output: the part's reset, or its select on the display's bus.
+touched() {   # NAME ENVIRONMENT NEEDLES TOUCH-COMMAND
+    out=$(env $2 SIM_TOUCH_MARK=1 SIM_ANSWERS=$YES $B console $T "$3" 'rail hold 15' 'lamp map id=board ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' \
+        "$S" "$BLUE" "$R" "$G" "$W" "$4") || { echo "$out"; echo "drive: $1"; exit 1; }
+}
+OFF='pins_ever_strong=
+|pads_off_default=15
+'   # 15 is the rail, still held
+touched 'a touch reset' SIM_TOUCH_PART=GT911 "\"outcome\":\"passed\"|$OFF" 'touch i2c sda=18 scl=17 ctrl=GT911 rst=21'
+touched 'an STMPE610 select' SIM_TOUCH_PART=STMPE610@21 "\"outcome\":\"passed\"|$OFF" 'touch spi cs=21 ctrl=STMPE610'
+touched 'an XPT2046 select' SIM_XPT_CS=21 "\"outcome\":\"passed\"|$OFF" 'touch spi cs=21'
+out=$(SIM_TOUCH_PART=GT911 $B console $H '"t":"contention","pin":44|"outcome":"untestable"|pads_off_default=
+' 'lamp map id=board ctrl=ST7789 bus=spi w=170 h=320 sig=1,2,-1,3,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=GT911 rst=44') || { echo "$out"; echo 'drive: a held touch reset'; exit 1; }
+
+# The band under the F changes every line at every clock: on 8 lines 0x00FF above, 0xAA55 below (as PPM bytes).
+frame=$(dirname "$B")/drive_frame.ppm
+rm -f "$frame"
+SIM_FRAME_PPM=$frame one 'the band' '' "${AT}true" "$MAP1" "$MAP2" "$S" "$BLUE" "$R" "$G" "$W" "$F"
+seen=$(tail -c +16 "$frame" | od -An -v -tx1 -w3 | sort -u | tr -d ' ' | tr '\n' ' ')
+[ "$seen" = '000000 001cff ac48ac ffffff ' ] || { echo "drive: the band's pixels are $seen"; exit 1; }
+
+# A crash in a picture clears what the probe remembers and leaves the pads weak: the restart into the panel puts them back all the same.
+out=$(SIM_PANEL_BESIDE=1 SIM_RESET_AT=5000 $B console $T '"t":"boot","to":"panel"|pads_off_default=
+' 'gpio force 21 1' "$MAP1" 'draw stripes' 'boot panel') || { echo "$out"; echo 'drive: a restart after a crash'; exit 1; }
 echo "drive cases: ok"

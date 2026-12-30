@@ -51,6 +51,10 @@ E1002='lamp map id=seeed_reterminal_e1002 ctrl=ED2208 bus=spi w=800 h=480'
 E1004='lamp map id=seeed_reterminal_e1004 ctrl=T133A01 bus=spi w=1200 h=1600'
 one '' '' "\"controller\":\"ED2208\",\"using\":\"epd_colour\"|\"map\":\"seeed_reterminal_e1002\",\"drawn\":true|epd_frames=800x480:inks=012345,white=63840,edges=5${NL}" "$E1002" 'lamp map sig=7,9,-1,10,11,12,-1,13' 'draw bars hold=1000'
 one '' '' "\"map\":\"seeed_reterminal_e1004\",\"drawn\":true|epd_frames=1200x1600:inks=012345,white=320000,edges=5${NL}" "$E1004" 'lamp map sig=7,9,8,10,11,38,-1,13' 'draw bars hold=1000'
+# HW-8: the second controller's select is the board row's (GPIO 2), an output as the map's own: read back, gentle, named and given back. No e-paper
+# is driven at the panel's settings: its colours cannot be confirmed in three refreshes.
+one '' draw.bars=rgbw "\"at\":\"gentle\",\"bus\":\"spi\",\"pclk_hz\":8000000,\"pads\":{\"5\":[2,7,9,10,11,38]}|pins_ever_driven=2,7,9,10,11,38${NL}|pins_ever_strong=${NL}|pins_left_driven=${NL}|pads_off_default=${NL}" "$E1004" 'lamp map sig=7,9,8,10,11,38,-1,13' 'draw bars hold=1000'
+one '' draw.stripes=ok '"at":"firmware","msg":"an e-paper is shown gently only|"pattern":"letter","map":"nm-epd-420","drawn":"none","answer":null|"refreshes":1|pins_ever_strong='"${NL}" "$SSD" "$SSD_PINS" 'draw stripes hold=1000' 'draw letter hold=1000 at=firmware'
 one '' '' "\"map\":\"soldered_inkplate_6color\",\"drawn\":true|epd_frames=600x448:inks=0123456,white=38528,edges=6${NL}" 'lamp map id=soldered_inkplate_6color ctrl=UC8159 bus=spi w=600 h=448' 'lamp map sig=10,23,-1,27,33,19,-1,32' 'draw bars hold=1000'
 # The probe drives a colour glass no faster than its vendor's clock: the Inkplate 6COLOR's UC8159 at 2 MHz, as the panel does.
 $B lcdtrace $T 'lamp map id=soldered_inkplate_6color ctrl=UC8159 bus=spi w=600 h=448' 'lamp map sig=10,23,-1,27,33,19,-1,32' 'draw bars hold=1000' | grep -q 'io_spi cs=27 dc=33 pclk_hz=2000000 ' || { echo "epd: the Inkplate 6COLOR is not driven at 2 MHz"; exit 1; }

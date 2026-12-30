@@ -898,10 +898,34 @@ bool pl_at_parse(const char *word, pl_at_t *at)
     return false;
 }
 
-int pl_picture_clock_hz(pl_at_t at, int firmware_hz, bool rgb)
+int pl_picture_clock_hz(pl_at_t at, int firmware_hz, int frame_clocks)
 {
-    int most = (rgb ? PL_GENTLE_RGB_CLOCK_HZ : PL_GENTLE_CLOCK_HZ) / (at == PL_AT_SLOW ? 2 : 1);
+    int most = frame_clocks ? PL_GENTLE_RGB_CLOCK_HZ : PL_GENTLE_CLOCK_HZ, steady = frame_clocks * PL_STEADY_FRAMES;
+    if (at == PL_AT_SLOW) {
+        most = steady > most ? most : steady > most / 2 ? steady : most / 2;
+    }
     return at == PL_AT_FIRMWARE || firmware_hz < most ? firmware_hz : most;
+}
+
+int pl_rgb_frame_clocks(const pl_rgb_timing_t *timing)
+{
+    return (timing->h_res + timing->hsync_pulse_width + timing->hsync_back_porch + timing->hsync_front_porch)
+           * (timing->v_res + timing->vsync_pulse_width + timing->vsync_back_porch + timing->vsync_front_porch);
+}
+
+uint16_t pl_band_pixel(int lines, bool opposed, int column)
+{
+    if (lines == 1) {
+        return 0x5555;
+    }
+    if (lines == 4) {
+        return opposed ? 0xA5A5 : 0x0F0F;
+    }
+    if (lines == 8) {
+        return opposed ? 0xAA55 : 0x00FF;
+    }
+    uint16_t even = opposed ? 0xAAAA : 0xFFFF;
+    return column % 2 ? (uint16_t) ~even : even;
 }
 
 /* The map with every key a repair may change put to nothing: what is left is what is driven, and how. */
@@ -931,14 +955,16 @@ void pl_confirm_note(pl_confirmed_t *confirmed, const lamp_map_t *map, pl_at_t a
     if (at == PL_AT_FIRMWARE || !answer) {
         return;
     }
-    if (at != confirmed->at || !wiring_same(confirmed, map)) {
+    if (!wiring_same(confirmed, map)) {
         wiring_of(map, &confirmed->wiring);
         confirmed->right = 0;
-        confirmed->at = at;
+        confirmed->at = PL_AT_GENTLE;
     }
     for (size_t row = 0; row < sizeof CONFIRMING / sizeof CONFIRMING[0]; row++) {
         if (!strcmp(pattern, CONFIRMING[row][0])) {
-            confirmed->right = !strcmp(answer, CONFIRMING[row][1]) ? confirmed->right | 1u << row : confirmed->right & ~(1u << row);
+            bool right = !strcmp(answer, CONFIRMING[row][1]);
+            confirmed->right = right ? confirmed->right | 1u << row : confirmed->right & ~(1u << row);
+            confirmed->at = right && at > confirmed->at ? at : confirmed->at;
         }
     }
 }

@@ -353,11 +353,19 @@ static int console_run(int argc, char **argv)
     pins_ever_driven_text(ever, sizeof ever);
     pins_ever_strong_text(strong, sizeof strong);
     pads_off_default_text(pads, sizeof pads);
-    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\nepd_frames=%s\nasked_state=%s\npins_ever_driven=%s\npins_ever_strong=%s\npads_off_default=%s\nexpander_ops=%s\ntouch_i2c=%s\n", op_transcript(), g_hal_drives,
-                 written, s_writes_before_consent, pulls_left(), edges, driven, epd, asked, ever, strong, pads, expander_operations_text(), touch_script_log()) < 0) {
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\nepd_frames=%s\nasked_state=%s\npins_ever_driven=%s\npins_ever_strong=%s\npads_off_default=%s\nclock_bits_over=%d\nexpander_ops=%s\ntouch_i2c=%s\n", op_transcript(), g_hal_drives,
+                 written, s_writes_before_consent, pulls_left(), edges, driven, epd, asked, ever, strong, pads, clock_bits_over(), expander_operations_text(), touch_script_log()) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);
+    bool asked_strong = false;
+    for (int command = 4; command < argc; command++) {
+        asked_strong = asked_strong || strstr(argv[command], "at=firmware");
+    }
+    if (pin_strong_unreserved() >= 0 && !asked_strong) {   /* @req HW-8: every case of every suite, whichever file drove the pin */
+        printf("  %-4s drove %s above 5 mA with no picture at the panel's settings asked for\n", argv[2], strong);
+        ok = false;
+    }
     if (!ok) {
         fputs(seen, stdout);
     }

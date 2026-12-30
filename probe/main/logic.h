@@ -343,18 +343,25 @@ typedef struct {
 typedef enum { PL_AT_GENTLE, PL_AT_SLOW, PL_AT_FIRMWARE } pl_at_t;   // namecheck: ok pl_ is logic.c's prefix
 #define PL_GENTLE_CLOCK_HZ     (8 * 1000 * 1000)
 #define PL_GENTLE_RGB_CLOCK_HZ (16 * 1000 * 1000)
+#define PL_STEADY_FRAMES       30   /* a second: an RGB panel holds no picture of its own, so a slower clock flickers or fades */
 const char *pl_at_name(pl_at_t at);                /* namecheck: ok pl_ is logic.c's prefix */
 bool pl_at_parse(const char *word, pl_at_t *at);   /* namecheck: ok pl_ is logic.c's prefix */
-/* The clock a bus runs at `at`, never above the one the panel firmware runs it at. */
-int pl_picture_clock_hz(pl_at_t at, int firmware_hz, bool rgb);   // namecheck: ok pl_ is logic.c's prefix
+/* The clock a bus runs at `at`, never above the one the panel firmware runs it at. `frame_clocks` is an RGB frame's, blanking included, 0 on
+ * a bus whose panel keeps the picture itself: `slow` halves the clock, on RGB only as far as PL_STEADY_FRAMES. */
+int pl_picture_clock_hz(pl_at_t at, int firmware_hz, int frame_clocks);   // namecheck: ok pl_ is logic.c's prefix
+int pl_rgb_frame_clocks(const pl_rgb_timing_t *timing);   /* namecheck: ok pl_ is logic.c's prefix */
+/* A pixel of the letter's band on a bus of `lines` data lines, so that every line changes at every clock: all together, or `opposed`,
+ * neighbours against each other. On one line there is no neighbour. */
+uint16_t pl_band_pixel(int lines, bool opposed, int column);   // namecheck: ok pl_ is logic.c's prefix
 
 /* The pictures answered as drawn on one wiring this boot; zeroed: none. */
 typedef struct {
     lamp_map_t wiring;    /* the staged map less what only turns, shifts or recolours the picture */
     unsigned   right;     /* a bit per picture of the confirmation */
-    pl_at_t    at;        /* the gentle setting they were right at */
+    pl_at_t    at;        /* the gentlest setting one of them needed */
 } pl_confirmed_t;
-/* One answered picture: right sets its bit, wrong clears it, no answer (NULL) or another picture leaves it; other wiring or another setting starts again. */
+/* One answered picture: right sets its bit, wrong clears it, no answer (NULL) or another picture leaves it; other wiring starts again. Gentle and
+ * slow count alike: both show the pins are this screen's. */
 void pl_confirm_note(pl_confirmed_t *confirmed, const lamp_map_t *map, pl_at_t at, const char *pattern, const char *answer);   // namecheck: ok pl_ is logic.c's prefix
 /* Whether the ramps and the four colours were all right on this map's wiring. */
 bool pl_confirmed(const pl_confirmed_t *confirmed, const lamp_map_t *map);   // namecheck: ok pl_ is logic.c's prefix

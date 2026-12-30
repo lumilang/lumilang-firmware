@@ -608,7 +608,8 @@ static bool firmware_allowed(void)
 #if PROBE_QEMU
     return true;   /* no one looks at an emulator, and qemu_drive.py reads the pads at both settings */
 #endif
-    const char *why = !pl_confirmed(&s_confirmed, &s_map) ? "the ramps and the four colours have not all been answered as drawn on this wiring since boot"
+    const char *why = probe_epaper_map(&s_map) ? "an e-paper is shown gently only: its three refreshes a session cannot carry the confirmation"
+                    : !pl_confirmed(&s_confirmed, &s_map) ? "the ramps and the four colours have not all been answered as drawn on this wiring since boot"
                     : s_map.bus == PL_BUS_RGB && !s_map.rgb_set ? "the map states no rgb= timing, so what the panel runs is not known" : NULL;
     if (why) {
         probe_emitf("{\"t\":\"refused\",\"id\":\"%s\",\"at\":\"firmware\",\"msg\":\"%s\"}", s_map.id, why);

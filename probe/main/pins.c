@@ -382,9 +382,9 @@ void probe_find_touch_int(int seconds)
 /* ---- driving, and then checking that it worked --------------------------
  *
  * @req HW-8
- * Until the person confirmed the screen every output is at GPIO_DRIVE_CAP_0, about 5 mA: a contest is survivable, not unlikely, since a
- * pin measured free can still be wired to a driver. So the level is read back off the pad: 5 mA does not lift a held line to a logic
- * high, and a pin that loses is released at once and never tried harder, which is what could damage something. */
+ * Until the person confirmed the screen every output is at GPIO_DRIVE_CAP_0, about 5 mA: a contest is survivable, not unlikely. So the level
+ * is read back off the pad, and a pin that loses is released at once and never tried harder, which could damage something. That finds a short
+ * or a strong driver, not every output: against one of some 100 to 300 ohms the pad stops between the levels and may read as having followed. */
 /* How long a pad is given to arrive, how often it is looked at, and the point
  * past which arriving is worth reporting. */
 #define DRIVE_SETTLE_US  8000
@@ -403,31 +403,33 @@ void probe_release_one(int gpio)
     if (gpio < 0 || !probe_pin_release_allowed(gpio)) {
         return;
     }
-    /* Revokes the reservation an output config took, then a plain floating input. @req HW-8 */
-    bfp_esp_release(gpio);
+    /* The reservation an output config took, then a plain floating input. Not gpio_reset_pin(): it pulls the line up on the way,
+     * and on a clock whose panel has no chip select that edge is one bit too many. @req HW-8 */
+    gpio_config_t floating = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT};
+    esp_gpio_revoke(1ULL << gpio);   /* first: gpio_config warns about a pin still reserved */
+    gpio_config(&floating);
     probe_pad_strength(gpio, false);
 }
-
-/* The pads this run weakened and has not put back: a restart into the panel keeps the setting, so they are put back before one. */
-static unsigned long long s_weakened;
 
 /* @req HW-8. The one place a drive strength is set. The bus drivers and gpio_config() never touch it, so what is set before a bus opens
  * holds while it runs. A pad the chip itself took (flash, PSRAM) is left alone, and so is one with no output. */
 void probe_pad_strength(int gpio, bool gentle)
 {
-    if (gpio < 0 || gpio > 63 || pin_read_only(probe_chip_kind(), gpio)
-        || (gentle && probe_pin_is_dangerous(gpio) && esp_gpio_is_reserved(1ULL << gpio))) {
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio) || (gentle && probe_pin_is_dangerous(gpio) && esp_gpio_is_reserved(1ULL << gpio))) {
         return;
     }
     gpio_set_drive_capability(gpio, gentle ? BOARD_IO_PAD_GENTLE : board_io_pad_default(gpio));
-    s_weakened = gentle ? s_weakened | 1ULL << gpio : s_weakened & ~(1ULL << gpio);
 }
 
+/* Read from the pads, not from a list: a crash clears a list and leaves the pads weak. No pad leaves reset at the gentle strength, so one that
+ * reads it was weakened by a probe. It is let go first, since an output still held must not turn strong. */
 void probe_pads_restore(void)
 {
-    for (int gpio = 0; gpio < 64; gpio++) {
-        if (s_weakened >> gpio & 1ULL) {
-            probe_pad_strength(gpio, false);
+    for (int gpio = 0; gpio < GPIO_NUM_MAX; gpio++) {
+        gpio_drive_cap_t strength;
+        if (GPIO_IS_VALID_OUTPUT_GPIO(gpio) && gpio_get_drive_capability(gpio, &strength) == ESP_OK && strength == BOARD_IO_PAD_GENTLE) {
+            probe_release_one(gpio);
+            probe_pad_strength(gpio, false);   /* a console pin is not let go of, and put back all the same */
         }
     }
 }

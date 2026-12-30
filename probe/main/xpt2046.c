@@ -81,8 +81,9 @@ static const char *drive_refused(int gpio)
     gpio_config(&input);
     esp_rom_delay_us(1000);
     bool low = gpio_get_level(gpio) == 0;
+    bool follows = !low && probe_drive_checked(gpio, 0) && probe_drive_checked(gpio, 1);   /* @req HW-8 */
     probe_release_one(gpio);
-    return low ? "read low under the pull-up - something drives it" : NULL;
+    return low ? "read low under the pull-up - something drives it" : follows ? NULL : "held by something a gentle drive does not move";
 }
 
 static bool refuse(int gpio, const char *why)

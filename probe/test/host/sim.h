@@ -225,6 +225,8 @@ void pins_held_text(char *out, size_t size);
 void pins_ever_driven_text(char *out, size_t size);
 void pins_ever_strong_text(char *out, size_t size);
 void pads_off_default_text(char *out, size_t size);
+int  clock_bits_over(void);
+int  pin_strong_unreserved(void);
 /* @req HW-98. Per question: `id:panel=0|1:held=PINS;`, the board's state when it was asked. */
 void asked_state_text(char *out, size_t size);
 /* @req HW-98. The e-paper refreshes the run made, as `WxH:white=N,tl=,br=,edges=` each. */

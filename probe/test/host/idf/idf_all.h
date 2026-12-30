@@ -141,6 +141,15 @@ esp_err_t gpio_pulldown_dis(int gpio);
 esp_err_t gpio_set_drive_capability(int gpio, gpio_drive_cap_t cap);
 esp_err_t gpio_get_drive_capability(int gpio, gpio_drive_cap_t *cap);
 bool esp_gpio_is_reserved(uint64_t mask);
+uint64_t esp_gpio_revoke(uint64_t mask);
+#define GPIO_NUM_MAX 49   /* what the simulated GPIO holds, on every chip */
+#if CONFIG_IDF_TARGET_ESP32
+#define GPIO_IS_VALID_OUTPUT_GPIO(gpio) ((gpio) >= 0 && (gpio) < 34)
+#elif CONFIG_IDF_TARGET_ESP32P4
+#define GPIO_IS_VALID_OUTPUT_GPIO(gpio) ((gpio) >= 0 && (gpio) < GPIO_NUM_MAX)
+#else
+#define GPIO_IS_VALID_OUTPUT_GPIO(gpio) ((gpio) >= 0 && (gpio) < GPIO_NUM_MAX && ((gpio) < 22 || (gpio) > 25))
+#endif
 
 /* ---- adc ------------------------------------------------------------------ */
 typedef enum { ADC_UNIT_1 = 0, ADC_UNIT_2 = 1 } adc_unit_t;

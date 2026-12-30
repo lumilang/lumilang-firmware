@@ -1282,16 +1282,42 @@ static void test_picture_clock(void)
     check(pl_at_parse("gentle", &at) && at == PL_AT_GENTLE && pl_at_parse("slow", &at) && at == PL_AT_SLOW
           && pl_at_parse("firmware", &at) && at == PL_AT_FIRMWARE && !strcmp(pl_at_name(at), "firmware"), "the three settings by name");
     check(!pl_at_parse("", &at) && !pl_at_parse("strong", &at) && at == PL_AT_FIRMWARE, "any other word is none, and changes nothing");
-    static const struct { pl_at_t at; int firmware_hz; bool rgb; int expected; } ROWS[] = {
-        {PL_AT_GENTLE, 40000000, false, 8000000},  {PL_AT_SLOW, 40000000, false, 4000000},  {PL_AT_FIRMWARE, 40000000, false, 40000000},
-        {PL_AT_GENTLE, 2000000, false, 2000000},   {PL_AT_SLOW, 2000000, false, 2000000},   {PL_AT_FIRMWARE, 2000000, false, 2000000},
-        {PL_AT_GENTLE, 20000000, true, 16000000},  {PL_AT_SLOW, 20000000, true, 8000000},   {PL_AT_FIRMWARE, 20000000, true, 20000000},
-        {PL_AT_GENTLE, 9000000, true, 9000000},    {PL_AT_SLOW, 9000000, true, 8000000},
+    static const struct { pl_at_t at; int firmware_hz, frame_clocks, expected; } ROWS[] = {
+        {PL_AT_GENTLE, 40000000, 0, 8000000},  {PL_AT_SLOW, 40000000, 0, 4000000},  {PL_AT_FIRMWARE, 40000000, 0, 40000000},
+        {PL_AT_GENTLE, 2000000, 0, 2000000},   {PL_AT_SLOW, 2000000, 0, 2000000},   {PL_AT_FIRMWARE, 2000000, 0, 2000000},
+        /* RGB: 800x480 (487200 clocks a frame) slows to 30 frames a second, 480x272 to half, and 1024x600 (855360) not at all */
+        {PL_AT_GENTLE, 20000000, 487200, 16000000},  {PL_AT_SLOW, 20000000, 487200, 14616000},  {PL_AT_FIRMWARE, 20000000, 487200, 20000000},
+        {PL_AT_GENTLE, 9000000, 151525, 9000000},    {PL_AT_SLOW, 9000000, 151525, 8000000},
+        {PL_AT_GENTLE, 21000000, 855360, 16000000},  {PL_AT_SLOW, 21000000, 855360, 16000000},
     };
     for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
-        int clock = pl_picture_clock_hz(ROWS[row].at, ROWS[row].firmware_hz, ROWS[row].rgb);
+        int clock = pl_picture_clock_hz(ROWS[row].at, ROWS[row].firmware_hz, ROWS[row].frame_clocks);
         checkf(clock == ROWS[row].expected, "clock row %d: %d, not %d", (int) row, clock, ROWS[row].expected);
     }
+}
+
+/* @req HW-8. The band as the bus sends it, a pixel's high byte first and then its low byte first: every line changes at every clock. */
+static void test_band_lines(void)
+{
+    static const int LINES[] = {1, 4, 8, 16};
+    for (int run = 0; run < 16; run++) {
+        int lines = LINES[run % 4], kept = 0;
+        bool opposed = run & 4, low_first = run & 8;
+        unsigned last = 0, every = (1u << lines) - 1;
+        for (int column = 0; column < 8; column++) {
+            unsigned pixel = pl_band_pixel(lines, opposed, column);
+            pixel = low_first ? (pixel >> 8 | pixel << 8) & 0xFFFF : pixel;
+            for (int shift = 16 - lines; shift >= 0; shift -= lines) {
+                unsigned word = pixel >> shift & every;
+                kept += (column || shift < 16 - lines) && (word ^ last) != every;
+                last = word;
+            }
+        }
+        checkf(!kept, "%d lines, opposed %d, low byte first %d: a line keeps its level at %d clocks", lines, opposed, low_first, kept);
+    }
+    pl_rgb_timing_t timing = {.h_res = 800, .v_res = 480, .hsync_pulse_width = 48, .hsync_back_porch = 40, .hsync_front_porch = 40,
+                              .vsync_pulse_width = 1, .vsync_back_porch = 31, .vsync_front_porch = 13};
+    check(pl_rgb_frame_clocks(&timing) == 487200, "an RGB frame's clocks count its blanking");
 }
 
 static const char *const YES[][2] = {{"stripes", "ok"}, {"blue", "blue"}, {"red", "red"}, {"green", "green"}, {"white", "white"}};
@@ -1339,8 +1365,10 @@ static void test_confirmation(void)
     check(!pl_confirmed(&confirmed, &map), "an answer that is not the colour takes it back");
     pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "red");
     check(pl_confirmed(&confirmed, &map), "and the right one gives it again");
+    pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "blue");
+    check(!pl_confirmed(&confirmed, &map) && confirmed.at == PL_AT_GENTLE, "a wrong answer at slow takes it back as well");
     pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "red");
-    check(!pl_confirmed(&confirmed, &map), "another setting starts again");
+    check(pl_confirmed(&confirmed, &map) && confirmed.at == PL_AT_SLOW, "a right one at slow counts with the gentle ones, and slow is remembered");
 }
 
 int main(void)
@@ -1386,6 +1414,7 @@ int main(void)
     test_letter_inside_round();
     test_ramps();
     test_picture_clock();
+    test_band_lines();
     test_confirmation();
     if (fails) {
         printf("%d FAILED\n", fails);

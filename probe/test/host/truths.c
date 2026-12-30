@@ -91,7 +91,7 @@ bool truth_esp32p4_rail_board(const char *id, truth_t *truth)
     truth->rail_pin = 20;
     truth->t_sda = 7;
     truth->t_scl = 8;
-    truth->t_int = 21;
+    truth->t_int = 23;   /* clear of the selects the touch cases drive (21, 22) */
     truth->extra[truth->n_extra - 1].gpio = 20;
     return true;
 }
