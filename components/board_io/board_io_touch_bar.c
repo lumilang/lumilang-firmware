@@ -11,7 +11,7 @@ enum {
 };
 
 /* The bar's settings as blocks of [first register, bytes, the bytes]: the register values of the TRMNL X's three-zone bar in its
- * vendor firmware at 5109f49b (lib/IQS323/IQS323_config_LP.h; facts only), written in the vendor's order and System Control
+ * vendor firmware at 5109f49b (lib/IQS323/IQS323_config_LP.h; that repository is GPL-3.0, NOTICE), written in the vendor's order and System Control
  * last. A chip left at its start-up values has touch thresholds of 0 (datasheet section 9). */
 static const uint8_t SETTINGS[] = {
     0x30, 20, 0x01, 0x04, 0x7F, 0x0C, 0x90, 0x13, 0xCF, 0x04, 0x0A, 0x03, 0x00, 0x00, 0x74, 0x17, 0x64, 0x00, 0x44, 0x64, 0xD9, 0x53,
