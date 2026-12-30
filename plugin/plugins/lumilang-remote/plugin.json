@@ -45,6 +45,10 @@
   "icon": "",
   "uses": [
     {
+      "header": "esp_heap_caps.h",
+      "why": "A camera frame's JPEG body is allocated in PSRAM where the board has it, and in internal RAM only while PLUG_HEAP_RESERVE stays free (HW-282)."
+    },
+    {
       "header": "esp_log.h",
       "why": "ESP_LOGW() for a line saying what was refused, beside its report on up/lumilang/report (PLG-151). It writes to the log and changes nothing."
     },
