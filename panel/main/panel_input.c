@@ -476,6 +476,35 @@ static bool resistive_down(uint16_t *x, uint16_t *y)
 }
 #endif
 
+/* One sample under the latch: the poll gap, an edge into the ring, the live point. x and y are read only while down. */
+static void latch_sample(bool down, bool lost, const uint16_t *x, const uint16_t *y, uint32_t gap, uint32_t stamp)
+{
+    taskENTER_CRITICAL(&s_latch);
+    istat_hist_add(&s_poll_hist, gap);   /* @req UI-90 */
+    if (down != s_live_down) {
+        uint8_t next_head = (uint8_t) ((s_ring_head + 1) % TOUCH_RING);
+        if (next_head == s_ring_tail) {
+            s_edges_dropped++;      /* the ring is full: nobody read it */
+        } else {
+            s_ring[s_ring_head].x    = down ? x[0] : s_live_x;
+            s_ring[s_ring_head].y    = down ? y[0] : s_live_y;
+            s_ring[s_ring_head].down = down;
+            s_ring_head = next_head;
+            s_edges_queued++;
+        }
+    }
+    if (down) {
+        if (!s_live_down || x[0] != s_live_x || y[0] != s_live_y) {
+            s_live_us = stamp;
+        }
+        s_live_x = x[0];
+        s_live_y = y[0];
+    }
+    s_live_down = down;
+    s_live_lost = lost;
+    taskEXIT_CRITICAL(&s_latch);
+}
+
 static void touch_task(void *arg)
 {
     (void) arg;
@@ -514,30 +543,7 @@ static void touch_task(void *arg)
         lost = s_touch_resistive && panel_xpt2046_lost();   /* @req HW-277 */
 #endif
 
-        taskENTER_CRITICAL(&s_latch);
-        istat_hist_add(&s_poll_hist, gap);   /* @req UI-90 */
-        if (down != s_live_down) {
-            uint8_t next_head = (uint8_t) ((s_ring_head + 1) % TOUCH_RING);
-            if (next_head == s_ring_tail) {
-                s_edges_dropped++;      /* the ring is full: nobody read it */
-            } else {
-                s_ring[s_ring_head].x    = down ? x[0] : s_live_x;
-                s_ring[s_ring_head].y    = down ? y[0] : s_live_y;
-                s_ring[s_ring_head].down = down;
-                s_ring_head = next_head;
-                s_edges_queued++;
-            }
-        }
-        if (down) {
-            if (!s_live_down || x[0] != s_live_x || y[0] != s_live_y) {
-                s_live_us = stamp;
-            }
-            s_live_x = x[0];
-            s_live_y = y[0];
-        }
-        s_live_down = down;
-        s_live_lost = lost;
-        taskEXIT_CRITICAL(&s_latch);
+        latch_sample(down, lost, x, y, gap, stamp);
     }
 }
 
