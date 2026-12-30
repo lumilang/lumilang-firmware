@@ -22,8 +22,10 @@
 
 static const char *TAG = "plugfs";
 
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
 /* cap_secret; weak so an image without it links. */
 __attribute__((weak)) esp_err_t cap_secret_erase(const char *app, const char *name);
+#endif
 
 static struct {
     bool               mounted;
@@ -221,7 +223,7 @@ static void give_stored(const plug_entry_t *host)
     panel_plugfs_unlock();
 }
 
-#if PANEL_NETWORK_CONSENT
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
 /* The yes is the entry's trusted bit, which a new copy lacks; the open entry is pinned, so it names what was asked about. @req PLG-150 */
 static bool open_allowed(void)
 {
@@ -240,12 +242,9 @@ static bool allow_open(void)
 }
 #endif
 
-/* The UI task's own: take_stored() wrote it there. @req SEC-67 */
-static const char *lent_id(void) { return pf.open_id[0] ? pf.open_id : NULL; }
-
 static const plug_store_t STORE = {
-    .take = take_stored, .give = give_stored, .lent_id = lent_id,
-#if PANEL_NETWORK_CONSENT
+    .take = take_stored, .give = give_stored,
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
     .allowed = open_allowed, .allow = allow_open,
 #endif
 };
@@ -336,9 +335,11 @@ bool panel_plugfs_remove_locked(const char *id, char *why, size_t why_size)
         snprintf(why, why_size, "pluginfs would not remove '%s' (%s)", id, panel_plugfs_error_name(rc));
         return false;
     }
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
     if (cap_secret_erase) {
         cap_secret_erase(id, NULL);   /* a removed app's secrets go with it @req SEC-67 */
     }
+#endif
     /* A plugin running this id as its override goes back to its linked bytes (reload(NULL, 0)); best effort, a refusal keeps the old bytes until its next stop(). @req PLG-50 */
     const plug_entry_t *plugin = plug_find(id);
     if (plugin != NULL && plugin->api != NULL && plugin->api->reload != NULL

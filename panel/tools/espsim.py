@@ -99,6 +99,16 @@ if os.environ.get("SIM_FLASH"):
 NVS_OFF, NVS_LEN = 0x9000, 0x6000   # panel/partitions.csv
 
 
+def nvs_wifi():
+    """NVS `wifi` from the stopped emulator's flash, as {key: value}."""
+    nvs = FLASH_IMG.with_suffix(".nvs")
+    nvs.write_bytes(FLASH_IMG.read_bytes()[NVS_OFF:NVS_OFF + NVS_LEN])
+    tool = Path(os.environ["IDF_PATH"]) / "components/nvs_flash/nvs_partition_tool/nvs_tool.py"
+    out = subprocess.run([sys.executable, str(tool), "-d", "minimal", str(nvs)], check=True, capture_output=True).stdout.decode()
+    nvs.unlink()
+    return {m[1]: m[2].rstrip("\0") for m in re.finditer(r"^\s*wifi:(\w+) = (.*)$", out, re.M)}
+
+
 def blank_nvs():
     """Erase NVS in the stopped emulator's flash image: a board fresh off the shelf."""
     img = bytearray(FLASH_IMG.read_bytes())
@@ -405,7 +415,8 @@ def cmd_start(a):
         "-machine", MACHINE,
         "-drive", f"file={FLASH_IMG},if=mtd,format=raw",
         "-display", "sdl",
-        "-chardev", f"socket,id=ser0,path={SER_SOCK},server=on,wait=off,"
+        # wait=on: the UART model drops what the guest prints while no client is connected, @@READY included. @req LAB-31
+        "-chardev", f"socket,id=ser0,path={SER_SOCK},server=on,wait=on,"
                     f"logfile={SER_LOG},logappend=off",
         "-serial", "chardev:ser0",
         "-qmp", f"unix:{QMP_SOCK},server,nowait",
@@ -422,23 +433,26 @@ def cmd_start(a):
                                 env=env)
     QEMU_PID.write_text(str(proc.pid))
 
-    for _ in range(100):
-        if SER_SOCK.exists() and QMP_SOCK.exists():
-            break
-        if proc.poll() is not None:
-            die(f"qemu exited immediately:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
-        time.sleep(0.05)
-    else:
-        die(f"qemu did not create its sockets:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
+    def await_socket(path, absent):
+        for _ in range(100):
+            if path.exists():
+                return
+            if proc.poll() is not None:
+                die(f"qemu exited immediately:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
+            time.sleep(0.05)
+        cmd_stop(a)
+        die(f"{absent}:\n{QEMU_LOG.read_text()[-2000:]}")
 
-    time.sleep(0.2)
-    if proc.poll() is not None:
-        die(f"qemu exited during startup:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
-
+    await_socket(SER_SOCK, "qemu did not create its console socket")
     pump = subprocess.Popen([sys.executable, __file__, "_pump"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     PUMP_PID.write_text(str(pump.pid))
+    await_socket(QMP_SOCK, "the console reader (_pump) did not connect, so the guest was not started")
+
+    time.sleep(0.2)
+    if proc.poll() is not None:
+        die(f"qemu exited during startup:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
 
     if not HEADLESS:
         start_bridge()
@@ -854,13 +868,21 @@ def scroll_into_view(name):
             else f"no answer to SCROLLTO {name} in 5 s")
 
 
+def finger(x, y):
+    """The bench's finger (emulator builds only): a pointer read of the hardware, down for 150 ms, which the control channel does not own."""
+    off = log_size()
+    send(f"FINGER {x} {y}")
+    if not wait_for(r"@@FINGEREND", off, 5.0):
+        die(f"no release for: FINGER {x} {y}")
+
+
 def cmd_click(a):
     """Scroll the widget into view, then tap the part no ancestor clips. @req LAB-1"""
     scroll_into_view(a.name)
     at = find_widget(a.name)[1]
     if at is None:
         die(f"{a.name} lies wholly outside its parents: nothing a finger could reach")
-    tap(*at)
+    (finger if getattr(a, "finger", False) else tap)(*at)
     print(f"espsim: clicked {a.name} at {at[0]},{at[1]}")
 
 
@@ -1115,7 +1137,7 @@ def main():
     s.set_defaults(fn=cmd_tree)
 
     s = sub.add_parser("click", help="scroll a widget into view and tap it, by its name from the tree")
-    s.add_argument("name"); s.set_defaults(fn=cmd_click)
+    s.add_argument("name"); s.add_argument("--finger", action="store_true", help="with the emulator's finger, a press by hand, not a stroke of the control channel"); s.set_defaults(fn=cmd_click)
 
     s = sub.add_parser("text", help="print a named widget's text")
     s.add_argument("name"); s.set_defaults(fn=cmd_text)

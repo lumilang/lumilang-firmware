@@ -94,3 +94,5 @@ size_t cap_python_log(char *out, size_t room);
 bool cap_python_lend_network(const uint8_t digest[32]);
 /* The app whose stored secrets (cap_secret) the script under the network grant may send; NULL for none. @req SEC-67 */
 void cap_python_lend_secrets(const char *app);
+/* The first secret kept for `app` at or after `*row`, as "<name> to <origin>" and never its value, `*row` then past it; false: no more. @req SEC-67 */
+bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room);

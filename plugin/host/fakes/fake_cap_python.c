@@ -8,7 +8,8 @@
  *   - nothing runs before cap_python_up();
  *   - any other script is refused here, and the report says this double runs none.
  *   - cap_python_lend_network() records the grant a host lent; nothing reaches a network. @req PLG-124
- *   - cap_python_lend_secrets() records the app a host named; no secret is read. @req SEC-67
+ *   - cap_python_lend_secrets() records the app a host named; no secret is read. cap_python_secret_kept() answers what a
+ *     test put into fake_python_kept, whatever the app. @req SEC-67
  */
 #include <stdio.h>
 #include <string.h>
@@ -95,6 +96,16 @@ static char s_secrets_of[16];
 void cap_python_lend_secrets(const char *app) { snprintf(s_secrets_of, sizeof s_secrets_of, "%s", app ? app : ""); }
 
 const char *fake_python_secrets_of(void) { return s_secrets_of; }
+
+const char *fake_python_kept[2];
+
+bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room)
+{
+    (void) app;
+    if (*row >= 2 || !fake_python_kept[*row]) return false;
+    snprintf(out, room, "%s", fake_python_kept[(*row)++]);
+    return true;
+}
 
 bool fake_python_network(uint8_t digest[32])
 {

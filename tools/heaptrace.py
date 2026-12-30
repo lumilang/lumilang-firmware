@@ -57,11 +57,8 @@ WHY THE ADDRESSES ARE BELIEVABLE - AND THE THREE WAYS THEY WOULD NOT BE
      banner prints - and the report refuses, rather than warns, when that is
      not the sha256 of the ELF it was handed. It is taken from the image
      rather than from the banner because that is what survives a transport: a
-     capture off a board over MQTT has no banner in it, and espsim's own
-     serial log does not reliably hold one either (QEMU's socket chardev
-     discards what it writes before the pump connects, which is every line up
-     to about `main_task: Started`). `--boot-log` is the fallback for a
-     capture from an older image.
+     capture off a board over MQTT has no banner in it. `--boot-log` is the
+     fallback for a capture from an older image.
 
   2. No frame pointer on RISC-V. `components/heap/include/heap_trace.inc` has
      two implementations of `get_call_stack()`. On Xtensa it walks
@@ -776,9 +773,7 @@ def _report(text, elf, target, provenance, a, boot_text=None):
     # Identity, from the image itself if it said so and from the boot banner
     # otherwise. The firmware's own `elf_sha256` is preferred because it is
     # the one that survives a transport: a capture taken off a board over
-    # MQTT has no boot banner in it, and espsim's serial log does not reliably
-    # hold one either (QEMU's socket chardev drops what it writes before the
-    # pump connects, which is everything up to about `main_task: Started`).
+    # MQTT has no boot banner in it.
     boot = parse_boot(boot_text or text)
     want, whence = None, None
     if summary.get("elf_sha256"):

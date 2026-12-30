@@ -13,6 +13,14 @@ esp_err_t sim_control_init(void);
  * not carry them - nor their two SIM_LINE_MAX buffers. */
 bool sim_control_verb(const char *line);
 
+/* The bench's finger (FINGER x y): a pointer read of the hardware that is down at x, y for 150 ms, entering ctrl_channel.c's read
+ * hook where a touch controller's sample does, so it is a press by hand to the gate and not a stroke of the channel. Declared only
+ * under PANEL_SIM; no board image carries it. @req SEC-63 */
+#if PANEL_SIM
+#include "lumilang.h"
+bool sim_finger_read(lumilang_sample_t *sample);
+#endif
+
 /* The deferred half of LUMILANG: a render must happen on the LVGL task. Called
  * from ctrl_service(), weak in the same way. */
 void sim_control_service(void);

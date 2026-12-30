@@ -568,3 +568,5 @@ int fake_uart_lock_depth(void);
 bool fake_python_network(uint8_t digest[32]);
 /* The app cap_python_lend_secrets() named last, "" for none. @req SEC-67 */
 const char *fake_python_secrets_of(void);
+/* What cap_python_secret_kept() answers, in order; NULL ends it. @req SEC-67 */
+extern const char *fake_python_kept[2];

@@ -66,6 +66,17 @@
             "text": "{refused ? 'The panel asks again when you next open it.' : 'This app can then reach any device on your home network and any server on the internet.'}"
           },
           {
+            "type": "label",
+            "id": "python_host_ask_secrets",
+            "class": "reach",
+            "width": "fill",
+            "text-align": "center",
+            "max-lines": 3,
+            "text-overflow": "wrap",
+            "hidden": "{refused || 1}",
+            "text": "It also sends secrets stored for it:$"
+          },
+          {
             "type": "row",
             "width": "fill",
             "justify": "center",

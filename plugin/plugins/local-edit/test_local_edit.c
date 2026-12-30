@@ -156,9 +156,12 @@ static void a_plain_document_is_hosted_and_a_script_is_not(void)
     const plug_entry_t *self = hp_open("local-edit");
     hp_eq_int(self->api->reload((const uint8_t *) "{\"lumilang\":1,\"script\":\"x=1\"}", 28), ESP_ERR_NOT_SUPPORTED,
               "a document with a script is python-host's");
+    hp_check(*self->api->own_view, "its own page is its own view (SEC-63)");
     hp_eq_int(self->api->reload((const uint8_t *) DOCUMENT, strlen(DOCUMENT)), ESP_OK, "a plain document is taken");
+    hp_check(!*self->api->own_view, "a document on loan is not: its switch is not the page's (SEC-63)");
     hp_check(self->api->view() != NULL, "its view parses where it lies");
     hp_eq_int(self->api->reload(NULL, 0), ESP_OK, "the loan ends");
+    hp_check(*self->api->own_view, "and the page is its own again (SEC-63)");
 }
 
 int main(void)
