@@ -23,6 +23,7 @@
           python3 tools/ci_shard.py --step 'validate/ci_when, ci_par and ci_stop are shown able to fail' --check || exit 0
           python3 tools/ci_par.py selftest
           python3 tools/ci_stop.py selftest
+          python3 tools/ci_queue_tested.py selftest   # @req CI-70: a push the merge queue already built whole runs nothing again
           python3 tools/ci_workflow.py selftest
           python3 tools/ci_workflow.py checkouts
           python3 tools/planted_alone.py selftest

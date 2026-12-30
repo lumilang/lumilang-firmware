@@ -175,7 +175,15 @@ jobs:
             # @req CI-9 - a dispatch given a base proves a branch as its PR would run; on a head a PR run built it runs everything.
             workflow_dispatch) out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --narrow-workflow --dispatch) ;;
             # @req CI-9 - a push reaches back to what the page last published: queued predecessors it cancelled brought changes that never published.
-            push) published=$(python3 tools/site_publish.py published) || { published=""; echo "::warning::the firmware site's published.json could not be read: this push runs everything"; }
+            # @req CI-70 - the merge queue built this exact commit whole and green (tools/ci_queue_tested.py): main is that commit, so the push
+            #   repeats nothing. An empty diff from itself is class `none`: no check runs, `CI` reports, the run names the queue run it rests on.
+            #   A direct push, or a queue run that was not green, finds none and runs everything below as before.
+            push) if queued=$(python3 -I tools/ci_queue_tested.py "$HEAD_SHA"); then
+                    echo "::notice::this commit was built and tested whole by merge queue run $queued (CI-9); the push repeats nothing"
+                    echo "the merge queue's run $queued built and tested this exact commit, green; nothing is repeated" >> "$GITHUB_STEP_SUMMARY"
+                    out=$(python3 tools/ci_changes.py classify "$HEAD_SHA" "$HEAD_SHA" --published-sha "$HEAD_SHA")
+                  else
+                  published=$(python3 tools/site_publish.py published) || { published=""; echo "::warning::the firmware site's published.json could not be read: this push runs everything"; }
                   # @req CI-60 - a green build stands for every check a push runs, over the whole tree (a release rests on it), so a push builds less only from a published commit whose own build was green.
                   # @req CI-9 - after a pages job that could not fetch the published run's inputs, a push builds them all and needs none.
                   if python3 tools/pages_inputs.py unfetched; then
@@ -184,6 +192,7 @@ jobs:
                     out=$(python3 tools/ci_changes.py classify --full "no published commit with a green build to count from")
                   else
                     out=$(python3 tools/ci_changes.py classify "$BASE_SHA" "$HEAD_SHA" --published-sha "$published")
+                  fi
                   fi ;;
             *) out=$(python3 tools/ci_changes.py classify --full "$GITHUB_EVENT_NAME run: every check, every example") ;;
           esac
@@ -2460,6 +2469,7 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/espsim rereads a widget tree the console garbled' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/espsim rereads a widget tree the console garbled' --traced --check || exit 0
               python3 panel/test/test_espsim_tree.py
+              python3 panel/test/test_espsim_console.py   # @req LAB-31
           # The offsets a firmware push puts on the wire, the image header it
           # reads them out of, and the promise in its --help that no credential
           # is printed. Here for the reason the three lines above it are: none of
@@ -3077,6 +3087,7 @@ jobs:
           python3 tools/ci_shard.py --step 'validate/ci_when, ci_par and ci_stop are shown able to fail' --check || exit 0
           python3 tools/ci_par.py selftest
           python3 tools/ci_stop.py selftest
+          python3 tools/ci_queue_tested.py selftest   # @req CI-70: a push the merge queue already built whole runs nothing again
           python3 tools/ci_workflow.py selftest
           python3 tools/ci_workflow.py checkouts
           python3 tools/planted_alone.py selftest
@@ -4716,10 +4727,12 @@ jobs:
           # @req PLG-103 - test_python: the bundle's render.wasm runs a document's script: Scarf Hare plays and a tap jumps
           # @req PLG-136 - and a script that fails a MicroPython check stops alone: the module does not trap
           # @req UI-85 - test_icons: a provider's icons through the browser's icon store, and through panel.js
+          # @req WEB-133 - test_pictures: the frames of link images through panel.js, against a fake server
           python3 tools/ci_par.py -j 1 --timeout 300 \
             'node tools/websim/test_panel.js tools/websim/build/sim/render.wasm' \
             'node tools/websim/test_python.js tools/websim/build/sim/render.wasm' \
-            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' || red=1
+            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' \
+            'node tools/websim/test_pictures.js tools/websim/build/sim/render.wasm' || red=1
           fw=$(PLUG_BUILD="${GITHUB_SHA::7}" python3 plugin/plugc.py --target esp32s3 resolve $PANEL_SET \
                | awk '$1 == "version" {print $2}')
           python3 tools/websim/mkwebsim.py tools/websim/build/sim --bundle "$fw"

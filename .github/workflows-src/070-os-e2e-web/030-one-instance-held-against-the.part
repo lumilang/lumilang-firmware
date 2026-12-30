@@ -98,10 +98,12 @@
           # @req PLG-103 - test_python: the bundle's render.wasm runs a document's script: Scarf Hare plays and a tap jumps
           # @req PLG-136 - and a script that fails a MicroPython check stops alone: the module does not trap
           # @req UI-85 - test_icons: a provider's icons through the browser's icon store, and through panel.js
+          # @req WEB-133 - test_pictures: the frames of link images through panel.js, against a fake server
           python3 tools/ci_par.py -j 1 --timeout 300 \
             'node tools/websim/test_panel.js tools/websim/build/sim/render.wasm' \
             'node tools/websim/test_python.js tools/websim/build/sim/render.wasm' \
-            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' || red=1
+            'node tools/websim/test_icons.js tools/websim/build/sim/render.wasm' \
+            'node tools/websim/test_pictures.js tools/websim/build/sim/render.wasm' || red=1
           fw=$(PLUG_BUILD="${GITHUB_SHA::7}" python3 plugin/plugc.py --target esp32s3 resolve $PANEL_SET \
                | awk '$1 == "version" {print $2}')
           python3 tools/websim/mkwebsim.py tools/websim/build/sim --bundle "$fw"
