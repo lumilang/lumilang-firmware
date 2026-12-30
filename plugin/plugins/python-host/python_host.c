@@ -38,7 +38,7 @@ static bool lend_network(const uint8_t digest[32])
 
 static char *s_doc;   /* the lent app's document, NUL-terminated; NULL while none is lent */
 static uint8_t s_digest[32];   /* the grant a yes lends */
-static char s_name[25];   /* the asking app's own id, for the question's title; "this app" when it has none */
+static char s_name[25];   /* the id the store holds the asking app under, for the question title */
 static bool s_drawn;   /* the question as it stands has been handed to the renderer: a press before that answers nothing */
 
 /* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
@@ -72,23 +72,6 @@ static void show_panel(panel_view_t shown)
     s_drawn = false;
     s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
     if (shown == PANEL_ASK) name_the_title();
-}
-
-static bool name_char(uint8_t c)
-{
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '_' || c == '-';
-}
-
-/* The app's own `"id"` just after the grant, as a name for the question: letters, digits and . _ - only, else none. */
-static void name_the_app(const uint8_t *bytes, size_t len, size_t from)
-{
-    static const char KEY[] = "\"id\":\"";
-    size_t end = len < from + 160 ? len : from + 160, out = 0, at = from;
-    snprintf(s_name, sizeof s_name, "this app");
-    while (at + sizeof KEY - 1 < end && memcmp(bytes + at, KEY, sizeof KEY - 1)) at++;
-    if (at + sizeof KEY - 1 >= end) return;
-    for (at += sizeof KEY - 1; at < end && out < sizeof s_name - 1 && name_char(bytes[at]); at++) s_name[out++] = (char) bytes[at];
-    if (out) s_name[out] = '\0';
 }
 
 static const char NONE_VIEW[] =
@@ -183,7 +166,7 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
         return ESP_ERR_NO_MEM;
     }
-    name_the_app(bytes, len, rest);
+    snprintf(s_name, sizeof s_name, "%s", plug_loan_id()[0] ? plug_loan_id() : "this app");   /* the store's id, not the app's own claim */
     settle_grant(shape == GRANT_LENT, digest);   /* a question that stood is closed and asked anew for this app */
     copy[0] = '{';
     memcpy(copy + head, bytes + rest, len - rest);
