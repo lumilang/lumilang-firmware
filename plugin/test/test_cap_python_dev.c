@@ -1593,6 +1593,61 @@ static void case_check(void)
     ok(!strcmp(c.done, "ok") && out_has("next\n"), "the next run starts (%s: %s)", c.done, c.done_detail);
 }
 
+static bool disarmed(void) { return !cap_python_dev_armed(); }
+
+/* An app that counts its taps on the screen. */
+static const char COUNTER[] =
+    "import lumilang\ncount = [0]\ndef tapped():\n    count[0] += 1\n    lumilang.set(taps=count[0])\n"
+    "lumilang.on('tap', tapped)\nlumilang.set(taps=0)\n";
+
+/* One tap of the open app counted within a second: it still runs. */
+static bool app_answers(int count)
+{
+    char want[12];
+    snprintf(want, sizeof want, "%d", count);
+    return cap_python_verb("tap") && frames_until("taps", want, 1000) && !cap_python_over();
+}
+
+/* A script uploaded before the app opened waits for the interpreter; disarming ends its wait, not the app. @req PLG-190 */
+static void app_outlives_a_waiting_session(void)
+{
+    cap_python_stop();
+    ok(app_gone(3000), "the app before is gone");
+    consumer_reset("e2", 1);
+    const char *source = "print('never')\n";
+    ok(upload("e2", source, strlen(source), NULL), "a script is uploaded");
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "then an app opens");
+    line("PYGO e2");
+    ok(app_answers(1), "which runs on while the script waits");
+    cap_python_dev_arm(0);
+    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped") && !out_has("never"), "disarming ends the waiting script (%s)", c.done_detail);
+    ok(app_answers(2), "and not the app");
+}
+
+/* The arming ends what it let in - a session, an upload - and never the installed app that is open. @req PLG-190 */
+static void app_outlives_the_arming(void)
+{
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "an installed app starts");
+    ok(app_answers(1), "and answers a tap");
+    python_dev_minute_ms = 300;
+    cap_python_dev_arm(1);
+    python_dev_minute_ms = 60000;
+    ok(run_until(disarmed, 3000), "the arming runs out");
+    ok(app_answers(2), "the app goes on (%s)", cap_python_over() ? cap_python_over() : "");
+    cap_python_dev_arm(5);
+    line("PYSTOP e1");
+    ok(app_answers(3), "a PYSTOP for the session before it leaves it alone");
+    cap_python_dev_arm(0);
+    ok(app_answers(4), "and so does devpy=0");
+    cap_python_dev_arm(5);
+    app_outlives_a_waiting_session();
+    cap_python_stop();
+    ok(app_gone(3000), "it ends with its document");
+    cap_python_dev_arm(5);
+}
+
 static void case_expiry(void)
 {
     consumer_reset("e1", 1);
@@ -1604,6 +1659,7 @@ static void case_expiry(void)
     cap_python_dev_arm(0);
     ok(run_until(finished, 2000) && !strcmp(c.done, "stopped"), "disarming stops it (%s: %s)", c.done, c.done_detail);
     cap_python_dev_arm(5);
+    app_outlives_the_arming();
 }
 
 static size_t s_held_at_up;   /* python_dev_held() once the transport is up: the session's state alone */

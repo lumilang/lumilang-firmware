@@ -50,6 +50,7 @@ _Static_assert(PYTHON_DEV_STALL_NOTE_MS == 2000u && PYTHON_DEV_STALL_END_MS == 6
                "an image carries the contract's bounds; only a host test scales them");
 #else
 uint32_t python_dev_cpu_limit = PYTHON_DEV_CPU_MS;
+uint32_t python_dev_minute_ms = 60000u;
 size_t python_app_heap_limit = PYTHON_APP_HEAP_BYTES;
 #endif
 _Static_assert(CAP_PYTHON_DEV_STDIN_RING >= CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES,
@@ -1156,13 +1157,16 @@ bool python_dev_forward_verb(const char *verb)
 }
 
 #if PANEL_DEV_PYTHON
-/* The session asked to end for `why`: before PYGO it ends here; a running one ends at its next hook or wait. */
+/* The session asked to end for `why`: before its run it ends here; a running one ends at its next hook or wait. An
+ * installed app that holds the worker is not the session's and goes on. @req PLG-190 */
 static void stop_locked(const char *why)
 {
-    session.stop = true;
-    if (session.phase == PHASE_UPLOAD) {
-        control_locked("done", ",\"result\":\"stopped\",\"detail\":\"%s before PYGO\"", why);
+    session.stop |= !session.app;
+    if (session.phase == PHASE_UPLOAD || session.go) {
+        control_locked("done", ",\"result\":\"stopped\",\"detail\":\"%s before its run\"", why);
         session.phase = PHASE_ENDED;
+        session.go = false;
+        session.worker_busy = session.app;
         if (session.worker) wake(session.worker);   /* made for this upload: it ends now */
     } else if (session.phase == PHASE_RUNNING && !session.ended) {
         session.ended = true;
@@ -1306,7 +1310,7 @@ bool cap_python_dev_arm(unsigned minutes)
     if (minutes > CAP_PYTHON_DEV_ARM_MAX_MIN || !s_session) return false;
     python_dev_lock();
     session.armed = minutes > 0;
-    session.armed_until = python_dev_now_ms() + minutes * 60000u;
+    session.armed_until = python_dev_now_ms() + minutes * PYTHON_DEV_MINUTE;
     if (!session.armed) stop_locked("devpy=0 disarmed it");
     python_dev_unlock();
     if (minutes) DEV_SAY("armed for %u min", minutes);
@@ -1534,6 +1538,7 @@ static bool stop_previous(void)
 {
     python_dev_lock();
     if (session.worker_busy) stop_locked("a new PYRUN");
+    session.stop |= session.app;   /* the interpreter is one: the session takes it from the app */
     python_dev_unlock();
     for (int waited = 0; waited < 2000; waited += 2) {
         python_dev_lock();

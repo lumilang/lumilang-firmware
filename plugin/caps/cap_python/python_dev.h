@@ -28,10 +28,13 @@
 /* Wall time less waits: on a loaded host runner a case whose point is not the budget widens it (megabytes). */
 extern uint32_t python_dev_cpu_limit;
 #define PYTHON_DEV_CPU_BOUND python_dev_cpu_limit
+extern uint32_t python_dev_minute_ms;   /* one of an arming's minutes, for a case that lets it run out */
+#define PYTHON_DEV_MINUTE python_dev_minute_ms
 extern size_t python_app_heap_limit;   /* a case runs an app in a smaller heap */
 #define PYTHON_APP_HEAP_BOUND python_app_heap_limit
 #else
 #define PYTHON_DEV_CPU_BOUND PYTHON_DEV_CPU_MS
+#define PYTHON_DEV_MINUTE 60000u
 #define PYTHON_APP_HEAP_BOUND PYTHON_APP_HEAP_BYTES
 #endif
 #ifdef ESP_PLATFORM
