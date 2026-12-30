@@ -101,8 +101,7 @@ static int final_verdict(int result, uint32_t *flags)
         s_last_flags = (int) (*flags & DATE_FLAGS);
         s_last_flags_at = esp_timer_get_time();
         panel_time_ask_again();   /* the clock may be what is wrong: asked at once, rate limited, judged again at the next handshake */
-        ESP_LOGW(TAG, "the certificate is outside its dates by the clock, %lld (answered by %s)", (long long) now,
-                 panel_time_source() == PANEL_TIME_FROM_NTP ? "NTP" : "the server");
+        ESP_LOGW(TAG, "outside its dates at %lld", (long long) now);
     }
     return result;
 }

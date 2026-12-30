@@ -704,40 +704,24 @@ static void date_today(char day[11])
     if (cap_time_format(day, 11, "%Y-%m-%d") == 0 || !day[0]) snprintf(day, 11, "unknown");
 }
 
-/* The two refusals the date caused: the title says which, the line shows the panel's date so a wrong clock is seen. */
-static setup_words_t date_words(bool expired, bool de)
-{
-    static char line[200];
-    char day[11];
-    date_today(day);
-    const char *form = expired ? (de ? "Das Zertifikat ist abgelaufen. Das Datum des Panels ist %s. Stimmt es, erneuere das Zertifikat auf deinem Server. Das Panel versucht es weiter."
-                                     : "The certificate has run out. The panel's date is %s. If that is right, renew it on your server. The panel keeps trying.")
-                               : (de ? "Das Zertifikat gilt erst nach dem Datum des Panels, %s. Stimmt es nicht, fragt das Panel die Uhrzeit neu ab. Es versucht es weiter."
-                                     : "The certificate starts after the panel's date, %s. If that date is wrong, the panel asks for the time again. It keeps trying.");
-    snprintf(line, sizeof line, form, day);
-    return (setup_words_t){"mdi:alert-circle",
-                           expired ? (de ? "Zertifikat abgelaufen" : "Certificate expired")
-                                   : (de ? "Zertifikat noch nicht gültig" : "Certificate not valid yet"), line};
-}
-
-/* A refusal for the certificate, in the panel's language. Two are about dates; one is a change the person may have made (Forget
- * is named for it); the rest are "not proved": someone on the path may be interfering, so waiting and the network come first and
- * Forget is not suggested (it stays in Settings, by hand). @req SEC-65 @req SEC-40 */
+/* A refusal for the certificate, in the panel's language; a date refusal's title says which and write_setup() puts the panel's date in
+ * front. Only a change the person may have made names Forget. @req SEC-65 @req SEC-40 */
 static bool certificate_words(const char *why, setup_words_t *out)
 {
     if (!why || !strstr(why, "certificate")) return false;
-    bool de = german();
-    if (strstr(why, "expired") || strstr(why, "not valid yet")) {
-        *out = date_words(strstr(why, "expired") != NULL, de);
+    bool de = german(), expired = strstr(why, "expired") != NULL;
+    const char *title, *detail;
+    if (expired || strstr(why, "not valid yet")) {
+        title = expired ? (de ? "Zertifikat abgelaufen" : "Certificate expired") : (de ? "Zertifikat noch nicht gültig" : "Certificate not valid yet");
+        detail = de ? "Stimmt das Datum, prüfe das Zertifikat des Servers." : "If that is right, check the server's certificate.";
     } else if (strstr(why, "changed")) {
-        *out = (setup_words_t){"mdi:alert-circle", de ? "Zertifikat geändert" : "Certificate changed",
-                               de ? "Das Zertifikat des Servers hat sich geändert. Hast du es geändert, vergiss den Server in den Einstellungen."
-                                  : "The server's certificate has changed. If you changed it, forget this server in Settings."};
+        title = de ? "Zertifikat geändert" : "Certificate changed";
+        detail = de ? "Selbst geändert? Vergiss den Server in den Einstellungen." : "If you changed it, forget this server in Settings.";
     } else {
-        *out = (setup_words_t){"mdi:alert-circle", de ? "Server nicht bestätigt" : "Server could not be proved",
-                               de ? "Jemand im Netzwerk könnte stören. Das Panel versucht es weiter. Prüfe zuerst das Netzwerk."
-                                  : "Someone on the network may be interfering. The panel keeps trying. Check the network first."};
+        title = de ? "Server nicht bestätigt" : "Server could not be proved";
+        detail = de ? "Prüfe das Netzwerk: jemand könnte stören." : "Check the network: someone may be interfering.";
     }
+    *out = (setup_words_t){"mdi:alert-circle", title, detail};
     return true;
 }
 
@@ -794,6 +778,11 @@ static void write_setup(plug_doc_writer_t *w)
     if (s_conn_why && s_conn_why[0] && !(s_conn == CAP_MQTT_REFUSED && cap_mqtt_forgettable() && certificate_words(s_conn_why, &own))) {
         cap_control_json_safe(why, sizeof(why), s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
+    } else if (s_conn_why && (strstr(s_conn_why, "expired") || strstr(s_conn_why, "not valid yet"))) {
+        /* the date the check used, so a wrong clock is seen */
+        char day[11];
+        date_today(day);
+        snprintf(why, sizeof why, german() ? "Datum des Panels: %s" : "Panel's date: %s", day);
     }
     plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",
                     words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,

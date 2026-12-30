@@ -257,7 +257,7 @@ void panel_time_ask_again(void)
     if (!s_asked || (s_reasked && now - s_reasked < NTP_REASK_SECONDS)) return;
     s_reasked = now;
     if (esp_sntp_enabled()) esp_sntp_restart();
-    ESP_LOGI(TAG, "a certificate is outside its dates by this clock: asking %s again", PANEL_NTP);
+    ESP_LOGI(TAG, "asking NTP again");
 }
 
 panel_time_source_t panel_time_source(void)
