@@ -50,7 +50,7 @@ def build():
                    if not key.startswith("PANEL_MQTT_") and key not in ("PANEL_OTA_KEY", "MQTT_LINK_CA", "MQTT_LINK_CN")}
     uri = f"mqtt://10.0.2.2:{BROKER_PORT}"
     environment.update(PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_DEV_PYTHON="1",
-                       PANEL_SIM_BROKER="1", PANEL_MQTT_OTA="1", PANEL_MQTT_PLUG="1",
+                       PANEL_SIM_BROKER="1", PANEL_TREE_DUMP="1", PANEL_MQTT_OTA="1", PANEL_MQTT_PLUG="1",
                        MQTT_LINK_URI=uri, MQTT_LINK_ID="admin", MQTT_LINK_PASS="recorder", MQTT_LINK_BUILD_WINS="1")
     # plugc builds in a login shell, whose profile may name a lab's own broker: the last profile read names this one.
     home = os.environ.get("HOME", "/root")
