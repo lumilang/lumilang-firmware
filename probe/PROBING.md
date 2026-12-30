@@ -40,6 +40,9 @@ as slow; one that never arrives is released and never driven again this run. Res
 a measured driver are refused, a strap is not; nothing retries harder. The strength is set before the output is enabled, and a
 released pin gets its reset strength back; so does every pin before `boot panel` restarts, because the setting outlives that reset.
 
+The read-back finds a short and a strong driver. An output of 100 to 300 ohm stops between the levels and can read as either, so a pass is not
+proof that nothing drives the pin.
+
 WHY: winning a contest is the one outcome that damages hardware. HW-8, HW-79.
 
 ### 0.3 I2C port detection
@@ -129,7 +132,8 @@ on the rising edge; on MISO when the map states one, else on SDA (released befor
 controller whose datasheet makes SDA bidirectional. i80 reads D0-D7 with RD after a dummy read. A row that documents SWRESET
 gets 0x01 and 5 ms first. RDDID 0x04 and RDID4 0xD3 are both read; the id may sit behind one dummy byte. One line:
 `{"t":"tid","tech":"display_id","map","controller","fired","path":"miso|sda|rd|none","found","result":"confirm|reject|no_read","read":{"04","d3"},"why","ms"}`.
-`reject` needs an id naming another family; all 0x00 or 0xFF, or bytes no row names, is `no_read`, never a rejection.
+`reject` needs an id naming another family; all 0x00 or 0xFF, or bytes no row names, is `no_read`, never a rejection. A `no_read`
+with `why` "contention" clocked nothing: a pin of the map failed the pin test (0.2), and a `contention` line before it names the pin.
 RGB, QSPI, e-paper (0x04 is a UC8179's power-on), ILI9488 (its SDO does not release) and ILI9342 (no sourced row) are not read.
 
 | family | read | id | SDA read | source |
@@ -152,21 +156,31 @@ colours were confirmed at.
 | `at` | drive | SPI, QSPI, i80 clock | RGB clock | when |
 |---|---|---|---|---|
 | `gentle` | 5 mA | at most 8 MHz | at most 16 MHz | every picture before the person confirmed the screen |
-| `slow` | 5 mA | at most 4 MHz | at most 8 MHz | the same picture again when `gentle` was broken up |
+| `slow` | 5 mA | at most 4 MHz | 8 MHz, or what 30 frames a second need | the same picture again when `gentle` was broken up |
 | `firmware` | each pad's reset strength | 40, 40, 20 MHz | the map's `rgb=` | after the confirmation, on pins that just passed the read-back |
 
+5 mA is the datasheets' nominal figure, and so are the numbers in `driving`: the ESP32's flash-supply pads (GPIO 6-11, 16, 17) give about half
+of it. RGB has no memory of its own to hold a picture, so `slow` keeps 30 frames a second (800x480: 14.6 MHz; 1024x600 stays at 16 MHz); a
+controller's rated minimum clock may lie above either setting, which is unproven, so a dark or torn RGB picture at `slow` counts for nothing.
 An e-paper keeps its vendor's clock where that is lower. The panel firmware's clocks are `board_io_flush_cost.h`'s, its strengths
 `board_io_pad.h`'s, so both sides change together.
 
 - Before a peripheral gets the bus pins, each output of the map is driven low and high through the pin test (0.2), chip select first
   and high, the clock and then the reset last. A pin that fails is in `failed`, the map is released and not drawn. A pin the chip
-  reserves cannot be tested: it is in the `driving` line's `untested`, and the map is never drawn at `firmware`.
-- Confirmed means `stripes` ok and `blue`, `red`, `green`, `white` each answered with their own colour, at `gentle` or `slow`, this
+  reserves cannot be tested: it is in the `driving` line's `untested`, and the map is never drawn at `firmware`. The second select of a colour
+  e-paper with two controllers is one of the outputs; a touch part's reset or select gets the same test and is let go after its test.
+- A panel with no chip select hears every clock edge, so the test of its clock is whole bytes and the clock stays low until the bus has it.
+- Confirmed means `stripes` ok and `blue`, `red`, `green`, `white` each answered with their own colour, at `gentle` or `slow` in any mix, this
   boot, on the same pins, controller, size and timing. A colour flag may change in between; a wrong answer takes that picture back.
-- `at=firmware` without it, or on an RGB map with no `rgb=`, answers a `refused` line and a record with `drawn` "none"; no pin moves.
+- `at=firmware` without it, on an RGB map with no `rgb=`, or on an e-paper (its three refreshes a session cannot carry the confirmation)
+  answers a `refused` line and a record with `drawn` "none"; no pin moves. A pin that moves by itself while the probe lets go of it is
+  another chip's output: `refused` names it, and `drawn` is "failed".
+- A refused `at=firmware` is no failure of the board: the service then asks the letter and the corners at `gentle` and reports the board as
+  found, not confirmed at full speed.
 - The letter and the corners then carry the second look, so no question is added: at `firmware` they also offer `garbled` ("The
-  picture is broken up"), which settles `image.garbled`, and the letter has a band of fine stripes under it that switches every data line.
+  picture is broken up"), which settles `image.garbled`, and the letter has a band of fine stripes under it that switches every data line at every clock (on an 18-bit SPI controller nearly so).
 - `garbled` at `firmware` after a yes at `gentle` is a drive or clock finding, never a wrong board: the service keeps both records.
+- Dark or `garbled` at `gentle` and at `slow` rules no board out either: the 5 mA may be the reason. It is reported undecided, with both settings.
 
 Each bring-up prints what the pads hold, read back from the chip:
 `{"t":"driving","map","at","bus","pclk_hz","pads":{"5":[..],"20":[..]},"untested":[..]}` (mA). The `draw` record repeats `at` and `pclk_hz`.
