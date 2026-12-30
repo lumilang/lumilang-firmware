@@ -1056,6 +1056,7 @@ bool cap_mqtt_join_read(cap_mqtt_join_t *join)
         return false;
     }
     join->phase = shown_phase();
+    join->design = join->phase == CAP_MQTT_JOIN_JOINED && mqtt_link_design_heard();
     bool code = join->phase == CAP_MQTT_JOIN_CODE || join->phase == CAP_MQTT_JOIN_WRONG_CODE || join->phase == CAP_MQTT_JOIN_NEW_CODE;
     snprintf(join->code, sizeof join->code, "%s", code ? s_guest->window.code : "");
     cap_control_critical_enter();

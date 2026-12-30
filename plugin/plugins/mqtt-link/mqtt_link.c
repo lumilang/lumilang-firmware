@@ -19,6 +19,7 @@
 /* @req PLG-13 @req DEV-40 */
 /* @req OTA-20 */
 /* @req OTA-24 */
+#include "esp_random.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -242,7 +243,26 @@ static uint32_t seconds_now(void)
     return (uint32_t) (esp_timer_get_time() / 1000000);
 }
 
+/* The server counts a CONNECT it refused or never got: five in a minute shut the address for ten minutes (SEC-36).
+ * A dial stays open 15 s, so a server that was stopped answers it at once; five of them never start inside a minute.
+ * A refused login is asked again after 20 s, any other failure after a wait that grows, spread by 25 %. @req DEV-13 */
 #define MQTT_LINK_PAIRED_RETRY_MS 20000
+#define MQTT_LINK_DIAL_MS 15000   /* a dial to a paired server stays open this long */
+#define MQTT_LINK_WAIT_LEAST_MS 750   /* the shortest wait: 1 s less its spread */
+_Static_assert(4 * (MQTT_LINK_DIAL_MS + MQTT_LINK_WAIT_LEAST_MS) > 60000, "five dials that run out their time must not fit in the server's minute");
+typedef struct { uint32_t until_ms, wait_ms; } redial_step_t;   /* since the first failure: the wait before the next dial */
+static const redial_step_t MQTT_LINK_REDIAL[] = {{30000, 1000}, {120000, 3000}, {180000, 5000}, {300000, 10000}, {UINT32_MAX, MQTT_LINK_PAIRED_RETRY_MS}};
+static const redial_step_t MQTT_LINK_REDIAL_SLEEPER[] = {{10000, 1000}, {60000, 10000}, {UINT32_MAX, MQTT_LINK_PAIRED_RETRY_MS}};   /* a battery panel is awake for minutes */
+static bool s_redial_failed;           /* a dial failed and none has taken since; the client task's */
+static uint32_t s_redial_since_ms;     /* when the first of them failed */
+static bool s_redial_paced;            /* this client leaves its redials to redial_step() */
+static bool s_redial_armed;            /* a wait is running; this and its end under the critical */
+static uint32_t s_redial_at_ms;        /* when it ends, esp_timer ms (wraps in 49 days; read as a difference) */
+
+static uint32_t millis_now(void)
+{
+    return (uint32_t) (esp_timer_get_time() / 1000);
+}
 
 /* Why the broker last refused this client, until it accepts; survives the
  * DISCONNECTED esp-mqtt raises right after. @req WEB-16 */
@@ -253,6 +273,67 @@ static int s_dn_subscription;   /* the msg_id of this session's dn/ctrl subscrib
 static cap_mqtt_state_t s_state;
 static bool s_had_net;
 static const char *s_failed;
+
+static bool s_design_heard;   /* the server's dn/lumilang/doc reached this client */
+bool mqtt_link_design_heard(void)
+{
+    return s_design_heard;
+}
+
+/* A new client: paced or not, with no failures and no wait running, and no design heard yet. */
+static void redial_reset(bool paced)
+{
+    s_design_heard = false;
+    s_redial_paced = paced;
+    s_redial_failed = false;
+    s_redial_armed = false;
+}
+
+/* Client task, after a dial ended or a session was lost: when the next dial may begin. */
+static void redial_arm(void)
+{
+    if (!s_redial_paced) {
+        return;
+    }
+    uint32_t now = millis_now();
+    if (!s_redial_failed) {
+        s_redial_failed = true;
+        s_redial_since_ms = now;
+    }
+    const redial_step_t *step = cap_control_sleep_kind() != CAP_CONTROL_SLEEP_NONE ? MQTT_LINK_REDIAL_SLEEPER : MQTT_LINK_REDIAL;
+    while (step->until_ms != UINT32_MAX && now - s_redial_since_ms >= step->until_ms) {
+        step++;
+    }
+    uint32_t wait = s_refused ? MQTT_LINK_PAIRED_RETRY_MS : step->wait_ms;
+    wait += s_refused ? esp_random() % (wait / 4 + 1) : esp_random() % (wait / 2 + 1) - wait / 4;   /* a refused login: never under 20 s */
+    cap_control_critical_enter();
+    uint32_t at = now + wait;
+    s_redial_at_ms = at;
+    s_redial_armed = true;
+    cap_control_critical_exit();
+}
+
+/* UI task: the wait is over, so the client may dial. */
+static void redial_step(void)
+{
+    if (!s_redial_armed || !s_client) {
+        return;
+    }
+    cap_control_critical_enter();
+    bool due = s_redial_armed && (int32_t) (millis_now() - s_redial_at_ms) >= 0;
+    s_redial_armed &= !due;
+    cap_control_critical_exit();
+    if (!due) {
+        return;
+    }
+    if (esp_mqtt_client_reconnect(s_client) == ESP_OK) {
+        return;
+    }
+    cap_control_critical_enter();   /* esp-mqtt did not take it (a dial still running): ask again in a second */
+    s_redial_at_ms = millis_now() + 1000;
+    s_redial_armed = true;
+    cap_control_critical_exit();
+}
 
 /* ---------------------------------------------------- capability `mqtt` --
  * @req PLG-93 */
@@ -476,6 +557,7 @@ static bool sub_event(const esp_mqtt_event_t *e)
 {
     sub_t s;
     bool first = e->current_data_offset == 0 && sub_for(e, &s);
+    s_design_heard |= first && e->total_data_len > 0 && !strcmp(s.leaf, "lumilang/doc");
     if (first && s.piece) {
         pc_begin(&s, e);
         return true;
@@ -1183,6 +1265,7 @@ static void on_connected(bool session_kept)
     s_connected = true;
     s_answered_seconds = seconds_now();
     s_refused = NULL;
+    s_redial_failed = false;
     s_state = CAP_MQTT_UP;
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);
@@ -1367,6 +1450,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             s_state = CAP_MQTT_REACHING;
             cap_control_link_set("mqtt down");
         }
+        redial_arm();
         break;
 
     case MQTT_EVENT_DATA: {
@@ -1701,9 +1785,9 @@ static esp_err_t start_client(void)
     device_alloc();
 
     esp_mqtt_client_config_t cfg = {
-        /* A paired server shuts an address out for ten minutes after five refused logins in one, so a removed panel
-         * must ask less often than esp-mqtt's 10 s or it cannot pair again. @req SEC-36 */
         .network.reconnect_timeout_ms = !strncmp(s_uri, "ws", 2) ? MQTT_LINK_PAIRED_RETRY_MS : 0,
+        .network.timeout_ms = !strncmp(s_uri, "ws", 2) ? MQTT_LINK_DIAL_MS : 0,
+        .network.disable_auto_reconnect = !strncmp(s_uri, "ws", 2),   /* redial_step() starts each dial */
         .broker = {
             .address.uri = s_uri,
             /* No CA for mqtt://: esp-mqtt would build an unused esp-tls transport (ESP_ERR_NO_MEM on a tight heap),
@@ -1751,6 +1835,7 @@ static esp_err_t start_client(void)
     }
 
     s_watch_off = false;
+    redial_reset(cfg.network.disable_auto_reconnect);
     s_client = esp_mqtt_client_init(&cfg);
     if (!s_client) {
         drop_identity();
@@ -2044,6 +2129,7 @@ static void tick_run(void)
         return;
     }
     pump_replies();
+    redial_step();
     seek_step();
     if (s_redial) {
         stop();
