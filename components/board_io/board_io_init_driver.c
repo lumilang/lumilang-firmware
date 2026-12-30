@@ -130,10 +130,10 @@ void board_io_init_line(const char *args, bool keep, char *answer, size_t size)
     uint8_t *bytes = whole ? s_feed.bytes : NULL;
     size_t length = whole ? s_feed.total : 0;
     s_feed = (board_io_init_feed_t) {0};
-    board_io_init_record_t record = {0};
-    board_io_init_record_parse(bytes, length, &record);
-    int said = snprintf(answer, size, "{\"t\":\"lcdinit\",\"stored\":%s,\"controller\":\"%s\",\"tables\":%u",
-                        whole ? "true" : "false", record.controller, (unsigned) record.tables);
+    /* A complete record passed the parser: its name's length is byte 7, the name follows, the table count is 2 past it. */
+    int name = bytes ? bytes[7] : 0;
+    int said = snprintf(answer, size, "{\"t\":\"lcdinit\",\"stored\":%s,\"controller\":\"%.*s\",\"tables\":%u",
+                        whole ? "true" : "false", name, bytes ? (const char *) bytes + 8 : "", bytes ? bytes[10 + name] : 0u);
     if (keep) {
         esp_err_t error = stored(bytes, length);
         free(bytes);
