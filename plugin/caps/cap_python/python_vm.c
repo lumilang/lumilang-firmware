@@ -35,7 +35,7 @@ static struct { uint32_t period, due; } s_timer_times[CAP_PYTHON_TIMERS_MAX];
 static unsigned s_timer_count;   /* s_timer_times' rows in use, read by the renderer between calls */
 static struct { bool handled, owed; uint32_t last_ms; } s_frame;   /* on_frame(): set, not yet run, its last run */
 
-/* An exception's traceback as one line, its tail kept: the innermost frame and the error. */
+/* An exception's traceback, its tail kept: the innermost frame on one line, the error on the next. */
 typedef struct { char *text; size_t used, room; } text_sink_t;
 
 static void sink_write(void *data, const char *text, size_t length)
@@ -43,7 +43,7 @@ static void sink_write(void *data, const char *text, size_t length)
     text_sink_t *sink = data;
     for (size_t index = 0; index < length; index++) {
         if (sink->used + 1 == sink->room) memmove(sink->text, sink->text + 1, --sink->used);
-        sink->text[sink->used++] = text[index] == '\n' ? ' ' : text[index];
+        sink->text[sink->used++] = text[index];
     }
     sink->text[sink->used] = '\0';
 }
@@ -54,6 +54,10 @@ static void exception_text(mp_obj_t exception, char *out, size_t room)
     mp_print_t print = { &sink, sink_write };
     out[0] = '\0';
     mp_obj_print_exception(&print, exception);
+    while (sink.used && out[sink.used - 1] == '\n') out[--sink.used] = '\0';
+    char *error = strrchr(out, '\n');
+    for (char *at = out; error && at < error; at++)
+        if (*at == '\n') *at = ' ';
 }
 
 /* `handler` run under `budget` ms, given `argument` unless it is MP_OBJ_NULL; false when it raised, ran past the budget

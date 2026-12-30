@@ -55,10 +55,9 @@ static void show_panel(panel_view_t shown)
 /* The app's screen gives way to this once its script has ended by a fault or a stop: what it showed would age unseen. @req PLG-190 */
 static void show_over(const char *why)
 {
-    for (const char *line; (line = strchr(why, '\n')) && line[1];) why = line + 1;   /* a traceback's last line is the error */
-    char *kept = strdup(why);   /* the app's end is forgotten once its document goes */
+    const char *error = strrchr(why, '\n');   /* a traceback's last line */
+    char *kept = strdup(error ? error + 1 : why);   /* the app's end is forgotten once its document goes */
     if (!kept) return;   /* asked again on the next tick */
-    kept[strcspn(kept, "\n")] = '\0';
     show_panel(PANEL_NONE);
     s_panel = PANEL_OVER;
     s_panel_doc = kept;
@@ -72,7 +71,7 @@ static const char *over_view(void)
         "{\"lumilang\":1,\"id\":\"python_host_over\",\"classes\":{\"heading\":{\"font\":\"title\",\"color\":\"fg\"},\"words\":{\"font\":\"label\",\"color\":\"fg\"},"
         "\"answer\":{\"font\":\"label\",\"color\":\"fg\",\"background-color\":\"surface-3\",\"border-radius\":6}},"
         "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"4mm\",\"gap\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-        "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"The app has stopped\"},"
+        "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"App stopped\"},"
         "{\"type\":\"label\",\"id\":\"python_host_over_why\",\"class\":\"words\",\"width\":\"fill\",\"text-align\":\"center\",\"text-overflow\":\"wrap\",\"max-lines\":3,\"text\":\"");
     plug_doc_write_text(writer, s_panel_doc);   /* an exception's text is the app's own @req SEC-30 */
     plug_doc_write(writer,

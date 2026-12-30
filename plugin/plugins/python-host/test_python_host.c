@@ -186,10 +186,10 @@ static void a_stopped_app_says_so(void)
     hp_check(app_shown(), "a running app keeps its screen");
     fake_python_over = "KeyError: \"a\\{b}\"";
     hp_tick();
-    hp_check(has("The app has stopped") && has("KeyError: \\\"a") && has("\\\\{b") && !has("tiny_n"), "a stopped one says that and why, its text no expression");
+    hp_check(has("App stopped") && has("KeyError: \\\"a") && has("\\\\{b") && !has("tiny_n"), "a stopped one says that and why, its text no expression");
     fake_python_over = NULL;
     hp_tick();
-    hp_check(has("The app has stopped"), "and the words stay");
+    hp_check(has("App stopped"), "and the words stay");
     hp_emit("app.again");
     hp_check(app_shown() && lent(), "Start again shows the app, with its network");
     hp_emit("app.again");
@@ -200,9 +200,9 @@ static void a_stopped_app_says_so(void)
     hp_emit("app.again");
     fake_python_over = "a\xed\xa0\x80" "b";
     hp_tick();
-    hp_check(has("The app has stopped") && !has("\xed\xa0\x80"), "half a surrogate pair, which the parser refuses, is not");
+    hp_check(has("App stopped") && !has("\xed\xa0\x80"), "half a surrogate pair, which the parser refuses, is not");
     hp_emit("app.again");
-    fake_python_over = "Traceback (most recent call last):\n  File \"<app>\", line 1\nValueError: no such room\n";
+    fake_python_over = "the script's top level raised, script stopped: Traceback (most recent call last):   File \"script\", line 1, in <module>\nValueError: no such room";
     hp_tick();
     hp_check(has("ValueError: no such room") && !has("Traceback"), "of a traceback the error itself is shown");
     hp_emit("app.again");
