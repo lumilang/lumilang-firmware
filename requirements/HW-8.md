@@ -33,21 +33,13 @@ that fails only at 5 mA may fail because of the 5 mA.
 
 ## note
 
-Tested on the host simulator (`probe/test/host/drive_cases.sh`,
-`probe/test/test_logic.c`); QEMU runs ESP-IDF's bus drivers and reads the
-drive fields they leave (`probe/test/qemu_drive.py`). Neither has an
-electrical model: that 5 mA and 10 MHz carry a picture over a real flex, and
-that a contested pad reads back wrong, only a board can show.
+Tested on the host simulator and in QEMU (`probe/test/qemu_drive.py`); neither
+has an electrical model, so only a board shows that 5 mA carries a picture or
+that a contested pad reads back wrong.
 
-I2C lines get 10 mA rather than 5: the AW9523B expander reads a low only under
-0.4 V, which 5 mA cannot be shown to reach against a strong pull-up (the
-datasheets give no figure for the voltage at either setting). No board has run
-either.
+I2C gets 10 mA, not 5: the AW9523B reads a low only under 0.4 V, which 5 mA
+cannot be shown to reach. No board has run it.
 
-Two things stay outside the first line. MIPI-DSI lanes are a PHY with no such
-setting. A pin the chip keeps for flash, PSRAM or the console cannot be read
-back, so a map that names one is drawn at the gentle clock only; a pad the
-chip already runs keeps its strength.
-
-An e-paper stops at the gentle picture: five pictures do not fit its three
-refreshes a session. RGB below a controller's rated minimum clock is unproven.
+Outside the first line: MIPI-DSI lanes have no such setting; a map naming a pin
+the chip keeps (flash, PSRAM, console) is drawn gentle only, and a pad the chip
+runs keeps its strength.
