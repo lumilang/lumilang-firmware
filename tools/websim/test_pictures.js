@@ -196,6 +196,28 @@ const red6 = await until(g6, isRed);
 const gets = asked.slice(n3).filter((a) => a.url.startsWith("https://server.test/api/two/tok1") && !a.init.headers["If-None-Match"]);
 check(gets.length === 1 && isRed(red5) && isRed(red6), `two panels with one link fetched the frame once (${gets.length}) and both drew it (${red6})`);
 
+/* A live picture's age is the state key <key>.secondsSinceUpdate, also with the picture on no layer. @req PLG-95 */
+let later = 0;
+served.set("/api/live", { colour: RED, mode: "frame" });
+const fAge = server();
+picturesOf(fAge, { clock: () => Date.now() + later });
+const aged = lumi([{ type: "label", id: "age", text: "{pic.secondsSinceUpdate}" }],
+    [{ id: "s", anchor: "fill", hidden: "{open < 1}", root: { type: "col", width: "fill", height: "fill", children: [image] } }]);
+const aging = await glass(fAge, aged, { pic: "https://server.test/api/live/tok1?stand=30", open: 0 });
+const age = () => Number(aging.panel.tree().find((node) => node.name === "age")?.text);
+await aging.centre(1000);
+const none = age();
+await until(aging, () => age() === 0);
+const first = age(), box16 = asked.some((a) => a.url.includes("/api/live/") && a.url.includes("w=16&h=16"));
+served.get("/api/live").mode = "unavailable";
+served.get("/api/live").text = "source timed out";
+later += 40000;
+await until(aging, () => age() >= 40);
+const old = age();
+check(none === -1 && first === 0 && box16 && old >= 40 && aging.panel.pictures().length === 0,
+    `the age is -1, then 0 from a check at 16x16, and counts on while the source fails (${none}, ${first}, ${old})`);
+aging.panel.close();
+
 /* Freed once nobody names it: a clock the test moves. */
 let now = 1000;
 const f7 = server();

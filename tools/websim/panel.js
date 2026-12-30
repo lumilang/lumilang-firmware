@@ -13,6 +13,9 @@ const REPORT = { qos: 0, retain: true };
 const LIVE = { qos: 0, retain: false };
 const enc = new TextEncoder();
 /* lumilang_remote.c's SOURCE_LEAF, SOURCES_MAX, SOURCE_BYTES_MAX and source_name_ok(). @req PLG-151 */
+/* A live picture's age, lumilang_remote.c's `<key>.secondsSinceUpdate` (PLG-95). */
+const SINCE_SUFFIX = ".secondsSinceUpdate", SINCE_NAMES = /[a-z0-9_./]+(?=\.secondsSinceUpdate(?![a-z0-9_]))/gi;
+const SINCE_MAX = 8, SINCE_BOX = 16, LIVE_LINK = /[?&]stand=[1-9]/;
 const SOURCE_LEAF = "lumilang/state/", SOURCES_MAX = 8, SOURCE_BYTES_MAX = 2048, SOURCE_NAME = /^(?!g$)[a-z][a-z0-9_]{0,15}$/;
 
 /* A panel the size of the window, in CSS pixels, which are 96 to the inch. */
@@ -124,6 +127,30 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         onPictures?.(list);
     };
     const unwatch = pics.watch(sayPictures);
+    let since = [];   // the pictures whose age the document reads: {key, link, seen}
+    const sourced = () => Object.assign({}, state, ...sources.values());
+
+    /* The keys `text` reads the age of; one already followed keeps what it saw. */
+    function sinceRead(text) {
+        const found = text.includes(SINCE_SUFFIX) ? text.match(SINCE_NAMES) ?? [] : [];
+        const keys = [...new Set(found.map((name) => name.replaceAll("/", "")).filter((name) => name && !name.startsWith(".")))];
+        since = keys.slice(0, SINCE_MAX).map((key) => since.find((s) => s.key === key) ?? { key, link: "", seen: 0 });
+    }
+
+    /* The state with each age written over it, -1 before the first answer. */
+    function withSince(values) {
+        const now = pics.now();
+        for (const s of since) {
+            if (LIVE_LINK.test(values[s.key])) s.link = values[s.key];
+            s.seen = Math.max(s.seen, pics.confirmed(s.link));
+            values[s.key + SINCE_SUFFIX] = s.seen ? Math.max(0, Math.floor((now - s.seen) / 1000)) : -1;
+        }
+        return values;
+    }
+
+    /* A followed link that no node on the glass asks is asked small, so its age stays true. */
+    const checks = (wants) => since.filter((s) => s.link && !wants.some((w) => w.src === s.link))
+        .map((s, i) => ({ slot: -1 - i, src: s.link, w: SINCE_BOX, h: SINCE_BOX }));
     const sources = new Map();   // name -> its values as state keys, `<name>.<key>`. @req PLG-151
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
 
@@ -164,6 +191,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         if (leaf.startsWith(SOURCE_LEAF)) return sourceState(leaf.slice(SOURCE_LEAF.length), text);
         if (leaf === "lumilang/doc") {
             doc = text ? enc.encode(text) : null;   // into the live tree, as a board takes it: scroll survives (HA-2)
+            sinceRead(text);
             if (doc) textOf.set(doc, text);
             const icons = text && iconsOf(text, fetcher);
             if (icons) iconsFor.set(doc, icons);
@@ -227,7 +255,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
             "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--color", format, "--tick", String(Math.round(ms)),
             "--doc", "/doc.lumi.json", ...(icons?.args ?? [])];
-        if (state || sources.size) args.push("--state", JSON.stringify(Object.assign({}, state, ...sources.values())));
+        if (state || sources.size || since.length) args.push("--state", JSON.stringify(withSince(sourced())));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
         const time = JSON.stringify(timeGlobals(clock(), zone));
@@ -288,7 +316,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         for (const [name] of frames.files) at.files.delete?.(name);   // held by the store, not by the instance
         if (!closed) {   // a closed panel names no picture
             for (const { slot, ok } of putsOf(out.stdout)) if (!ok) pics.refused(owner, slot);
-            pics.seen(owner, wantsOf(out.stdout));   // what the glass names now is fetched, what it no longer names is let go
+            const wants = wantsOf(out.stdout);
+            pics.seen(owner, wants.concat(checks(wants)));   // what the glass names now is fetched, what it no longer names is let go
             sayPictures();
         }
         onOutput?.(out.stdout);
