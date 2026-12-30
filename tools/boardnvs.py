@@ -96,11 +96,19 @@ def gt911_rows(touch, touch_pins, board):
             ("tadr", "i32", int(str(touch.get("addr") or 0), 0) if paired else 0)]
 
 
+def touch_wires(pins, display):
+    """The touch pins by their keys, -1 where unstated; a clock and data out that are the display's own name no second bus. @req HW-281"""
+    wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso", "tsck", "tmosi"), pins_of(("sda", "scl", "rst", "cs", "miso", "sck", "mosi"), pins)))
+    if (wired["tsck"], wired["tmosi"]) == tuple(pins_of(("sck", "mosi"), display)):
+        wired["tsck"] = wired["tmosi"] = -1
+    return wired
+
+
 def touch_fields(board):
     """The touch bus, controller, its I2C clock, the flips it alone needs and, for a GT911, its INT and address."""
     touch = board.get("touch") or {}
     pins = touch.get("pins") or {}
-    wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso"), pins_of(("sda", "scl", "rst", "cs", "miso"), pins)))
+    wired = touch_wires(pins, (board.get("panel") or {}).get("pins") or {})
     interrupt = {key: value for key, _, value in gt911_rows(touch, pins, board)}
     return {**{key: pin if pin >= 0 else None for key, pin in wired.items()}, "tctrl": touch.get("controller") or None,
             "tirq": interrupt["tirq"] if interrupt["tirq"] >= 0 else None, "tadr": interrupt["tadr"] or None,

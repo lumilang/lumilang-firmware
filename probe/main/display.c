@@ -77,6 +77,7 @@ static const probe_board_t       *s_last;    /* survives panel_down, for reapply
  * Invert and gap are runtime ops and are not here. */
 static bool s_bgr, s_swap_bytes;
 static board_io_flip_t s_touch_flips;   /* the staged map's tswap_xy, tmirror_x, tmirror_y */
+static int s_touch_mount;   /* its rotm */
 
 /* @req HW-152. The staged map's expander lines (reset, power, backlight), set by the map and started with the panel. */
 static board_io_expander_wiring_t s_expander_wiring;
@@ -1449,7 +1450,19 @@ void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y)
 /* A square in one known corner. Asymmetric on purpose: a centred mark tells
  * you nothing about which way up the panel is, and four corners resolve
  * every mirror in a single question. */
-bool probe_mark_corner(int corner, uint16_t colour)
+/* @req HW-280. The cross: 5 px of white around a 1 px black line, 28 px long. Black and white stay each other's opposite under every colour setting
+ * (inverted, bytes swapped, red and blue exchanged), so one of the two stands out of the square whatever colour that shows. */
+#define CROSS_REACH 14
+#define CROSS_WHITE 2
+
+static uint16_t aim_pixel(int x, int y, uint16_t colour)
+{
+    int across = abs(x - TOUCH_SQUARE_HALF), down = abs(y - TOUCH_SQUARE_HALF);
+    int along = across > down ? across : down, beside = across > down ? down : across;
+    return along > CROSS_REACH || beside > CROSS_WHITE ? colour : beside ? 0xFFFF : 0x0000;
+}
+
+static bool mark_drawn(int corner, uint16_t colour, bool aim)
 {
     if (!panel_drawable()) {
         return false;
@@ -1462,7 +1475,7 @@ bool probe_mark_corner(int corner, uint16_t colour)
     /* The square is drawn as the fills are (strip_swap()): the colour correction the screen test found holds for every later test. */
     uint16_t pixel = s_swap_bytes && s_up->bus == BUS_SPI ? __builtin_bswap16(colour) : colour;
     for (int i = 0; i < S * S; i++) {
-        sq[i] = pixel;
+        sq[i] = aim ? aim_pixel(i % S, i / S, pixel) : pixel;   /* black and white read the same in either byte order */
     }
     int x = (corner == 1 || corner == 3) ? s_up->width - S : 0;
     int y = (corner >= 2) ? s_up->height - S : 0;
@@ -1473,6 +1486,9 @@ bool probe_mark_corner(int corner, uint16_t colour)
     free(sq);
     return err == ESP_OK;
 }
+
+bool probe_mark_corner(int corner, uint16_t colour) { return mark_drawn(corner, colour, false); }
+bool probe_mark_aim(int corner, uint16_t colour) { return mark_drawn(corner, colour, true); }
 
 int probe_panel_width(void)  { return s_up ? s_up->width  : 0; }
 int probe_panel_height(void) { return s_up ? s_up->height : 0; }
@@ -1527,6 +1543,7 @@ static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind
 /* @req HW-107. The flips the picture took, which the touch is read through. */
 board_io_flip_t probe_picture_flip(void) { return s_picture_flip; }
 board_io_flip_t probe_touch_flips(void) { return s_touch_flips; }
+int probe_touch_mount(void) { return s_touch_mount; }
 
 /* @req HW-194 */
 /* Taps in the frame the probe draws in, by board_io's triple and maxima, the panel's own. */
@@ -1688,6 +1705,7 @@ bool probe_panel_up_map(const lamp_map_t *map, pl_at_t at, unsigned long long *f
     probe_panel_rgb_timing(map->rgb_set ? &timing : NULL);
     probe_panel_colour_opts(map->bgr, map->swap_bytes);
     s_touch_flips = (board_io_flip_t) {map->touch_swap_xy, map->touch_mirror_x, map->touch_mirror_y};
+    s_touch_mount = map->mount > 0 ? map->mount : 0;
     probe_panel_gap(map->gap[0], map->gap[1]);
     s_expander_wiring = (board_io_expander_wiring_t) {.address = map->expander_address, .bus = {map->expander_bus[0], map->expander_bus[1]},
         .low = map->expander_low < 0 ? BOARD_IO_EXPANDER_LOW_DEFAULT : map->expander_low, .pull_up = map->expander_pull_up,

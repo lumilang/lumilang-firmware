@@ -180,16 +180,20 @@ WHY: 5 mA makes a wrong map survivable, and proves nothing about 40 MHz at full 
 `i2cscan ... touch=1` asks for a finger (60 s) and counts INT edges for 500 ms. `findint [1-60 s]` watches pulled-up
 inputs under a held finger and names pins that moved. `touchrst` pulses a reset with a GT911 INT strap (INT low
 selects 0x5D, high 0x14; 10 ms before the rise, 200 ms after), then scans. `xpt2046` reads pressure, X and Y at rest,
-held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps. FT and CST parts
+held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps, each on the cross in its square. What counts as pressed is
+`xpt2046_press.h`'s, the panel's own rule (HW-277). The two-minute
+measurement on a real panel is the touch line the install page used plus `press=1` (`touch spi cs=G ... press=1`): hands off for 8 s,
+then a light and a normal press on each corner and in the middle, 5 s each after 3 s to read. Save the lines and read them with
+`panel/test/test_xpt2046_press LOG`, which says how light each press was, whether the rule takes it and which figures would. FT and CST parts
 are labelled by address only.
 
 Identification is by the board file's declared part, never by a read in 0x20-0x27 or 0x38-0x3F (0.5): GT911 by `touchrst`
 and its id register reading `911`, FT (0x38) and CST (0x15; id bytes unseen on a board) by address, XPT2046 by `xpt2046`.
 The bus and pins are the declared touch pins or the ones the server orders.
 
-`touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610]` and `touch i2c sda=G scl=G [ctrl=NAME]` (HW-107) are the necessary test: the staged map up, the four corner
+`touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [ctrl=STMPE610]` and `touch i2c sda=G scl=G [ctrl=NAME]` (HW-107) are the necessary test: the staged map up, the four corner
 squares one at a time (20 s each), one `{"t":"touch","bus","outcome","cause","cs","hits":[{"id","hit","x","y","raw_x","raw_y"}]}` line. SPI with `ctrl=STMPE610` opens that part through board_io's esp_lcd driver (every chip the probe builds for) and taps as I2C does; otherwise it uses the
-XPT2046 that answers at rest on the display's own bus and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain); I2C opens any family board_io names (GT911, GT1151, CST816, CST328, CHSC6x, FT5x06, AXS15231B, TT21100, ST7123) through `board_io_touch_open_kind`, the code the panel runs, and says `no_driver` for a controller it has no I2C reader for (an unnamed part, XPT2046 and STMPE610, which are SPI). A GT911 is opened at the scan's `addr` (else 0x5D) and, when silent there, at the other of 0x14/0x5D with no reset and no INT; the record's `chip_id` is 911 and `identified` true when its product id reads `911`. A hit is a tap within the mark's reach: at most the
+XPT2046 that answers at rest on the display's own bus, or with `sck= mosi= miso=` on those three pins under any display bus, and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain), made in the panel's frame (the map's flips, touch-only keys and `rotm`); a corner over 2.5 mm off what the four share is asked again first (`{"t":"xpt2046","phase":"again"}`, at most two), and a passed line carries the fit as `"tcal"`, the setup line's value (HW-280); I2C opens any family board_io names (GT911, GT1151, CST816, CST328, CHSC6x, FT5x06, AXS15231B, TT21100, ST7123) through `board_io_touch_open_kind`, the code the panel runs, and says `no_driver` for a controller it has no I2C reader for (an unnamed part, XPT2046 and STMPE610, which are SPI). A GT911 is opened at the scan's `addr` (else 0x5D) and, when silent there, at the other of 0x14/0x5D with no reset and no INT; the record's `chip_id` is 911 and `identified` true when its product id reads `911`. A hit is a tap within the mark's reach: at most the
 square's half (24 px) plus 6 mm from its centre, the millimetres from the map's `wmm`, else `dmm` over the frame's diagonal, else 150 dpi; a tap
 elsewhere is a miss, drawn as a `{"t":"tap","id","hit","x","y","w","h","dx","dy"}` line, and the square stays until a hit or its 20 s are out. Each `hits` entry
 gives the last tap's `dx`, `dy` (the tap less the mark's centre) and the `misses` before it, the line the `reach` in px. An XPT2046 is judged by the same distance after its
@@ -245,7 +249,7 @@ WHY: a pin that cuts the board's own power resets it. HW-84, DEC-142.
 
 ### 0.13 Console, hello and records
 
-`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot.
+`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot. `"touch_own_bus":true` says it takes `sck=`, `mosi=` and `miso=` in `touch spi`; a page or service sends those words only to a probe that says so.
 Lines end at LF (CR ignored), at most 95 characters, from UART0 and, where the chip has it, USB-Serial-JTAG. A reply
 over 1023 bytes becomes an `err` line. A question is an `ask` line; an answer may be `@seq value`; `!sync` repeats state
 and is never an answer. Boot prints silicon, efuse and an I2C sweep, then `state` (about 1.5 s after reset). The

@@ -1,0 +1,60 @@
+# @req HW-276 Hand-kept: what the probe can confirm and a published panel image does not drive the same way, one entry per gap, each with the
+# issue that owns it. tools/probeimages.py check fails on a difference no entry names and on an entry whose difference is gone.
+# images: a list of image names, `proven` (every published image but the experimental twins) or `all`. `person`: what someone whose board
+# passed the test meets after the install; the install page says it before it installs. The keys: `probeimages.py list`.
+exceptions:
+  - id: P-01
+    keys: [switch:BOARD_IO_TOUCH_SPI]
+    images: [esp32c3-4mb, esp32c3-4mb-exp, esp32p4, esp32p4-rev3]
+    issue: lumilang-firmware#105
+    why: the ESP32 and ESP32-S3 images link the driver; few known boards of the other chips have such a touch
+    person: the picture works and the touch does not
+  - id: P-02
+    keys: [memory:epaper-frame]
+    images: [esp32-4mb, esp32-4mb-exp, esp32c3-4mb, esp32c3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#106
+    why: the panel takes its e-paper frames from PSRAM alone, the probe from any memory; these images have none or also serve boards without
+    person: an e-paper board draws in the test and stays blank with the firmware
+  - id: P-03
+    keys: [clock:spi, drive:display]
+    images: all
+    issue: lumilang-firmware#107
+    why: the probe draws SPI at 10 MHz (the panel at 40 MHz) and leaves the pins its wiring tests touched at their weakest drive
+    person: a board whose wiring fails at the firmware's clock or drive shows a garbled picture or none
+  - id: P-04
+    keys: [switch:BOARD_IO_ST7701_MIXED_BUS]
+    images: [esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp]
+    issue: lumilang-firmware#108
+    why: one 4 MB board needed an ST7701 init bus mixing expander lines and GPIOs, so only the 4 MB S3 images link it
+    person: the display stays dark
+  - id: P-05
+    keys: [switch:BOARD_IO_DRIVER_SSD1677, switch:BOARD_IO_DRIVER_IT8951, switch:BOARD_IO_DRIVER_JD79676, switch:BOARD_IO_DRIVER_EPD_COLOUR,
+           switch:BOARD_IO_DRIVER_SSD1683_CASCADE, switch:BOARD_IO_EXPANDER_CH32V003, switch:BOARD_IO_EXPANDER_M5STACK,
+           switch:BOARD_IO_EXPANDER_MCP23017, switch:BOARD_IO_EXPANDER_PCAL6416, switch:BOARD_IO_EXPANDER_STC8H1K28]
+    images: proven
+    issue: lumilang-firmware#109
+    why: drivers no board of ours has run ship in the experimental images alone (HW-274); a board installed without a pick is not offered one
+    person: the display stays dark
+  - id: P-07
+    keys: [key:borrow]
+    images: all
+    why: the page tells the probe to use a near controller's init; the panel makes that choice itself from the controller's name (HW-160)
+    person: nothing
+  - id: P-08
+    keys: [clock:i80]
+    images: [esp32-4mb, esp32-4mb-exp, esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#107
+    why: the probe draws i80 at 10 MHz, the panel at 20 MHz
+    person: a board whose wiring fails at the higher clock shows a garbled picture or none
+  - id: P-09
+    keys: [timing:rgb]
+    images: [esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#107
+    why: for an rgb map without a timing the probe uses one of its own, and the panel runs the setup line's
+    person: the picture may be shifted or unsteady although the test showed it right
+  - id: P-10
+    keys: [restart:rgb]
+    images: [esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#107
+    why: the ESP32-S3 probe restarts the rgb DMA at every frame, the panel only where the setup line says rgbrst=1
+    person: the picture may shift sideways and stay there although the test showed it right

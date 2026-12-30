@@ -2611,6 +2611,38 @@ requirements:
     depends_on: [HW-34, WEB-109]
     text: requirements/HW-275.md
 
+  - id: HW-276
+    title: A board that completed the probe and its tests works with the firmware the page then installs
+    status: next
+    kind: constraint
+    projects: [probe, panel, server]
+    depends_on: [HW-54, HW-107, HW-149, HW-152, HW-274]
+    text: requirements/HW-276.md
+
+  - id: HW-277
+    title: A resistive screen takes about the same press in every corner, by one rule in the probe and the panel
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-40, HW-87, HW-107, HW-276]
+    text: requirements/HW-277.md
+
+  - id: HW-280
+    title: A resistive touch is calibrated once, in the probe, and the panel starts with that fit
+    status: next
+    kind: capability
+    projects: [probe, panel, server]
+    depends_on: [HW-40, HW-73, HW-87, HW-107, HW-191]
+    text: requirements/HW-280.md
+
+  - id: HW-281
+    title: A resistive touch chip wired to SPI pins of its own works, whatever bus the display is on
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-40, HW-107]
+    text: requirements/HW-281.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done

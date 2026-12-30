@@ -224,6 +224,7 @@ bool probe_letter_band(void);   /* the stripes under the F that switch every dat
 /* `draw stripes`: red, green and blue ramps from a labelled black end. @req WEB-106 */
 bool probe_ramps(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
+bool probe_mark_aim(int corner, uint16_t colour);      /* the same square with a cross at its centre to aim a tap at */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 
 /* Colour faults. bgr and byte-swap are creation-time and need a reapply;
@@ -433,9 +434,11 @@ int probe_touch_reach_pixels(void);
 board_io_flip_t probe_picture_flip(void);
 /* The touch-only flips the staged map states, applied over the picture's in the touch test. */
 board_io_flip_t probe_touch_flips(void);
+/* The mounting rotation the staged map states (rotm), 0 unstated. */
+int probe_touch_mount(void);
 /* The four corner marks tapped on the display's SPI bus through the XPT2046 that answers at rest: NULL when it ran, else the
- * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fitted`: the four taps made a fit. */
-const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, bool *fitted);
+ * cause class it could not (no_answer, ctrl_refused, map_unready, other). `fit`: what the four taps made, all 0 for none. */
+const char *probe_xpt2046_marks(char *words, probe_hit_t hits[4], int *chip_select, xpt_cal_t *fit);
 /* The staged map up for another step, or the cause class it could not come up (no_driver, map_unready, ctrl_refused, other). */
 const char *probe_staged_up(void);
 void probe_staged_down(void);

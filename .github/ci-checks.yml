@@ -376,6 +376,13 @@ checks:
     tier: gate
     owner: firmware owner
     reviewed: 2026-12-27
+  - step: logic/What the probe confirms every image drives
+    catches: a display driver, touch part, expander, setup key, clock or memory the probe can confirm and a published image does not drive the same way, with no issue naming it; and a named one that is fixed (HW-276)
+    evidence: "lumilang-firmware#105 and #106: a passed touch test and a passed e-paper picture that the installed image does not drive"
+    cost_s: 5
+    tier: gate
+    owner: panel firmware engineer
+    reviewed: 2026-12-30
   - step: lvglcmp/The Display screen changes options only through the trial, and its slips go red
     catches: a display option stored around panel_settings_propose(), a control on a bus without it, a trial its FIELDS class does not ask for, the test reopened after a revert, or a document lumilang does not take whole
     evidence: "none yet, review by 2027-01-21"

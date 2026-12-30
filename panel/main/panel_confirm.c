@@ -211,6 +211,29 @@ static void fit_taps(void)
     fflush(stdout);
 }
 
+static void say_asking(int seconds)
+{
+    printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
+           "\"fitting\":%s,\"paper\":%s}\n", confirm_input_name(s_ask->input), seconds, s_geometry.target,
+           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false",
+           panel_display_is_epd() ? "true" : "false");
+    fflush(stdout);
+}
+
+/* @req HW-280. The fit that came with the setup missed three times: the four taps make the panel's own, in a time of their own. */
+static void fit_afresh(void)
+{
+    ESP_LOGW(TAG, "the fit that came with the setup misses: the four corners fit it here");
+    bool waits = s_ask->deadline_ms == CONFIRM_NO_DEADLINE;   /* @req HW-134: an e-paper trial keeps waiting, with no guard */
+    panel_trial_guard_stop();
+    if (!waits) {
+        panel_trial_guard_start();
+    }
+    s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
+    repaint();
+    say_asking(waits ? 0 : CONFIRM_SECONDS);
+}
+
 /* Every pointer sample, as a filter that rewrites none: a press where it lands, then its lift. */
 static void on_sample(lumilang_sample_t *sample)
 {
@@ -231,10 +254,15 @@ static void on_sample(lumilang_sample_t *sample)
     }
     lv_point_t point = {sample->x, sample->y};
     lv_display_rotate_point(lv_display_get_default(), &point);
+    bool fitting = s_ask->fitting;
     confirm_corner_t aimed = confirm_ask_target(s_ask);   /* the third miss ends the test: nothing is shown after it */
     int corner = confirm_ask_touch(s_ask, (int) LUMILANG_UNPX(point.x), (int) LUMILANG_UNPX(point.y), &s_geometry, now_ms());
     if (panel_touch_raw(&raw_x, &raw_y, &strength)) {
         confirm_ask_raw(s_ask, raw_x, raw_y, strength);
+    }
+    if (s_ask->fitting != fitting) {
+        fit_afresh();
+        return;
     }
     if (corner >= 0) {
         s_view.missed = false;
@@ -284,6 +312,8 @@ static void begin(void)
     panel_config_t config;
     if (panel_config_load(&config) == ESP_OK && confirm_needs_fit(&config)) {
         confirm_ask_fitting(s_ask);   /* @req HW-40 */
+    } else if (confirm_may_refit(&config)) {
+        confirm_ask_refits(s_ask);
     }
     screen_confirm_asking(s_ask->input);
     s_view = (confirm_view_t) {.hint = CONFIRM_HINT_ASK, .seconds = confirm_seconds_left(s_ask, now_ms())};
@@ -299,11 +329,7 @@ static void begin(void)
         ESP_LOGE(TAG, "no room for the test's input filter: the glass is not heard");
     }
     panel_display_full_next();
-    printf("{\"t\":\"confirm\",\"state\":\"asking\",\"input\":\"%s\",\"seconds\":%d,\"target_px\":%d,\"target\":\"%s\","
-           "\"fitting\":%s,\"paper\":%s}\n", confirm_input_name(s_ask->input), seconds, s_geometry.target,
-           confirm_corner_name(confirm_ask_target(s_ask)), s_ask->fitting ? "true" : "false",
-           panel_display_is_epd() ? "true" : "false");
-    fflush(stdout);
+    say_asking(seconds);
     ESP_LOGW(TAG, "board settings on trial: asking the glass (%s) %s", confirm_input_name(s_ask->input),
              seconds ? "for 30 s" : "until the owner answers");
 }

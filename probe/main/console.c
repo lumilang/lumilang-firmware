@@ -590,7 +590,7 @@ static const char *HELP[] = {
     "draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms] [at=gentle|slow|firmware]   one picture through the staged map, one question about it; firmware: the panel's own drive and clock, once the screen is confirmed",
     "display_id   read the staged map's controller id on its pins, before any picture: one {t:tid} line",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
-    "touch spi cs=G[,G] [int=G,...] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
+    "touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
     "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
@@ -752,7 +752,7 @@ static void console_hello(char *words)
     esp_app_get_elf_sha256(build, sizeof build);
     pl_bus_draws_list(probe_chip_kind(), draws, sizeof draws);
     probe_panel_beside(beside, sizeof beside);   /* @req WEB-105 */
-    probe_emitf("{\"t\":\"hello\",\"fwk\":\"probe\",\"fw\":\"%s\",\"build\":\"%s\",\"draws\":[%s],\"letter\":true%s}",
+    probe_emitf("{\"t\":\"hello\",\"fwk\":\"probe\",\"fw\":\"%s\",\"build\":\"%s\",\"draws\":[%s],\"letter\":true,\"touch_own_bus\":true%s}",
                 jesc(version, sizeof version, esp_app_get_description()->version), build, draws, beside);
 }
 

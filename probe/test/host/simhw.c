@@ -228,6 +228,9 @@ esp_err_t gpio_set_direction(int gpio, gpio_mode_t mode)
     return gpio >= 0 && gpio <= 48 ? gpio_config(&config) : ESP_ERR_INVALID_ARG;
 }
 
+static int own_wire_level(int gpio);
+static void own_wire_clocked(int gpio, uint32_t level);
+
 esp_err_t gpio_set_level(int gpio, uint32_t level)
 {
     HAL_DRIVE();
@@ -241,11 +244,16 @@ esp_err_t gpio_set_level(int gpio, uint32_t level)
     }
     edge_note(gpio);
     world_gpio_written(gpio);
+    own_wire_clocked(gpio, level);
     return ESP_OK;
 }
 
 int gpio_get_level(int gpio)
 {
+    int wired = own_wire_level(gpio);
+    if (wired >= 0) {
+        return wired;
+    }
     int last = gpio >= 0 && gpio <= 48 ? s_edge_last[gpio] - 1 : -1;
     if (last >= 0 && s_edge[last].state != 'F') {
         s_edge[last].state &= ~0x20;   /* read back while driven */
@@ -638,7 +646,7 @@ esp_err_t spi_bus_initialize(spi_host_device_t host, const spi_bus_config_t *c,
 }
 
 /* @req HW-87 @req HW-107: SIM_XPT_CS=G puts an XPT2046 on that chip select; a finger presses the last square drawn for 20
- * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one). The glass is upright, counts 369..3862 across, 3820..557 down. */
+ * samples of each 40 (SIM_XPT_FIXED=1: always the top-left one; SIM_XPT_LIGHT=1, HW-277: a light finger on the top-left square, a level of 150). The glass is upright, counts 369..3862 across, 3820..557 down. */
 struct spi_device_s {   // namecheck: ok the IDF's own struct tag, declared in idf_all.h
     int chip_select;
 };
@@ -673,24 +681,92 @@ esp_err_t spi_bus_remove_device(spi_device_handle_t device) { free(device); retu
 
 static bool spi_finger_down(int samples) { return (samples / 20) % 2 == 1 && samples > 20 && s_mark_green; }
 
-esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
+/* The finger on the top-left square lands SIM_XPT_SLIP px to the right each time (HW-107), or its first press only SIM_XPT_SLIP_ONCE px right and down (HW-280). */
+static void finger_slip(int samples, int *x, int *y)
+{
+    const char *always = getenv("SIM_XPT_SLIP"), *once = samples < 60 ? getenv("SIM_XPT_SLIP_ONCE") : NULL;
+    if (*x == 24 && *y == 24) {
+        *x += always ? atoi(always) : once ? atoi(once) : 0;
+        *y += once ? atoi(once) : 0;
+    }
+}
+
+static int xpt_level(uint8_t command, bool pressed)   /* Z1 (0xB0) and Z2 (0xC0) */
+{
+    if (command == 0xB0) {
+        return pressed ? 800 : 0;
+    }
+    return pressed ? 3000 : 4095;
+}
+
+static int xpt_counts(uint8_t command)
 {
     static int samples;
-    uint8_t command = transaction->tx_data[0];
     if (command == 0xB0) {
         samples++;
     }
     bool pressed = spi_finger_down(samples);
     bool fixed = getenv("SIM_XPT_FIXED") != NULL;
     int x = fixed ? 24 : s_mark_x, y = fixed ? 24 : s_mark_y;
-    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
-    if (getenv("SIM_XPT_SLIP") && x == 24 && y == 24) {   /* HW-107: the finger on the top-left square lands this many px to the right */
-        x += atoi(getenv("SIM_XPT_SLIP"));
+    finger_slip(samples, &x, &y);
+    if (command != 0xD0 && command != 0x90) {
+        bool light = getenv("SIM_XPT_LIGHT") && pressed && y == 24 && x == 24;
+        return light ? (command == 0xB0 ? 50 : 3995) : xpt_level(command, pressed);
     }
-    int value = command == 0xB0 ? (pressed ? 800 : 0) : command == 0xC0 ? (pressed ? 3000 : 4095)
-              : command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
+    int width = g_lcd.fbw > 1 ? g_lcd.fbw : 240, height = g_lcd.fbh > 1 ? g_lcd.fbh : 320;
+    return command == 0xD0 ? 369 + (3862 - 369) * x / (width - 1) : 3820 + (557 - 3820) * y / (height - 1);
+}
+
+/* @req HW-40: SIM_XPT_OWN=SCK,MOSI,MISO wires the XPT2046 of SIM_XPT_CS to pins of its own, clocked by hand: eight command bits in,
+ * a busy bit, then twelve bits out on the falls. */
+static struct { int clock, data_out, data_in, chip_select, bits; bool asked; uint32_t sent, answer; } s_own_wire;
+
+static bool own_wired(void)
+{
+    if (!s_own_wire.asked) {
+        s_own_wire.asked = true;
+        s_own_wire.clock = s_own_wire.data_in = -1;
+        const char *pins = getenv("SIM_XPT_OWN"), *select = getenv("SIM_XPT_CS");
+        if (pins && select) {
+            sscanf(pins, "%d,%d,%d", &s_own_wire.clock, &s_own_wire.data_out, &s_own_wire.data_in);
+            s_own_wire.chip_select = atoi(select);
+        }
+    }
+    return s_own_wire.clock >= 0;
+}
+
+static int own_wire_level(int gpio)
+{
+    if (!own_wired() || gpio != s_own_wire.data_in || g_gpio.out[s_own_wire.chip_select] || s_own_wire.bits <= 8) {
+        return -1;
+    }
+    return s_own_wire.answer >> (24 - s_own_wire.bits) & 1;   /* the bit of this clock, read while it is high */
+}
+
+static void own_wire_clocked(int gpio, uint32_t level)
+{
+    if (!own_wired()) {
+        return;
+    }
+    if (gpio == s_own_wire.chip_select) {
+        s_own_wire.bits = 0;
+        s_own_wire.sent = 0;
+    }
+    if (gpio != s_own_wire.clock || !level || g_gpio.out[s_own_wire.chip_select]) {
+        return;
+    }
+    if (s_own_wire.bits < 8) {
+        s_own_wire.sent = s_own_wire.sent << 1 | g_gpio.out[s_own_wire.data_out];
+    }
+    if (++s_own_wire.bits == 8) {
+        s_own_wire.answer = (uint32_t) xpt_counts((uint8_t) s_own_wire.sent) << 3;
+    }
+}
+
+esp_err_t spi_device_transmit(spi_device_handle_t device, spi_transaction_t *transaction)
+{
     (void) device;
-    uint16_t word = (uint16_t) (value << 3);
+    uint16_t word = (uint16_t) (xpt_counts(transaction->tx_data[0]) << 3);
     transaction->rx_data[0] = 0;
     transaction->rx_data[1] = word >> 8;
     transaction->rx_data[2] = word & 0xFF;
