@@ -85,6 +85,6 @@
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/cppcheck and clang-tidy' --traced --check || exit 0
           # libcurl's headers ride along: a SHARED step (tools/localgate_scope.py) runs whenever a step linking real_cap_https.c does.
-          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev
+          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev jq
           cppcheck --version
           clang-tidy --version

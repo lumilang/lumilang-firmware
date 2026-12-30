@@ -3563,7 +3563,7 @@ jobs:
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/cppcheck and clang-tidy' --traced --check || exit 0
           # libcurl's headers ride along: a SHARED step (tools/localgate_scope.py) runs whenever a step linking real_cap_https.c does.
-          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev
+          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev jq
           cppcheck --version
           clang-tidy --version
       # @req PLG-58: the libcurl backend against a loopback server, conditional GET included; must run.
@@ -3591,7 +3591,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A plugin's logic, on this machine (tier 1)" --traced --check || exit 0
               python3 plugin/host/harness.py test
 
-          # @req DEV-49 @req PLG-102 @req PLG-125 @req PLG-172 @req PLG-182: links libcurl, which "cppcheck and clang-tidy" installs; parallel-safe only while it shares no temp dir, genembed key or port.
+          # @req DEV-49 @req PLG-102 @req PLG-125 @req PLG-172 @req PLG-182 @req PLG-193: links libcurl, which "cppcheck and clang-tidy" installs; parallel-safe only while it shares no temp dir, genembed key or port.
           - name: The dev Python session on the host
             if: steps.gate.outputs.run == 'true' && !cancelled()
             timeout-minutes: 20
@@ -3602,6 +3602,7 @@ jobs:
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python.py' \
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
+                'python3 plugin/test/test_cap_python_filter.py' \
                 'python3 plugin/test/test_python_score.py' \
                 'python3 plugin/plugins/python-host/test_consent_fit.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
