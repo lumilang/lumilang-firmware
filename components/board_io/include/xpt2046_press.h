@@ -1,12 +1,8 @@
-/* @req HW-277. When an XPT2046 is pressed: the one rule the panel and the probe both follow, sample by sample.
+/* @req HW-277. When an XPT2046 is pressed: the one rule of the panel and the probe, sample by sample.
  *
- * Pure integer arithmetic, so the host can test it (panel/test/test_xpt2046_press.c) and replay a recording through it.
- *
- * z = Z1 + 4095 - Z2 is no pressure. For Z1 and Z2 the controller drives Y+ and X- (ADS7846 datasheet, table II), so the
- * current runs through the Y plate from its top to the finger, the contact, and the X plate from the finger to its start:
- *     z = 4095 * path / (path + contact),   path ~ X + (4095 - Y).
- * One limit on z alone wants a contact about six times as good in the corner where path is short as in the one across. The rule therefore limits the contact
- * itself, in units of both plates in series, and keeps z only as a floor over this panel's own noise at rest. */
+ * z = Z1 + 4095 - Z2 is no pressure: it is 4095 * path / (path + contact), path ~ X + 4095 - Y the plate from Y+ to the finger
+ * and on to X- (ADS7846 datasheet, table II). A limit on z alone wants a contact six times as good where path is short, so
+ * the contact itself is limited, in units of both plates in series, and z only has to stand over the noise at rest. */
 #pragma once
 
 #include <stdbool.h>
