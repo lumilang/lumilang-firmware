@@ -638,30 +638,30 @@ static void camera_live(void)
     s_slot = 40;
     s_src = live;
     fetch_round(0);
-    for (int i = 0; i < 12; i++) fetch_round(10000);   /* two minutes of 304 */
+    for (int round = 0; round < 12; round++) fetch_round(10000);   /* two minutes of 304 */
     int puts = s_puts;
     fetch_round(29000);
     hp_eq_int(s_puts, puts, "a picture the server keeps confirming stays");
 
     static const struct { int status; const char *how; } outages[] = { { 503, "a failing source" }, { 0, "no server" } };
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t outage = 0; outage < 2; outage++) {
         fake_https_reset();
         fake_https_reply_of_size("/api/lumilang/camera/", 0);
-        if (outages[i].status) fake_https_status(outages[i].status);
+        if (outages[outage].status) fake_https_status(outages[outage].status);
         else fake_https_fail("/api/lumilang/camera/", ESP_FAIL);
         puts = s_puts;
         fetch_round(1000);
         fetch_round(25000);
-        hp_check(s_puts == puts, "%s: the picture stands for a while", outages[i].how);
+        hp_check(s_puts == puts, "%s: the picture stands for a while", outages[outage].how);
         fetch_round(5000);
-        hp_check(s_puts == puts + 1 && s_put_len == 0, "%s: then it leaves the glass", outages[i].how);
+        hp_check(s_puts == puts + 1 && s_put_len == 0, "%s: then it leaves the glass", outages[outage].how);
         fetch_round(70000);
-        hp_check(s_puts == puts + 1, "%s: once", outages[i].how);
+        hp_check(s_puts == puts + 1, "%s: once", outages[outage].how);
         fake_https_reset();
         fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
         fake_https_etag("\"l1\"");
         fetch_round(70000);
-        hp_check(s_puts == puts + 2 && s_put_len > 0, "%s: a new frame brings it back", outages[i].how);
+        hp_check(s_puts == puts + 2 && s_put_len > 0, "%s: a new frame brings it back", outages[outage].how);
         hp_check(!fake_https_last_header() || !*fake_https_last_header(), "asked for whole");
     }
 
@@ -680,7 +680,7 @@ static void camera_live(void)
     fake_https_reply_of_size("/api/lumilang/camera/", 0);
     fake_https_status(503);
     puts = s_puts;
-    for (int i = 0; i < 20; i++) fetch_round(60000);
+    for (int round = 0; round < 20; round++) fetch_round(60000);
     hp_eq_int(s_puts, puts, "a picture from a link without stand stays");
 
     s_slot = 0;
@@ -688,6 +688,128 @@ static void camera_live(void)
     free(s_lent);
     s_lent = NULL;
     s_loans = 0;
+    fake_https_reset();
+    s_box_width = 480;
+    s_box_height = 320;
+}
+
+/* The age the state gives `key`.secondsSinceUpdate, -99 when it has none. */
+static int age(const char *key)
+{
+    char name[64];
+    snprintf(name, sizeof name, "%s.secondsSinceUpdate", key);
+    const char *text = hp_state_str(name);
+    return text ? atoi(text) : -99;
+}
+
+/* A server that answers the camera with a frame of a `w` x `h` box, or with `status`, or not at all (-1). */
+static void camera_answers(int status, unsigned side)
+{
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", status ? 0 : 12 + side * side * 2);
+    if (status < 0) fake_https_fail("/api/lumilang/camera/", ESP_FAIL);
+    else if (status) fake_https_status(status);
+    else fake_https_etag("\"s1\"");
+}
+
+/* The key `door`'s age rises while the server answers `status` (-1: not at all), and is young again after. */
+static void since_outage(int status, const char *how)
+{
+    camera_answers(status, 16);
+    int before = age("door");
+    for (int round = 0; round < 4; round++) fetch_round(10000);
+    hp_check(age("door") >= before + 40, "%s: the age rises (%d)", how, age("door"));
+    hp_check(hp_state_str("door") != NULL, "the link is still held");
+    camera_answers(0, 16);
+    fetch_round(70000);
+    fetch_round(1000);
+    hp_check(age("door") >= 0 && age("door") <= 2, "%s: back to zero on recovery (%d)", how, age("door"));
+}
+
+/* `<key>.secondsSinceUpdate`: -1 before the first answer, then the seconds since the last frame or 304, whether the
+ * picture is on the glass (its own fetches say) or not (the panel asks the link itself, small, and draws nothing); it
+ * counts on through a failing source, no server and a link taken away. Kept only for the keys a document reads, in any
+ * spelling a component writes. @req PLG-95 */
+static void camera_since(void)
+{
+    static const char *const link = "https://ha.local:8123/api/lumilang/camera/since?stand=30";
+    static const char doc[] =
+        "{\"lumilang\":1,\"id\":\"since\",\"components\":{\"c\":{\"root\":{\"type\":\"label\","
+        "\"text\":\"{/yard.secondsSinceUpdate}\"}}},\"root\":{\"type\":\"col\",\"children\":["
+        "{\"type\":\"label\",\"hidden\":\"{door.secondsSinceUpdate < 10}\",\"text\":\"old\"},"
+        "{\"type\":\"label\",\"text\":\"{cams.gate.secondsSinceUpdate}s\"}]}}";
+    char state[256];
+    s_slot = 0;   /* no picture on the glass */
+    s_src = link;
+    camera_answers(503, 16);
+    fake_mqtt_deliver(TOPIC("doc"), doc);
+    snprintf(state, sizeof state, "{\"door\":\"%s\",\"yard\":\"https://ha.local/art\"}", link);
+    fake_mqtt_deliver(TOPIC("state"), state);
+    pass();
+    fetch_round(1000);
+    hp_eq_int(age("door"), -1, "-1 before a first answer");
+    hp_eq_int(age("yard"), -1, "-1 for a link without stand, read inside a component as /key");
+    hp_eq_int(age("cams.gate"), -1, "-1 for a key the state does not hold");
+
+    camera_answers(0, 16);
+    int puts = s_puts;
+    fetch_round(70000);
+    fetch_round(1000);
+    hp_check(age("door") >= 0 && age("door") <= 2, "a check confirms a picture that is not on the glass (%d)", age("door"));
+    hp_check(s_puts == puts, "and draws nothing");
+    hp_check(fake_https_last_url() && strstr(fake_https_last_url(), "&w=16&h=16&"), "asked small (%s)",
+             fake_https_last_url());
+    for (int round = 0; round < 12; round++) fetch_round(5000);
+    hp_check(age("door") <= 6, "304s keep it young (%d)", age("door"));
+    int calls = fake_https_call_count();
+    fetch_round(1000);
+    hp_check(fake_https_call_count() == calls, "no sooner than every five seconds");
+
+    since_outage(503, "a failing source");
+    since_outage(-1, "no server");
+
+    fake_mqtt_deliver(TOPIC("patch"), "{\"door\":\"\"}");   /* what the server says of a failing camera */
+    pass();
+    calls = fake_https_call_count();
+    for (int round = 0; round < 3; round++) fetch_round(10000);
+    hp_check(age("door") >= 30 && fake_https_call_count() == calls, "a link taken away: counting, nothing asked (%d)",
+             age("door"));
+
+    snprintf(state, sizeof state, "{\"door\":\"%s\"}", link);   /* shown: its own fetches say */
+    s_slot = 60;
+    s_box_width = s_box_height = 96;
+    camera_answers(0, 96);
+    fake_mqtt_deliver(TOPIC("patch"), state);
+    pass();
+    for (int round = 0; round < 6; round++) fetch_round(5000);
+    hp_check(age("door") <= 6 && strstr(fake_https_last_url(), "&w=96&h=96&"), "a shown picture confirms it (%d, %s)",
+             age("door"), fake_https_last_url());
+    s_slot = 0;   /* and hidden again */
+    camera_answers(0, 16);
+    fetch_round(20000);
+    fetch_round(1000);
+    hp_check(age("door") <= 2 && strstr(fake_https_last_url(), "&w=16&h=16&"), "hidden again, checked again (%d)",
+             age("door"));
+
+    snprintf(state, sizeof state, "{\"gate\":\"%s\"}", link);
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/lumilang/state/cams", state);
+    pass();
+    for (int round = 0; round < 4; round++) fetch_round(5000);
+    hp_check(age("cams.gate") >= 0 && age("cams.gate") <= 6, "a named source's camera (%d)", age("cams.gate"));
+    fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/lumilang/state/cams", "");
+
+    fake_mqtt_deliver(TOPIC("doc"), PAGE);   /* a document that reads none */
+    fake_mqtt_deliver(TOPIC("state"), state);
+    snprintf(state, sizeof state, "{\"door\":\"%s\"}", link);
+    fake_mqtt_deliver(TOPIC("state"), state);
+    pass();
+    calls = fake_https_call_count();
+    for (int round = 0; round < 4; round++) fetch_round(10000);
+    hp_check(age("door") == -99 && fake_https_call_count() == calls, "no key and no checks unless the document reads it");
+
+    fake_mqtt_deliver(TOPIC("doc"), "");
+    fake_mqtt_deliver(TOPIC("state"), "");
+    pass();
     fake_https_reset();
     s_box_width = 480;
     s_box_height = 320;
@@ -769,6 +891,7 @@ static void camera_frames(void)
     link_addresses();
     camera_sizes();
     camera_live();
+    camera_since();
     plug_set_image_ops(NULL);
 }
 
