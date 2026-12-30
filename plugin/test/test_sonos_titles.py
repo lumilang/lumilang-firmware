@@ -23,6 +23,7 @@ import os
 import sys
 import tempfile
 import types
+import re
 import xml.parsers.expat
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -82,10 +83,11 @@ def simple_reply(action, name, value):
 
 
 class Stream:
-    """lumilang.xml.stream: expat, with xml_stream's path rules for the plain `/a/b/c` paths the app asks for."""
+    """lumilang.xml.stream: expat, for the paths the app asks for, `*[local-name()='n']` steps (test_xml_xpath.py holds the panel's reader)."""
 
     def __init__(self, paths, scratch=1024, resolve_entities=True):
-        self.paths = [path.strip("/").split("/") for path in paths]
+        self.paths = [re.findall(r"/\*\[local-name\(\)='([^']+)'\]", path) for path in paths]
+        assert paths == ["".join(f"/*[local-name()='{name}']" for name in path) for path in self.paths], paths
         self.scratch, self.resolve = scratch, resolve_entities
         self.found, self.stack, self.text = [], [], []
         self.parser = xml.parsers.expat.ParserCreate()

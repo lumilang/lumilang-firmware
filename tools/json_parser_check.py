@@ -28,7 +28,7 @@ MANIFEST = re.compile(r"^\s*espressif/cjson\s*:", re.MULTILINE)
 REQUIRES = re.compile(r"\b(?:PRIV_)?REQUIRES\b([^)]*)", re.DOTALL)
 USES = re.compile(r'"header"\s*:\s*"cJSON\.h"')
 JSON_PATHS = re.compile(r'^\s*#\s*include\s*"(?:json_stream|json_pick|https_json)\.h"', re.MULTILINE)
-OLD_PATH = re.compile(r'"(/(?:[^"/ ]+/)*\^(?:/[^" ]*)?)"')   # XML's paths keep `^`; none stands in a file that reads JSON
+OLD_PATH = re.compile(r'"(/(?:[^"/ ]+/)*\^(?:/[^" ]*)?)"')   # xml_stream refuses `^` itself
 SOURCE_SUFFIXES = (".c", ".h", ".inc", ".cpp", ".hpp")
 
 
@@ -124,7 +124,7 @@ def selftest():
     for fine in (".items[].id", "/etc/hosts", "a ^ b"):
         if old_paths({"panel/main/a.c": json_reader % fine}):
             failures.append(f"{fine} fails")
-    if old_paths({"panel/main/x.c": '#include "xml_stream.h"\nconst char *path = "/root/^/name";\n'}):
+    if old_paths({"panel/main/x.c": '#include "xml_stream.h"\nconst char *path = "/root/*/name";\n'}):
         failures.append("an XML path fails")
     for line in failures:
         print(f"json_parser_check selftest: {line}")

@@ -3,8 +3,15 @@ import lumilang
 ZONE_PLAYER = 'urn:schemas-upnp-org:device:ZonePlayer:1'
 AV_TRANSPORT = ('/MediaRenderer/AVTransport/Control', 'urn:schemas-upnp-org:service:AVTransport:1')   # namecheck: ok UPnP's service name, AVTransport
 RENDERING = ('/MediaRenderer/RenderingControl/Control', 'urn:schemas-upnp-org:service:RenderingControl:1')
-BODY = '/Envelope/Body/'
-ITEM = '/DIDL-Lite/item/'
+
+
+def xpath(names):
+    """'a/b' as the XPath that finds it whatever namespace the device puts its elements in."""
+    return ''.join(f"/*[local-name()='{name}']" for name in names.split('/'))
+
+
+BODY = xpath('Envelope/Body')
+ITEM = xpath('DIDL-Lite/item')
 SLOTS = 6            # the document's room tiles
 FIND_EVERY = 10      # refreshes between searches while no speaker answers
 SEARCHES = 3         # spaced searches per find: one search's burst can lose every answer of a speaker (PLG-45)
@@ -45,12 +52,12 @@ def soap(host, service, action, arguments='', names=(), scratch=1024):
     response = lumilang.http.request('POST', f'http://{host}{path}', headers=headers, body=envelope, timeout_ms=4000)
     if response.status != 200:
         status = response.status
-        code = pick(response, [BODY + 'Fault/detail/UPnPError/errorCode'])[0]
+        code = pick(response, [BODY + xpath('Fault/detail/UPnPError/errorCode')])[0]
         raise OSError(f'{action}: {status} {code}')
     if not names:
         response.close()
         return []
-    return pick(response, [f'{BODY}{action}Response/{name}' for name in names], scratch)
+    return pick(response, [BODY + xpath(f'{action}Response/{name}') for name in names], scratch)
 
 
 def seconds(text):
@@ -73,7 +80,7 @@ def cover(text):
 
 
 def room_of(location):
-    name, unique_name = pick(lumilang.http.request('GET', location, timeout_ms=3000), ['/root/device/roomName', '/root/device/UDN'])
+    name, unique_name = pick(lumilang.http.request('GET', location, timeout_ms=3000), [xpath('root/device/roomName'), xpath('root/device/UDN')])
     return [name, location[7:location.find('/', 7)], unique_name[5:]]   # http://<host:port>/..., uuid:RINCON_...
 
 
@@ -158,8 +165,8 @@ def playing_now(name, host):
     metadata, elapsed, length, _ = position_of(host)
     state = soap(host, AV_TRANSPORT, 'GetTransportInfo', names=['CurrentTransportState'])[0]
     volume = int(soap(host, RENDERING, 'GetVolume', '<Channel>Master</Channel>', names=['CurrentVolume'])[0] or 0)
-    title, artist, album, cover_uri, stream = pick(metadata, [ITEM + 'title', ITEM + 'creator', ITEM + 'album', ITEM + 'albumArtURI',
-                                                              ITEM + 'streamContent'], lenient=True) if metadata.startswith('<') else [''] * 5
+    title, artist, album, cover_uri, stream = pick(metadata, [ITEM + xpath(name) for name in ('title', 'creator', 'album', 'albumArtURI',
+                                                              'streamContent')], lenient=True) if metadata.startswith('<') else [''] * 5
     at, whole = seconds(elapsed), seconds(length)
     if stream and not whole:   # a radio's title is in its stream line, the station is the DIDL's title
         station, (title, artist, album) = title, radio_line(stream)

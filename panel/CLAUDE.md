@@ -88,7 +88,7 @@ proves it. `panel/main` is the core, `panel/components/plug` the plugin
 runtime; `plugin/test/test_boundaries.py` keeps the boundary.
 `panel/components/image_decode` (`@req HW-185`) turns JPEG bytes into RGB565 in PSRAM through the P4's codec (`esp_driver_jpeg`, baseline only) and names every refusal; other chips answer `no_decoder`, and no image links it until a caller does. `panel/test/test_image_decode.c` (host, CI's "JPEG decode refusals"), `PANEL_JPEG_SELFTEST=1` (test build: decodes a fixture at boot, logs `jpeg_selftest` lines and the byte-order verdict, repeated every 5 s for 30 s).
 `panel/components/json_stream` is the one JSON reader the panel and plugins use (PLG-59); `json_pick.h` reads a short message member by member, the first of a member named twice. Paths are jq's (`.items[].id`, PLG-193), never a spelling of our own. Never cJSON (PLG-133); it shares the engine's one LwJSON (lumilang/ports/esp-idf/lwjson), so a change to the engine's LwJSON patch changes it too: `python3 tools/json_parser_check.py check` (CI logic, `--help`, `selftest`) fails on a cJSON include or dependency outside the host-only test files it names.
-`panel/components/xml_stream` gives XML the same shape on yxml (PLG-121): paths by local name, `^`, `@attribute`, one scratch.
+`panel/components/xml_stream` gives XML the same shape on yxml (PLG-121): paths are a part of XPath 1.0 (child steps, `*`, `*[local-name()=...]`, `/@name`), one scratch.
 
 ## PROD-BLOCKER — `panel_ota_mqtt.c` installs firmware nobody signed
 

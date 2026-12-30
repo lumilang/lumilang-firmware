@@ -1,5 +1,5 @@
-/* xml_stream.h on yxml: per depth, the set of paths whose segments so far match; a value collected into the caller's
- * scratch from its element's start (or attribute's) to its end. @req PLG-121 */
+/* xml_stream.h on yxml: per depth, the set of paths whose steps so far match. Character data goes into the caller's
+ * scratch while a wanted element is open, so each value is one stretch of it. @req PLG-121 */
 #include "xml_stream.h"
 
 #include <stdint.h>
@@ -19,56 +19,121 @@
 struct xml_stream {
     yxml_t parser;
     const char *const *paths;
-    uint8_t segments[XML_STREAM_MAX_PATHS];
+    uint8_t steps[XML_STREAM_MAX_PATHS];   /* element steps of each path */
     size_t path_count;
-    uint32_t matching[XML_STREAM_MAX_LEVELS + 1];   /* bit p: paths[p]'s first `depth` segments match the open elements */
+    uint32_t attribute_paths;              /* bit p: paths[p] ends in @name */
+    uint32_t matching[XML_STREAM_MAX_LEVELS + 1];   /* bit p: paths[p]'s first `depth` steps match the open elements */
     unsigned depth;
+    /* The start tag being read. Whether its element is in a namespace is known only after its attributes. */
+    bool tag_open, declaring, declared;
+    uint32_t unqualified;                  /* paths that match it only if it is in no namespace */
+    uint32_t default_namespace;            /* bit d: the element at depth d has a default namespace in scope */
+    size_t tag_start;                      /* attribute values of the start tag are held from here */
+    uint32_t attribute, attributes, attribute_cut;   /* paths wanting the current attribute; holding a value; a cut one */
+    uint16_t attribute_at[XML_STREAM_MAX_PATHS], attribute_length[XML_STREAM_MAX_PATHS];
     char *scratch;
     size_t scratch_cap, used;
-    unsigned collecting;   /* the depth whose text goes into the scratch, 0 for none */
-    unsigned interrupted;  /* a wanted element whose value a wanted child took: delivered empty and truncated */
-    bool truncated, failed;
+    uint32_t collecting;                   /* bit d: the element at depth d is wanted and open */
+    size_t text_at[XML_STREAM_MAX_LEVELS + 1];
+    size_t lost, lost_at[XML_STREAM_MAX_LEVELS + 1];   /* text bytes the scratch had no room for */
+    bool failed;
     xml_stream_value_callback on_value;
     void *context;
     unsigned char stack[XML_STREAM_STACK];
 };
 
-/* Segment `index` (0-based) of `path` and its length. */
-static const char *segment(const char *path, unsigned index, size_t *length)
+/* The end of the XML name without a colon (NCName) at `at`, or NULL. */
+static const char *name_end(const char *at)
 {
-    const char *at = path + 1;
-    while (index--) at = strchr(at, '/') + 1;
-    const char *end = strchr(at, '/');
-    *length = end ? (size_t) (end - at) : strlen(at);
-    return at;
-}
-
-static bool name_matches(const char *want, size_t want_length, const char *name)
-{
-    const char *colon = strchr(name, ':');
-    const char *local = colon ? colon + 1 : name;
-    return (want_length == 1 && want[0] == '^') || (strlen(local) == want_length && !memcmp(local, want, want_length));
-}
-
-/* A path's segment count, or 0 when it does not parse or is too deep. */
-static size_t path_segments(const char *path)
-{
-    size_t count = 0;
-    if (!path || path[0] != '/' || !path[1]) return 0;
-    for (const char *at = path; at; at = strchr(at + 1, '/')) {
-        if (at[1] == '/' || at[1] == '\0') return 0;
-        count++;
+    const unsigned char *byte = (const unsigned char *) at;
+    for (;; byte++) {
+        bool first = byte == (const unsigned char *) at;
+        if ((*byte | 32) >= 'a' && (*byte | 32) <= 'z') continue;
+        if (*byte == '_' || *byte >= 0x80) continue;
+        if (!first && ((*byte >= '0' && *byte <= '9') || *byte == '-' || *byte == '.')) continue;
+        return first ? NULL : (const char *) byte;
     }
-    size_t last_length;
-    const char *last = segment(path, (unsigned) count - 1, &last_length);
-    bool attribute = last[0] == '@';
-    if (attribute && (count < 2 || last_length < 2)) return 0;
-    return count - attribute > XML_STREAM_MAX_LEVELS ? 0 : count;
 }
 
-bool xml_stream_path_parses(const char *path)
+typedef struct {
+    const char *name;    /* NULL for `*` */
+    size_t length;
+    bool any_namespace;  /* `*` and `*[local-name()='n']`; a plain name is an element in no namespace */
+} step_t;
+
+/* Reads the element step at `at`: its end, or NULL when it is none of the three. */
+static const char *read_step(const char *at, step_t *step)
 {
-    return path_segments(path) != 0;
+    static const char LOCAL[] = "*[local-name()=";
+    *step = (step_t) { .any_namespace = true };
+    if (!strncmp(at, LOCAL, sizeof LOCAL - 1)) {
+        char quote = at[sizeof LOCAL - 1];
+        if (quote != '\'' && quote != '"') return NULL;
+        step->name = at + sizeof LOCAL;
+        const char *end = name_end(step->name);
+        if (!end || end[0] != quote || end[1] != ']') return NULL;
+        step->length = (size_t) (end - step->name);
+        return end + 2;
+    }
+    if (*at == '*') return at + 1;
+    const char *end = name_end(at);
+    if (end) *step = (step_t) { .name = at, .length = (size_t) (end - at) };
+    return end;
+}
+
+/* Why the step at `at` is not one of ours. */
+static const char *step_refusal(const char *at)
+{
+    size_t length = strcspn(at, "/");
+    if (*at == '/') return "'//' (any depth) is not supported";
+    if (!length) return "a path ends in a name, not in /";
+    if (*at == '.') return "'.' and '..' are not supported";
+    if (*at == '@') return "an attribute is the last step, /element/@name";
+    if (memchr(at, '[', length)) return "of predicates only *[local-name()='name'] is supported";
+    if (memchr(at, '(', length)) return "functions are not supported";
+    if (memchr(at, '|', length)) return "unions are not supported";
+    const char *colon = memchr(at, ':', length);
+    if (colon && colon[1] == ':') return "axes are not supported";
+    if (colon) return "prefixed names are not supported, write *[local-name()='name']";
+    return "a step is a name, * or *[local-name()='name']";
+}
+
+/* Reads a whole path: NULL and its counts, or why it is refused. */
+static const char *read_path(const char *path, unsigned *steps, bool *attribute)
+{
+    *steps = 0;
+    *attribute = false;
+    if (!path || *path != '/') return "a path starts with /";
+    if (strchr(path, '^')) return "'^' is the old spelling of any element, XPath writes *";
+    for (const char *at = path; *at;) {
+        at++;
+        const char *end;
+        if (*at == '@' && *steps && (end = name_end(at + 1)) && !*end) {
+            *attribute = true;
+            break;
+        }
+        step_t step;
+        end = read_step(at, &step);
+        if (!end || (*end && *end != '/')) return step_refusal(at);
+        at = end;
+        ++*steps;
+    }
+    return *steps > XML_STREAM_MAX_LEVELS ? "a path is at most 16 elements deep" : NULL;
+}
+
+/* Step `index` (0-based) of a path read_path() took. */
+static const char *step_of(const char *path, unsigned index, step_t *step)
+{
+    const char *at = read_step(path + 1, step);
+    while (index--) at = read_step(at + 1, step);
+    return at;   /* "" or the '/' before the next step or the attribute */
+}
+
+const char *xml_stream_path_refusal(const char *path)
+{
+    unsigned steps;
+    bool attribute;
+    return read_path(path, &steps, &attribute);
 }
 
 xml_stream_t *xml_stream_open(const char *const paths[], size_t path_count, char *scratch, size_t scratch_room,
@@ -78,129 +143,179 @@ xml_stream_t *xml_stream_open(const char *const paths[], size_t path_count, char
     xml_stream_t *stream = calloc(1, sizeof *stream);
     if (!stream) return NULL;
     for (size_t index = 0; index < path_count; index++) {
-        size_t count = path_segments(paths[index]);
-        if (!count) {
+        unsigned steps;
+        bool attribute;
+        if (read_path(paths[index], &steps, &attribute)) {
             free(stream);
             return NULL;
         }
-        stream->segments[index] = (uint8_t) count;
+        stream->steps[index] = (uint8_t) steps;
+        if (attribute) stream->attribute_paths |= UINT32_C(1) << index;
     }
     stream->paths = paths;
     stream->path_count = path_count;
     stream->matching[0] = path_count == 32 ? UINT32_MAX : (UINT32_C(1) << path_count) - 1;
     stream->scratch = scratch;
-    stream->scratch_cap = scratch_room;
+    stream->scratch_cap = scratch_room < UINT16_MAX ? scratch_room : UINT16_MAX;
     stream->on_value = on_value;
     stream->context = context;
     yxml_init(&stream->parser, stream->stack, sizeof stream->stack);
     return stream;
 }
 
-static void add(xml_stream_t *stream, const char *bytes)
-{
-    for (; *bytes; bytes++) {
-        if (stream->used < stream->scratch_cap) stream->scratch[stream->used++] = *bytes;
-        else stream->truncated = true;
-    }
-}
-
-/* The scratch now belongs to `depth` (an element, or an attribute of the element at `depth`). */
-static void begin(xml_stream_t *stream, unsigned depth)
-{
-    if (stream->collecting && stream->collecting != depth) stream->interrupted = stream->collecting;
-    stream->collecting = depth;
-    stream->used = 0;
-    stream->truncated = false;
-}
-
-/* The paths in `wanted` that end in an element (or, with `attribute`, in the current attribute) get the scratch. */
-static void deliver(xml_stream_t *stream, uint32_t wanted, bool attribute)
-{
-    for (size_t index = 0; index < stream->path_count; index++) {
-        if (!(wanted & (UINT32_C(1) << index))) continue;
-        size_t length;
-        const char *last = segment(stream->paths[index], stream->segments[index] - 1u, &length);
-        if ((last[0] == '@') != attribute) continue;
-        if (attribute && !name_matches(last + 1, length - 1, stream->parser.attr)) continue;
-        stream->on_value(stream->context, index, stream->scratch, stream->used, stream->truncated);
-    }
-}
-
-/* The paths of `matching` that end at `depth` with an element, or with an attribute of it. */
-static uint32_t ending_at(const xml_stream_t *stream, uint32_t matching, unsigned depth, bool attribute)
+/* The paths of `matching[depth]` whose last element step is the element at `depth`. */
+static uint32_t ending_here(const xml_stream_t *stream)
 {
     uint32_t ends = 0;
     for (size_t index = 0; index < stream->path_count; index++) {
-        if (!(matching & (UINT32_C(1) << index))) continue;
-        size_t length;
-        const char *last = segment(stream->paths[index], stream->segments[index] - 1u, &length);
-        bool is_attribute = last[0] == '@';
-        if (is_attribute == attribute && stream->segments[index] == depth + (attribute ? 1u : 0u)) ends |= UINT32_C(1) << index;
+        if (stream->steps[index] == stream->depth) ends |= UINT32_C(1) << index;
     }
-    return ends;
+    return ends & stream->matching[stream->depth];
+}
+
+static void deliver(xml_stream_t *stream, size_t index, size_t at, size_t length, bool truncated)
+{
+    stream->on_value(stream->context, index, stream->scratch + at, length, truncated);
+}
+
+/* The start tag is over: the element's namespace is settled, so are its matches, and its attributes go out. */
+static void finish_tag(xml_stream_t *stream)
+{
+    if (!stream->tag_open) return;
+    stream->tag_open = false;
+    if (stream->default_namespace >> stream->depth & 1) stream->matching[stream->depth] &= ~stream->unqualified;
+    uint32_t ends = ending_here(stream);
+    for (size_t index = 0; index < stream->path_count; index++) {
+        uint32_t bit = UINT32_C(1) << index;
+        if (ends & stream->attributes & bit)
+            deliver(stream, index, stream->attribute_at[index], stream->attribute_length[index], stream->attribute_cut & bit);
+    }
+    stream->used = stream->tag_start;
+    if (ends & ~stream->attribute_paths) {
+        stream->collecting |= UINT32_C(1) << stream->depth;
+        stream->text_at[stream->depth] = stream->used;
+        stream->lost_at[stream->depth] = stream->lost;
+    }
 }
 
 static void element_start(xml_stream_t *stream)
 {
+    finish_tag(stream);
     if (++stream->depth > XML_STREAM_MAX_LEVELS) {
         stream->failed = true;
         return;
     }
-    uint32_t matching = 0, parent = stream->matching[stream->depth - 1];
+    const char *name = stream->parser.elem, *colon = strchr(name, ':');
+    const char *local = colon ? colon + 1 : name;
+    size_t local_length = strlen(local);
+    uint32_t matching = 0, unqualified = 0, parent = stream->matching[stream->depth - 1];
     for (size_t index = 0; index < stream->path_count; index++) {
-        if (!(parent & (UINT32_C(1) << index)) || stream->segments[index] < stream->depth) continue;
-        size_t length;
-        const char *want = segment(stream->paths[index], stream->depth - 1, &length);
-        if (want[0] != '@' && name_matches(want, length, stream->parser.elem)) matching |= UINT32_C(1) << index;
+        uint32_t bit = UINT32_C(1) << index;
+        if (!(parent & bit) || stream->steps[index] < stream->depth) continue;
+        step_t step;
+        step_of(stream->paths[index], stream->depth - 1, &step);
+        if (step.name && (step.length != local_length || memcmp(step.name, local, local_length))) continue;
+        if (!step.any_namespace) {
+            if (colon) continue;
+            unqualified |= bit;
+        }
+        matching |= bit;
     }
     stream->matching[stream->depth] = matching;
-    if (ending_at(stream, matching, stream->depth, false)) begin(stream, stream->depth);
+    stream->unqualified = unqualified;
+    uint32_t here = UINT32_C(1) << stream->depth;
+    stream->default_namespace = (stream->default_namespace & ~here) | ((stream->default_namespace << 1) & here);
+    stream->tag_open = true;
+    stream->tag_start = stream->used;
+    stream->attributes = stream->attribute_cut = 0;
 }
 
 static void element_end(xml_stream_t *stream)
 {
-    uint32_t ends = ending_at(stream, stream->matching[stream->depth], stream->depth, false);
-    if (ends && stream->interrupted == stream->depth) {
-        stream->used = 0;
-        stream->truncated = true;
-        deliver(stream, ends, false);
-        stream->interrupted = 0;
-    } else if (ends && stream->collecting == stream->depth) {
-        deliver(stream, ends, false);
+    finish_tag(stream);
+    uint32_t here = UINT32_C(1) << stream->depth;
+    if (stream->collecting & here) {
+        uint32_t ends = ending_here(stream) & ~stream->attribute_paths;
+        size_t at = stream->text_at[stream->depth];
+        for (size_t index = 0; index < stream->path_count; index++) {
+            if (ends & (UINT32_C(1) << index))
+                deliver(stream, index, at, stream->used - at, stream->lost != stream->lost_at[stream->depth]);
+        }
+        stream->collecting &= ~here;
+        if (!stream->collecting) stream->used = 0;
     }
-    if (stream->collecting == stream->depth) stream->collecting = 0;
     stream->depth--;
+}
+
+/* Appends to the scratch; how many bytes of `bytes` had no room. */
+static size_t add(xml_stream_t *stream, const char *bytes)
+{
+    size_t lost = 0;
+    for (; *bytes; bytes++) {
+        if (stream->used < stream->scratch_cap) stream->scratch[stream->used++] = *bytes;
+        else lost++;
+    }
+    return lost;
+}
+
+/* The paths wanting the attribute that starts. A namespace declaration is no attribute in XPath. */
+static void attribute_start(xml_stream_t *stream)
+{
+    const char *name = stream->parser.attr;
+    stream->attribute = 0;
+    stream->declaring = !strcmp(name, "xmlns");
+    stream->declared = false;
+    if (stream->declaring) return;
+    uint32_t wanted = ending_here(stream) & stream->attribute_paths;
+    for (size_t index = 0; index < stream->path_count; index++) {
+        if (!(wanted & (UINT32_C(1) << index))) continue;
+        step_t step;
+        const char *rest = step_of(stream->paths[index], stream->steps[index] - 1u, &step);
+        if (!strcmp(rest + 2, name)) stream->attribute |= UINT32_C(1) << index;   /* rest is "/@name" */
+    }
+    for (size_t index = 0; index < stream->path_count; index++) {
+        if (stream->attribute & (UINT32_C(1) << index)) stream->attribute_at[index] = (uint16_t) stream->used;
+    }
+}
+
+static void attribute_value(xml_stream_t *stream)
+{
+    stream->declared = true;
+    if (stream->attribute && add(stream, stream->parser.data)) stream->attribute_cut |= stream->attribute;
 }
 
 static void attribute_end(xml_stream_t *stream)
 {
-    uint32_t ends = ending_at(stream, stream->matching[stream->depth], stream->depth, true);
-    if (ends) deliver(stream, ends, true);
-    if (ends && !ending_at(stream, stream->matching[stream->depth], stream->depth, false)) stream->collecting = 0;
-    if (stream->collecting == stream->depth) {   /* the element's own text starts after its attributes */
-        stream->used = 0;
-        stream->truncated = false;
+    if (stream->declaring) {   /* xmlns="" takes the default namespace away */
+        uint32_t here = UINT32_C(1) << stream->depth;
+        stream->default_namespace = (stream->default_namespace & ~here) | (stream->declared ? here : 0);
     }
+    for (size_t index = 0; index < stream->path_count; index++) {
+        if (stream->attribute & (UINT32_C(1) << index))
+            stream->attribute_length[index] = (uint16_t) (stream->used - stream->attribute_at[index]);
+    }
+    stream->attributes |= stream->attribute;
+    stream->attribute = 0;
 }
 
 static void token(xml_stream_t *stream, yxml_ret_t token)
 {
-    bool attribute_wanted = token >= YXML_ATTRSTART && token <= YXML_ATTRVAL && ending_at(stream, stream->matching[stream->depth], stream->depth, true);
     switch (token) {
     case YXML_ELEMSTART:
         element_start(stream);
         break;
     case YXML_CONTENT:
-        if (stream->collecting == stream->depth) add(stream, stream->parser.data);
+        finish_tag(stream);
+        if (stream->collecting) stream->lost += add(stream, stream->parser.data);
         break;
     case YXML_ELEMEND:
         element_end(stream);
         break;
     case YXML_ATTRSTART:
-        if (attribute_wanted) begin(stream, stream->depth);
+        attribute_start(stream);
         break;
     case YXML_ATTRVAL:
-        if (attribute_wanted) add(stream, stream->parser.data);
+        attribute_value(stream);
         break;
     case YXML_ATTREND:
         attribute_end(stream);

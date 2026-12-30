@@ -825,14 +825,16 @@ static const char *STREAMS =
     "    return [value for index, value, truncated in found]\n"
     "\n"
     "\n"
-    "body = '/Envelope/Body/'\n"
-    "print('transport', values(lumilang.xml.stream([body + 'GetTransportInfoResponse/CurrentTransportState']), '/fixture/AVTransport.GetTransportInfo.xml', 1))\n"
-    "print('volume', values(lumilang.xml.stream([body + 'GetVolumeResponse/CurrentVolume']), '/fixture/RenderingControl.GetVolume.xml', 7))\n"
-    "print('zone', values(lumilang.xml.stream([body + '^/CurrentZoneName']), '/fixture/DeviceProperties.GetZoneAttributes.xml', 13) == ['Z\\xf6ne 1'])\n"
-    "print('fault', values(lumilang.xml.stream([body + 'Fault/detail/UPnPError/errorCode']), '/fixture/fault.SetVolume.xml', 64))\n"
-    "print('services', len(values(lumilang.xml.stream(['/root/device/serviceList/service/controlURL']), '/fixture/device_description.xml', 64)))\n"
-    "didl = values(lumilang.xml.stream([body + 'GetPositionInfoResponse/TrackMetaData'], scratch=4096), '/fixture/AVTransport.GetPositionInfo.xml', 37)[0]\n"
-    "inner = lumilang.xml.stream(['/DIDL-Lite/item/title', '/DIDL-Lite/item/creator', '/DIDL-Lite/item/res/@duration'])\n"
+    "def x(path):\n"
+    "    return ''.join('/*[local-name()=\\'' + name + '\\']' for name in path.split('/'))\n"
+    "body = x('Envelope/Body') + '/'\n"
+    "print('transport', values(lumilang.xml.stream([body[:-1] + x('GetTransportInfoResponse') + '/CurrentTransportState']), '/fixture/AVTransport.GetTransportInfo.xml', 1))\n"
+    "print('volume', values(lumilang.xml.stream([body[:-1] + x('GetVolumeResponse') + '/CurrentVolume']), '/fixture/RenderingControl.GetVolume.xml', 7))\n"
+    "print('zone', values(lumilang.xml.stream([body + '*/CurrentZoneName']), '/fixture/DeviceProperties.GetZoneAttributes.xml', 13) == ['Z\\xf6ne 1'])\n"
+    "print('fault', values(lumilang.xml.stream([body[:-1] + x('Fault') + '/detail' + x('UPnPError/errorCode')]), '/fixture/fault.SetVolume.xml', 64))\n"
+    "print('services', len(values(lumilang.xml.stream([x('root/device/serviceList/service/controlURL')]), '/fixture/device_description.xml', 64)))\n"
+    "didl = values(lumilang.xml.stream([body[:-1] + x('GetPositionInfoResponse') + '/TrackMetaData'], scratch=4096), '/fixture/AVTransport.GetPositionInfo.xml', 37)[0]\n"
+    "inner = lumilang.xml.stream([x('DIDL-Lite/item/title'), x('DIDL-Lite/item/creator'), x('DIDL-Lite/item/res') + '/@duration'])\n"
     "print('didl', [value for index, value, truncated in inner.feed(didl)])\n"
     "inner.end()\n"
     "stream = lumilang.json.stream('.items[].id')\n"
@@ -911,7 +913,7 @@ static void case_stream(void)
     ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: nested deeper than 16\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
-    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
+    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 'root': a path starts with /\n"),
        "a path that does not parse is named with its place in the list");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");
@@ -1160,7 +1162,7 @@ static void case_app(void)
     snprintf(source, sizeof source,
              "import lumilang\n"
              "reply = lumilang.http.request('GET', 'http://127.0.0.1:%d/slow/AVTransport.GetTransportInfo.xml')\n"
-             "stream = lumilang.xml.stream(['/Envelope/Body/GetTransportInfoResponse/CurrentTransportState'])\n"
+             "stream = lumilang.xml.stream(['/*/*/*/CurrentTransportState'])\n"
              "found = []\n"
              "chunk = reply.read(1024)\n"
              "while chunk:\n"

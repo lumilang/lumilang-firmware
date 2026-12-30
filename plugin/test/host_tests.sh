@@ -262,6 +262,11 @@ YXML=$(python3 ../../tools/fetchdep.py ../../panel/components/xml_stream/deps/yx
 $CC -o "$OUT/test_xml_stream" test_xml_stream.c ../../panel/components/xml_stream/xml_stream.c \
     -I../../panel/components/xml_stream/include -I"$YXML"
 run test_xml_stream
+# The same reader against libxml2's XPath. Built without the sanitizers: python loads it.
+${CC%% *} -Wall -Wextra -Werror -shared -fPIC -o "$OUT/xml_stream.so" ../../panel/components/xml_stream/xml_stream.c \
+    -I../../panel/components/xml_stream/include -I"$YXML"
+echo "== test_xml_xpath"
+python3 test_xml_xpath.py "$OUT/xml_stream.so"
 
 # display-fleet#922 regression: the exact bytes that walked jsonsl.c:441 one
 # past the "true" literal (a `true` value with an embedded NUL after it).

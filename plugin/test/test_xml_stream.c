@@ -1,6 +1,7 @@
 /* @req PLG-121
  * xml_stream.c over the recorded Sonos replies (plugin/host/fixtures/sonos-remote, redacted), fed whole and split at
- * every byte; paths with prefixes, `^`, `@attribute`, repeated elements, truncation and malformed documents.
+ * every byte; XPath's steps, attributes, namespaces, repeated elements, truncation, malformed documents and refused paths.
+ * test_xml_xpath.py holds the same reader to libxml2's XPath.
  * Build: plugin/test/host_tests.sh.
  */
 #include <stdio.h>
@@ -8,6 +9,10 @@
 #include <string.h>
 
 #include "xml_stream.h"
+
+#define E(name) "/*[local-name()='" name "']"
+#define BODY E("Envelope") E("Body")
+#define ITEM E("DIDL-Lite") E("item")
 
 static int checks, fails;
 
@@ -62,21 +67,21 @@ static seen_t s_seen;
 static void replies(void)
 {
     size_t length;
-    static const char *const TRANSPORT[] = {"/Envelope/Body/GetTransportInfoResponse/CurrentTransportState", "/Envelope/@encodingStyle"};
+    static const char *const TRANSPORT[] = {BODY E("GetTransportInfoResponse") "/CurrentTransportState", "/*/*/*/CurrentTransportState"};
     char *text = fixture("AVTransport.GetTransportInfo.xml", &length);
     for (size_t piece = 1; piece <= length; piece = piece < 8 ? piece + 1 : piece * 3) {
         ok(run(text, length, TRANSPORT, 2, piece, s_scratch, sizeof s_scratch, &s_seen) && !strcmp(s_seen.values[0], "PLAYING")
-               && !strcmp(s_seen.values[1], "http://schemas.xmlsoap.org/soap/encoding/") && s_seen.count[0] == 1,
-           "a reply split into any pieces gives its value and its attribute");
+               && !strcmp(s_seen.values[1], "PLAYING") && s_seen.count[0] == 1,
+           "a reply split into any pieces gives its value");
     }
-    static const char *const ZONE[] = {"/Envelope/Body/GetZoneAttributesResponse/CurrentZoneName", "/Envelope/Body/^/CurrentIcon"};
+    static const char *const ZONE[] = {BODY E("GetZoneAttributesResponse") "/CurrentZoneName", BODY "/*/CurrentIcon"};
     text = fixture("DeviceProperties.GetZoneAttributes.xml", &length);
     ok(run(text, length, ZONE, 2, 7, s_scratch, sizeof s_scratch, &s_seen) && !strcmp(s_seen.values[0], "Z\xc3\xb6ne 1")
-           && s_seen.count[1] == 1 && !strcmp(s_seen.values[1], ""), "UTF-8 passes; `^` matches any element; an empty element is an empty value");
-    static const char *const SERVICES[] = {"/root/device/serviceList/service/controlURL"};
+           && s_seen.count[1] == 1 && !strcmp(s_seen.values[1], ""), "UTF-8 passes; `*` is any element; an empty element is an empty value");
+    static const char *const SERVICES[] = {E("root") E("device") E("serviceList") E("service") E("controlURL")};
     text = fixture("device_description.xml", &length);
     ok(run(text, length, SERVICES, 1, 64, s_scratch, sizeof s_scratch, &s_seen) && s_seen.count[0] >= 2, "a repeated element answers once per element");
-    static const char *const FAULT[] = {"/Envelope/Body/Fault/detail/UPnPError/errorCode"};
+    static const char *const FAULT[] = {BODY E("Fault") "/detail" E("UPnPError") E("errorCode")};
     text = fixture("fault.SetVolume.xml", &length);
     ok(run(text, length, FAULT, 1, 11, s_scratch, sizeof s_scratch, &s_seen) && !strcmp(s_seen.values[0], "402"), "a SOAP fault's error code");
 }
@@ -85,14 +90,14 @@ static void replies(void)
 static void metadata_inside(void)
 {
     size_t length;
-    static const char *const POSITION[] = {"/Envelope/Body/GetPositionInfoResponse/TrackMetaData"};
+    static const char *const POSITION[] = {BODY E("GetPositionInfoResponse") "/TrackMetaData"};
     static char metadata[4096];
     char *text = fixture("AVTransport.GetPositionInfo.xml", &length);
     ok(run(text, length, POSITION, 1, 5, metadata, sizeof metadata, &s_seen), "the DIDL-Lite carrying reply parses");
     char *close_tag = strstr(metadata, "</DIDL-Lite>");   /* on_value kept 160 bytes; the whole value is in its scratch */
     size_t metadata_length = close_tag ? (size_t) (close_tag - metadata) + strlen("</DIDL-Lite>") : 0;
     ok(metadata_length > 0, "the escaped DIDL-Lite comes out as XML text");
-    static const char *const DIDL[] = {"/DIDL-Lite/item/title", "/DIDL-Lite/item/creator", "/DIDL-Lite/item/album", "/DIDL-Lite/item/res/@duration"};
+    static const char *const DIDL[] = {ITEM E("title"), ITEM E("creator"), ITEM E("album"), ITEM E("res") "/@duration"};
     ok(run(metadata, metadata_length, DIDL, 4, 3, s_scratch, sizeof s_scratch, &s_seen) && !strcmp(s_seen.values[0], "A Test Track")
            && !strcmp(s_seen.values[1], "Test Artist") && !strcmp(s_seen.values[2], "Test Album (Deluxe Version)")
            && !strcmp(s_seen.values[3], "0:04:26"), "the DIDL-Lite inside parses: title, creator, album and an attribute");
@@ -105,8 +110,10 @@ static void bounds(void)
     ok(run("<a>longer</a>", 13, LONG, 1, 2, small, sizeof small, &s_seen) && s_seen.truncated[0] && !strncmp(s_seen.values[0], "long", 4),
        "a value past the scratch is its first bytes, flagged truncated");
     static const char *const NESTED[] = {"/a", "/a/b"};
-    ok(run("<a>x<b>y</b>z</a>", 17, NESTED, 2, 1, s_scratch, sizeof s_scratch, &s_seen) && !strcmp(s_seen.values[1], "y") && s_seen.truncated[0],
-       "a wanted child takes the scratch; its wanted parent arrives truncated");
+    ok(run("<a>x<b>y</b>z</a>", 17, NESTED, 2, 1, s_scratch, sizeof s_scratch, &s_seen) && !strcmp(s_seen.values[0], "xyz")
+           && !strcmp(s_seen.values[1], "y") && !s_seen.truncated[0], "an element's value holds its descendants' text");
+    ok(run("<a>x<b>yyyy</b>z</a>", 20, NESTED, 2, 3, small, sizeof small, &s_seen) && s_seen.truncated[0] && s_seen.truncated[1]
+           && !strcmp(s_seen.values[0], "xyyy") && !strcmp(s_seen.values[1], "yyy"), "nested wanted elements share the scratch");
     static const char *const REFERENCES[] = {"/r/x", "/r/y"};
     static const char ENTITIES[] = "<r><x>&lt;&#228;&#x1F600;&amp;</x><y><![CDATA[<&>]]></y></r>";
     ok(run(ENTITIES, strlen(ENTITIES), REFERENCES, 2, 1, s_scratch, sizeof s_scratch, &s_seen)
@@ -114,11 +121,27 @@ static void bounds(void)
        "entities, character references and CDATA resolve");
 }
 
+static void namespaces(void)
+{
+    static const char *const SPACED[] = {"/r/x", E("r") E("x"), "/r/x/@i"};
+    static const char IN_ONE[] = "<r><x i='1' xmlns='u'>a</x><x i='2'>b</x><p:x i='3' xmlns:p='u'>c</p:x></r>";
+    ok(run(IN_ONE, strlen(IN_ONE), SPACED, 3, 1, s_scratch, sizeof s_scratch, &s_seen) && s_seen.count[0] == 1 && s_seen.count[1] == 3
+           && s_seen.count[2] == 1 && !strcmp(s_seen.values[0], "b") && !strcmp(s_seen.values[2], "2"),
+       "a plain name is an element in no namespace, also when its xmlns comes after the attribute");
+}
+
 static void refusals(void)
 {
-    static const char *const BROKEN_PATHS[][2] = {{"no-slash", NULL}, {"/a//b", NULL}, {"/@x", NULL}};
-    for (size_t index = 0; index < 3; index++)
-        ok(!xml_stream_open(BROKEN_PATHS[index], 1, s_scratch, sizeof s_scratch, on_value, &s_seen), "a bad path is refused");
+    static const char *const REFUSED[][2] = {
+        {"no-slash", "starts with /"}, {"/a//b", "'//'"}, {"/@x", "last step"}, {"/a/@x/b", "last step"}, {"/a/^/b", "XPath writes *"},
+        {"/a/", "ends in a name"}, {"/a/..", "'..'"}, {"/a/b[1]", "predicates"}, {"/a/text()", "functions"}, {"/a|/b", "unions"},
+        {"/child::a", "axes"}, {"/s:Envelope", "prefixed names"}, {"/a/@*", "last step"}, {"/a b", "a step is"}, {"/1a", "a step is"},
+    };
+    for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
+        const char *why = xml_stream_path_refusal(REFUSED[index][0]);
+        ok(why && strstr(why, REFUSED[index][1]) && !xml_stream_open(REFUSED[index], 1, s_scratch, sizeof s_scratch, on_value, &s_seen),
+           REFUSED[index][0]);
+    }
     static const char *const ROOT[] = {"/r"};
     static const char *const BAD[] = {"<r><a></b></r>", "<r>&nbsp;</r>", "<r>", "<r a=1/>", "text"};
     for (size_t index = 0; index < 5; index++)
@@ -138,6 +161,7 @@ int main(void)
     replies();
     metadata_inside();
     bounds();
+    namespaces();
     refusals();
     printf("xml stream: %d checks, %d failures\n", checks, fails);
     return fails != 0;
