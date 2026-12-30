@@ -1046,6 +1046,7 @@ static void case_app(void)
     ok(frames_until("state", "\"PLAYING\"", 5000), "its blocking request and stream ran there, its set applied by a frame");
     ok(frames_until("stdin", "0", 3000), "an app's stdin is empty (%s)", literal_of("stdin"));   /* each key of a set is queued alone: it may land a frame after `state` */
     ok(cap_python_verb("tap") && frames_until("tapped", "5", 3000), "a tap reaches its on() and lumilang.get() answers");
+    ok(!cap_python_over(), "a running app is not over");
     cap_python_stop();
     ok(app_gone(3000), "the app ends when its document goes");
 
@@ -1059,6 +1060,15 @@ static void case_app(void)
     cap_python_lend_network(digest);
     ok(cap_python_start(spin, strlen(spin)) && frames_until("spun", "1", 3000), "a granted script that spins starts");
     ok(app_gone(PYTHON_APP_CALL_CPU_MS + 3000), "and is ended past the per-call bound");
+    ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
+    const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
+    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && strstr(cap_python_over(), "ZeroDivisionError"), "a document's script that raises is over too (%s)", cap_python_over());
+    const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
+    fake_set("drawn", "0");
+    sha_of(drawn, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over() && frames_until("drawn", "4", 3000) && app_gone(3000) && !cap_python_over(), "nor is an app that did");
 
     app_fills_its_heap();
 
