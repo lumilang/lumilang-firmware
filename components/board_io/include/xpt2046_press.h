@@ -1,8 +1,7 @@
 /* @req HW-277. When an XPT2046 is pressed: the one rule of the panel and the probe, sample by sample.
- *
- * z = Z1 + 4095 - Z2 is no pressure: it is 4095 * path / (path + contact), path ~ X + 4095 - Y the plate from Y+ to the finger
- * and on to X- (ADS7846 datasheet, table II). A limit on z alone wants a contact six times as good where path is short, so
- * the contact itself is limited, in units of both plates in series, and z only has to stand over the noise at rest. */
+ * z = Z1 + 4095 - Z2 is no pressure but 4095 * path / (path + contact), path ~ X + 4095 - Y (ADS7846 datasheet, table II): a
+ * limit on z alone wants a contact six times as good where path is short. So the contact itself is limited, in units of both
+ * plates in series, and z only has to stand over the noise at rest. */
 #pragma once
 
 #include <stdbool.h>

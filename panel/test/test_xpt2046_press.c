@@ -1,11 +1,8 @@
-/* @req HW-277. The press rule of an XPT2046 (components/board_io/include/xpt2046_press.h), the panel's and the probe's, on a modelled
- * glass: every corner needs about the same press, noise at rest never presses, a release ends at once and moves nothing.
+/* @req HW-277. The press rule of an XPT2046 (xpt2046_press.h) on a modelled glass: every corner needs about the same press, noise
+ * at rest never presses, a release ends at once and moves nothing. Plate resistances are assumed (250..850 ohm), never measured.
  *
  *   cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm && ./test_xpt2046_press
- *   ./test_xpt2046_press LOG    reads the lines `touch spi cs=G ... press=1` printed on a real panel, and says what the rule makes of them
- *
- * The model is the ADS7846 datasheet's (table II): for Z1 and Z2 the current runs from Y+ through the Y plate, the contact and the
- * X plate to X-. Its plate resistances are assumed (250..850 ohm, the range 4-wire glass is sold in), never measured. */
+ *   ./test_xpt2046_press LOG    a real panel's `touch spi cs=G ... press=1` lines, and what the rule makes of them */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
