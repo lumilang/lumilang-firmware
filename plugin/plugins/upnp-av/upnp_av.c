@@ -163,7 +163,7 @@ esp_err_t upnp_av_describe(const char *location, const char *const *services,
         return ESP_ERR_NOT_FOUND;
     }
     out->found = true;
-    ESP_LOGI(TAG, "found %s (%d services) at %s", out->name, out->nsvc,
+    ESP_LOGI(TAG, "found %s (%d services) at <Redact>%s</Redact>", out->name, out->nsvc,
              out->base);
     return ESP_OK;
 }

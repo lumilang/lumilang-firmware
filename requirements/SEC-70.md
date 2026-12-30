@@ -10,7 +10,9 @@ the firmware knows. So it marks, and the log stays whole until it is shared (own
 
 - a private value in a log line stands between `<Redact>` and `</Redact>`, on one line: a board's hardware id (MAC, chip id, serial number,
   a name ending in one), an IP address, a host name, a server's or broker's URL, and what names a person's account or home in the same way
-- a board's name in the catalogue (`dis03024h`) is not private and is never marked
+- a board's name in the catalogue (`dis03024h`) is not private and is never marked; nor is the panel's own id on its server (SEC-10), which is
+  made from a key the panel draws for itself, names no hardware and changes with that key (`ident reset`)
+- what is only drawn on the panel's glass (the network console's strip) is no log line and carries no marks
 - no log line prints a Wi-Fi network's name, marked or not; it says what happened without it. No password, token or key is printed (SEC-60)
 - a line a program reads (`@@…` and the JSON answers of the console) keeps its form, without marks. An answer a person picks from or
   compares may carry a network's name (the scan's list, a join's outcome, the echo of what was just sent); whoever keeps such a line replaces the

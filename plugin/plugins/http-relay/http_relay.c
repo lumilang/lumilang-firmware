@@ -97,7 +97,7 @@ static void transfer_job(void *argument)
     relay_stream_end(&s_stream, reply.status, reply.content_type, ended);
     char host[64];
     relay_host_of(s_request.url, host, sizeof(host));
-    cap_control_note("http %s <Redact>%.24s</Redact> %d %u B", s_request.method, host, reply.status, (unsigned) s_stream.bytes);
+    cap_control_note("http %s %.24s %d %u B", s_request.method, host, reply.status, (unsigned) s_stream.bytes);
     if (borrowed) {
         cap_control_replies_give_back();
     }

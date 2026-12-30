@@ -957,7 +957,7 @@ static const char *chain_download(const char *version, const char *bin)
  * into the new firmware or an untouched board; the reason it stopped otherwise. */
 static const char *download(const char *version, const char *bin)
 {
-    ESP_LOGI(TAG, "%s -> %s from %s", panel_ota_running_version(), version, bin);
+    ESP_LOGI(TAG, "%s -> %s from <Redact>%s</Redact>", panel_ota_running_version(), version, bin);
     const char *gated = install_gate(version);
     if (gated) return gated;
     if (panel_chain_table()) return chain_download(version, bin);

@@ -116,10 +116,10 @@ def printed_secrets(name, text):
 
 
 # @req SEC-70: a value that names a board, a network or a server, by the name of what is handed to the print call.
-PRIVATE = re.compile(r"^(?![A-Z0-9_]+$)(?i:(?!.*(_len|_size|count|state|kind|_ok|_id)$)(\w*(ssid|uri|url|host|origin|peer|location|addr|address|server|broker)|(\w*_)?(ip|mac|gw|gateway))(_str|_text|_string)?)$")
+PRIVATE = re.compile(r"^(?![A-Z0-9_]+$)(?i:(?!.*(_len|_size|(?<!ac)count|state|kind|_ok|_id)$)(\w*(ssid|uri|url|host|origin|peer|location|addr|address|server|broker|subnet|account|uuid)|(\w*_)?(bin|base)|(\w*_)?(ip|mac|gw|gateway))(_str|_text|_string)?)$")
 NAMES_A_NETWORK = re.compile(r"(?i)^\w*ssid\w*$")
 CONVERSION = re.compile(r"%%|%[-+ #0]*(\*|\d+)?(?:\.(\*|\d+))?(?:hh|h|ll|l|z|j|t)?([a-zA-Z])")
-LOGS = re.compile(r"\b(ESP_(?:EARLY_|DRAM_)?LOG[EWIDV]|ESP_RETURN_ON_\w+|ESP_GOTO_ON_\w+|e?printf|fprintf|esp_rom_printf|ets_printf|puts|say|cap_control_note|reply)\s*\(")
+LOGS = re.compile(r"\b(ESP_(?:EARLY_|DRAM_)?LOG[EWIDV]|ESP_RETURN_ON_\w+|ESP_GOTO_ON_\w+|e?printf|fprintf|esp_rom_printf|ets_printf|puts|say|reply)\s*\(")
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -217,7 +217,8 @@ def selftest():
     for line in ('ESP_LOGI(TAG, "pass %s", pass ? "yes" : "no");', 'printf("%d", (int) token_length);', 'ESP_LOGI(TAG, "no password for %s", ssid);', 'emit("%s", esp_err_to_name(secret_error));'):
         assert not printed_secrets("x", line), line
     for line in ('ESP_LOGI(TAG, "following %s", url);', 'ESP_LOGI(TAG, "up " IPSTR, IP2STR(&ip));', 'printf("%s:%d failed", host, port);', 'say("fetching %s", order->url);',
-                 'ESP_LOGW("x", "<Redact>%s</Redact> and %s", host, peer);', 'ESP_LOGI(TAG, "joining <Redact>%s</Redact>", ssid);', 'cap_control_note("host %.28s", s->address);'):
+                 'ESP_LOGW("x", "<Redact>%s</Redact> and %s", host, peer);', 'ESP_LOGI(TAG, "joining <Redact>%s</Redact>", ssid);', 'ESP_LOGI(TAG, "host %.28s", s->address);',
+                 'ESP_LOGI(TAG, "%s from %s", version, bin);', 'ESP_LOGI(TAG, "account %s", s_account);'):
         assert unmarked("x", line), line
     for line in ('ESP_LOGI(TAG, "following <Redact>%s</Redact>", url);', 'ESP_LOGI(TAG, "up <Redact>" IPSTR "</Redact>", IP2STR(&ip));', 'ESP_LOGW("i2c_part", "0x%02x: %s", address, why);',
                  'printf("@@NET {\\"ip\\":\\"" IPSTR "\\"}", IP2STR(&ip));', 'ESP_LOGI(TAG, "%u hosts", (unsigned) host_count);'):

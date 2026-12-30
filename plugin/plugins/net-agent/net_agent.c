@@ -350,7 +350,7 @@ static void v_net(void)
         return;
     }
     esp_netif_get_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns);
-    cap_control_note("link  <Redact>" IPSTR "</Redact> gw <Redact>" IPSTR "</Redact>", IP2STR(&ip.ip), IP2STR(&ip.gw));
+    cap_control_note("link  " IPSTR " gw " IPSTR, IP2STR(&ip.ip), IP2STR(&ip.gw));
     char wifi[176];
     wifi_json(wifi, sizeof(wifi));
     printf("@@NET {\"up\":true,\"if\":\"%s\",\"ip\":\"" IPSTR "\",\"gw\":\"" IPSTR
@@ -388,7 +388,7 @@ static void v_dns(const char *name)
         return;
     }
     struct sockaddr_in *a = (struct sockaddr_in *) res->ai_addr;
-    cap_control_note("dns   <Redact>%s</Redact> -> <Redact>%s</Redact>", name, inet_ntoa(a->sin_addr));
+    cap_control_note("dns   %s -> %s", name, inet_ntoa(a->sin_addr));
     printf("@@DNS {\"name\":\"%s\",\"ip\":\"%s\"}\n", name, inet_ntoa(a->sin_addr));
     freeaddrinfo(res);
 }
@@ -429,7 +429,7 @@ static void v_open(const char *host, int port, bool tls)
         memset(c, 0, sizeof(*c));
         return;
     }
-    cap_control_note("%s   <Redact>%s</Redact>  #%d", tls ? "tls" : "tcp", c->peer, c->id);
+    cap_control_note("%s   %s  #%d", tls ? "tls" : "tcp", c->peer, c->id);
     printf("@@CONN {\"id\":%d,\"kind\":\"%s\",\"peer\":\"%s\",\"io_cap\":%u}\n",
            c->id, tls ? "tls" : "tcp", c->peer, (unsigned) IO_CAP);
 }
@@ -569,7 +569,7 @@ static void v_https(const char *method, const char *url, const char *b64)
         printf("@@ERR HTTPS could not encode %u bytes\n", (unsigned) len);
         return;
     }
-    cap_control_note("https <Redact>%.28s</Redact>  %u bytes", url, (unsigned) len);
+    cap_control_note("https %.28s  %u bytes", url, (unsigned) len);
     printf("@@HTTP {\"url\":\"%s\",\"bytes\":%u,\"b64\":\"%s\"}\n",
            url, (unsigned) len, s_b64);
 }
