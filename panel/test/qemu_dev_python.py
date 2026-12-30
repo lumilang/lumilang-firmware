@@ -365,7 +365,7 @@ def prove_http(wire):
 def prove_silence(wire):
     """A server that takes a request and never answers is an error, in time. @req PLG-187"""
     source = ("try:\n    r = lumilang.http.request('POST', "
-              f"'http://10.0.2.2:{HTTP_PORT}/silent', body=lumilang.stdin, timeout=3000)\n    print('answered', r.status)\n"
+              f"'http://10.0.2.2:{HTTP_PORT}/silent', body=lumilang.stdin, timeout_ms=3000)\n    print('answered', r.status)\n"
               "except OSError as error:\n    print('unanswered', error)\n")
     log, out, _ = wire.run("s6b", source, input_bytes=b"made up", timeout=60)
     print(f"  s6b out: {out!r} done: {first(log, 'done')}")
@@ -389,7 +389,7 @@ def prove_secret(panel, wire):
     source = (f"key, far = lumilang.secret('home'), lumilang.secret('far')\nhere = '10.0.2.2:{HTTP_PORT}'\n"
               "r = lumilang.http.request('GET', 'http://' + here + '/secret', auth=('bearer', key))\nprint('sent', r.status, key)\nr.close()\n"
               "for cut in ('', '\\0', '?', '#', '\\\\', '%2f', '/'):\n    try:\n"
-              "        r = lumilang.http.request('GET', 'http://10.0.2.9' + cut + '@' + here + '/stolen', auth=('bearer', far), timeout=2000)\n"
+              "        r = lumilang.http.request('GET', 'http://10.0.2.9' + cut + '@' + here + '/stolen', auth=('bearer', far), timeout_ms=2000)\n"
               "        print('answered', r.status)\n        r.close()\n    except (OSError, ValueError) as error:\n        print('refused')\n")
     log, out, _ = wire.run("s6c", source, timeout=120, grant="app=lab")
     print(f"  s6c out: {out!r} done: {first(log, 'done')}")
