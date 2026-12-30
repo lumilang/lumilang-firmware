@@ -8,10 +8,11 @@ serial door, the setup page's form, the keyboard's hand-over and the probe's con
 every log level on: right, wrong, cut in two at every place as a reset or a lost byte cuts a line, at the wrong prompt, changed,
 forgotten, restored, asked for by `keep`, `id`, `ident`, `help`. No four characters of one may stand in what was printed, in any encoding.
 Then the source: no print call takes a value named for a secret, and ESP-IDF's own lines that print one are compiled out.
-The one word after `wifi` is a network's name, which may be printed: a password typed there is taken for one.
+The one word after `wifi` is a network's name, which the door's answer may echo: a password typed there is taken for one.
+And no log call prints a network's name, or an address or a host outside <Redact> (SEC-70).
 panel/test/qemu_no_secret_printed.py runs the same on the whole panel image with ESP-IDF's logs at their most verbose.
 
-@req SEC-60
+@req SEC-60 @req SEC-70
 """
 import base64
 import re
@@ -114,6 +115,78 @@ def printed_secrets(name, text):
     return found
 
 
+# @req SEC-70: a value that names a board, a network or a server, by the name of what is handed to the print call.
+PRIVATE = re.compile(r"^(?![A-Z0-9_]+$)(?i:(?!.*(_len|_size|count|state|kind|_ok|_id)$)(\w*(ssid|uri|url|host|origin|peer|location|addr|address|server|broker)|(\w*_)?(ip|mac|gw|gateway))(_str|_text|_string)?)$")
+NAMES_A_NETWORK = re.compile(r"(?i)^\w*ssid\w*$")
+CONVERSION = re.compile(r"%%|%[-+ #0]*(\*|\d+)?(?:\.(\*|\d+))?(?:hh|h|ll|l|z|j|t)?([a-zA-Z])")
+LOGS = re.compile(r"\b(ESP_(?:EARLY_|DRAM_)?LOG[EWIDV]|ESP_RETURN_ON_\w+|ESP_GOTO_ON_\w+|e?printf|fprintf|esp_rom_printf|ets_printf|puts|say|cap_control_note|reply)\s*\(")
+LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def split_call(text, start):
+    """The call's arguments, split at the commas of its own parentheses, strings kept."""
+    depth, at, parts, last = 1, start, [], start
+    while at < len(text) and depth:
+        character = text[at]
+        if character in "\"'":
+            at += 1
+            while text[at] != character:
+                at += 2 if text[at] == "\\" else 1
+        elif text.startswith("/*", at):
+            at = text.index("*/", at) + 1
+        elif character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth -= 1
+        if depth == 1 and character == "," or not depth:
+            parts.append(re.sub(r"/\*.*?\*/", " ", text[last:at], flags=re.S).strip())
+            last = at + 1
+        at += 1
+    return parts
+
+
+def log_form(name, parts):
+    """The call's format with its macros as conversions, and the values handed to it; None for a call with none."""
+    skip = 1 if re.match(r"ESP_(EARLY_|DRAM_)?LOG|fprintf", name) else 0
+    at = next((i for i, part in enumerate(parts) if i >= skip and re.match(r'(IPSTR\b|MACSTR\b|")', part)), None)
+    if at is None:
+        return None
+    pieces = re.findall(r'"((?:[^"\\\n]|\\.)*)"|\b(IPSTR|MACSTR)\b', parts[at])
+    return "".join(literal or ("%" + {"IPSTR": "I", "MACSTR": "M"}[macro] if macro else "") for literal, macro in pieces), parts[at + 1:]
+
+
+def printed_values(form, values):
+    """(where in the format, conversion, the value's last name) for each value printed."""
+    values = iter(values)
+    for conversion in CONVERSION.finditer(form):
+        if conversion.group() == "%%":
+            continue
+        for star in conversion.group(1, 2):
+            if star == "*":
+                next(values, None)
+        value = next(values, "")
+        names = re.findall(r"[A-Za-z_]\w*", re.sub(r"[^?]*\?", "", value) if "?" in value else value)
+        yield conversion.start(), conversion.group(3), names[-1] if names else ""
+
+
+def unmarked(name, text):
+    """`file:line name` for every log line that prints an address or an id outside <Redact>, and every one that prints a network's name. A line a
+    program reads (it begins with `@@` or `{`) is left as it is: whoever keeps it marks it."""
+    found = []
+    for call in LOGS.finditer(text):
+        split = log_form(call.group(1), split_call(text, call.end()))
+        if not split or split[0].startswith(("@@", "{")):
+            continue
+        for at, kind, last in printed_values(*split):
+            where = f"{name}:{text.count(chr(10), 0, call.start()) + 1} {last or kind}"
+            inside = split[0][:at].count("<Redact>") > split[0][:at].count("</Redact>")
+            if kind == "s" and NAMES_A_NETWORK.match(last):
+                found.append(f"{where} (a network's name is never printed)")
+            elif (kind in "IM" or kind == "s" and PRIVATE.match(last)) and not inside:
+                found.append(f"{where} is printed unmarked")
+    return found
+
+
 def source():
     wrong = []
     for folder in ("panel/main", "panel/components", "plugin/plugins", "plugin/caps", "loader/main", "probe/main", "components"):
@@ -121,6 +194,7 @@ def source():
             name = str(path.relative_to(ROOT))
             if not re.search(r"(^|/)(test|bench|managed_components|build)\w*(/|_)|/test_", name):
                 wrong += [f"{found} is printed" for found in printed_secrets(name, path.read_text(errors="replace"))]
+                wrong += unmarked(name, path.read_text(errors="replace"))
     for project in ("panel", "loader", "probe"):
         text = (ROOT / project / "CMakeLists.txt").read_text()
         if "tools/quiet_secrets.cmake" not in text[text.index("\nproject("):]:
@@ -142,6 +216,12 @@ def selftest():
         assert printed_secrets("x", line), line
     for line in ('ESP_LOGI(TAG, "pass %s", pass ? "yes" : "no");', 'printf("%d", (int) token_length);', 'ESP_LOGI(TAG, "no password for %s", ssid);', 'emit("%s", esp_err_to_name(secret_error));'):
         assert not printed_secrets("x", line), line
+    for line in ('ESP_LOGI(TAG, "following %s", url);', 'ESP_LOGI(TAG, "up " IPSTR, IP2STR(&ip));', 'printf("%s:%d failed", host, port);', 'say("fetching %s", order->url);',
+                 'ESP_LOGW("x", "<Redact>%s</Redact> and %s", host, peer);', 'ESP_LOGI(TAG, "joining <Redact>%s</Redact>", ssid);', 'cap_control_note("host %.28s", s->address);'):
+        assert unmarked("x", line), line
+    for line in ('ESP_LOGI(TAG, "following <Redact>%s</Redact>", url);', 'ESP_LOGI(TAG, "up <Redact>" IPSTR "</Redact>", IP2STR(&ip));', 'ESP_LOGW("i2c_part", "0x%02x: %s", address, why);',
+                 'printf("@@NET {\\"ip\\":\\"" IPSTR "\\"}", IP2STR(&ip));', 'ESP_LOGI(TAG, "%u hosts", (unsigned) host_count);'):
+        assert not unmarked("x", line), line
 
 
 def main():

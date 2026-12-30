@@ -265,7 +265,7 @@ static int scan_host(uint32_t ip, const char *action)
     audit(open_n ? "discover.host" : "discover.miss", host, -1,
           open_n ? "alive" : "no-answer", NULL, extra);
     if (open_n) {
-        cap_control_note("host %s  %d open", host, open_n);
+        cap_control_note("host <Redact>%s</Redact>  %d open", host, open_n);
         printf("@@HOST {\"target\":\"%s\",\"open_ports\":[%s]}\n", host, open);
     }
     return open_n;
@@ -347,7 +347,7 @@ static void v_ping(const char *host, int count)
              port, sent, got, got ? total / got : -1, best, worst,
              s_scope.label);
     audit("ping", host, port, got ? "alive" : "no-answer", NULL, extra);
-    cap_control_note("ping %s  %d/%d", host, got, sent);
+    cap_control_note("ping <Redact>%s</Redact>  %d/%d", host, got, sent);
     printf("@@PING {\"target\":\"%s\",\"port\":%d,\"sent\":%d,\"received\":%d,"
            "\"rtt_avg_ms\":%d}\n", host, port, sent, got,
            got ? total / got : -1);
