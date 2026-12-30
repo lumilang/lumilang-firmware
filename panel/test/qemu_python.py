@@ -174,7 +174,7 @@ class Panel:
         """The @@W widget lines a TREE answers."""
         self.send("TREE")
         start = len(self.log)
-        self.wait(r"^@@TREE_END|^@@ENDTREE|^@@W_END", 30)
+        self.wait(r"^@@TREE_END|^@@ENDTREE|^@@W_END|^@@ERR TREE", 30)
         return [line for line in self.log[start:] if line.startswith("@@W")]
 
     def push(self, doc):

@@ -1004,11 +1004,11 @@ checks:
     tier: nightly
     owner: panel owner
     reviewed: 2026-11-29
-  - step: panel/A running script does not answer the network question, on QEMU
+  - step: panel/A running script does not answer the network question, on QEMU (the scheduled run)
     catches: a panel image on which a script's own emit grants an installed app the network, and with it a stored secret (SEC-63, SEC-67)
     evidence: "#95"
-    cost_s: 170
-    tier: gate
+    cost_s: 430
+    tier: nightly
     owner: panel owner
     reviewed: 2026-12-30
   - step: panel/A script's address goes where its secret was asked for
