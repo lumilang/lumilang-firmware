@@ -155,8 +155,8 @@ colours were confirmed at.
 
 | `at` | drive | SPI, QSPI, i80 clock | RGB clock | when |
 |---|---|---|---|---|
-| `gentle` | 5 mA | at most 8 MHz | at most 16 MHz | every picture before the person confirmed the screen |
-| `slow` | 5 mA | at most 4 MHz | 8 MHz, or what 30 frames a second need | the same picture again when `gentle` was broken up |
+| `gentle` | 5 mA | at most 10 MHz | at most 16 MHz | every picture before the person confirmed the screen |
+| `slow` | 5 mA | at most 5 MHz | 8 MHz, or what 30 frames a second need | the same picture again when `gentle` was broken up |
 | `firmware` | each pad's reset strength | 40, 40, 20 MHz | the map's `rgb=` | after the confirmation, on pins that just passed the read-back |
 
 5 mA is the datasheets' nominal figure, and so are the numbers in `driving`: the ESP32's flash-supply pads (GPIO 6-11, 16, 17) give about half

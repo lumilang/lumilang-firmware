@@ -341,7 +341,7 @@ typedef struct {
 
 /* What a picture is driven at: 5 mA and a clock 5 mA carries, the same at half that clock, or the panel firmware's own drive and clock. */
 typedef enum { PL_AT_GENTLE, PL_AT_SLOW, PL_AT_FIRMWARE } pl_at_t;   // namecheck: ok pl_ is logic.c's prefix
-#define PL_GENTLE_CLOCK_HZ     (8 * 1000 * 1000)
+#define PL_GENTLE_CLOCK_HZ     (10 * 1000 * 1000)
 #define PL_GENTLE_RGB_CLOCK_HZ (16 * 1000 * 1000)
 #define PL_STEADY_FRAMES       30   /* a second: an RGB panel holds no picture of its own, so a slower clock flickers or fades */
 const char *pl_at_name(pl_at_t at);                /* namecheck: ok pl_ is logic.c's prefix */

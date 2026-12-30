@@ -1283,7 +1283,7 @@ static void test_picture_clock(void)
           && pl_at_parse("firmware", &at) && at == PL_AT_FIRMWARE && !strcmp(pl_at_name(at), "firmware"), "the three settings by name");
     check(!pl_at_parse("", &at) && !pl_at_parse("strong", &at) && at == PL_AT_FIRMWARE, "any other word is none, and changes nothing");
     static const struct { pl_at_t at; int firmware_hz, frame_clocks, expected; } ROWS[] = {
-        {PL_AT_GENTLE, 40000000, 0, 8000000},  {PL_AT_SLOW, 40000000, 0, 4000000},  {PL_AT_FIRMWARE, 40000000, 0, 40000000},
+        {PL_AT_GENTLE, 40000000, 0, 10000000}, {PL_AT_SLOW, 40000000, 0, 5000000},  {PL_AT_FIRMWARE, 40000000, 0, 40000000},
         {PL_AT_GENTLE, 2000000, 0, 2000000},   {PL_AT_SLOW, 2000000, 0, 2000000},   {PL_AT_FIRMWARE, 2000000, 0, 2000000},
         /* RGB: 800x480 (487200 clocks a frame) slows to 30 frames a second, 480x272 to half, and 1024x600 (855360) not at all */
         {PL_AT_GENTLE, 20000000, 487200, 16000000},  {PL_AT_SLOW, 20000000, 487200, 14616000},  {PL_AT_FIRMWARE, 20000000, 487200, 20000000},

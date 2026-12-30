@@ -12,7 +12,7 @@ has() {   # NAME NEEDLE
 }
 out=$(drawn SH8601 $SIG) || { echo "qspi: SH8601 trace failed"; exit 1; }
 has SH8601 'spi_bus sclk=47 quad=21,48,40,39'
-has SH8601 'io_spi cs=41 dc=-1 pclk_hz=8000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0'
+has SH8601 'io_spi cs=41 dc=-1 pclk_hz=10000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0'
 has SH8601 'panel_new driver=sh8601 reset=42 bgr=0 bits=16 quad=1 buffer=-1'
 has SH8601 'draw_bitmap'
 has SH8601 'spi_bus_free'

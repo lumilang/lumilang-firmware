@@ -17,7 +17,7 @@ that fails only at 5 mA may fail because of the 5 mA.
 ## accepts
 
 - every output this firmware drives is driven at the weakest drive strength the silicon offers, except for a picture at the panel firmware's settings after the person confirmed the screen
-- a picture before that confirmation is clocked no faster than 8 MHz (16 MHz on RGB); when the person says it is broken up it is offered slower, at half of that, but on RGB never below 30 frames a second
+- a picture before that confirmation is clocked no faster than 10 MHz (16 MHz on RGB); when the person says it is broken up it is offered slower, at half of that, but on RGB never below 30 frames a second
 - the confirmation is the ramps and all four full-screen colours answered as drawn at gentle or slow in any mix, this boot, on the same pins, controller and timing; any other wiring starts again
 - the picture after the confirmation uses the drive and clock the panel firmware runs, taken from the one definition both are built from, and only when every pin passed the read-back in that same bring-up and none moved while it was let go; an e-paper is never drawn at them
 - a picture that is right at the gentle settings and broken up at the panel firmware's never strikes the board out; the record names the drive and clock of each picture
@@ -35,8 +35,15 @@ that fails only at 5 mA may fail because of the 5 mA.
 Tested on the host simulator (`probe/test/host/drive_cases.sh`,
 `probe/test/test_logic.c`); QEMU runs ESP-IDF's bus drivers and reads the
 drive fields they leave (`probe/test/qemu_drive.py`). Neither has an
-electrical model: that 5 mA and 8 MHz carry a picture over a real flex, and
+electrical model: that 5 mA and 10 MHz carry a picture over a real flex, and
 that a contested pad reads back wrong, only a board can show.
+
+10 MHz is the clock the probe used on SPI and i80 before, now at 5 mA on QSPI
+too (decided 2026-12-30, to be tried on boards). It is beyond the calculated
+worst case on SPI: with 50 pF of load and only the pad's rated current, the
+ILI9341's clock would be high for about 37 ns where its datasheet asks 40. With
+the pad taken as a resistor from the same rating it is about 44 ns. Neither
+figure is measured; 8 MHz would give about 49 ns in the worst case.
 
 Three things stay outside the first line. I2C lines are open-drain and pull
 low at the pads' reset strength. MIPI-DSI lanes are a PHY with no such

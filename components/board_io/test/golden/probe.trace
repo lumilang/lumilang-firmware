@@ -1,6 +1,6 @@
 == dis03024h spi
 spi_bus sclk=14 mosi=13 miso=-1
-io_spi cs=15 dc=2 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=15 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=ili9341 reset=-1 bgr=1 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -18,7 +18,7 @@ io_del
 spi_bus_free
 == wt32_sc01 spi
 spi_bus sclk=14 mosi=13 miso=-1
-io_spi cs=15 dc=21 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=15 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=st7796 reset=22 bgr=0 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -36,7 +36,7 @@ io_del
 spi_bus_free
 == esp32-2424s012 spi
 spi_bus sclk=6 mosi=7 miso=-1
-io_spi cs=10 dc=2 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=10 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=gc9a01 reset=-1 bgr=1 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -54,7 +54,7 @@ io_del
 spi_bus_free
 == m5dial spi
 spi_bus sclk=6 mosi=5 miso=-1
-io_spi cs=7 dc=4 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=7 dc=4 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=gc9a01 reset=8 bgr=0 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -72,7 +72,7 @@ io_del
 spi_bus_free
 == st7789_class spi
 spi_bus sclk=12 mosi=11 miso=-1
-io_spi cs=10 dc=21 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=10 dc=21 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=st7789 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -91,7 +91,7 @@ io_del
 spi_bus_free
 == st7735_class spi
 spi_bus sclk=5 mosi=3 miso=-1
-io_spi cs=4 dc=2 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=4 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=st7735 reset=1 bgr=1 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -112,7 +112,7 @@ spi_bus_free
 (no esp_lcd call: the probe refuses this map)
 == dlc35010r i80
 i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
-io_i80 cs=-1 pclk_hz=8000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1
+io_i80 cs=-1 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1
 panel_new driver=ili9488 reset=-1 bgr=1 bits=16 quad=-1 buffer=0
 panel_reset
 panel_init
@@ -130,7 +130,7 @@ io_del
 i80_bus_del
 == dlc35010r_swapped i80
 i80_bus wr=18 dc=45 width=16 data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4
-io_i80 cs=-1 pclk_hz=8000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=1 pclk_neg=0 done=1
+io_i80 cs=-1 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=1 pclk_neg=0 done=1
 panel_new driver=ili9488 reset=-1 bgr=1 bits=16 quad=-1 buffer=0
 panel_reset
 panel_init
@@ -156,7 +156,7 @@ draw_bitmap first=0,0,800,20 count=24
 panel_del
 == nm-epd-420 spi
 spi_bus sclk=2 mosi=1 miso=-1
-io_spi cs=46 dc=4 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=46 dc=4 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=ssd1683 reset=5 busy=6 size=400x300 colour=0
 panel_reset
 panel_init
@@ -171,7 +171,7 @@ io_del
 spi_bus_free
 == trmnl-og-75 spi
 spi_bus sclk=7 mosi=9 miso=-1
-io_spi cs=44 dc=10 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=44 dc=10 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=uc8179 reset=38 busy=4 size=800x480 colour=0
 panel_reset
 panel_init
@@ -186,7 +186,7 @@ io_del
 spi_bus_free
 == jc3248w535 qspi
 spi_bus sclk=47 quad=21,48,40,39
-io_spi cs=45 dc=-1 pclk_hz=8000000 queue=4 mode=3 cmd_bits=32 param_bits=8 quad=1 done=0
+io_spi cs=45 dc=-1 pclk_hz=10000000 queue=4 mode=3 cmd_bits=32 param_bits=8 quad=1 done=0
 panel_new driver=axs15231b reset=-1 bgr=0 bits=16 quad=1 buffer=-1
 panel_reset
 panel_init
@@ -203,7 +203,7 @@ io_del
 spi_bus_free
 == sh8601_class qspi
 spi_bus sclk=11 quad=4,5,6,7
-io_spi cs=12 dc=-1 pclk_hz=8000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
+io_spi cs=12 dc=-1 pclk_hz=10000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
 panel_new driver=sh8601 reset=-1 bgr=0 bits=16 quad=1 buffer=-1
 panel_reset
 panel_init
@@ -220,7 +220,7 @@ io_del
 spi_bus_free
 == co5300_class qspi
 spi_bus sclk=12 quad=11,13,14,15
-io_spi cs=10 dc=-1 pclk_hz=8000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
+io_spi cs=10 dc=-1 pclk_hz=10000000 queue=4 mode=0 cmd_bits=32 param_bits=8 quad=1 done=0
 panel_new driver=co5300 reset=17 bgr=0 bits=16 quad=1 buffer=-1
 panel_reset
 panel_init
@@ -237,7 +237,7 @@ io_del
 spi_bus_free
 == hx8357d_featherwing spi
 spi_bus sclk=5 mosi=18 miso=-1
-io_spi cs=15 dc=33 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=15 dc=33 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=hx8357d reset=4 bgr=0 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -255,7 +255,7 @@ io_del
 spi_bus_free
 == ssd1963_buydisplay7 i80
 i80_bus wr=4 dc=15 width=8 data=12,13,26,25,17,16,27,14
-io_i80 cs=33 pclk_hz=8000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1
+io_i80 cs=33 pclk_hz=10000000 queue=4 cmd_bits=8 param_bits=8 dc_cmd_level=0 dc_data_level=1 swap_bytes=0 pclk_neg=0 done=1
 panel_new driver=ssd1963 reset=32 bgr=1 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -273,7 +273,7 @@ io_del
 i80_bus_del
 == ssd1351_oled128 spi
 spi_bus sclk=18 mosi=23 miso=-1
-io_spi cs=15 dc=2 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=15 dc=2 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=ssd1351 reset=4 bgr=0 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init
@@ -291,7 +291,7 @@ io_del
 spi_bus_free
 == gc9107_atoms3 spi
 spi_bus sclk=17 mosi=21 miso=13
-io_spi cs=15 dc=33 pclk_hz=8000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
+io_spi cs=15 dc=33 pclk_hz=10000000 queue=4 mode=0 cmd_bits=8 param_bits=8 quad=0 done=1
 panel_new driver=gc9107 reset=34 bgr=0 bits=16 quad=-1 buffer=-1
 panel_reset
 panel_init

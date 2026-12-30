@@ -19,15 +19,15 @@ AT='"pattern":"letter","map":"board","drawn":'
 NONE="${AT}\"none\",\"answer\":null"
 NOT_YET='have not all been answered as drawn on this wiring since boot'
 
-# Gentle: every pad at 5 mA, the bus at 8 MHz, and all of it given back.
-one 'a gentle i80 picture' '' '"t":"driving","map":"board","at":"gentle","bus":"i80","pclk_hz":8000000,"pads":{"5":[5,6,7,8,9,38,39,40,41,42,45,46,47,48]},"untested":[]|"at":"gentle","pclk_hz":8000000}|pins_left_driven=
+# Gentle: every pad at 5 mA, the bus at 10 MHz, and all of it given back.
+one 'a gentle i80 picture' '' '"t":"driving","map":"board","at":"gentle","bus":"i80","pclk_hz":10000000,"pads":{"5":[5,6,7,8,9,38,39,40,41,42,45,46,47,48]},"untested":[]|"at":"gentle","pclk_hz":10000000}|pins_left_driven=
 |pins_ever_strong=
 |pads_off_default=
 ' "$MAP1" "$MAP2" "$S"
-one 'the slow setting' '' '"at":"slow","bus":"i80","pclk_hz":4000000,"pads":{"5":[|"at":"slow","pclk_hz":4000000}|pins_ever_strong=
+one 'the slow setting' '' '"at":"slow","bus":"i80","pclk_hz":5000000,"pads":{"5":[|"at":"slow","pclk_hz":5000000}|pins_ever_strong=
 ' "$MAP1" "$MAP2" 'draw stripes at=slow hold=1000'
 one 'an unknown setting' '' 'usage: draw bars|hal_drives=0' "$MAP1" "$MAP2" 'draw stripes at=strong hold=1000'
-one 'the lamp' '' '"at":"gentle","bus":"i80","pclk_hz":8000000|pins_ever_strong=
+one 'the lamp' '' '"at":"gentle","bus":"i80","pclk_hz":10000000|pins_ever_strong=
 ' "$MAP1" "$MAP2" 'lamp white=1 hold=1000'
 
 # The panel's settings: 20 MHz on i80, 40 MHz on SPI, each pad at its own reset strength, the rail's enable with them, all given back.
@@ -35,7 +35,7 @@ one 'the i80 panel settings' '' '"at":"firmware","bus":"i80","pclk_hz":20000000,
 |pads_off_default=
 |pins_left_driven=
 ' "$MAP1" "$MAP2" "$S" "$BLUE" "$R" "$G" "$W" "$F"
-one 'the SPI panel settings' draw.stripes=ok,draw.blue=blue,draw.red=red,draw.green=green,draw.white=white '"at":"gentle","bus":"spi","pclk_hz":8000000,"pads":{"5":[5,7,8,17,18,38]}|"at":"firmware","bus":"spi","pclk_hz":40000000,"pads":{"10":[17,18],"20":[5,7,8,38]}|pads_off_default=
+one 'the SPI panel settings' draw.stripes=ok,draw.blue=blue,draw.red=red,draw.green=green,draw.white=white '"at":"gentle","bus":"spi","pclk_hz":10000000,"pads":{"5":[5,7,8,17,18,38]}|"at":"firmware","bus":"spi","pclk_hz":40000000,"pads":{"10":[17,18],"20":[5,7,8,38]}|pads_off_default=
 ' "$SPI1" "$SPI2" "$S" "$BLUE" "$R" "$G" "$W" "$F"
 
 # Not before every one of the five was right, and no pin moves for the refusal.
@@ -101,7 +101,7 @@ one 'one edge with a select' '' '10:L@0,10:H@0,10:L@0,10:F@' "$SPI1" 'lamp map s
 # QSPI: 40 MHz at the panel's settings, its four data lines, clock, select and reset at one strength.
 QSPI1='lamp map id=board ctrl=SH8601 bus=qspi w=368 h=448'
 QSPI2='lamp map sig=47,21,48,40,39,41,42,-1'
-one 'the QSPI panel settings' $YES '"at":"gentle","bus":"qspi","pclk_hz":8000000,"pads":{"5":[21,39,40,41,42,47,48]},|"at":"firmware","bus":"qspi","pclk_hz":40000000,"pads":{"20":[21,39,40,41,42,47,48]},|pads_off_default=
+one 'the QSPI panel settings' $YES '"at":"gentle","bus":"qspi","pclk_hz":10000000,"pads":{"5":[21,39,40,41,42,47,48]},|"at":"firmware","bus":"qspi","pclk_hz":40000000,"pads":{"20":[21,39,40,41,42,47,48]},|pads_off_default=
 ' "$QSPI1" "$QSPI2" "$S" "$BLUE" "$R" "$G" "$W" "$F"
 
 # An ST7701's three-wire init pins are outputs as well (10, 12 and 13), read back and gentle.
