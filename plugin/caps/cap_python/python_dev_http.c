@@ -2,8 +2,7 @@
  * Response, run on the session's http task through cap_https_request_stream(_from). Bodies pass through rings (4 KB
  * back, drained by Response.read(n); 2 KB out, filled from body.read(n)), never held whole. A job lives outside the
  * interpreter's heap; whichever of script and task lets go last frees it. Secrets are never logged or put in an
- * event. fetch() is the same request for a task: `await` gives an Answer, whose body text(), json() and `async for` give; a
- * task's requests wait their turn on the one http task. Compiled under CAP_PYTHON_SESSION. @req DEV-49 @req PLG-124 @req PLG-191 */
+ * event. fetch() is the same request, awaited: they take turns on the one http task. Compiled under CAP_PYTHON_SESSION. @req DEV-49 @req PLG-124 @req PLG-191 */
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>

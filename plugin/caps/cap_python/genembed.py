@@ -49,7 +49,7 @@ PARTS = [Path(SURFACES)] if SURFACES else []
 SCANNED = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_math.c", HERE / "python_vm.h", HERE / "include" / "cap_python.h",
            HERE.parents[2] / "panel" / "components" / "json_stream" / "include" / "json_stream.h"]
 if SESSION:
-    SCANNED += [*SESSION_SOURCES, HERE / "python_dev.h", HERE / "include" / "cap_python_dev.h"]
+    SCANNED += [*SESSION_SOURCES, HERE / "python_dev.h", HERE / "python_dev_async.h", HERE / "include" / "cap_python_dev.h"]
 
 
 def mpy_cross(source: Path) -> Path:

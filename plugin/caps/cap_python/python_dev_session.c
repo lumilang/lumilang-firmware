@@ -661,6 +661,28 @@ void python_dev_end(dev_wait_t why, const char *detail)
 }
 
 /* CPU time is the run's wall time less what it spent waiting. Every 64th branch (the VM hook). */
+/* A busy script would starve the idle task on its core: one tick back, counted as a wait. */
+static void idle_yield(void)
+{
+    size_t heap_free = python_dev_vm_heap_free();
+    uint32_t began = python_dev_now_ms();
+    python_dev_sleep_ms(1);
+    python_dev_lock();
+    session.yielded_ms = python_dev_now_ms();
+    session.waited_ms += session.yielded_ms - began;
+    session.heap_free = heap_free;
+    if (heap_free < session.heap_least) session.heap_least = heap_free;
+    python_dev_unlock();
+}
+
+static void budget_spent(bool app)
+{
+    char detail[64];
+    if (app) snprintf(detail, sizeof detail, "one handler ran past %u ms of interpreter time", PYTHON_APP_CALL_CPU_MS);
+    else snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
+    python_dev_end(DEV_BUDGET, detail);
+}
+
 void python_dev_poll(void)
 {
     uint32_t now = python_dev_now_ms();
@@ -678,28 +700,14 @@ void python_dev_poll(void)
         return;
     }
     if (!stop && cpu > (app ? PYTHON_APP_CALL_CPU_MS : PYTHON_DEV_CPU_BOUND)) {
-        char detail[64];
-        if (app) snprintf(detail, sizeof detail, "one handler ran past %u ms of interpreter time", PYTHON_APP_CALL_CPU_MS);
-        else snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
-        python_dev_end(DEV_BUDGET, detail);
+        budget_spent(app);
         stop = true;
     }
     if (stop) {
         python_dev_vm_abort();
         return;
     }
-    if (yield) {
-        size_t heap_free = python_dev_vm_heap_free();
-        /* A busy script would starve the idle task on its core: one tick back, counted as a wait. */
-        uint32_t began = python_dev_now_ms();
-        python_dev_sleep_ms(1);
-        python_dev_lock();
-        session.yielded_ms = python_dev_now_ms();
-        session.waited_ms += session.yielded_ms - began;
-        session.heap_free = heap_free;
-        if (heap_free < session.heap_least) session.heap_least = heap_free;
-        python_dev_unlock();
-    }
+    if (yield) idle_yield();
 }
 
 void python_dev_call_begin(bool step)

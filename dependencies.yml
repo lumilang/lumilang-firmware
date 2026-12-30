@@ -614,8 +614,8 @@ dependencies:
       CVE-2024-8946: *micropython_older
       CVE-2024-8947: *micropython_older
       CVE-2024-8948: *micropython_older
-      CVE-2026-1998: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
-        reason: "no script can put a non-module where import finds it: no __import__ override and no sys at ROM level MINIMUM"}
+      CVE-2026-1998: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-30,
+        reason: "no script can put a non-module where import finds it: no sys at ROM level MINIMUM, and python_import (python_dev_async.c) answers only with modules of its own"}
       GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "framebuf is not built at ROM level MINIMUM"}
   pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}

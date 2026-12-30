@@ -38,6 +38,7 @@ DIRECTIVE = re.compile(r"\s*#\s*(define|undef)\s+(\w+)")
 # A name outside MICROPY_*/MP_* the port defines, with why it changes nothing MicroPython or libc reads.
 ALLOWED = {
     "CAP_PYTHON_SESSION": "our own flag for an image that runs the app session's worker; MicroPython never reads it",
+    "mp_builtin___import__": "py/builtin.h's own hook: it names its default only when a port named none",
 }
 
 

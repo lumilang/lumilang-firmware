@@ -14,7 +14,7 @@ working through the lumilang-mcp server cannot read this tree: its copy of the s
 | capability | native C plugin | WASM module | dev Python script | MCP tool |
 |---|---|---|---|---|
 | `tcp` | `cap_tcp.h`, `"requires": [{"cap": "tcp", "range": "^1.0"}]` | none | none | none |
-| `https` (plain `http://` too) | `cap_https.h` | `cap_https_wasm.h` (get, post, body, why) | `lumilang.http.request()` | `panel_http` (through http-relay) |
+| `https` (plain `http://` too) | `cap_https.h` | `cap_https_wasm.h` (get, post, body, why) | `lumilang.http.request()`, `await lumilang.http.fetch()` | `panel_http` (through http-relay) |
 | `i2c` | `cap_i2c.h` | `cap_i2c_wasm.h` | `lumilang.i2c` | through `panel_py_run`'s `i2c` grant |
 | `reading` (a sensor reading to up/env, PLG-184) | `cap_reading.h` | `cap_reading_wasm.h` ("key value", "key" clears) | none | none |
 | `ble` (scan, one connection) | `cap_ble.h` | none yet | `lumilang.ble`, in a set with cap_ble | none yet: `BLESCAN` and `BLECONN` (ble-agent) are the panel half of the planned `panel_ble_*` (below) |
@@ -159,6 +159,26 @@ first.close()
 Against a server whose `/api/states` is 20000 bytes it prints `states 200 20000 20000`, `config 200 14`, then
 `first: http: cut short by a later request() after 4096 bytes` (or fewer). `test_cap_python_dev.py` runs this block with
 `base` pointed at its loopback server (case `http_example`).
+
+An app awaits the same request instead, so that its taps and timers go on meanwhile (PLG-191): `lumilang.http.fetch()` takes
+`request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,
+`header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most) or `async for chunk in r`, and `close()` for one
+not read to its end. Fetches wait their turn; a blocking `request()` still ends whichever transfer runs.
+
+```python
+import asyncio
+
+async def refresh():
+    while True:
+        try:
+            r = await lumilang.http.fetch('GET', 'http://192.0.2.7/state')
+            lumilang.set(state=(await r.json())['state'])
+        except OSError:
+            lumilang.set(state='no answer')
+        await asyncio.sleep(60)
+
+asyncio.create_task(refresh())
+```
 
 A WASM module reaches the buffer calls only, through `cap_https_wasm.h`: `get`/`post` answer a length or a negated
 code, `body` copies the answer out, `why` the reason; its header has the argument shapes and bounds (a URL under 160 bytes,

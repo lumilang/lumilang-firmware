@@ -58,6 +58,9 @@ MUTANTS = [
      ["http_later", "http_example"]),
 ]
 STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
+FIXED = {"/latin": (b"", "text/plain; name=Z\xf6ne"),   # a Latin-1 header, as an older device sends one
+         "/api/config": (b'{"version": 1}', "application/json")}
+BROKEN = {"/short": (STATES, 0), "/cut/": (2000, 0), "/stall/": (2000, 1.5)}   # /stall/: longer than the call bound
 COMPONENTS = ROOT / "panel" / "components"
 FIXTURES = ROOT / "plugin" / "host" / "fixtures" / "sonos-remote"
 BIG_JSON_ITEMS = 60000
@@ -125,32 +128,12 @@ class Server(http.server.BaseHTTPRequestHandler):
             return self.reply(200, (self.headers.get("X-Key") or "").encode())
         if self.path == "/api/states":
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
-        if self.path == "/latin":   # a Latin-1 header, as an older device sends one
-            return self.reply(200, b"", "text/plain; name=Z\xf6ne")
-        if self.path == "/api/config":
-            return self.reply(200, b'{"version": 1}', "application/json")
-        if self.path == "/short":   # declares STATES bytes, sends 1000, closes
-            self.send_response(200)
-            self.send_header("Content-Length", str(STATES))
-            self.end_headers()
-            self.wfile.write(bytes(1000))
-            self.close_connection = True
-            return None
-        if self.path.startswith("/after/"):   # PLG-191: late, and never two at once
-            _, _, wait, text = self.path.split("/")
-            Server.held += 1
-            Server.most = max(Server.most, Server.held)
-            time.sleep(int(wait) / 1000)
-            Server.held -= 1
-            return self.reply(200, text.encode())
-        if self.path in ("/cut/", "/stall/"):   # headers and 1000 of 2000 bytes, then the end, or nothing for longer than the call bound
-            self.send_response(200)
-            self.send_header("Content-Length", "2000")
-            self.end_headers()
-            self.wfile.write(bytes(1000))
-            time.sleep(1.5 if self.path == "/stall/" else 0)
-            self.close_connection = True
-            return None
+        if self.path in FIXED:
+            return self.reply(200, *FIXED[self.path])
+        if self.path.startswith("/after/"):   # PLG-191
+            return self.after(*self.path.split("/")[2:])
+        if self.path in BROKEN:
+            return self.broken(*BROKEN[self.path])
         if self.path == "/slow":   # headers past the test's 800 ms per-call bound
             time.sleep(1.2)
             return self.reply(200, b"late")
@@ -158,6 +141,23 @@ class Server(http.server.BaseHTTPRequestHandler):
             ok = self.headers.get("Authorization") == "Basic dXNlcjpwdy1TRUNSRVQtMg=="   # user:pw-SECRET-2
             return self.reply(200 if ok else 401, b"basic ok" if ok else b"no")
         return self.reply(404, b"none")
+
+    def after(self, wait: str, text: str):
+        """`text` after `wait` ms; how many were asked for at once is counted."""
+        Server.held += 1
+        Server.most = max(Server.most, Server.held)
+        time.sleep(int(wait) / 1000)
+        Server.held -= 1
+        self.reply(200, text.encode())
+
+    def broken(self, declared: int, stalls: float):
+        """1000 bytes of the `declared`, then nothing for `stalls` s, then the end."""
+        self.send_response(200)
+        self.send_header("Content-Length", str(declared))
+        self.end_headers()
+        self.wfile.write(bytes(1000))
+        time.sleep(stalls)
+        self.close_connection = True
 
     def do_PUT(self):
         Server.seen.append((self.command, self.path, dict(self.headers)))
@@ -406,12 +406,9 @@ def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
         return False
-    if (not cases or "app" in cases) and not app_prints_to_the_log(binary, port):
-        return False
-    if (not cases or "async" in cases) and not tasks_report(binary, port):
-        return False
-    if not cases and not held_search_aborts(binary, port):
-        return False
+    for case, reads_the_log in (("app", app_prints_to_the_log), ("async", tasks_report), ("a whole run", held_search_aborts)):
+        if (not cases or case in cases) and not reads_the_log(binary, port):
+            return False
     for case, build_case in (("render_real", build_render), ("app_render", build_app_render)):
         if cases and case not in cases:
             continue

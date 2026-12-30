@@ -4114,6 +4114,22 @@ requirements:
     depends_on: [PLG-103, PLG-124, PLG-150]
     text: requirements/PLG-190.md
 
+  - id: PLG-191
+    title: An app awaits its requests and its pauses instead of counting ticks
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-124, PLG-150, PLG-190]
+    text: requirements/PLG-191.md
+
+  - id: PLG-192
+    title: An app knows the date and the time of day
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-124, PLG-150]
+    text: requirements/PLG-192.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next
