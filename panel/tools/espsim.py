@@ -423,21 +423,22 @@ def cmd_start(a):
                                 env=env)
     QEMU_PID.write_text(str(proc.pid))
 
-    def await_socket(path):
+    def await_socket(path, absent):
         for _ in range(100):
             if path.exists():
                 return
             if proc.poll() is not None:
                 die(f"qemu exited immediately:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
             time.sleep(0.05)
-        die(f"qemu did not create {path.name}:\n{QEMU_LOG.read_text()[-2000:]}{SDL_HINT}")
+        cmd_stop(a)
+        die(f"{absent}:\n{QEMU_LOG.read_text()[-2000:]}")
 
-    await_socket(SER_SOCK)
+    await_socket(SER_SOCK, "qemu did not create its console socket")
     pump = subprocess.Popen([sys.executable, __file__, "_pump"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     PUMP_PID.write_text(str(pump.pid))
-    await_socket(QMP_SOCK)   # made once the pump has connected
+    await_socket(QMP_SOCK, "the console reader (_pump) did not connect, so the guest was not started")
 
     time.sleep(0.2)
     if proc.poll() is not None:
