@@ -8,7 +8,7 @@
 
 extern const mp_obj_fun_builtin_fixed_t python_lumilang_get_obj, python_lumilang_on_obj, python_lumilang_every_obj, python_lumilang_uptime_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
 extern const mp_obj_fun_builtin_var_t python_lumilang_set_obj, python_lumilang_emit_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
-/* python_json.c: a number, a boolean or a string as JSON text; raises past CAP_PYTHON_LITERAL_MAX or on any other type. */
+/* python_json.c: a number, a boolean, a string or a flat list or tuple of them as JSON text; raises past CAP_PYTHON_LITERAL_MAX or on any other type. */
 void python_literal_text(mp_obj_t value, vstr_t *out);
 /* python_vm.c: the bytes of the UTF-8 sequence at `at`, its code point in `point`; 0 for one cut short, overlong, a surrogate or past U+10FFFF. */
 size_t python_utf8_sequence(const byte *at, size_t left, uint32_t *point);
