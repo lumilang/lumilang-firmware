@@ -250,11 +250,11 @@ static void secret_read(mp_obj_t name, const char *origin, char *out, size_t roo
     esp_err_t result = ESP_ERR_TIMEOUT;
     python_dev_waited(python_dev_secret(text, origin, out, room, &result), "lumilang.secret()");
     if (result == ESP_OK) return;
-    if (result == ESP_ERR_NOT_SUPPORTED)
-        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("secret: this run is no app's; a dev run names one with app=<id>"));
-    if (result == ESP_ERR_NOT_ALLOWED)
-        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("secret: '%s' is not for this address: it was stored for one origin only"), text);
-    mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("secret: this app has no '%s'; a person stores it at the panel"), text);
+    bool elsewhere = result == ESP_ERR_NOT_ALLOWED;
+    mp_raise_msg_varg(elsewhere ? &mp_type_ValueError : &mp_type_OSError,
+                      elsewhere ? MP_ERROR_TEXT("secret: '%s' is stored for another address")
+                      : result == ESP_ERR_NOT_SUPPORTED ? MP_ERROR_TEXT("secret: '%s' needs an app; a dev run names it with app=<id>")
+                      : MP_ERROR_TEXT("secret: this app has no '%s'; a person stores it at the panel"), text);
 }
 
 /* lumilang.secret(name): what request() takes in place of a token, a password or a header's value. */
@@ -531,7 +531,7 @@ static void request_send(job_t *job, const mp_arg_val_t *value)
     const char *url = mp_obj_str_get_data(value[URL].u_obj, &url_length);
     const char *user;
     int user_length = python_url_read(url, url_length, job->url, job->origin, sizeof job->origin, &user);   /* first: a secret is read for where the job goes */
-    if (user_length < 0) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes, with no space or control character"));
+    if (user_length < 0) mp_raise_ValueError(MP_ERROR_TEXT("http: an http:// or https:// URL under 1024 bytes, no space or control"));
     headers_take(job, &used, value[HEADERS].u_obj);
     if (!auth_take(job, &used, value[AUTH].u_obj) && user_length) userinfo_take(job, &used, user, (size_t) user_length);
     mp_obj_t reader[2] = {MP_OBJ_NULL, MP_OBJ_NULL};

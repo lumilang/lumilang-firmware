@@ -23,6 +23,9 @@ idf_component_register(SRCS "cap_python.c" "python_vm.c" "python_json.c" "python
                        PRIV_INCLUDE_DIRS "port" "."
                        PRIV_REQUIRES esp_timer heap freertos spi_flash ${session_requires})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_PYTHON_SESSION=${session})
+if(session AND NOT CMAKE_BUILD_EARLY_EXPANSION)   # a few calls a request: -Os in every image, as json_stream
+    set_source_files_properties("python_dev_http.c" PROPERTIES COMPILE_OPTIONS "-Os")
+endif()
 
 # cap_ble's adapter only where the set composes cap_ble (capability.json `chips`, `sdkconfig`): a dev image for a chip
 # with no radio, or a set without the BLE stack, carries no `lumilang.ble`. @req PLG-109

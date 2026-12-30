@@ -229,17 +229,21 @@ static void show_password(const char *status, bool naming)
 static void do_join(lv_timer_t *t)
 {
     lv_timer_delete(t);
-    char ssid[sizeof s_confirmed.ssid], password[sizeof s_confirmed.password];
-    strlcpy(ssid, s_confirmed.ssid, sizeof ssid);
-    strlcpy(password, s_confirmed.password, sizeof password);
+    __typeof__(s_confirmed) taken = s_confirmed;
     memset(&s_confirmed, 0, sizeof s_confirmed);
-    panel_wifi_provision(ssid, password);
+    panel_wifi_provision(taken.ssid, taken.password);
+}
+
+/* Any verb of this screen: the first letters every one of them has. */
+static bool wifi_step(const char *verb)
+{
+    return verb && !strncmp(verb, VERB_PICK, strlen("sys.wifi") + 1);
 }
 
 bool ui_wifi_text(const char *verb, const char *text)
 {
     if (s_confirmed.pending) {
-        return verb && (!strncmp(verb, "sys.wifi", 8) && verb[8] == 0x2e);
+        return wifi_step(verb);
     }
     if (verb && !strcmp(verb, VERB_NAME)) {
         size_t length = strlen(text ? text : "");
@@ -278,11 +282,8 @@ static void pick(int index)
 
 bool ui_wifi_event(const char *verb)
 {
-    if (!verb) {
-        return false;
-    }
-    if (s_confirmed.pending) {
-        return (!strncmp(verb, "sys.wifi", 8) && verb[8] == 0x2e);
+    if (!verb || s_confirmed.pending) {
+        return wifi_step(verb);
     }
     if (!strcmp(verb, V_SCAN)) {
         start_scan();

@@ -38,8 +38,9 @@ def nodes_of(node: dict):
 def question(kept: tuple = ()) -> dict:
     """The question as python_host.c fills it in, for an app with the secrets `kept`. @req SEC-67"""
     source = (ROOT / "plugin" / "plugins" / "python-host" / "python_host.c").read_text()
-    label = json.loads('"' + "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', source.split("snprintf(said, sizeof said, ")[2].split(", kept);")[0])) + '"')
+    label = json.loads('"' + "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', source.split("snprintf(said, sizeof said, ")[1].split(", kept);")[0])) + '"')
     text = (ROOT / "panel" / "main" / "screens" / "consent_ask.lumi.json").read_text()
+    text = text.replace("$", "fifteen-letters", 1)
     for secret in kept:
         text = text.replace("|| 1", "|| 0").replace("$", label.replace("%s", secret))
     return json.loads(text.replace("$", ""))

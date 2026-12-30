@@ -1024,7 +1024,7 @@ static void case_secret(void)
     run_script("sec1", source, "app=ghmetrics", 1, 8000);
     ok(!strcmp(c.done, "ok") && out_has("<secret api> <secret api> <secret api> [<secret api>]"), "a secret prints as its name (%s)", c.done_detail);
     ok(out_has("bearer 200") && out_has("header True"), "the server gets it as the bearer and as a header");
-    ok(!out_has("SENT") && out_has("'api' is not for this address"), "no other host, port or userinfo trick gets it");
+    ok(!out_has("SENT") && out_has("'api' is stored for another address"), "no other host, port or userinfo trick gets it");
     ok(!out_has("GOT") && out_has("no 'theirs'") && out_has("no 'nothing'"), "another app's secret is as absent as one never stored");
     ok(!out_has("LEAK") && out_has("no text"), "and its characters are not the script's");
 

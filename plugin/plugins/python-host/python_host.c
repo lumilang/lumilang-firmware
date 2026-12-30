@@ -22,18 +22,14 @@ static const char *TAG = "python.host";
 __attribute__((weak)) bool cap_python_lend_network(const uint8_t digest[32]);
 __attribute__((weak)) const char *cap_python_over(void);
 
-static bool lend_network(const uint8_t digest[32])
-{
-    return cap_python_lend_network ? cap_python_lend_network(digest) : digest == NULL;
-}
-
-/* The lent app by its id, whose stored secrets its script may send (SEC-67); weak as the grant's call. */
 __attribute__((weak)) void cap_python_lend_secrets(const char *app);
 __attribute__((weak)) bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room);
 
-static void lend_secrets(const char *app)
+/* The network for the app of `digest`, and with it the secrets kept under the id the store holds that app by (SEC-67); NULL: neither, to none. */
+static void lend_network(const uint8_t digest[32])
 {
-    if (cap_python_lend_secrets) cap_python_lend_secrets(app);
+    if (cap_python_lend_network) cap_python_lend_network(digest);
+    if (cap_python_lend_secrets) cap_python_lend_secrets(digest ? plug_loan_id() : NULL);
 }
 
 #define PYTHON_HOST_DOC_MAX (CAP_PYTHON_SOURCE_MAX * 4u)   /* the script and the scene it draws */
@@ -48,7 +44,6 @@ static void lend_secrets(const char *app)
 
 static char *s_doc;   /* the lent app's document, NUL-terminated; NULL while none is lent */
 static uint8_t s_digest[32];   /* the grant a yes lends */
-static char s_name[25];   /* the id the store holds the asking app under, for the question title */
 static bool s_drawn;   /* the question as it stands has been handed to the renderer: a press before that answers nothing */
 
 /* The panel's own words in place of the app: its screen consent_ask, the question, or with `refused` the note after a no. @req PLG-150 */
@@ -75,16 +70,14 @@ static void say_in_question(const char *mark, const char *text)
  * address it goes to, for a yes sends them along (SEC-67). The marks are consent_ask.lumi.json's. */
 static void name_the_question(void)
 {
-    char said[320];   /* a secret's name, 15, and origin, 95, in a label */
-    snprintf(said, sizeof said, "Allow %s network", s_name);
-    say_in_question("Allow network", said);
+    const char *app = plug_loan_id();   /* the store's id, not the app's own claim */
+    say_in_question("$", app[0] ? app : "this app");
     size_t row = 0;
-    char kept[120];
-    while (cap_python_secret_kept && cap_python_secret_kept(s_name, &row, kept, sizeof kept)) {
+    char kept[120], said[200];   /* a secret's name, 15, and origin, 95, in a label */
+    while (cap_python_secret_kept && cap_python_secret_kept(app, &row, kept, sizeof kept)) {
         say_in_question("|| 1", "|| 0");   /* the line about secrets is hidden until there is one */
         /* A label each: the renderer cuts a text at 256 bytes, and a secret cut off would go unasked. */
-        snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"width\":\"fill\",\"text-align\":\"center\",\"max-lines\":8,"
-                 "\"text-overflow\":\"wrap\",\"text\":\"%s$", kept);
+        snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"max-lines\":8,\"text\":\"%s$", kept);
         say_in_question("$", said);
     }
     say_in_question("$", "");
@@ -178,7 +171,6 @@ static void settle_grant(bool granted, const uint8_t digest[32])
     show_panel(CAN_ASK && granted && !allowed ? PANEL_ASK : PANEL_NONE);
     if (s_panel) memcpy(s_digest, digest, sizeof s_digest);   /* held for the answer */
     lend_network(allowed ? digest : NULL);
-    lend_secrets(allowed ? plug_loan_id() : NULL);
 }
 
 /* plug.h's reload(): NULL gives the lent document back; bytes are copied, so the caller keeps its own. */
@@ -186,7 +178,6 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
 {
     if (bytes == NULL) {
         lend_network(NULL);
-        lend_secrets(NULL);
         show_panel(PANEL_NONE);
         heap_caps_free(s_doc);
         s_doc = NULL;
@@ -221,7 +212,6 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
         return ESP_ERR_NO_MEM;
     }
-    snprintf(s_name, sizeof s_name, "%s", plug_loan_id()[0] ? plug_loan_id() : "this app");   /* the store's id, not the app's own claim */
     settle_grant(shape == GRANT_LENT, digest);   /* a question that stood is closed and asked anew for this app */
     copy[0] = '{';
     memcpy(copy + head, bytes + rest, len - rest);
@@ -261,7 +251,6 @@ static void event(const char *verb)
     bool kept = false;
     if (allowed) {
         lend_network(s_digest);
-        lend_secrets(plug_loan_id());
         kept = plug_loan_allow();
     }
     ESP_LOGI(TAG, "network %s%s", allowed ? "allowed" : "denied", allowed && !kept ? ", not kept" : "");

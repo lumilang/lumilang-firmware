@@ -8,7 +8,10 @@
     },
     "reach": {
       "font": "label",
-      "color": "fg"
+      "color": "fg",
+      "width": "fill",
+      "text-align": "center",
+      "text-overflow": "wrap"
     },
     "answer": {
       "font": "label",
@@ -41,7 +44,7 @@
             "text-align": "center",
             "max-lines": 2,
             "text-overflow": "wrap",
-            "text": "Allow network access?",
+            "text": "Allow $ network access?",
             "hidden": "{refused}"
           },
           {
@@ -59,20 +62,14 @@
             "type": "label",
             "id": "python_host_ask_reach",
             "class": "reach",
-            "width": "fill",
-            "text-align": "center",
             "max-lines": 5,
-            "text-overflow": "wrap",
             "text": "{refused ? 'The panel asks again when you next open it.' : 'This app can then reach any device on your home network and any server on the internet.'}"
           },
           {
             "type": "label",
             "id": "python_host_ask_secrets",
             "class": "reach",
-            "width": "fill",
-            "text-align": "center",
             "max-lines": 3,
-            "text-overflow": "wrap",
             "hidden": "{refused || 1}",
             "text": "It also sends secrets stored for it:$"
           },
