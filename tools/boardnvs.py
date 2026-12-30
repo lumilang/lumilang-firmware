@@ -100,7 +100,7 @@ def touch_fields(board):
     """The touch bus, controller, its I2C clock, the flips it alone needs and, for a GT911, its INT and address."""
     touch = board.get("touch") or {}
     pins = touch.get("pins") or {}
-    wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso"), pins_of(("sda", "scl", "rst", "cs", "miso"), pins)))
+    wired = dict(zip(("tsda", "tscl", "trst", "tcs", "tmiso", "tsck", "tmosi"), pins_of(("sda", "scl", "rst", "cs", "miso", "sck", "mosi"), pins)))
     interrupt = {key: value for key, _, value in gt911_rows(touch, pins, board)}
     return {**{key: pin if pin >= 0 else None for key, pin in wired.items()}, "tctrl": touch.get("controller") or None,
             "tirq": interrupt["tirq"] if interrupt["tirq"] >= 0 else None, "tadr": interrupt["tadr"] or None,

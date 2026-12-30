@@ -429,11 +429,22 @@ def test_an_epaper_panel_needs_no_backlight_pin():
 
 
 def test_a_touch_part_the_image_cannot_open_stays_off_the_line():
-    """HW-151: only a panel class that sets CONFIG_BOARD_IO_TOUCH_SPI (esp32-4mb) opens an SPI touch part, so on an S3 the display is generated and the line carries no touch."""
-    offered, _ = planned([entry("spi_touch", "https://example.org/t", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
+    """HW-151: only an image that sets CONFIG_BOARD_IO_TOUCH_SPI (ESP32, ESP32-S3) opens an SPI touch part, so on a P4 the display is generated and the line carries no touch."""
+    offered, _ = planned([entry("spi_touch", "https://example.org/t", mcu="ESP32-P4", touch={"controller": "XPT2046", "bus": "spi", "cs": 14})])
     line = line_of(offered["spi_touch"]).split()
     check("the display is generated and no touch field is", "ctrl=ST7789" in line and not [word for word in line if word.startswith(("tctrl=", "tcs="))], line)
     check("the file says why", "the panel image cannot open it" in generator.render(offered["spi_touch"]), generator.render(offered["spi_touch"]))
+
+
+def test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole():
+    """HW-40: the touch's own clock, data out and data in reach the line with any display bus; one left unstated keeps the touch off it."""
+    own = {"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 4, "mosi": 5, "miso": 6, "separate_spi_bus": True}
+    half = {key: pin for key, pin in own.items() if key != "miso"}
+    offered, _ = planned([entry("own", "https://example.org/o", touch=own), entry("half", "https://example.org/h", touch=half),
+                          entry("shared", "https://example.org/s", touch={"controller": "XPT2046", "bus": "spi", "cs": 38, "sck": 12, "mosi": 11, "miso": 13})])
+    check("the own bus is on the line", {"tctrl=XPT2046", "tcs=38", "tsck=4", "tmosi=5", "tmiso=6"} <= set(line_of(offered["own"]).split()), line_of(offered["own"]))
+    check("a half stated one is not", "tsck=" not in line_of(offered["half"]) and "tcs=" not in line_of(offered["half"]), line_of(offered["half"]))
+    check("the display's bus names no bus of its own", "tcs=38" in line_of(offered["shared"]) and "tsck=" not in line_of(offered["shared"]), line_of(offered["shared"]))
 
 
 def test_an_id_with_a_hand_written_file_is_left_out():

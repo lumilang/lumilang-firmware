@@ -4106,6 +4106,14 @@ requirements:
     depends_on: [PLG-49, PLG-103, PLG-107]
     text: requirements/PLG-186.md
 
+  - id: PLG-187
+    title: A script reads the headers of an HTTP answer
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-150]
+    text: requirements/PLG-187.md
+
   - id: PLG-190
     title: A Python app that failed or was stopped says so on the panel
     status: next
@@ -4383,11 +4391,19 @@ requirements:
 
   - id: SEC-63
     title: A press that came over the control topic, in whole or in part, cannot confirm a step that deletes a login, changes the server or the network, or grants access
-    status: next
+    status: done
     kind: constraint
     projects: [panel]
     depends_on: [SEC-20, DEV-45, DEV-57, OTA-20]
     text: requirements/SEC-63.md
+
+  - id: SEC-67
+    title: A person lends a Python app a secret, and only that app's requests to one address carry it
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-25, PLG-150, SEC-60]
+    text: requirements/SEC-67.md
 
   - id: UI-10
     title: The panel's own screens are documents, and one screen is alive at a time

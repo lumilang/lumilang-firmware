@@ -251,7 +251,7 @@
                  $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
-                 -I../components/plug/include -I../../plugin/caps/cap_keep/include
+                 -I../components/plug/include -I../../plugin/caps/cap_keep/include -I../../plugin/caps/cap_secret/include ../../plugin/caps/cap_secret/cap_secret.c
                 ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29

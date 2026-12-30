@@ -115,6 +115,15 @@ typedef struct {
      * deferred consumption is still touching the buffer it is about to
      * supersede. Not a convention this signature otherwise enforces. */
     esp_err_t (*reload)(const uint8_t *bytes, size_t len);
+
+    /* Data, not an entry point: the verbs of this plugin's own screen that delete, install or change what the panel follows
+     * (a NULL-terminated list, or NULL; a name ending in a dot is a prefix). The core completes them only for a press by hand (control_hand.h). @req SEC-63 */
+    const char *const *hand_verbs;
+
+    /* Data too: true while the view this plugin shows is its own, shipped with the firmware (a question or a page of its own), and
+     * false while it shows a document that arrived (an app's, the server's, one on loan). Only a view that is its own may
+     * complete a verb of `hand_verbs`; NULL: never. @req SEC-63 */
+    const bool *own_view;
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
@@ -237,6 +246,9 @@ void plug_set_store(const plug_store_t *store);
 /* The store's allowed() and allow() while an app is on loan, from its host's reload() on; false otherwise. @req PLG-150 */
 bool plug_loan_allowed(void);
 bool plug_loan_allow(void);
+
+/* The id the store holds the app on loan under (what its yes is kept by), "" with no loan: not a name the app's own bytes give. */
+const char *plug_loan_id(void);
 
 /* --------------------------------------------------------------- navigation
  *
