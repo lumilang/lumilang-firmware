@@ -139,7 +139,7 @@ static struct {
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
  * is the frame on the glass, written in place when a second will not fit. */
 typedef struct {
-    uint32_t slot, box, expires_s;   /* the frame this fetch confirms stands until then */
+    uint32_t slot, box, src, expires_s;   /* `src` the link asked, hashed; the frame it confirms stands until then */
     cap_https_meta_t meta;
     char inm[72];
     uint8_t *buf, *lent;
@@ -150,7 +150,7 @@ typedef struct {
 
 /* What the job hands back; `buf` is the renderer's until put or abandoned. */
 typedef struct {
-    uint32_t slot, box, expires_s;
+    uint32_t slot, box, src, expires_s;
     int status;
     esp_err_t err;
     uint8_t *buf, *lent;
@@ -174,11 +174,15 @@ static uint32_t cam_hash(const char *s)
     return h ? h : 1;
 }
 
-/* The seconds a link's `stand=N` names; 0 for a link without it, a picture meant to stay. */
+#define STAND_MAX_S 86400
+
+/* The seconds a link's `stand=N` names, a day at most so no expiry wraps; 0 for a link without it, a picture meant to
+ * stay. */
 static uint32_t link_stand(const char *src)
 {
     const char *p = strstr(src, "stand=");
-    return p && p > src && (p[-1] == '?' || p[-1] == '&') ? (uint32_t) strtoul(p + 6, NULL, 10) : 0;
+    unsigned long stand = p && p > src && (p[-1] == '?' || p[-1] == '&') ? strtoul(p + 6, NULL, 10) : 0;
+    return stand < STAND_MAX_S ? (uint32_t) stand : STAND_MAX_S;
 }
 
 /* `<key>.secondsSinceUpdate`, the panel's own state key: whole seconds since the live picture whose link `<key>` holds
@@ -280,8 +284,8 @@ static cam_t *cam_of(uint32_t slot, bool make);
 static cam_t *since_camera(uint32_t slot)
 {
     if (!(slot & SINCE_SLOT)) return cam_of(slot, false);
-    for (size_t i = 0; i < s_since_count; i++)
-        if ((SINCE_SLOT | s_since[i].camera.src) == slot) return &s_since[i].camera;
+    for (size_t i = 0; i < s_since_count; i++)   /* the first key holding the link: the one since_next() asks for */
+        if (s_since[i].link && (SINCE_SLOT | cam_hash(s_since[i].link)) == slot) return &s_since[i].camera;
     return NULL;
 }
 
@@ -953,33 +957,47 @@ static bool since_feed(void *context, const char *piece, size_t length)
     return json_pick_feed(context, piece, length);
 }
 
+/* A key that takes a link another holds: the age is the link's, and it is asked for soon. */
+static void since_share(since_t *since)
+{
+    if (!since->link) return;
+    for (size_t i = 0; i < s_since_count; i++)
+        if (&s_since[i] != since && s_since[i].link && !strcmp(s_since[i].link, since->link) &&
+            s_since[i].seen_after_boot > since->seen_after_boot) since->seen_after_boot = s_since[i].seen_after_boot;
+    since_camera(SINCE_SLOT | cam_hash(since->link))->due_ms = 0;
+}
+
+/* The live link `state` holds under `since`'s key, noted: none for a text too long for one. */
+static void since_note(since_t *since, const plug_doc_t *state)
+{
+    char path[SINCE_NAME_MAX + 2];
+    snprintf(path, sizeof path, "/%s", since->name);
+    const char *paths[1] = { path };
+    json_pick_t *pick = json_pick_open(paths, 1, SINCE_LINK_MAX);
+    bool read = pick && plug_doc_json(state, since_feed, pick) && json_pick_end(pick);
+    const char *link = read ? json_pick_first(pick, 0, JSON_STREAM_STRING) : NULL;
+    if (link && !link_stand(link)) link = NULL;
+    if (read && (!link || !since->link || strcmp(link, since->link))) {
+        free(since->link);
+        since->link = link ? malloc(strlen(link) + 1) : NULL;
+        if (since->link) strcpy(since->link, link);
+        since->camera.due_ms = 0;
+        since_share(since);
+    }
+    json_pick_close(pick);
+}
+
 /* `state` with each read key's age over it, the links it holds noted; NULL when there is no memory. */
 static plug_doc_t *with_since(plug_doc_t *state)
 {
-    char text[SINCE_NAMES_MAX][SINCE_NAME_MAX + 2];
-    const char *paths[SINCE_NAMES_MAX];
-    for (size_t i = 0; i < s_since_count; i++) {
-        snprintf(text[i], sizeof text[i], "/%s", s_since[i].name);
-        paths[i] = text[i];
-    }
-    json_pick_t *pick = json_pick_open(paths, s_since_count, SINCE_LINK_MAX);
-    bool read = pick && plug_doc_json(state, since_feed, pick) && json_pick_end(pick);
     plug_doc_writer_t *w = plug_doc_write_begin();
     plug_doc_write(w, "{");
     for (size_t i = 0; i < s_since_count; i++) {
         since_t *since = &s_since[i];
-        const char *link = read ? json_pick_first(pick, i, JSON_STREAM_STRING) : NULL;
-        if (link && !link_stand(link)) link = NULL;
-        if (read && (!link || !since->link || strcmp(link, since->link))) {
-            free(since->link);
-            since->link = link ? malloc(strlen(link) + 1) : NULL;
-            if (since->link) strcpy(since->link, link);
-            since->camera.due_ms = 0;
-        }
+        since_note(since, state);
         since->shown = since_age(since);
         plug_doc_writef(w, "\"%s" SINCE_SUFFIX "\":%d,", since->name, (int) since->shown);
     }
-    json_pick_close(pick);
     plug_doc_write(w, "}");
     plug_doc_t *ages = plug_doc_write_end(w, NULL);
     if (ages) add_values(&state, ages);
@@ -1216,7 +1234,7 @@ static void cam_fetch(void *arg)
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
     if (j->meta.status == 400) barred = "query";   /* the server refused w, h or fmt */
-    cam_done_t done = { .slot = j->slot, .box = j->box, .expires_s = j->expires_s, .status = j->meta.status,
+    cam_done_t done = { .slot = j->slot, .box = j->box, .src = j->src, .expires_s = j->expires_s, .status = j->meta.status,
                         .err = outcome, .buf = j->buf,
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
@@ -1282,12 +1300,12 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
     if (done->slot & SINCE_SLOT) {   /* a check's frame is not for the glass */
         plug_image_abandon(done->buf);
         memcpy(camera->etag, done->etag, sizeof camera->etag);
-        since_confirm(camera->src);
+        since_confirm(done->src);
         return;
     }
     if (plug_image_put(done->slot, done->buf, done->len)) {
         camera->expires_s = done->expires_s;
-        since_confirm(camera->src);
+        since_confirm(done->src);
         if (done->box == camera->box) memcpy(camera->etag, done->etag, sizeof camera->etag);   /* not another size's */
         return;
     }
@@ -1325,7 +1343,7 @@ static void cam_took(const cam_done_t *d)
     else cam_missed(d, c, answered_ms);
     if (c && d->err == ESP_OK && d->status == 304) {
         c->expires_s = d->expires_s;
-        since_confirm(c->src);
+        since_confirm(d->src);
     }
     /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
     if (c && c->changed && c->due_ms > answered_ms + CAM_CHANGE_GAP_MS) c->due_ms = answered_ms + CAM_CHANGE_GAP_MS;
@@ -1392,7 +1410,7 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
     cam_job_t *job = plug_heap_room(sizeof *job + room) ? malloc(sizeof *job + room) : NULL;
     if (!job) return;
     uint32_t stand = link_stand(w->src);   /* counted from the request, so a late answer is no newer than it is */
-    *job = (cam_job_t) { .slot = w->slot, .box = c->box,
+    *job = (cam_job_t) { .slot = w->slot, .box = c->box, .src = cam_hash(w->src),
                          .expires_s = stand ? (uint32_t) (now / 1000) + stand : 0 };
     size_t most = camera_url(job->url, room, w);
     void *probe = plug_image_begin(most);
@@ -1453,7 +1471,8 @@ static cam_t *since_next(cam_t *first, int64_t now, plug_image_want_t *want)
     cam_t *next = NULL;
     for (size_t i = 0; s_server && i < s_since_count; i++) {
         since_t *since = &s_since[i];
-        if (!since->link || camera_shows(cam_hash(since->link)) || now < since->camera.due_ms) continue;
+        if (!since->link || since_camera(SINCE_SLOT | cam_hash(since->link)) != &since->camera) continue;   /* one a link */
+        if (camera_shows(cam_hash(since->link)) || now < since->camera.due_ms) continue;
         if (first && since->camera.done_ms >= first->done_ms) continue;
         first = next = &since->camera;
         next->src = cam_hash(since->link);

@@ -726,6 +726,38 @@ static void since_outage(int status, const char *how)
     hp_check(age("door") >= 0 && age("door") <= 2, "%s: back to zero on recovery (%d)", how, age("door"));
 }
 
+/* Two keys on one link with no picture of it are one check, and a long text in one read key leaves the other's link
+ * read. Starts and ends with `door` holding `link` and `yard` a link without stand. @req PLG-95 */
+static void since_two_keys(const char *link)
+{
+    char state[256];
+    int calls;
+    snprintf(state, sizeof state, "{\"yard\":\"%s\"}", link);
+    fake_mqtt_deliver(TOPIC("patch"), state);
+    pass();
+    for (int round = 0; round < 12; round++) fetch_round(5000);   /* past any wait either key was left in */
+    calls = fake_https_call_count();
+    for (int round = 0; round < 20; round++) fetch_round(100);
+    hp_check(fake_https_call_count() <= calls + 1, "one link, one check every five seconds (%d in 2 s)",
+             fake_https_call_count() - calls);
+    hp_check(age("door") <= 10 && age("yard") <= 10, "and both keys have its age (%d, %d)", age("door"), age("yard"));
+
+    char long_text[700];
+    memset(long_text, 'x', 600);
+    long_text[600] = '\0';
+    char long_state[1024];
+    snprintf(long_state, sizeof long_state, "{\"yard\":\"%s\",\"door\":\"%s&v=2\"}", long_text, link);
+    fake_mqtt_deliver(TOPIC("patch"), long_state);
+    pass();
+    for (int round = 0; round < 3; round++) fetch_round(5000);
+    hp_check(strstr(fake_https_last_url(), "&v=2&") != NULL, "a long text in one read key leaves the others' links read (%s)",
+             fake_https_last_url());
+    snprintf(state, sizeof state, "{\"yard\":\"https://ha.local/art\",\"door\":\"%s\"}", link);
+    fake_mqtt_deliver(TOPIC("patch"), state);
+    pass();
+    for (int round = 0; round < 3; round++) fetch_round(5000);
+}
+
 /* `<key>.secondsSinceUpdate`: -1 before the first answer, then the seconds since the last frame or 304, whether the
  * picture is on the glass (its own fetches say) or not (the panel asks the link itself, small, and draws nothing); it
  * counts on through a failing source, no server and a link taken away. Kept only for the keys a document reads, in any
@@ -765,6 +797,8 @@ static void camera_since(void)
     fetch_round(1000);
     hp_check(fake_https_call_count() == calls, "no sooner than every five seconds");
 
+    since_two_keys(link);
+
     since_outage(503, "a failing source");
     since_outage(-1, "no server");
 
@@ -795,7 +829,8 @@ static void camera_since(void)
     fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/lumilang/state/cams", state);
     pass();
     for (int round = 0; round < 4; round++) fetch_round(5000);
-    hp_check(age("cams.gate") >= 0 && age("cams.gate") <= 6, "a named source's camera (%d)", age("cams.gate"));
+    hp_check(age("cams.gate") >= 0 && age("cams.gate") <= 25 && age("cams.gate") == age("door"),
+             "a named source's camera has the link's age (%d, %d)", age("cams.gate"), age("door"));
     fake_mqtt_deliver("disp/" FAKE_IDENT_ID "/dn/lumilang/state/cams", "");
 
     fake_mqtt_deliver(TOPIC("doc"), PAGE);   /* a document that reads none */
