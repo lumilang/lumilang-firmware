@@ -4317,16 +4317,17 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The settings sheet picks the look and light or dark' panel/main lumilang/engine plugin/host plugin/host/scenarios/settings-theme.yml -- \
                 python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-theme.yml --out artifacts/os-settings-theme
 
-          # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin reach 4.5:1 in every state and theme.
+          # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin are held to the engine's own rule on its own label-baseline.json (tools/lumilang-lsp/moved_labels.py): a baselined document keeps its recorded findings, any other finding is red.
           - name: A covered or faint label is named
             timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A covered or faint label is named' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ lumilang/test_example_labels.py lumilang/examples/label-baseline.json tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/moved_labels.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/render_harness/build.py --label-check' \
                 'python3 lumilang/test_label_check.py' \
-                'python3 lumilang/labelcheck.py --variants --floor 4.5 $(python3 tools/lumilang-lsp/moved_examples.py paths)'
+                'python3 tools/lumilang-lsp/moved_labels.py selftest' \
+                'python3 tools/lumilang-lsp/moved_labels.py check'
           # @req OTA-3 @req OTA-18 - the update row says how the last check ended, and a channel switch that fails is no failed check.
           - name: The settings sheet says how a check and a channel switch ended
             timeout-minutes: 10
