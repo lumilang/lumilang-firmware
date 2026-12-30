@@ -107,6 +107,8 @@ static size_t s_next_bytes;
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
 #define CAM_SLOTS 4
+#define CHECK_SLOTS 8              /* the engine lists at most this many age checks beside the pictures (PLG-95) */
+#define CHECK_SLOT 0x80000000u     /* a check's slot id has this bit */
 #define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
@@ -129,6 +131,7 @@ typedef struct {
     char etag[72];
 } cam_t;
 static cam_t s_cam[CAM_SLOTS];   /* UI task */
+static cam_t *s_checks;          /* CHECK_SLOTS for the age checks, so none takes a picture's; made at the first */
 static struct {
     unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
     unsigned barred;     /* fetches refused for their address or their query, since boot */
@@ -1075,10 +1078,16 @@ static void cam_fetch(void *arg)
 
 static cam_t *cam_of(uint32_t slot, bool make)
 {
-    cam_t *free_one = NULL;
-    for (size_t i = 0; i < CAM_SLOTS; i++) {
-        if (s_cam[i].slot == slot) return &s_cam[i];
-        if (!s_cam[i].slot && !free_one) free_one = &s_cam[i];
+    cam_t *free_one = NULL, *table = s_cam;
+    size_t slots = CAM_SLOTS;
+    if (slot & CHECK_SLOT) {
+        if (!s_checks && make) s_checks = calloc(CHECK_SLOTS, sizeof *s_checks);
+        table = s_checks;
+        slots = s_checks ? CHECK_SLOTS : 0;
+    }
+    for (size_t i = 0; i < slots; i++) {
+        if (table[i].slot == slot) return &table[i];
+        if (!table[i].slot && !free_one) free_one = &table[i];
     }
     if (make && free_one) *free_one = (cam_t) { .slot = slot };
     return make ? free_one : NULL;
@@ -1159,7 +1168,7 @@ static void cam_took(const cam_done_t *d)
     }
     if (whole && c) camera_draw(d, c);
     else cam_missed(d, c, answered_ms);
-    if (c && d->err == ESP_OK && d->status == 304) {
+    if (c && !c->changed && d->err == ESP_OK && d->status == 304) {   /* a changed link was not the one asked */
         c->expires_s = d->expires_s;
         plug_image_unchanged(d->slot);
     }
@@ -1179,15 +1188,18 @@ static uint32_t cam_hash(const char *s)
  * images on the glass are returned. */
 static size_t cam_forget(void)
 {
-    bool seen[CAM_SLOTS] = { false };
+    bool seen[CAM_SLOTS] = { false }, checked[CHECK_SLOTS] = { false };
     plug_image_want_t w;
     size_t wanted = 0;
     for (; plug_image_want(wanted, &w); wanted++) {
         cam_t *c = cam_of(w.slot, false);
-        if (c) seen[c - s_cam] = true;
+        if (c && (w.slot & CHECK_SLOT)) checked[c - s_checks] = true;
+        else if (c) seen[c - s_cam] = true;
     }
     for (size_t i = 0; i < CAM_SLOTS; i++)
         if (!seen[i]) s_cam[i].slot = 0;
+    for (size_t i = 0; s_checks && i < CHECK_SLOTS; i++)
+        if (!checked[i]) s_checks[i].slot = 0;
     return wanted;
 }
 
@@ -1305,7 +1317,7 @@ static void cam_tick(void)
             }
         }
     }
-    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
+    if (first && idle && plug_image_want(next, &w) && w.slot == first->slot) cam_submit(first, &w, now);
     cam_report(now, over, wanted);
 }
 

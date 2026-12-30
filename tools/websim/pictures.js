@@ -248,7 +248,7 @@ function pictureStore(fetcher, clock, visible, guarded) {
                 view.seen = now;
                 carry(owner, slot, view, before.get(slot));
                 owner.views.set(slot, view);
-                if (!owner.told.has(slot)) owner.told.set(slot, view.answers);
+                if (before.get(slot) !== view) owner.told.set(slot, view.answers);   // another link: only its own answers count
                 if (visible() && inflight() < FETCHES_MAX && due(view, now)) load(view);
             }
             forgetUnnamed(owner);
