@@ -921,7 +921,7 @@ static void drive_report(const probe_board_t *board)
         }
     }
     pl_join_bits(list, sizeof list, s_untested);
-    probe_emitf("{\"t\":\"drive\",\"map\":\"%s\",\"at\":\"%s\",\"bus\":\"%s\",\"pclk_hz\":%d,\"pads\":{%s},\"untested\":[%s]}", board->id,
+    probe_emitf("{\"t\":\"driving\",\"map\":\"%s\",\"at\":\"%s\",\"bus\":\"%s\",\"pclk_hz\":%d,\"pads\":{%s},\"untested\":[%s]}", board->id,
                 pl_at_name(s_at), pl_bus_name((pl_bus_t) board->bus), s_clock_hz, pads, list);
 }
 

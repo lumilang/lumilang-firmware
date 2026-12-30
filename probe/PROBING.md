@@ -160,7 +160,7 @@ An e-paper keeps its vendor's clock where that is lower. The panel firmware's cl
 
 - Before a peripheral gets the bus pins, each output of the map is driven low and high through the pin test (0.2), chip select first
   and high, the clock and then the reset last. A pin that fails is in `failed`, the map is released and not drawn. A pin the chip
-  reserves cannot be tested: it is in the `drive` line's `untested`, and the map is never drawn at `firmware`.
+  reserves cannot be tested: it is in the `driving` line's `untested`, and the map is never drawn at `firmware`.
 - Confirmed means `stripes` ok and `blue`, `red`, `green`, `white` each answered with their own colour, at `gentle` or `slow`, this
   boot, on the same pins, controller, size and timing. A colour flag may change in between; a wrong answer takes that picture back.
 - `at=firmware` without it, or on an RGB map with no `rgb=`, answers a `refused` line and a record with `drawn` "none"; no pin moves.
@@ -169,7 +169,9 @@ An e-paper keeps its vendor's clock where that is lower. The panel firmware's cl
 - `garbled` at `firmware` after a yes at `gentle` is a drive or clock finding, never a wrong board: the service keeps both records.
 
 Each bring-up prints what the pads hold, read back from the chip:
-`{"t":"drive","map","at","bus","pclk_hz","pads":{"5":[..],"20":[..]},"untested":[..]}` (mA). The `draw` record repeats `at` and `pclk_hz`.
+`{"t":"driving","map","at","bus","pclk_hz","pads":{"5":[..],"20":[..]},"untested":[..]}` (mA). The `draw` record repeats `at` and `pclk_hz`.
+It carries a record name the page and the service already know: a name they do not (their lists: lumilang-installer `tools/evidence.js`,
+private-server `probelines.ts`) reads as another firmware's, and a page in the field then holds back everything after it.
 
 WHY: 5 mA makes a wrong map survivable, and proves nothing about 40 MHz at full strength. HW-8.
 

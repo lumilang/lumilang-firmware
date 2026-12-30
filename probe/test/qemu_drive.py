@@ -48,7 +48,7 @@ MUX_ESP32 = {5: 0x6C, 18: 0x70, 19: 0x74, 23: 0x8C}
 RTC_ESP32 = {2: (0x9C, 29), 4: (0x94, 29), 12: (0xA8, 29), 13: (0xA4, 29), 14: (0xAC, 29), 15: (0xA0, 29), 25: (0x84, 30), 26: (0x88, 30),
              27: (0xB0, 29), 32: (0x8C, 25), 33: (0x8C, 30)}
 SWAPPED = {"esp32s3": (17, 18), "esp32c3": (2, 3, 4, 5, 18, 19), "esp32": ()}[CHIP]   # on these pads the field's 1 is 20 mA and its 2 is 10
-DRIVE_LINE = re.compile(rb'({"t":"drive".*})\r?\n')   # whole: the console arrives in pieces
+DRIVE_LINE = re.compile(rb'({"t":"driving","map".*})\r?\n')   # whole: the console arrives in pieces
 
 
 class Monitor:
@@ -124,7 +124,7 @@ def main():
             if not (opened and match):
                 check(f"{bus} at {at}: the bus opens", False, since(console.out).decode(errors="replace")[-600:])
                 continue
-            # The drive line's own reading, by IDF from the registers, then the registers from outside: held for as long as the picture is.
+            # The driving line's own reading, by IDF from the registers, then the registers from outside: held for as long as the picture is.
             line = json.loads(match.group(1))
             reported = {pin: int(strength) for strength, listed in line["pads"].items() for pin in listed}
             check(f"{bus} at {at}: {mhz} MHz", line["at"] == at and line["pclk_hz"] == mhz * 1000000, line)

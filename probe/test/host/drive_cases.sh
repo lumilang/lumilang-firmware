@@ -20,7 +20,7 @@ NONE="${AT}\"none\",\"answer\":null"
 NOT_YET='have not all been answered as drawn on this wiring since boot'
 
 # Gentle: every pad at 5 mA, the bus at 8 MHz, and all of it given back.
-one 'a gentle i80 picture' '' '"t":"drive","map":"board","at":"gentle","bus":"i80","pclk_hz":8000000,"pads":{"5":[5,6,7,8,9,38,39,40,41,42,45,46,47,48]},"untested":[]|"at":"gentle","pclk_hz":8000000}|pins_left_driven=
+one 'a gentle i80 picture' '' '"t":"driving","map":"board","at":"gentle","bus":"i80","pclk_hz":8000000,"pads":{"5":[5,6,7,8,9,38,39,40,41,42,45,46,47,48]},"untested":[]|"at":"gentle","pclk_hz":8000000}|pins_left_driven=
 |pins_ever_strong=
 |pads_off_default=
 ' "$MAP1" "$MAP2" "$S"
