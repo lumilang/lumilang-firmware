@@ -1287,6 +1287,7 @@ static bool session_make_locked(bool workers)
 
 static char s_lent_owner[CAP_SECRET_ID_BYTES];   /* the UI task's: the app python-host opened */
 
+_Static_assert(CAP_SECRET_ROWS < 10, "python_host.c counts them in one digit");
 bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room)
 {
     cap_secret_row_t kept;

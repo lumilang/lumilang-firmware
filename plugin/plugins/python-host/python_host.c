@@ -72,7 +72,7 @@ static void name_the_question(void)
 {
     const char *app = plug_loan_id();   /* the store's id, not the app's own claim */
     say_in_question("$", app[0] ? app : "?");
-    char count[] = "0";   /* CAP_SECRET_ROWS is one digit */
+    char count[] = "0";   /* one digit: held where the rows are read, python_dev_session.c */
     size_t row = 0;
     char kept[120], said[200];   /* a secret's name, 15, and origin, 95, in a label */
     while (cap_python_secret_kept && cap_python_secret_kept(app, &row, kept, sizeof kept)) {

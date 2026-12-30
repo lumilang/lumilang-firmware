@@ -261,7 +261,7 @@ static void the_question_names_the_secrets(void)
     fake_python_kept[1] = "mail to https://mail.example.com";
     hp_open("tiny");
     hp_check(asks() && nothing_lent() && secrets_of(""), "a replaced script asks again and has neither yet");
-    hp_check(has("\"text\":\"github to https://api.example.com\"") && has("\"text\":\"mail to https://mail.example.com\""), "and the person reads every secret that would go with it");
+    hp_check(has("\"text\":\"github to https://api.example.com\"") && has("\"text\":\"mail to https://mail.example.com\"") && has("secrets (2):"), "and the person reads every secret that would go with it");
     hp_open("python-host");
     fake_python_kept[0] = fake_python_kept[1] = NULL;
     s_copy = GRANTED;
