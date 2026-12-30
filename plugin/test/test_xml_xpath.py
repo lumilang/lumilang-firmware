@@ -90,15 +90,14 @@ def element(chance, depth):
 
 def step(chance):
     name = chance.choice(NAMES)
-    return chance.choice([name, name, "*", f"*[local-name()='{name}']", f'*[local-name()="{name}"]'])
+    plain = name if name.isascii() else "*"
+    return chance.choice([plain, plain, "*", f"*[local-name()='{name}']", f'*[local-name()="{name}"]'])
 
 
 def paths_for(chance):
     paths = ["/*", "/*/*", "/*/*/*", "/*/@id", "/*/*/@id", "/a/@xmlns", "/*/@p"]
     while len(paths) < 32:
         path = "".join("/" + step(chance) for _ in range(chance.randrange(1, 5)))
-        if path.startswith("/\u00e9"):   # libxml2 (2.9) does not parse a non-ASCII name right after the first /
-            continue
         paths.append(path + chance.choice(["", "", "", "/@id", "/@a"]))
     return paths
 

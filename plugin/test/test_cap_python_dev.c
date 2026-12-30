@@ -867,7 +867,7 @@ static const char *STREAMS =
     "        stream.end()\n"
     "    except ValueError as error:\n"
     "        print('refused', error)\n"
-    "for module, path in ((lumilang.json, '/items/^/id'), (lumilang.json, ['.a']), (lumilang.xml, ['/a', 'root'])):\n"
+    "for module, path in ((lumilang.json, '/items/^/id'), (lumilang.json, ['.a']), (lumilang.xml, ['/a', 'root']), (lumilang.xml, ['/a\\0b'])):\n"
     "    try:\n"
     "        module.stream(path)\n"
     "    except (ValueError, TypeError) as error:\n"
@@ -913,7 +913,8 @@ static void case_stream(void)
     ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: nested deeper than 16\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
-    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 'root': a path starts with /\n"),
+    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 'root': a path starts with /\n")
+           && out_has("unparsed xml: path 0 holds a NUL\n"),
        "a path that does not parse is named with its place in the list");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");

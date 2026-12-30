@@ -55,7 +55,9 @@ static void on_xml(void *context, size_t path_index, const char *data, size_t le
 
 static const char *parsed_path(size_t index, mp_obj_t object)
 {
-    const char *path = mp_obj_str_get_str(object);
+    size_t length;
+    const char *path = mp_obj_str_get_data(object, &length);
+    if (strlen(path) != length) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("xml: path %u holds a NUL"), (unsigned) index);
     const char *refusal = xml_stream_path_refusal(path);
     if (refusal) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("xml: path %u '%s': %s"), (unsigned) index, path, refusal);
     return path;

@@ -42,14 +42,15 @@ struct xml_stream {
     unsigned char stack[XML_STREAM_STACK];
 };
 
-/* The end of the XML name without a colon (NCName) at `at`, or NULL. */
-static const char *name_end(const char *at)
+/* The end of the XML name without a colon (NCName) at `at`, or NULL. Outside a string literal XPath takes only some
+ * non-ASCII code points in a name, a table we do not hold: `literal` takes any, a plain name none. */
+static const char *name_end(const char *at, bool literal)
 {
     const unsigned char *byte = (const unsigned char *) at;
     for (;; byte++) {
         bool first = byte == (const unsigned char *) at;
         if ((*byte | 32) >= 'a' && (*byte | 32) <= 'z') continue;
-        if (*byte == '_' || *byte >= 0x80) continue;
+        if (*byte == '_' || (literal && *byte >= 0x80)) continue;
         if (!first && ((*byte >= '0' && *byte <= '9') || *byte == '-' || *byte == '.')) continue;
         return first ? NULL : (const char *) byte;
     }
@@ -70,13 +71,13 @@ static const char *read_step(const char *at, step_t *step)
         char quote = at[sizeof LOCAL - 1];
         if (quote != '\'' && quote != '"') return NULL;
         step->name = at + sizeof LOCAL;
-        const char *end = name_end(step->name);
+        const char *end = name_end(step->name, true);
         if (!end || end[0] != quote || end[1] != ']') return NULL;
         step->length = (size_t) (end - step->name);
         return end + 2;
     }
     if (*at == '*') return at + 1;
-    const char *end = name_end(at);
+    const char *end = name_end(at, false);
     if (end) *step = (step_t) { .name = at, .length = (size_t) (end - at) };
     return end;
 }
@@ -88,6 +89,9 @@ static const char *step_refusal(const char *at)
     if (*at == '/') return "'//' (any depth) is not supported";
     if (!length) return "a path ends in a name, not in /";
     if (*at == '.') return "'.' and '..' are not supported";
+    for (size_t index = 0; index < length && !memchr(at, '[', length); index++) {
+        if ((unsigned char) at[index] >= 0x80) return "a non-ASCII name is written *[local-name()='name'], and only for an element";
+    }
     if (*at == '@') return "an attribute is the last step, /element/@name";
     if (memchr(at, '[', length)) return "of predicates only *[local-name()='name'] is supported";
     if (memchr(at, '(', length)) return "functions are not supported";
@@ -108,7 +112,7 @@ static const char *read_path(const char *path, unsigned *steps, bool *attribute)
     for (const char *at = path; *at;) {
         at++;
         const char *end;
-        if (*at == '@' && *steps && (end = name_end(at + 1)) && !*end) {
+        if (*at == '@' && *steps && (end = name_end(at + 1, false)) && !*end) {
             *attribute = true;
             break;
         }

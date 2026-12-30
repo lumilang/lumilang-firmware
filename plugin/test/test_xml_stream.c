@@ -136,6 +136,7 @@ static void refusals(void)
         {"no-slash", "starts with /"}, {"/a//b", "'//'"}, {"/@x", "last step"}, {"/a/@x/b", "last step"}, {"/a/^/b", "XPath writes *"},
         {"/a/", "ends in a name"}, {"/a/..", "'..'"}, {"/a/b[1]", "predicates"}, {"/a/text()", "functions"}, {"/a|/b", "unions"},
         {"/child::a", "axes"}, {"/s:Envelope", "prefixed names"}, {"/a/@*", "last step"}, {"/a b", "a step is"}, {"/1a", "a step is"},
+        {"/a\xc2\xa0", "non-ASCII"}, {"/\xc3\x97", "non-ASCII"}, {"/a/@\xc3\xa9", "non-ASCII"},
     };
     for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
         const char *why = xml_stream_path_refusal(REFUSED[index][0]);

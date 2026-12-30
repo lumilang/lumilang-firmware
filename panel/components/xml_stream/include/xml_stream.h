@@ -3,7 +3,7 @@
  * order, once each; a name, value or entity may straddle calls; memory does not grow with the document. @req PLG-121 */
 /* PATHS are XPath 1.0 location paths, a small part of it, and select what XPath selects:
  *     path := ("/" step)+ ["/@" name]        step := name | "*" | "*[local-name()='name']"
- * A plain `name` is an element in no namespace, so an element with a prefix, or under a default `xmlns`, needs the
+ * A plain name, and an attribute's, is ASCII. A plain `name` is an element in no namespace, so an element with a prefix, or under a default `xmlns`, needs the
  * local-name() form; `*` is any element. `/@name` is an attribute without a prefix. A value is the element's
  * string-value (its text and CDATA and its descendants', entities resolved to UTF-8) or the attribute's, given once per
  * element as it closes, an attribute once its start tag is over. Everything else of XPath is refused by name. */
