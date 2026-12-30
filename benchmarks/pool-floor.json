@@ -10,17 +10,17 @@
   "internal": 4096
  },
  "screens": {
-  "240x320": {
+  "320x240": {
    "boards": [
     "dis03024h"
    ],
-   "documents": 270,
-   "rows": 685,
-   "peak": 11724,
+   "documents": 284,
+   "rows": 731,
+   "peak": 11744,
    "allowance": 1672,
    "tightest": [
     [
-     11724,
+     11744,
      "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
      "parking_gauge-back.state.json"
     ],
@@ -44,7 +44,8 @@
      "lumilang/examples/watch_braid/watch_braid-sunray-c3.lumi.json",
      null
     ]
-   ]
+   ],
+   "head": "73283b25"
   },
   "800x480": {
    "boards": [
