@@ -37,7 +37,7 @@ typedef struct {
     int                           reset_gpio;
     bool                          bgr, mirror_x, mirror_y, swap_xy;
 #if CONFIG_BOARD_IO_INIT_TABLE
-    bool                          quad;
+    bool                          quad, reset_high;
 #endif
     uint8_t                       madctl_base;   /* what the table's last orientation command wrote, else 0 */
     int                           gap_x, gap_y;
@@ -92,9 +92,14 @@ static esp_err_t dcs_reset(esp_lcd_panel_t *panel)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
     if (dcs->reset_gpio >= 0) {
-        gpio_set_level(dcs->reset_gpio, 0);
+#if CONFIG_BOARD_IO_INIT_TABLE
+        int active = dcs->reset_high;
+#else
+        int active = 0;
+#endif
+        gpio_set_level(dcs->reset_gpio, active);
         pause_ms(RESET_LOW_MS);
-        gpio_set_level(dcs->reset_gpio, 1);
+        gpio_set_level(dcs->reset_gpio, !active);
         pause_ms(RESET_SETTLE_MS);
     }
     return ESP_OK;
@@ -197,6 +202,7 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
     dcs->bgr = config->bgr;
 #if CONFIG_BOARD_IO_INIT_TABLE
     dcs->quad = config->quad;
+    dcs->reset_high = config->reset_high;
 #endif
     dcs->init = config->init;
     dcs->init_count = config->init_count;

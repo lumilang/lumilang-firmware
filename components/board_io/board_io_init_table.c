@@ -56,15 +56,15 @@ static bool name_letter(uint8_t letter)
     return letter > 0x20 && letter < 0x7F && letter != '"' && letter != '\\';
 }
 
-/* The flags, the controller's name, the id register and the table count, from `*at`, which ends past them. */
+/* The flags, the controller's name, the id register, the table count and the clock, from `*at`, which ends past them. */
 static const char *head(const uint8_t *bytes, size_t end, size_t *at, board_io_init_record_t *record)
 {
     record->flags = bytes[6];
     size_t name = bytes[7];
-    if (record->flags & ~BOARD_IO_INIT_EVEN_WINDOWS) {
+    if (record->flags & ~(BOARD_IO_INIT_EVEN_WINDOWS | BOARD_IO_INIT_RESET_HIGH)) {
         return "an unknown flag";
     }
-    if (!name || name > BOARD_IO_INIT_NAME_MAX || end - *at < name + 3) {
+    if (!name || name > BOARD_IO_INIT_NAME_MAX || end - *at < name + 4) {
         return "no controller name";
     }
     for (size_t index = 0; index < name; index++, (*at)++) {
@@ -76,6 +76,7 @@ static const char *head(const uint8_t *bytes, size_t end, size_t *at, board_io_i
     record->id_register = bytes[(*at)++];
     record->id_length = bytes[(*at)++];
     record->tables = bytes[(*at)++];
+    record->clock_mhz = bytes[(*at)++];
     if (record->id_length > BOARD_IO_INIT_ID_MAX || !record->id_register != !record->id_length) {
         return "a bad id register";
     }

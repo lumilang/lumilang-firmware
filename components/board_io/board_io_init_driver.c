@@ -12,13 +12,18 @@
 #include "board_io_init_table.h"
 #include "dcs_panel.h"
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
 
-enum { ID_CLOCK_HZ = 3 * 1000 * 1000, ID_READ_OPCODE = 0x0B, RESET_LOW_MS = 20, RESET_SETTLE_MS = 120 };
+enum { ID_CLOCK_HZ = 3 * 1000 * 1000, ID_READ_OPCODE = 0x0B, RESET_HOLD_MS = 20, RESET_SETTLE_MS = 120 };
+enum { TRIAL_US = 60 * 1000 * 1000 };   /* a crash this soon after the stored table was taken up is laid on it */
+#define ON_TRIAL 0x4c495431u
 
 static const char *TAG = "lcdinit";
 static const char *const SPACE = "lcdinit", *const KEY = "table";
@@ -29,6 +34,34 @@ static board_io_lcd_command_t *s_commands;   /* the panel built from it keeps th
 static uint8_t                 s_id[BOARD_IO_INIT_ID_MAX];
 static bool                    s_identified, s_even;
 static board_io_init_feed_t    s_feed;
+static RTC_NOINIT_ATTR uint32_t s_trial;   /* ON_TRIAL while the stored table is new to this start; kept across a crash */
+
+static void trial_over(void *unused)
+{
+    (void) unused;
+    s_trial = 0;
+}
+
+/* True once after a crash (or brownout) that came while the stored table was on trial: this start goes without it, so a table that
+ * takes the panel down cannot do so again and again, and `lcdinit clear` can be typed. */
+static bool crashed_on_it(void)
+{
+    esp_reset_reason_t why = esp_reset_reason();
+    bool crash = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT;
+    bool on_it = crash && s_trial == ON_TRIAL;
+    s_trial = 0;
+    return on_it;
+}
+
+static void start_trial(void)
+{
+    static esp_timer_handle_t timer;
+    const esp_timer_create_args_t args = {.callback = trial_over, .name = "lcdinit"};
+    s_trial = ON_TRIAL;
+    if (timer || esp_timer_create(&args, &timer) == ESP_OK) {
+        esp_timer_start_once(timer, TRIAL_US);
+    }
+}
 
 /* `bytes` (malloc'd, a record the parser took, or NULL) is held from now on. */
 static void hold(uint8_t *bytes, size_t length)
@@ -62,6 +95,10 @@ void board_io_init_load(void)
 {
     nvs_handle_t store;
     size_t length = 0;
+    if (crashed_on_it()) {
+        ESP_LOGE(TAG, "the last start crashed with the stored start-up table: left out this once; `lcdinit clear` erases it");
+        return;
+    }
     if (nvs_open(SPACE, NVS_READONLY, &store) != ESP_OK) {
         return;
     }
@@ -69,6 +106,9 @@ void board_io_init_load(void)
         uint8_t *bytes = malloc(length);
         if (bytes && nvs_get_blob(store, KEY, bytes, &length) == ESP_OK) {
             hold(bytes, length);
+            if (s_bytes) {
+                start_trial();
+            }
         } else {
             free(bytes);
         }
@@ -118,10 +158,11 @@ void board_io_init_identify(const char *controller, const board_io_qspi_io_t *co
     }
     if (reset_gpio >= 0) {
         gpio_config_t output = {.pin_bit_mask = 1ULL << reset_gpio, .mode = GPIO_MODE_OUTPUT};
+        int active = (s_record.flags & BOARD_IO_INIT_RESET_HIGH) != 0;
         gpio_config(&output);
-        gpio_set_level(reset_gpio, 0);
-        vTaskDelay(pdMS_TO_TICKS(RESET_LOW_MS));
-        gpio_set_level(reset_gpio, 1);
+        gpio_set_level(reset_gpio, active);
+        vTaskDelay(pdMS_TO_TICKS(RESET_HOLD_MS));
+        gpio_set_level(reset_gpio, !active);
         vTaskDelay(pdMS_TO_TICKS(RESET_SETTLE_MS));
     }
     board_io_qspi_io_t slow = *config;
@@ -136,6 +177,12 @@ void board_io_init_identify(const char *controller, const board_io_qspi_io_t *co
     esp_lcd_panel_io_del(io);
 }
 
+int board_io_init_clock_hz(const char *controller, int hz)
+{
+    int most = board_io_init_driver(controller) ? s_record.clock_mhz * 1000 * 1000 : 0;
+    return most && most < hz ? most : hz;
+}
+
 bool board_io_init_even_windows(void)
 {
     return s_even;
@@ -147,17 +194,18 @@ static esp_err_t create(const board_io_panel_args_t *args, esp_lcd_panel_handle_
     if (picked < 0) {
         ESP_LOGE(TAG, "%s: no start-up table for the id read (%s%02x %02x %02x %02x): nothing is sent", s_record.controller,
                  s_identified ? "" : "not read, ", s_id[0], s_id[1], s_id[2], s_id[3]);
-        return ESP_ERR_NOT_FOUND;
+        return ESP_ERR_NOT_SUPPORTED;   /* never an abort: the console stays up */
     }
     const board_io_init_table_t *table = &s_record.table[picked];
     free(s_commands);
     s_commands = malloc(table->steps * sizeof *s_commands);
     if (!s_commands) {
-        return ESP_ERR_NO_MEM;
+        return ESP_ERR_NOT_SUPPORTED;
     }
     board_io_init_record_commands(table, s_commands);
     dcs_panel_config_t config = {.dialect = DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .quad = args->quad,
-                                 .init = s_commands, .init_count = table->steps};
+                                 .init = s_commands, .init_count = table->steps,
+                                 .reset_high = s_record.flags & BOARD_IO_INIT_RESET_HIGH};
     s_even = s_record.flags & BOARD_IO_INIT_EVEN_WINDOWS;
     return dcs_panel_new(args->io, &config, out);
 }

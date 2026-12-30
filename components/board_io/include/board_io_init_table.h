@@ -9,7 +9,8 @@
 #include "board_io.h"
 
 /* The record, little-endian: "LIT1", u16 its whole length, u8 flags, u8 name length, the controller name, u8 id register (0: none is
- * read), u8 id length, u8 tables; each table: its id (id length bytes), u16 body length, the body of steps (u8 command, u8 data
+ * read), u8 id length, u8 tables, u8 the fastest bus clock in MHz
+ * (0: the image's); each table: its id (id length bytes), u16 body length, the body of steps (u8 command, u8 data
  * length, u8 pause in ms, the data); u32 CRC-32 (IEEE) of everything before it. */
 #define BOARD_IO_INIT_RECORD_MAX    4096
 #define BOARD_IO_INIT_TABLE_MAX     2048   /* one table's body, bytes */
@@ -20,6 +21,7 @@
 #define BOARD_IO_INIT_ID_MAX        4
 #define BOARD_IO_INIT_NAME_MAX      23
 #define BOARD_IO_INIT_EVEN_WINDOWS  0x01   /* flags: the controller takes a window from an even pixel to an odd one only */
+#define BOARD_IO_INIT_RESET_HIGH    0x02   /* flags: the board holds the panel in reset while the pin is high */
 
 typedef struct {
     uint8_t        id[BOARD_IO_INIT_ID_MAX];
@@ -29,7 +31,7 @@ typedef struct {
 
 typedef struct {
     char                  controller[BOARD_IO_INIT_NAME_MAX + 1];
-    uint8_t               flags, id_register, id_length, tables;
+    uint8_t               flags, id_register, id_length, tables, clock_mhz;
     board_io_init_table_t table[BOARD_IO_INIT_TABLES_MAX];
 } board_io_init_record_t;
 

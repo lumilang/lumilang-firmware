@@ -13,6 +13,7 @@ from pathlib import Path
 
 TABLES = Path(__file__).resolve().parent.parent / "components" / "board_io" / "lcd_init_tables.json"
 EVEN_WINDOWS = 0x01
+RESET_HIGH = 0x02
 LINE_BYTES = 32   # the probe's console takes 95 characters a line
 
 
@@ -31,8 +32,9 @@ def record(data, board):
     name = entry["controller"].encode()
     register = int(entry.get("id_register", "0"), 16)
     ids = [bytes.fromhex(each.get("id", "")) for each in entry["tables"]]
-    out = struct.pack("BB", EVEN_WINDOWS if entry.get("even_windows") else 0, len(name)) + name
-    out += struct.pack("BBB", register, len(ids[0]), len(ids))
+    flags = (EVEN_WINDOWS if entry.get("even_windows") else 0) | (RESET_HIGH if entry.get("reset_active_high") else 0)
+    out = struct.pack("BB", flags, len(name)) + name
+    out += struct.pack("BBBB", register, len(ids[0]), len(ids), entry.get("max_mhz", 0))
     for ident, each in zip(ids, entry["tables"]):
         steps = body(data["tables"][each["table"]]["steps"])
         out += ident + struct.pack("<H", len(steps)) + steps

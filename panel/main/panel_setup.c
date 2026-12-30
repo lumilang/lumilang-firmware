@@ -1678,6 +1678,10 @@ static void cmd_forget(char *args)
 {
     (void) args;
     esp_err_t err = panel_config_forget();
+#if CONFIG_BOARD_IO_INIT_TABLE
+    char said[160];
+    board_io_init_line("clear", true, said, sizeof said);   /* @req HW-288: a stored start-up table goes with the setup */
+#endif
     emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
          err == ESP_OK ? "true" : "false", esp_err_to_name(err));
 }

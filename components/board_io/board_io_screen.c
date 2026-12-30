@@ -89,7 +89,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
             gpio_config(&read_line);
             gpio_set_level(signals[1], 1);
         }
-        board_io_i80_io_t io_config = {.cs = signals[3], .pclk_hz = BOARD_IO_I80_PCLK_HZ, .queue_depth = QUEUE_DEPTH};
+        board_io_i80_io_t io_config = {.cs = signals[3], .pclk_hz = board_io_init_clock_hz(config->controller, BOARD_IO_I80_PCLK_HZ), .queue_depth = QUEUE_DEPTH};
         return board_io_i80_io_open(handle, &io_config, io);
 #endif
     }
@@ -100,7 +100,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
         if (error != ESP_OK) {
             return error;
         }
-        board_io_qspi_io_t io_config = {.cs = signals[5], .pclk_hz = BOARD_IO_QSPI_PCLK_HZ, .spi_mode = board_io_qspi_mode(kind),
+        board_io_qspi_io_t io_config = {.cs = signals[5], .pclk_hz = board_io_init_clock_hz(config->controller, BOARD_IO_QSPI_PCLK_HZ), .spi_mode = board_io_qspi_mode(kind),
                                         .queue_depth = QUEUE_DEPTH};
         board_io_init_identify(config->controller, &io_config, signals[6]);   /* @req HW-288 */
         return board_io_qspi_io_open(&io_config, io);
@@ -118,7 +118,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     board_io_spi_io_t io_config = {
         .cs = signals[3],
         .dc = signals[4],
-        .pclk_hz = spi_clock_hz(config, epd),
+        .pclk_hz = board_io_init_clock_hz(config->controller, spi_clock_hz(config, epd)),
         .queue_depth = QUEUE_DEPTH,
 #if BOARD_IO_WITH_SSD1677
         .read_back = board_io_spi_io_reads_back(kind, config->controller),
@@ -138,6 +138,8 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
     if (error) {
         return error;
     }
+    /* @req HW-288: what a stored table brings on is refused, never an abort that restarts into the same table. */
+    const bool sent = board_io_init_driver(config->controller) != NULL;
     const board_io_screen_bus_t bus = config->bus;
     board_io_panel_args_t args = {
         .io = screen->io,
@@ -162,12 +164,13 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
     };
     error = board_io_init_or(config->controller, board_io_panel_driver(screen->kind))->create(&args, &screen->panel);
     if (error) {
-        return error;
+        return sent ? ESP_ERR_NOT_SUPPORTED : error;
     }
     const bool restate = !screen->epd && screen->kind == BOARD_IO_PANEL_ST7735;   /* @req HW-65: its init resets MADCTL, BGR too */
     const bool inverted_init = screen->kind == BOARD_IO_PANEL_GC9107;   /* @req HW-170: its table sends INVON */
     const board_io_screen_start_t start = {.gap_x = config->gap_x, .gap_y = config->gap_y,
                                            .set_invert = config->invert || restate || inverted_init, .invert = config->invert,
                                            .set_mirror = restate};   /* the rotation's starting state: mirror off */
-    return board_io_screen_start(screen->panel, &start);
+    error = board_io_screen_start(screen->panel, &start);
+    return error && sent ? ESP_ERR_NOT_SUPPORTED : error;
 }

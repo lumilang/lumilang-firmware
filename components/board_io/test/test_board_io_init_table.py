@@ -41,7 +41,7 @@ def expected(data, board):
     """What the console program prints for `board`'s record: every command in its QSPI frame, each pause, then one window and its pixels."""
     entry = data["records"][board]
     register = int(entry.get("id_register", "0"), 16)
-    out = [f"record {entry['controller']} flags={int(bool(entry.get('even_windows')))} register={register} tables={len(entry['tables'])}"]
+    out = [f"record {entry['controller']} flags={int(bool(entry.get('even_windows'))) | 2 * bool(entry.get('reset_active_high'))} register={register} tables={len(entry['tables'])}"]
     for index, each in enumerate(entry["tables"]):
         out.append(f"table {index} picked={index} without_id={-1 if register else 0}")
         for command, hexes, pause in data["tables"][each["table"]]["steps"]:
@@ -53,7 +53,7 @@ def expected(data, board):
 
 
 def sealed(flags=0, name=b"X", register=0, ids=(b"",), bodies=(b"\x11\x00\x00",), magic=b"LIT1", extra=b""):
-    out = struct.pack("BB", flags, len(name)) + name + struct.pack("BBB", register, len(ids[0]), len(bodies))
+    out = struct.pack("BB", flags, len(name)) + name + struct.pack("BBBB", register, len(ids[0]), len(bodies), 0)
     out += b"".join(ident + struct.pack("<H", len(body)) + body for ident, body in zip(ids, bodies)) + extra
     out = magic + struct.pack("<H", len(out) + 10) + out
     return out + struct.pack("<I", zlib.crc32(out))
@@ -66,7 +66,7 @@ def step(command=0x11, data=b"", pause=0):
 # name, the record, the reason it is refused with
 REFUSED = [
     ("magic", sealed(magic=b"LIT2"), "not a start-up record"),
-    ("flag", sealed(flags=2), "an unknown flag"),
+    ("flag", sealed(flags=4), "an unknown flag"),
     ("no name", sealed(name=b""), "no controller name"),
     ("a quote in the name", sealed(name=b'A"B'), "no controller name"),
     ("two tables without an id", sealed(ids=(b"", b""), bodies=(step(), step())), "a bad number of tables"),
@@ -98,6 +98,9 @@ def check(program):
     for index, blob in enumerate(AT_THE_LIMIT):
         if not fed(program, words(blob)).startswith("record X"):
             faults.append(f"limit {index}: a record at the limit is refused")
+    for board in data["records"]:
+        if any(len(line) > 95 for line in lcdinit.lines(lcdinit.record(data, board))):
+            faults.append(f"{board}: a line is longer than the probe's console takes")
     good = sealed()
     flipped = good[:-5] + bytes([good[-5] ^ 1]) + good[-4:]
     long = words(sealed(bodies=(step(data=bytes(60)),)))

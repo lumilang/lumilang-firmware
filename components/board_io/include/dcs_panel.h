@@ -19,6 +19,7 @@ typedef struct {
     int                           init_count;
 #if CONFIG_BOARD_IO_INIT_TABLE
     bool                          quad;         /* a QSPI io: every command goes inside the 0x02 / 0x32 frame (@req HW-288) */
+    bool                          reset_high;   /* the panel is held in reset while the pin is high, not low */
 #endif
 } dcs_panel_config_t;
 
