@@ -16,13 +16,10 @@ heap, and a bar that fails to load leaves the panel without back and home.
 - each built-in screen document is a `.lumi.json` file in `panel/main/screens/`; no document text is a C literal in `panel/main`
 - the image build packs every such file but the navigation bar's (`sys_nav`), minified and deflated, into one FMT-14 bundle compiled into the image, and compiles the navigation bar's minified text in as a plain C string; a file that is not JSON fails the build naming it
 - one helper, `builtin_doc()`, opens that bundle with the port's ops and returns one entry's text inflated into a heap buffer the caller frees; a missing entry or a failed read is logged with the entry's name and the reader's reason, and the caller leaves the glass as it is
-- a system layer's document (`sys_nav`, `sys_console`, `sys_fps`, `sys_gesture`, `sys_settings`) is loaded into the layer of its name by `builtin_layer_load()`: the navigation bar from its plain text, with no inflate or heap copy, the others inflated through `builtin_doc()` and freed once parsed; a later change of what the layer shows is a state patch that inflates nothing
+- a system layer's document (`sys_nav`, `sys_console`, `sys_fps`, `sys_gesture`, `sys_settings`) is loaded into the layer of its name by `builtin_layer_load()`: the navigation bar from its plain text, with no inflate or heap copy, the others inflated into LVGL's pool (the heap when the pool has no room) and freed once built; a later change of what the layer shows is a state patch that inflates nothing
 - a host test reads every entry back from the packed bundle, and the navigation bar's plain text from the C it compiles to, equal to its minified file, finds every `sys.` verb a document emits defined in `panel/main`, and the console document's line count equal to `net_console.c`'s
 - the layer test loads the navigation bar into its layer while the bundle holds no entry for it
 - the board-settings check draws the same pixels from the bundle as from the literal (13 shots), and the network screens load unchanged; the console and FPS graph keep their layer tests, a screen swap included, and the navigation scenarios meet what they met with the literal
-
-- an image with no PSRAM (`CONFIG_SPIRAM` off) compiles the settings sheet (`sys_settings`) as plain text too, so opening it
-  inflates nothing and holds no 11.4 KB copy while it builds; its bytes are flash (host test of `screenpack --plain`)
 
 ## note
 

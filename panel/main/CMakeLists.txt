@@ -153,12 +153,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     if(NOT CAP_PYTHON_SESSION AND NOT "$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
         set(screens_without --without consent_ask)
     endif()
-    # With no PSRAM the settings sheet is plain text too: inflating it held 11.4 KB of internal heap through its build (FMT-31).
-    set(screens_plain)
-    if(NOT CONFIG_SPIRAM)
-        set(screens_plain --plain sys_settings)
-    endif()
-    execute_process(COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/screens/screenpack.py ${screens_dir} ${screens_without} ${screens_plain}
+    execute_process(COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/screens/screenpack.py ${screens_dir} ${screens_without}
                     RESULT_VARIABLE screens_rc)
     if(screens_rc)
         message(FATAL_ERROR "screenpack could not pack panel/main/screens (above)")

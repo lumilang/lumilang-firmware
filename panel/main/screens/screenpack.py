@@ -3,8 +3,6 @@
 
     python3 panel/main/screens/screenpack.py <directory>   write <directory>/builtin_docs.inc and builtin_plain.inc
         [--without NAME ...]                              leave those screens out (an image that never shows them)
-    python3 panel/main/screens/screenpack.py <directory> --plain NAME ...
-                                              compile these as plain text too (an image with no PSRAM, FMT-31)
     python3 panel/main/screens/screenpack.py --cached      print a cached directory holding them, for the host tiers
 
 Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
@@ -76,16 +74,16 @@ def string_literal(text: bytes) -> str:
     return '"' + "".join(map(char, text)) + '"'
 
 
-def plain(extra=()) -> str:
-    """builtin_plain.inc: one `{name, text}` row per PLAIN or `extra` document."""
-    return "".join(f'{{"{name}", {string_literal(text)}}},\n' for name, text in texts() if name in (*PLAIN, *extra))
+def plain() -> str:
+    """builtin_plain.inc: one `{name, text}` row per PLAIN document."""
+    return "".join(f'{{"{name}", {string_literal(text)}}},\n' for name, text in texts() if name in PLAIN)
 
 
-def generate(directory, without=(), extra=()) -> None:
-    unknown = set((*without, *extra)) - {path.name.removesuffix(".lumi.json") for path in documents()}
+def generate(directory, without=()) -> None:
+    unknown = set(without) - {path.name.removesuffix(".lumi.json") for path in documents()}
     if unknown:
-        raise OSError(f"--without or --plain names no screen: {', '.join(sorted(unknown))}")
-    data, rows = bundle((*without, *extra)), plain(extra)
+        raise OSError(f"--without names no screen: {', '.join(sorted(unknown))}")
+    data, rows = bundle(without), plain()
     lines = (", ".join(str(byte) for byte in data[start:start + 24]) for start in range(0, len(data), 24))
     Path(directory).mkdir(parents=True, exist_ok=True)
     (Path(directory) / OUT).write_text(",\n".join(lines) + "\n")
@@ -105,12 +103,11 @@ def main(argv=None):
     parser.add_argument("directory", nargs="?", help=f"write {OUT} and {PLAIN_OUT} here")
     parser.add_argument("--cached", action="store_true", help="print a cached directory holding them")
     parser.add_argument("--without", action="append", default=[], metavar="NAME", help="leave this screen out")
-    parser.add_argument("--plain", action="append", default=[], metavar="NAME", help="compile this screen as plain text, not deflated")
     args = parser.parse_args(argv)
     if not args.cached and not args.directory:
         parser.error("name a directory, or --cached")
     try:
-        print(cached()) if args.cached else generate(args.directory, args.without, args.plain)
+        print(cached()) if args.cached else generate(args.directory, args.without)
     except (fetchdep.FetchError, OSError) as error:
         print(f"screenpack: {error}", file=sys.stderr)
         return 2

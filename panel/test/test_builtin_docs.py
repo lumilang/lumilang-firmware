@@ -14,7 +14,6 @@ import ast
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,9 +42,9 @@ def macro(source, name):
     return found.group(1).strip('"') if found else None
 
 
-def plain_texts(extra=()):
+def plain_texts():
     """builtin_plain.inc's rows read back as C would: name -> text."""
-    rows = re.findall(r'^\{"(\w+)", (".*")\},$', screenpack.plain(extra), re.M)
+    rows = re.findall(r'^\{"(\w+)", (".*")\},$', screenpack.plain(), re.M)
     return {name: ast.literal_eval("b" + literal) for name, literal in rows}
 
 
@@ -66,18 +65,6 @@ def entry_failures(sources):
             yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified"
         yield from (f"{name}: emits {verb}, which no #define in panel/main names"
                     for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
-
-
-def no_psram_failures():
-    """An image with no PSRAM: `--plain sys_settings` compiles the sheet's text and leaves no entry to inflate."""
-    with tempfile.TemporaryDirectory() as directory:
-        screenpack.generate(directory, extra=("sys_settings",))
-        rows = (Path(directory) / screenpack.PLAIN_OUT).read_text()
-    _, entries = read(screenpack.bundle(("sys_settings",)))
-    if not re.search(r'^\{"sys_settings", ', rows, re.M) or "sys_settings" in [entry.name for entry, _ in entries]:
-        yield "--plain sys_settings: the sheet is not a plain text row alone"
-    if plain_texts(("sys_settings",))["sys_settings"] != dict(screenpack.texts())["sys_settings"]:
-        yield "--plain sys_settings: the plain text is not the file minified"
 
 
 def confirm_failures(sources):
@@ -154,7 +141,6 @@ def strings(value):
 def failures():
     sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
     yield from entry_failures(sources)
-    yield from no_psram_failures()
     yield from confirm_failures(sources)
     yield from layer_failures(sources)
     yield from boot_failures(sources)
