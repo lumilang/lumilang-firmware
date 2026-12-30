@@ -11,4 +11,5 @@ screen as it was, and tapping again does nothing.
   this" for 4 s, then home is drawn; a second refusal before any render succeeds says nothing more, so it cannot loop
 - a document the app already on the glass could not take keeps that app's screen (DEV-9)
 - a settings sheet refused for memory says the same
+- while a board settings trial asks the glass (HW-73) there is no notice
 - while an update has the glass (OTA-14) the notice's end leaves it alone
