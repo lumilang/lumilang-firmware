@@ -145,9 +145,16 @@ def filtered():
     gone = set(data["records"]) - set(some["records"])
     if gone != {board for board in data["records"] if "none" in lcdinit.licences(data, board)} or not gone:
         faults.append(f"licence: the wrong records are dropped: {sorted(gone)}")
-    command = [sys.executable, str(COMPONENT.parent.parent / "tools" / "lcdinit.py")]
-    def ran(*args):
-        return subprocess.run([*command, *args], capture_output=True, text=True)
+    return faults + listed(data, gone)
+
+
+def ran(*args):
+    return subprocess.run([sys.executable, str(COMPONENT.parent.parent / "tools" / "lcdinit.py"), *args], capture_output=True, text=True)
+
+
+def listed(data, gone):
+    """The command line's side of --licence: `gone` are the records the named licences drop."""
+    faults = []
     if len(ran("--list").stdout.splitlines()) != len(data["records"]):
         faults.append("licence: --list without a filter does not name every record")
     for board in sorted(gone):
