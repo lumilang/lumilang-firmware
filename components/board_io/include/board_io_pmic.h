@@ -19,8 +19,15 @@ bool board_io_pmic_prepare(const board_io_pmic_wire_t *wire, board_io_part_chip_
 /* Switches the backlight rail of `board`; false when its light is not on a rail of this chip, or a transfer failed. */
 bool board_io_pmic_light(const board_io_pmic_wire_t *wire, board_io_part_chip_t board, bool on);
 
+/* The CoreS3's expander pins other chips drive, made inputs; `expander` speaks to its AW9523B. Nothing is written unless
+ * register 0x10 reads 0x23. */
+bool board_io_pmic_cores3_inputs(const board_io_pmic_wire_t *expander);
+
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
+
+/* board_io_pmic_cores3_inputs() where `parts` names the CoreS3; run before the expander is opened, which keeps what it reads. */
+void board_io_pmic_release_lines(const char *parts, int touch_sda, int touch_scl);
 
 /* board_io_pmic_prepare() for the `part=` item in `parts` that names one, on its bus or the touch pair; ESP_OK when none does. */
 esp_err_t board_io_pmic_start(const char *parts, int touch_sda, int touch_scl);

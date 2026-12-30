@@ -71,6 +71,14 @@ int main(void)
     chip = fresh(0x4A, 0x00);
     check(!board_io_pmic_prepare(&wire, BOARD_IO_PART_AXP2101) && chip.writes == 0, "a part that names no board's rail writes nothing");
 
+    chip = fresh(0x00, 0x00);
+    chip.registers[0x10] = 0x23;
+    chip.registers[0x05] = 0x40;
+    check(board_io_pmic_cores3_inputs(&wire) && chip.registers[0x04] == 0x18 && chip.registers[0x05] == 0x4C, "the interrupt lines are inputs, the rest as found");
+    check(chip.writes == 2, "two direction registers and nothing else");
+    chip = fresh(0x00, 0x00);
+    check(!board_io_pmic_cores3_inputs(&wire) && chip.writes == 0, "another expander is not written");
+
     board_io_part_t parts[BOARD_IO_PART_MAX];
     check(board_io_part_parse("cores3bl:touch:0x34:-", parts) == 1 && parts[0].chip == BOARD_IO_PART_AXP2101_CORES3, "the line names the CoreS3");
     check(board_io_part_parse("ws206pwr:touch:0x34:-", parts) == 1 && parts[0].chip == BOARD_IO_PART_AXP2101_AMOLED206, "the line names the 2.06");

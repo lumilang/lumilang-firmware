@@ -1426,6 +1426,13 @@ esp_err_t panel_preference_backlight_store(int level)
  * and the emulated panel says it for all seven. */
 bool panel_darkens(const panel_config_t *c)
 {
+#if !defined(ESP_PLATFORM) || defined(CONFIG_BOARD_IO_PMIC_PANEL)   /* @req HW-285: the CoreS3's light is a power chip rail, no pin */
+    board_io_part_t parts[BOARD_IO_PART_MAX];
+    int count = c ? board_io_part_parse(c->parts, parts) : 0;
+    if (board_io_part_find(parts, count, BOARD_IO_PART_AXP2101_CORES3)) {
+        return true;
+    }
+#endif
     return c && c->sig[panel_backlight_slot(c->bus)] >= 0;
 }
 

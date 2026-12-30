@@ -1562,6 +1562,9 @@ static const panel_config_t *pick_revision(void)
 /* The expander's rails (HW-67), then the backlight pin driven dark until there is something to show. */
 static esp_err_t rails_up(const panel_config_t *c)
 {
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    board_io_pmic_release_lines(c->parts, c->touch_sda, c->touch_scl);   /* @req HW-285 */
+#endif
     ESP_RETURN_ON_ERROR(expander_start(c), TAG, "the io expander");
 #if CONFIG_BOARD_IO_PMIC_PANEL
     /* @req HW-285. After the expander, before the panel's reset: a panel's supply enable may be a rail. */

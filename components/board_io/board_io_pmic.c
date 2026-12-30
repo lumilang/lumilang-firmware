@@ -10,6 +10,11 @@ enum { MOST_CODE = 0x1C };   /* 3.3 V: no board's maker states more for either r
 enum { CORES3_BACKLIGHT_CODE = 0x18 /* 2.9 V */, AMOLED206_PANEL_CODE = 0x1C /* 3.3 V */ };
 _Static_assert((int) CORES3_BACKLIGHT_CODE <= (int) MOST_CODE && (int) AMOLED206_PANEL_CODE <= (int) MOST_CODE, "no rail above 3.3 V");
 
+/* M5Stack CoreS3 expander: 0x10 reads 0x23; a 1 in 0x04 (P0) or 0x05 (P1) makes a pin an input. It powers on driving all 16. */
+enum { AW9523_ID_REGISTER = 0x10, AW9523_ID = 0x23, AW9523_P0_DIRECTION = 0x04, AW9523_P1_DIRECTION = 0x05 };
+/* P0_3 ES_INT, P0_4; P1_2 TOUCH_INT, P1_3 AW_INT: other chips drive them. */
+enum { CORES3_P0_INPUTS = 0x18, CORES3_P1_INPUTS = 0x0C };
+
 static const struct {
     board_io_part_chip_t board;
     uint8_t              voltage_register, code, bit;
@@ -57,4 +62,19 @@ bool board_io_pmic_light(const board_io_pmic_wire_t *wire, board_io_part_chip_t 
 {
     int rail = rail_of(board);
     return rail >= 0 && RAILS[rail].light && enable(wire, RAILS[rail].bit, on);
+}
+
+static bool set_bits(const board_io_pmic_wire_t *wire, uint8_t register_address, uint8_t mask)
+{
+    uint8_t value;
+    return wire->read(wire->context, register_address, &value) && wire->write(wire->context, register_address, (uint8_t) (value | mask));
+}
+
+bool board_io_pmic_cores3_inputs(const board_io_pmic_wire_t *expander)
+{
+    uint8_t id;
+    if (!expander->read(expander->context, AW9523_ID_REGISTER, &id) || id != AW9523_ID) {
+        return false;
+    }
+    return set_bits(expander, AW9523_P0_DIRECTION, CORES3_P0_INPUTS) && set_bits(expander, AW9523_P1_DIRECTION, CORES3_P1_INPUTS);
 }
