@@ -285,10 +285,11 @@ def wrong_clocks(server):
 def ntp_corrects(server):
     note("1b. a clock answered a century ahead: refused, NTP is asked again at once, and the panel then judges again")
     ahead = dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc)
+    off = espsim.log_size()
     door("CLOCKSET %d" % unix(ahead), r"@@OK CLOCKSET|@@ERR")
     mark = time.time()
     server.drop()
-    time.sleep(6)
+    espsim.wait_for(r"asking pool.ntp.org again", off, 60)   # the panel's next handshake is the refusal
     words, _ = glass()
     check(server.count("connect", mark) == 0 and words and "expired" in words, f"a century ahead: refused, and the glass says 'expired' ({words!r})")
     check(asked_again() == 1, "the refusal asked NTP again, once")

@@ -62,6 +62,11 @@ bool panel_time_answered(void)
     return s_known && s_answered;
 }
 
+panel_time_source_t panel_time_source(void)
+{
+    return PANEL_TIME_FROM_NTP;
+}
+
 static int s_asked_again;   /* how many times a refusal by the dates asked for the time again */
 
 void panel_time_ask_again(void)

@@ -48,7 +48,8 @@ static int dates_verdict(bool judge, void *context, mbedtls_x509_crt *certificat
         s_last_flags = (int) (*flags & DATE_FLAGS);
         s_last_flags_at = esp_timer_get_time();
         panel_time_ask_again();   /* the clock may be what is wrong: asked at once, rate limited, judged again at the next handshake */
-        ESP_LOGW(TAG, "a certificate of the chain (depth %d) is outside its dates by the clock, %lld", depth, (long long) now);
+        ESP_LOGW(TAG, "a certificate of the chain (depth %d) is outside its dates by the clock, %lld (answered by %s)", depth, (long long) now,
+                 panel_time_source() == PANEL_TIME_FROM_NTP ? "NTP" : "the server");
     }
     return result;
 }
