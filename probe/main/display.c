@@ -1119,8 +1119,8 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
         return false;
     }
 
-    int pclk_hz = board_io_init_clock_hz(board->controller, BOARD_IO_I80_PCLK_HZ);
-    s_clock_hz = pl_picture_clock_hz(s_at, pclk_hz, 0);
+    int pclk_hz = BOARD_IO_I80_PCLK_HZ;
+    s_clock_hz = pl_picture_clock_hz(s_at, board_io_init_clock_hz(board->controller, pclk_hz), 0);
     board_io_i80_io_t io_cfg = {
         .cs = lcd_pin(board->sig[3]),
         .pclk_hz = s_clock_hz,
@@ -1177,8 +1177,8 @@ static bool qspi_panel_up(const probe_board_t *board, const board_io_panel_drive
         return false;
     }
     s_spi_bus_up = true;
-    int pclk_hz = board_io_init_clock_hz(board->controller, BOARD_IO_QSPI_PCLK_HZ);
-    s_clock_hz = pl_picture_clock_hz(s_at, pclk_hz, 0);
+    int pclk_hz = BOARD_IO_QSPI_PCLK_HZ;
+    s_clock_hz = pl_picture_clock_hz(s_at, board_io_init_clock_hz(board->controller, pclk_hz), 0);
     board_io_qspi_io_t io_config = {
         .cs = lcd_pin(board->sig[5]),
         .pclk_hz = s_clock_hz,

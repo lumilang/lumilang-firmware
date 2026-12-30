@@ -130,7 +130,7 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     return board_io_spi_io_open(&io_config, io);
 }
 
-esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_screen_t *screen)
+static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_screen_t *screen)
 {
     *screen = (board_io_screen_t) {.epd = board_io_screen_is_epd(config->controller, config->bus)};
     esp_err_t error = choose_driver(config, &screen->kind);
@@ -138,8 +138,6 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
     if (error) {
         return error;
     }
-    /* @req HW-288: what a stored table brings on is refused, never an abort that restarts into the same table. */
-    const bool sent = board_io_init_driver(config->controller) != NULL;
     const board_io_screen_bus_t bus = config->bus;
     board_io_panel_args_t args = {
         .io = screen->io,
@@ -164,13 +162,19 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
     };
     error = board_io_init_or(config->controller, board_io_panel_driver(screen->kind))->create(&args, &screen->panel);
     if (error) {
-        return sent ? ESP_ERR_NOT_SUPPORTED : error;
+        return error;
     }
     const bool restate = !screen->epd && screen->kind == BOARD_IO_PANEL_ST7735;   /* @req HW-65: its init resets MADCTL, BGR too */
     const bool inverted_init = screen->kind == BOARD_IO_PANEL_GC9107;   /* @req HW-170: its table sends INVON */
     const board_io_screen_start_t start = {.gap_x = config->gap_x, .gap_y = config->gap_y,
                                            .set_invert = config->invert || restate || inverted_init, .invert = config->invert,
                                            .set_mirror = restate};   /* the rotation's starting state: mirror off */
-    error = board_io_screen_start(screen->panel, &start);
-    return error && sent ? ESP_ERR_NOT_SUPPORTED : error;
+    return board_io_screen_start(screen->panel, &start);
+}
+
+/* @req HW-288: what a stored table brings on is refused, never an abort that restarts into the same table. */
+esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_screen_t *screen)
+{
+    esp_err_t error = open_screen(config, screen);
+    return error && board_io_init_driver(config->controller) ? ESP_ERR_NOT_SUPPORTED : error;
 }

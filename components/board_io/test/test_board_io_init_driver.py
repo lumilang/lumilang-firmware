@@ -5,17 +5,12 @@ crash goes without it, and its reset polarity and clock cap reach the pins and t
 
     python3 components/board_io/test/test_board_io_init_driver.py
 """
-import struct
 import subprocess
 import sys
 import tempfile
-import zlib
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-COMPONENT = HERE.parent
-sys.path.insert(0, str(COMPONENT.parent.parent / "tools"))
-import lcdinit  # noqa: E402
+from test_board_io_init_table import COMPONENT, HERE, lcdinit
 
 SAID = """power on: 1
 panic at once: 0
