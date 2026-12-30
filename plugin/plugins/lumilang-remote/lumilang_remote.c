@@ -741,6 +741,17 @@ static bool certificate_words(const char *why, setup_words_t *out)
     return true;
 }
 
+/* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
+ * server. NULL: the reason is a login's (or unknown) and the caller's advice stands. @req SEC-40 */
+static const char *passing_fault_words(const char *why)
+{
+    if (!why) return NULL;
+    if (!strcmp(why, "broker unavailable")) return "The server is busy or restarting. The login is still good.";
+    if (!strcmp(why, "control topic")) return "The server does not let this panel use its control topic. Check its access rules.";
+    if (!strcmp(why, "protocol not supported")) return "The server does not speak the protocol this panel uses.";
+    return NULL;
+}
+
 static setup_words_t setup_words(cap_mqtt_state_t st)
 {
     switch (st) {
@@ -764,8 +775,9 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
         if (cap_mqtt_forgettable() && certificate_words(s_conn_why, &own)) return own;
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
-                               cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
-                                                      : "In Home Assistant, open Displays and reinstall this panel."};
+                               passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
+                               : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
+                                                        : "In Home Assistant, open Displays and reinstall this panel."};
     }
     default:
         return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
