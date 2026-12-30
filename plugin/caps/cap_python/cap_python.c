@@ -28,7 +28,9 @@
 #define cap_python_frame doc_python_frame
 #define python_budget_poll doc_python_budget_poll
 #define cap_python_report doc_python_report
+#define cap_python_over doc_python_over
 const char *doc_python_report(void);
+const char *doc_python_over(void);
 bool doc_python_start(const char *source, size_t length);
 void doc_python_stop(void);
 bool doc_python_running(void);
@@ -78,6 +80,8 @@ typedef struct {
     uint32_t timed_calls, longest_us;   /* the running script's handler calls and what they cost */
     uint64_t interpreter_us, renderer_us;
     char report[CAP_PYTHON_REPORT_BYTES];
+    size_t error;   /* how much of `report`'s end is the error a traceback names; 0: no traceback */
+    bool closed;   /* the script was stopped with its document: `report` is then its figures, no fault */
     uint8_t heap[CAP_PYTHON_HEAP_BYTES];
 } python_room_t;
 
@@ -141,8 +145,11 @@ void python_say(const char *format, ...)
     va_start(arguments, format);
     vsnprintf(s_room->report, sizeof s_room->report, format, arguments);
     va_end(arguments);
+    s_room->error = 0;
     log_report(true);
 }
+
+void python_say_error(size_t length) { s_room->error = length; }
 
 uint32_t python_now_ms(void) { return s_host->now_ms(); }
 
@@ -229,6 +236,8 @@ bool python_read(const char *key, cap_python_value_t *out)
         memset(out, 0, sizeof *out);
         if (literal[0] == '"') {
             out->kind = python_decode_literal(literal, out->text, sizeof out->text) < sizeof out->text ? CAP_PYTHON_TEXT : CAP_PYTHON_UNREADABLE;
+        } else if (literal[0] == '[') {
+            out->kind = CAP_PYTHON_UNREADABLE;
         } else if (!strcmp(literal, "true") || !strcmp(literal, "false")) {
             out->kind = CAP_PYTHON_TRUTH;
             out->truth = literal[0] == 't';
@@ -613,6 +622,14 @@ static bool dispatch_or_stop(void)
 }
 
 const char *cap_python_report(void) { return s_room ? s_room->report : ""; }
+/* Why the document's script no longer runs, unless it ended by itself or with its document; NULL then. */
+static const char *document_over(void)
+{
+    if (!s_room || s_room->closed || !s_room->report[0]) return NULL;
+    size_t length = strlen(s_room->report);
+    return s_room->report + (s_room->error && s_room->error < length ? length - s_room->error : 0);
+}
+const char *cap_python_over(void) { return cap_python_running() ? NULL : document_over(); }
 
 /* What a document's script printed: a ring allocated by its first reader, so an image nobody reads it on spends no heap;
  * a read racing a print may tear a line. */
@@ -663,6 +680,8 @@ bool cap_python_start(const char *source, size_t length)
 {
     if (!s_host || s_stalled || (!s_room && !make_room()) || !doc_guard_script_allowed()) return false;
     s_room->report[0] = s_room->queue.no_memory[0] = '\0';
+    s_room->error = 0;
+    s_room->closed = false;
     s_room->queue.literals = s_room->literals[0];
     if (length > CAP_PYTHON_SOURCE_MAX) {
         cap_python_stop();
@@ -682,6 +701,7 @@ bool cap_python_start(const char *source, size_t length)
 void cap_python_stop(void)
 {
     if (!cap_python_running()) return;
+    s_room->closed = true;
     s_job.kind = JOB_STOP;
     dispatch_or_stop();
     if (!s_room->timed_calls) return;
@@ -738,6 +758,7 @@ bool cap_python_frame(uint32_t now_ms)
 #undef cap_python_frame
 #undef python_budget_poll
 #undef cap_python_report
+#undef cap_python_over
 
 /* Said by cap_python_report() while it holds: the room is never made under a session (a host makes it lazily, and
  * its thread would take the interpreter's stack while the session's worker has it). */
@@ -777,7 +798,7 @@ static void doc_waiting_drop(void)
     s_doc_waiting = NULL;
 }
 
-/* A document's script not run, said in the log and by cap_python_report(). */
+/* A script not run, said in the log and by cap_python_report(). */
 static bool refuse(const char *why)
 {
     s_dev_refusal = why;
@@ -809,6 +830,15 @@ static bool doc_waiting_start(void)
     return true;
 }
 
+static bool s_last_app;   /* the last script started was a network app's: the document's report is not about it */
+
+const char *cap_python_over(void)
+{
+    if (cap_python_running()) return NULL;
+    if (s_dev_refusal[0]) return s_dev_refusal;
+    return s_last_app ? python_app_over() : document_over();
+}
+
 /* The lent grant's script runs on the session's worker; a document's script waits for a stopped app, and while a dev
  * session holds the interpreter it is refused, and said. */
 bool cap_python_start(const char *source, size_t length)
@@ -819,7 +849,11 @@ bool cap_python_start(const char *source, size_t length)
     python_app_stop();
     doc_waiting_drop();
     s_dev_refusal = "";
-    if (length <= CAP_PYTHON_SOURCE_MAX && network_granted(source, length)) return python_app_start(source, length);
+    s_last_app = length <= CAP_PYTHON_SOURCE_MAX && network_granted(source, length);
+    if (s_last_app) {
+        const char *why = python_app_start(source, length);
+        return !why || refuse(why);
+    }
     if (python_app_holds()) return doc_wait(source, length);
     if (!python_dev_doc_enter()) return refuse("a Python session holds the interpreter: the document's script is not run");
     bool started = doc_python_start(source, length);
@@ -898,10 +932,7 @@ void python_doc_interpreter_release(void)
 {
     if (!python_vm_running()) return;
     python_vm_stop();
-    if (s_room) {
-        snprintf(s_room->report, sizeof s_room->report, "the document's script stopped: a Python session took the interpreter");
-        log_report(true);
-    }
+    if (s_room) python_say("the document's script stopped: a Python session took the interpreter");
 }
 
 const cap_python_host_t *python_dev_doc_host(void) { return s_host; }

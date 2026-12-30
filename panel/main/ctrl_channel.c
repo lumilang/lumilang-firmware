@@ -694,7 +694,7 @@ void ctrl_service(void)
      * console strip NET-3 requires was serviced only from the PANEL_SIM branch
      * of this function, so on a board the one window onto what a remote
      * operator is doing never advanced. */
-    net_console_service();
+    net_console_service((uint32_t) (esp_timer_get_time() / 1000));
     LUMILANG_FRAME_STAMP(LUMILANG_FRAME_SERVICE, 0, NULL);
 
     sim_control_service();
