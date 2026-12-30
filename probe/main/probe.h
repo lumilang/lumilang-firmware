@@ -280,6 +280,7 @@ bool probe_drive_checked(int gpio, int level);
 /* @req HW-8. One pad at the weakest strength, or back at the one it has at reset, which the panel firmware runs. */
 void probe_pad_strength(int gpio, bool gentle);
 void probe_pad_output(int gpio, int level);   /* a gentle push-pull output, not read back */
+void probe_i2c_pads(int sda_gpio, int scl_gpio);   /* 10 mA, before a bus on them opens */
 void probe_pads_restore(void);                /* every pad still weakened, before a restart that would keep it so */
 bool probe_pin_struck(int gpio);
 

@@ -126,6 +126,24 @@ held 'a held power enable' "\"pattern\":\"white\",\"map\":\"board\",\"drawn\":tr
 out=$(SIM_ANSWERS=$YES SIM_PRESS=7@0+900000000~900000000 $B console t_bare_s3 '"t":"refused","id":"board","pin":7,"msg":"GPIO 7 moves while the probe lets go of it|"pattern":"letter","map":"board","drawn":"failed"|pins_ever_strong=
 ' 'lamp map id=board ctrl=ST7789 bus=spi w=170 h=320 sig=17,8,-1,18,7,5,-1' "$S" "$BLUE" "$R" "$G" "$W" "$F" 2>&1) || { echo "$out"; echo 'drive: a line another chip switches'; exit 1; }
 
+# I2C: the search, a chip's identification, the expander's bus and the touch's at 10 mA (GPIO 1, 2, 13 and 14 leave reset at 20 on an S3),
+# and left so once its bus is closed, until the restart into the panel. i2c_ma= is what each pad had while it was an I2C line.
+I2CMAP='lamp map id=x ctrl=ST7789 bus=i80 w=170 h=320 dw=8 exp=PI4IOE5V6408 expa=67 expbus=1,2'
+I2CSIG='lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48'
+i2c() {   # NAME NEEDLES COMMAND...
+    name=$1; needles=$2; shift 2
+    out=$($B console $T "$needles" "$@") || { echo "$out"; echo "drive: $name"; exit 1; }
+}
+i2c 'the search' 'i2c_ma=1:10,2:10
+|pads_off_default=
+' 'i2cscan 1 2'   # the search gives its pins back itself
+i2c 'the expander' 'i2c_ma=1:10,2:10
+|bus:closed|pads_off_default=1,2
+' "$I2CMAP" 'lamp map expio=3,4,-1,-1,-1,-1,-1' "$I2CSIG" 'lamp white=1 hold=1000'
+i2c 'a picture on an expander board' 'i2c_ma=1:10,2:10
+|bus:closed|pads_off_default=1,2
+' "$I2CMAP" 'lamp map expio=3,4,-1,-1,-1,-1,-1' "$I2CSIG" "$S"
+
 # The touch test after the yes stays gentle, and gives back its own output: the part's reset, or its select on the display's bus.
 touched() {   # NAME ENVIRONMENT NEEDLES TOUCH-COMMAND
     out=$(env $2 SIM_TOUCH_MARK=1 SIM_ANSWERS=$YES $B console $T "$3" 'rail hold 15' 'lamp map id=board ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' \
@@ -135,6 +153,14 @@ OFF='pins_ever_strong=
 |pads_off_default=15
 '   # 15 is the rail, still held
 touched 'a touch reset' SIM_TOUCH_PART=GT911 "\"outcome\":\"passed\"|$OFF" 'touch i2c sda=18 scl=17 ctrl=GT911 rst=21'
+out=$(SIM_TOUCH_PART=GT911 SIM_TOUCH_MARK=1 $B console $T '"outcome":"passed"|i2c_ma=13:10,14:10
+|pads_off_default=13,14,15
+' 'rail hold 15' 'lamp map id=board ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=13 scl=14 ctrl=GT911') || { echo "$out"; echo 'drive: the touch bus'; exit 1; }
+# A touch part on the expander's own pair.
+out=$(SIM_TOUCH_PART=GT911 SIM_TOUCH_MARK=1 $B console $T '"outcome":"passed"|i2c_ma=1:10,2:10
+|pads_off_default=1,2,15
+' 'rail hold 15' 'lamp map id=board ctrl=ST7789 bus=spi w=240 h=320 exp=PI4IOE5V6408 expa=67 expbus=1,2' 'lamp map expio=3,4,-1,-1,-1,-1,-1' 'lamp map sig=10,11,12,46,4,5,-1' \
+    'draw bars' 'touch i2c sda=1 scl=2 ctrl=GT911') || { echo "$out"; echo 'drive: the touch part on the expander bus'; exit 1; }
 touched 'an STMPE610 select' SIM_TOUCH_PART=STMPE610@21 "\"outcome\":\"passed\"|$OFF" 'touch spi cs=21 ctrl=STMPE610'
 touched 'an XPT2046 select' SIM_XPT_CS=21 "\"outcome\":\"passed\"|$OFF" 'touch spi cs=21'
 out=$(SIM_TOUCH_PART=GT911 $B console $H '"t":"contention","pin":44|"outcome":"untestable"|pads_off_default=
@@ -150,4 +176,8 @@ seen=$(tail -c +16 "$frame" | od -An -v -tx1 -w3 | sort -u | tr -d ' ' | tr '\n'
 # A crash in a picture clears what the probe remembers and leaves the pads weak: the restart into the panel puts them back all the same.
 out=$(SIM_PANEL_BESIDE=1 SIM_RESET_AT=5000 $B console $T '"t":"boot","to":"panel"|pads_off_default=
 ' 'gpio force 21 1' "$MAP1" 'draw stripes' 'boot panel') || { echo "$out"; echo 'drive: a restart after a crash'; exit 1; }
+# A reset in the touch test leaves its bus at 10 mA: the restart into the panel puts those pads back too.
+out=$(SIM_PANEL_BESIDE=1 SIM_RESET_AT=5000 SIM_TOUCH_PART=GT911 $B console $T '"t":"boot","to":"panel"|i2c_ma=13:10,14:10
+|pads_off_default=
+' 'rail hold 15' 'lamp map id=board ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=13 scl=14 ctrl=GT911' 'boot panel') || { echo "$out"; echo 'drive: a restart after a crash on a touch bus'; exit 1; }
 echo "drive cases: ok"

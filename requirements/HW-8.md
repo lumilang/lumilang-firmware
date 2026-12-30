@@ -16,7 +16,8 @@ that fails only at 5 mA may fail because of the 5 mA.
 
 ## accepts
 
-- every output this firmware drives is driven at the weakest drive strength the silicon offers, except for a picture at the panel firmware's settings after the person confirmed the screen
+- every output this firmware drives is driven at the weakest drive strength the silicon offers, except for an I2C line and for a picture at the panel firmware's settings after the person confirmed the screen
+- an I2C line (the search, a chip's identification, an expander's bus, a touch part's bus) pulls low at 10 mA, set before the bus opens; a pad keeps it until something else sets its strength, and before the panel firmware is started
 - a picture before that confirmation is clocked no faster than 10 MHz (16 MHz on RGB); when the person says it is broken up it is offered slower, at half of that, but on RGB never below 30 frames a second
 - the confirmation is the ramps and all four full-screen colours answered as drawn at gentle or slow in any mix, this boot, on the same pins, controller and timing; any other wiring starts again
 - the picture after the confirmation uses the drive and clock the panel firmware runs, taken from the one definition both are built from, and only when every pin passed the read-back in that same bring-up and none moved while it was let go; an e-paper is never drawn at them
@@ -32,17 +33,13 @@ that fails only at 5 mA may fail because of the 5 mA.
 
 ## note
 
-Tested on the host simulator (`probe/test/host/drive_cases.sh`,
-`probe/test/test_logic.c`); QEMU runs ESP-IDF's bus drivers and reads the
-drive fields they leave (`probe/test/qemu_drive.py`). Neither has an
-electrical model: that 5 mA and 10 MHz carry a picture over a real flex, and
-that a contested pad reads back wrong, only a board can show.
+Tested on the host simulator and in QEMU (`probe/test/qemu_drive.py`); neither
+has an electrical model, so only a board shows that 5 mA carries a picture or
+that a contested pad reads back wrong.
 
-Three things stay outside the first line. I2C lines are open-drain and pull
-low at the pads' reset strength. MIPI-DSI lanes are a PHY with no such
-setting. A pin the chip keeps for flash, PSRAM or the console cannot be read
-back, so a map that names one is drawn at the gentle clock only; a pad the
-chip already runs keeps its strength.
+I2C gets 10 mA, not 5: the AW9523B reads a low only under 0.4 V, which 5 mA
+cannot be shown to reach. No board has run it.
 
-An e-paper stops at the gentle picture: five pictures do not fit its three
-refreshes a session. RGB below a controller's rated minimum clock is unproven.
+Outside the first line: MIPI-DSI lanes have no such setting; a map naming a pin
+the chip keeps (flash, PSRAM, console) is drawn gentle only, and a pad the chip
+runs keeps its strength.

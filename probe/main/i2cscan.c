@@ -44,6 +44,7 @@ typedef struct {
 
 static void release_to_pull(int gpio)
 {
+    probe_i2c_pads(gpio, -1);   /* @req HW-8: before the line can be pulled low */
     gpio_set_level(gpio, 1);
     gpio_config_t config = {.pin_bit_mask = 1ULL << gpio, .mode = GPIO_MODE_INPUT_OUTPUT_OD,
                          .pull_up_en = GPIO_PULLUP_ENABLE};

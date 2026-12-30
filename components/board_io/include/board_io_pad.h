@@ -5,6 +5,7 @@
 #pragma once
 
 #define BOARD_IO_PAD_GENTLE 0
+#define BOARD_IO_PAD_I2C 1   /* the probe's I2C lines, 10 mA: room for a part that needs a low under 0.4 V */
 
 static inline int board_io_pad_default(int gpio)
 {
