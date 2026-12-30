@@ -46,9 +46,9 @@ static int spi_clock_hz(const board_io_screen_config_t *config, bool epd)
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341
  * init keeps it, and says so. */
-static esp_err_t choose_driver(const board_io_screen_config_t *config, board_io_panel_kind_t *kind)
+static esp_err_t choose_driver(const board_io_screen_config_t *config, board_io_panel_kind_t *kind, const board_io_panel_driver_t *sent)
 {
-    if (board_io_init_driver(config->controller)) {   /* @req HW-288: the setup's own table stands before any init here */
+    if (sent) {   /* @req HW-288: the setup's own table stands before any init here */
         *kind = BOARD_IO_PANEL_UNKNOWN;
         return ESP_OK;
     }
@@ -130,10 +130,10 @@ static esp_err_t open_bus(const board_io_screen_config_t *config, board_io_panel
     return board_io_spi_io_open(&io_config, io);
 }
 
-static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_screen_t *screen)
+static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_screen_t *screen, const board_io_panel_driver_t *sent)
 {
     *screen = (board_io_screen_t) {.epd = board_io_screen_is_epd(config->controller, config->bus)};
-    esp_err_t error = choose_driver(config, &screen->kind);
+    esp_err_t error = choose_driver(config, &screen->kind, sent);
     error = error ? error : open_bus(config, screen->kind, screen->epd, &screen->io);
     if (error) {
         return error;
@@ -160,7 +160,7 @@ static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_sc
         .ssd1677_part = board_io_ssd1677_part(config->controller),
 #endif
     };
-    error = board_io_init_or(config->controller, board_io_panel_driver(screen->kind))->create(&args, &screen->panel);
+    error = (sent ? sent : board_io_panel_driver(screen->kind))->create(&args, &screen->panel);
     if (error) {
         return error;
     }
@@ -175,6 +175,7 @@ static esp_err_t open_screen(const board_io_screen_config_t *config, board_io_sc
 /* @req HW-288: what a stored table brings on is refused, never an abort that restarts into the same table. */
 esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_screen_t *screen)
 {
-    esp_err_t error = open_screen(config, screen);
-    return error && board_io_init_driver(config->controller) ? ESP_ERR_NOT_SUPPORTED : error;
+    const board_io_panel_driver_t *sent = board_io_init_driver(config->controller);
+    esp_err_t error = open_screen(config, screen, sent);
+    return error && sent ? ESP_ERR_NOT_SUPPORTED : error;
 }
