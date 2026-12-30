@@ -1016,6 +1016,30 @@ static void app_gave_back(void)
     ok(!tasks && !strstr(named, "literals") && !strstr(named, "app source"), "an app's worker, http task and literals end with it (%s)", named);
 }
 
+/* The document's script `source`, `verb` sent to it unless NULL, is over by `want` alone. */
+static void over_by(const char *what, const char *source, const char *verb, const char *want)
+{
+    cap_python_start(source, strlen(source));
+    if (verb) cap_python_verb(verb);
+    ok(cap_python_over() && !strcmp(cap_python_over(), want), "%s: a script is over by its error alone (%s)", what, cap_python_over());
+}
+
+/* The error is cut out of the report whatever stands around it, and is gone with its script. @req PLG-190 */
+static void error_alone(void)
+{
+    over_by("a syntax error", "x = = 1\n", NULL, "SyntaxError: invalid syntax");
+    over_by("a break at the end", "raise ValueError('ends with break\\n')\n", NULL, "ValueError: ends with break");
+    over_by("a long verb", "import lumilang\ndef find_the_room():\n    raise ValueError('no such room in this house')\n"
+            "def tapped_the_button():\n    find_the_room()\nlumilang.on('kitchen.lights.togglex', tapped_the_button)\n",
+            "kitchen.lights.togglex", "ValueError: no such room in this house");
+    const char *lives = "import lumilang\nlumilang.on('tap', lambda: None)\n";
+    ok(cap_python_start(lives, strlen(lives)) && !cap_python_over(), "the next script runs");
+    cap_python_dev_arm(5);
+    run_script("o1", "print('ran')\n", NULL, 1, 3000);
+    ok(cap_python_over() && !strcmp(cap_python_over(), "the document's script stopped: a Python session took the interpreter"),
+       "and is over in other words, whole (%s)", cap_python_over());
+}
+
 /* After an app ended past its bound: what its screen can say, and what is no fault. @req PLG-190 */
 static void app_over(void)
 {
@@ -1023,6 +1047,7 @@ static void app_over(void)
     ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
     const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
     ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && !strcmp(cap_python_over(), "ZeroDivisionError: divide by zero"), "a document's script that raises is over too, by its error alone (%s)", cap_python_over());
+    error_alone();
     const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
     ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
     fake_set("drawn", "0");

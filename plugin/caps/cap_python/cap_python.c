@@ -680,6 +680,7 @@ bool cap_python_start(const char *source, size_t length)
 {
     if (!s_host || s_stalled || (!s_room && !make_room()) || !doc_guard_script_allowed()) return false;
     s_room->report[0] = s_room->queue.no_memory[0] = '\0';
+    s_room->error = 0;
     s_room->closed = false;
     s_room->queue.literals = s_room->literals[0];
     if (length > CAP_PYTHON_SOURCE_MAX) {
@@ -929,10 +930,7 @@ void python_doc_interpreter_release(void)
 {
     if (!python_vm_running()) return;
     python_vm_stop();
-    if (s_room) {
-        snprintf(s_room->report, sizeof s_room->report, "the document's script stopped: a Python session took the interpreter");
-        log_report(true);
-    }
+    if (s_room) python_say("the document's script stopped: a Python session took the interpreter");
 }
 
 const cap_python_host_t *python_dev_doc_host(void) { return s_host; }

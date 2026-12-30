@@ -43,7 +43,9 @@ static void sink_write(void *data, const char *text, size_t length)
     text_sink_t *sink = data;
     for (size_t index = 0; index < length; index++) {
         if (sink->used + 1 == sink->room) memmove(sink->text, sink->text + 1, --sink->used);
-        if (sink->used && sink->text[sink->used - 1] == '\n') sink->text[sink->used - 1] = ' ', sink->line = 0;
+        bool broken = sink->used && sink->text[sink->used - 1] == '\n';
+        if (broken && text[index] == '\n') continue;
+        if (broken) sink->text[sink->used - 1] = ' ', sink->line = 0;
         sink->text[sink->used++] = text[index];
         sink->line++;
     }
@@ -325,8 +327,9 @@ static const mp_obj_module_t lumilang_module = {
 
 static void document_failed(void *exception, const char *what, uint32_t budget_ms)
 {
-    char text[CAP_PYTHON_REPORT_BYTES - 48] = "";
-    size_t error = exception ? exception_text(MP_OBJ_FROM_PTR(exception), text, sizeof text) : 0;
+    char text[CAP_PYTHON_REPORT_BYTES] = "";
+    size_t room = sizeof text - (what ? strlen(what) : 0) - 32;   /* the words below around it: the report is never cut at its end */
+    size_t error = exception ? exception_text(MP_OBJ_FROM_PTR(exception), text, room) : 0;
     if (!what) python_say("the script does not compile: %s", text);
     else if (!exception) python_say("%s ran past its %u ms budget: script stopped", what, (unsigned) budget_ms);
     else python_say("%s raised, script stopped: %s", what, text);
