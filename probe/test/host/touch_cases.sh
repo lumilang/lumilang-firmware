@@ -60,9 +60,37 @@ spi SIM_TOUCH_PART=XPT2046@21 '"outcome":"untestable","cause":"no_answer","cs":2
 spi_refused SIM_TOUCH_PART=XPT2046@21 '"outcome":"passed"' cs=21 ctrl=STMPE610
 spi SIM_TOUCH_PART=GT911 '"outcome":"untestable","cause":"no_answer"' cs=21 ctrl=STMPE610
 spi SIM_XPT_CS=21 '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"dx":-1,"dy":0,"misses":0,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296,"dx":-1,"dy":0' cs=21
+# HW-277: a light finger in the corner that reads weakest is a tap too, and the measurement prints every sample with its place
+spi 'SIM_XPT_CS=21 SIM_XPT_LIGHT=1' '"bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24' cs=21
+spi 'SIM_XPT_CS=21 SIM_XPT_LIGHT=1' '"phase":"rest","cs":21,"s":[0,4095|"place":"none"|"phase":"light","cs":21,"s":[50,3995|"place":"top-left"|"phase":"normal"|"place":"middle"|"outcome":"untestable","cause":"other"' cs=21 press=1
 spi 'SIM_XPT_CS=21 SIM_XPT_FIXED=1' '"bus":"spi","outcome":"failed","cause":null,"cs":21' cs=21
 # @req HW-107: after the fit a tap is judged by its distance from the mark; the fit absorbs a share of a slip (50 px passes), the rest is the tap's residual (100 px leaves 67 against 59)
 spi 'SIM_XPT_CS=21 SIM_XPT_SLIP=50' '"bus":"spi","outcome":"passed"|"id":"top-left","hit":true,"x":52,"y":24,"dx":28' cs=21
+# @req HW-280: a passed test hands the fit on as the setup line's tcal; a failed one hands on none
+spi SIM_XPT_CS=21 '"outcome":"passed"|"identified":null,"tcal":"368,1185,3821,2803,0"}' cs=21
+spi 'SIM_XPT_CS=21 SIM_XPT_FIXED=1' '"outcome":"failed"|"tcal":null' cs=21
+spi_refused SIM_XPT_CS=21 '"phase":"again"' cs=21
+# @req HW-280: a slipped corner alone is asked again, once, and the fit is then the clean one; a corner that slips each time ends after two
+spi 'SIM_XPT_CS=21 SIM_XPT_SLIP_ONCE=45' '"phase":"again","cs":21,"off":35,"limit":15}|GREEN square (top-left)|"outcome":"passed"|"id":"top-left","hit":true,"x":23,"y":24,"dx":-1,"dy":0|"tcal":"368,1185,3821,2803,0"' cs=21
+asked_again() {   # ENV-ASSIGNMENT COUNT TOP-LEFT: how many corners are asked again, and how often the top-left one is asked in all (a needle no transcript holds prints it)
+    seen=$(env $1 SIM_XPT_CS=21 SIM_TOUCH_MARK=1 $B console $T 'no such needle' "rail hold $RAIL" "$MAP" "$SIG" 'touch spi cs=21' 2>&1 || true)
+    count="$(printf '%s\n' "$seen" | grep -c '"phase":"again"' || true) $(printf '%s\n' "$seen" | grep -c '"phase":"tap".*"top-left"' || true)"
+    [ "$count" = "$2 $3" ] || { echo "touch: $1 asks $count corners again and the top-left in all, not $2 $3"; exit 1; }
+}
+asked_again SIM_XPT_SLIP_ONCE=45 1 2
+asked_again SIM_XPT_SLIP=50 2 2
+asked_again SIM_XPT_SLIP=0 0 1
+# @req HW-280: a touch chip on SPI pins of its own is asked again and fitted the same way
+if [ "$T" = t_display_s3_rail_hypothesis ]; then
+    env SIM_XPT_CS=21 SIM_XPT_OWN=13,14,3 SIM_XPT_SLIP_ONCE=45 SIM_TOUCH_MARK=1 $B console $T '"bus":"own"|"phase":"again","cs":21|"outcome":"passed"|"tcal":"368,' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' \
+        'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'touch spi cs=21 sck=13 mosi=14 miso=3' >/dev/null || { echo "touch: a chip on its own pins is not fitted as one on the display's"; exit 1; }
+fi
+# @req HW-280 @req HW-191: the fit is made in the panel's frame for the line's touch-only keys and mounting rotation: a mirrored key turns the counts round, a quarter mount exchanges the axes
+spi_map() {   # MAP-WORDS NEEDLES
+    env SIM_XPT_CS=21 SIM_TOUCH_MARK=1 $B console $T "$2" "rail hold $RAIL" "$MAP" "$SIG" "lamp map $1" 'touch spi cs=21' >/dev/null || { echo "touch: spi map $1 lacks $2"; exit 1; }
+}
+spi_map tmirror_x=1 '"outcome":"passed"|"tcal":"1188,371,3821,2803,0"'
+spi_map rotm=90 '"outcome":"passed"|"tcal":"3821,2803,1188,371,1"'
 spi 'SIM_XPT_CS=21 SIM_XPT_SLIP=100' '"bus":"spi","outcome":"failed"|"id":"top-left","hit":false,"x":91,"y":24,"dx":67|"id":"top-right","hit":true' cs=21
 spi SIM_NOTHING=1 '"bus":"spi","outcome":"untestable","cause":"no_answer","cs":-1,"hits":[]' cs=21
 # @req HW-194

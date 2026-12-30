@@ -2611,6 +2611,38 @@ requirements:
     depends_on: [HW-34, WEB-109]
     text: requirements/HW-275.md
 
+  - id: HW-276
+    title: A board that completed the probe and its tests works with the firmware the page then installs
+    status: next
+    kind: constraint
+    projects: [probe, panel, server]
+    depends_on: [HW-54, HW-107, HW-149, HW-152, HW-274]
+    text: requirements/HW-276.md
+
+  - id: HW-277
+    title: A resistive screen takes about the same press in every corner, by one rule in the probe and the panel
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-40, HW-87, HW-107, HW-276]
+    text: requirements/HW-277.md
+
+  - id: HW-280
+    title: A resistive touch is calibrated once, in the probe, and the panel starts with that fit
+    status: next
+    kind: capability
+    projects: [probe, panel, server]
+    depends_on: [HW-40, HW-73, HW-87, HW-107, HW-191]
+    text: requirements/HW-280.md
+
+  - id: HW-281
+    title: A resistive touch chip wired to SPI pins of its own works, whatever bus the display is on
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-40, HW-107]
+    text: requirements/HW-281.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done
@@ -4098,6 +4130,14 @@ requirements:
     depends_on: [PLG-49, PLG-103, PLG-107]
     text: requirements/PLG-186.md
 
+  - id: PLG-187
+    title: A script reads the headers of an HTTP answer
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-150]
+    text: requirements/PLG-187.md
+
   - id: PLG-190
     title: A Python app that failed or was stopped says so on the panel
     status: next
@@ -4375,11 +4415,19 @@ requirements:
 
   - id: SEC-63
     title: A press that came over the control topic, in whole or in part, cannot confirm a step that deletes a login, changes the server or the network, or grants access
-    status: next
+    status: done
     kind: constraint
     projects: [panel]
     depends_on: [SEC-20, DEV-45, DEV-57, OTA-20]
     text: requirements/SEC-63.md
+
+  - id: SEC-67
+    title: A person lends a Python app a secret, and only that app's requests to one address carry it
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-25, PLG-150, SEC-60]
+    text: requirements/SEC-67.md
 
   - id: UI-10
     title: The panel's own screens are documents, and one screen is alive at a time

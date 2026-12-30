@@ -1029,6 +1029,16 @@ jobs:
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The LAN join keeps only a login signed under the code on the glass" \
             plugin/plugins/mqtt-link plugin/test/test_lan_join lumilang-interfaces \
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_lan_join.py'
+      # Where a request goes is where its secret may go: cap_python's reading of an address beside the IDF tree's http_parser. @req SEC-67
+      - name: A script's address goes where its secret was asked for
+        timeout-minutes: 5
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A script's address goes where its secret was asked for" \
+            plugin/caps/cap_python/python_url.h plugin/test/test_python_url \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_python_url.py'
+
       # chip-models.json is the pinned ESP-IDF's own list, committed so the chip check runs where there is no ESP-IDF.
       # This is the job that has one: an ESP-IDF bump that adds a chip turns it red here, before a board on that chip
       # reaches a person and the panel announces "unknown" at it. @req WEB-111
@@ -1285,6 +1295,28 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           trap 'rm -rf panel/sets/esp32c3/launcher-mqtt-link' EXIT
           python3 panel/test/qemu_no_secret_printed.py
+      # The emulator image of the launcher, built here (about a minute with a warm compiler cache) and booted once, about five seconds. @req SEC-63
+      - name: A tap over the control channel does not complete a step, on QEMU
+        timeout-minutes: 15
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A tap over the control channel does not complete a step, on QEMU" \
+            panel/main panel/components/plug panel/test/qemu_hand_press panel/test/test_bench_press_out panel/tools/espsim plugin/plugins/plugin-manager \
+            plugin/plugins/python-host plugin/plugins/local-edit panel/sdkconfig.defaults \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; SIM_DISPLAY=none python3 panel/test/qemu_hand_press.py
+              boards=(); for e in panel/sets/*/*/build/panel.elf; do [ -f "$e" ] && [ "$e" != panel/sets/esp32c3/launcher/build/panel.elf ] && boards+=(--board "$e"); done
+              python3 panel/test/test_bench_press_out.py "${boards[@]}" --bench panel/sets/esp32c3/launcher/build/panel.elf'
+      # The esp32s3 image with a development session, built here (4 min with a cold compiler cache) and booted once (3 min): past a
+      # pull request's time budget, so the scheduled run holds it, and a run started by hand. @req SEC-63 @req SEC-67
+      - name: A running script does not answer the network question, on QEMU (the scheduled run)
+        timeout-minutes: 20
+        if: steps.gate.outputs.ship == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !cancelled()
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          trap 'rm -rf panel/sets/esp32s3/devpy' EXIT
+          python3 panel/test/qemu_dev_python.py --question
       # After the uploads: they read panel/sets.
       # always(): the take-back above moves the trees out of the park, so a run cancelled or timed out before this step
       # left the next run a cold tree, which timed out too (main, 2026-10-07..08). A half-built tree resumes under ninja.
@@ -1726,6 +1758,13 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'logic/A firmware names its chip from its target' --check || exit 0
               python3 tools/chipname.py selftest && python3 tools/chipname.py check
+          # What the probe confirms, each published image drives, or an exception names its issue. Reads builds and code; no corpus. @req HW-276
+          - name: What the probe confirms every image drives
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/What the probe confirms every image drives' --check || exit 0
+              python3 tools/test_probeimages.py && python3 tools/probeimages.py check
           # A capture of a real device is committed redacted or not at all; the selftest first. @req PLAB-9
           - name: No unredacted device capture is committed
             timeout-minutes: 10
@@ -1929,7 +1968,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Probe logic' --traced --check || exit 0
               cd probe/test
               cc -Wall -Wextra -Werror -o test_logic test_logic.c ../main/logic.c \
-                 ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
+                 ../../components/board_io/board_io_orient.c ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
               ./test_logic
           # The decay analysis carries the one assertion the whole thing
           # rests on - an outcome code can never reach a numeric list - plus
@@ -1989,6 +2028,15 @@ jobs:
               cd panel/test
               cc -Wall -Wextra -Werror -o test_ctrl_stroke test_ctrl_stroke.c ../main/ctrl_stroke.c -I../main
               ./test_ctrl_stroke
+              cc -Wall -Wextra -Werror -DESP_PLATFORM=1 -DPANEL_SIM=0 -o test_control_hand test_control_hand.c ../main/control_hand.c -I../main   # @req SEC-63
+              ./test_control_hand
+              cc -Wall -Wextra -Werror -o test_control_hand_app test_control_hand.c ../main/control_hand.c -I../main   # the phone app builds panel/main with neither macro: the gate is on there
+              ./test_control_hand_app
+              cc -Wall -Wextra -Werror -DPANEL_SIM=1 -o test_control_hand_sim test_control_hand.c ../main/control_hand.c -I../main
+              ./test_control_hand_sim
+              cc -Wall -Wextra -Werror -DHAND_GATE_OFF=1 -o test_control_hand_off test_control_hand.c ../main/control_hand.c -I../main
+              ./test_control_hand_off
+              python3 test_hand_verbs.py
               cc -Wall -Wextra -Werror -pthread -o test_control_lapse test_control_lapse.c ../main/control_lapse.c -I../main
               ./test_control_lapse
               cc -Wall -Wextra -Werror -pthread -DLUMILANG_TREE_DUMP=0 -o test_control_lapse_nodump test_control_lapse.c ../main/control_lapse.c -I../main
@@ -2299,7 +2347,7 @@ jobs:
                  $H/fakes/fake_cap_keep.c $H/platform/fake_uart.c \
                  $H/core/host_shim.c $H/core/host_tasks.c $F/bfp_core.c \
                  -I$H/shim -I$H/core -I$H/fakes -I$H/platform -I../main -I$F/include -I../../components/board_io/include \
-                 -I../components/plug/include -I../../plugin/caps/cap_keep/include
+                 -I../components/plug/include -I../../plugin/caps/cap_keep/include -I../../plugin/caps/cap_secret/include ../../plugin/caps/cap_secret/cap_secret.c
                 ./test_setup_door$dev   # the corpus's generated lines (HW-74) are tested where the corpus is
               done
               cc -Wall -Wextra -Werror -DESP_PLATFORM -DPANEL_MQTT_OTA -o test_setup_mqtt test_setup_mqtt.c -Iguard_shim -I../main -I../../components/board_io/include -I../../plugin/host/shim   # @req DEV-29
@@ -2319,6 +2367,9 @@ jobs:
               ./test_confirm_guard
               cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../../components/board_io/include -lm   # @req HW-40
               ./test_xpt2046_fit
+              cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm   # @req HW-277
+              ./test_xpt2046_press
+              python3 redcheck_xpt2046_press.py
               cc -Wall -Wextra -Werror -o test_board_keys test_board_keys.c ../main/wake_line.c ../../components/board_io/board_io_wake.c $H/platform/fake_nvs.c ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../../components/board_io/board_io_motion.c \
                  -I../main -I../../components/board_io/include -I$H/shim -I$H/platform -lm   # @req HW-42
               ./test_board_keys
@@ -3551,6 +3602,7 @@ jobs:
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
                 'python3 plugin/test/test_python_score.py' \
+                'python3 plugin/plugins/python-host/test_consent_fit.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
                 'python3 panel/test/test_lumilang_python_caps.py' \
                 'python3 panel/test/test_lumilang_python_frame.py'

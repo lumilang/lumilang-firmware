@@ -76,7 +76,7 @@ set(PANEL_SRCS
     "net_console.c"
     "panel_mqtt_log.c" "panel_ota_mqtt.c" "panel_mqtt_core.c" "panel_plug_mqtt.c" "panel_setup_mqtt.c" "plug_requires.c"
     "plug_request.c" "panel_plug_req.c" "panel_plugfs.c" "plug_bundle.c" "panel_plug_install.c" "plug_verify.c"
-    "ctrl_channel.c" "ctrl_stroke.c" "crash_report.c" "doc_guard.c" "panel_wdog.c" "control_lapse.c" "pass_gauge.c" "device_info.c" "nvs_usage.c" "panel_rotation.c" "row_stretch.c" "pixel_fix.c" "pixel_strips.c"
+    "ctrl_channel.c" "ctrl_stroke.c" "control_hand.c" "crash_report.c" "doc_guard.c" "panel_wdog.c" "control_lapse.c" "pass_gauge.c" "device_info.c" "nvs_usage.c" "panel_rotation.c" "row_stretch.c" "pixel_fix.c" "pixel_strips.c"
     "gesture.c" "keyscheme.c" "panel_gesture.c" "panel_keys.c"
     "boot_screen.c" "ui_boot.c" "ui_wifi.c" "ui_server.c" "ui_settings.c" "panel_theme.c"
     "navbar.c" "display_test.c" "display_options.c" "fps_overlay.c" "panel_fp.c" "screen_confirm.c" "confirm_pattern.c" "panel_confirm.c" "builtin_doc.c"
@@ -84,9 +84,10 @@ set(PANEL_SRCS
     "pluginfs_esp_selftest.c" "panel_chain.c"
     "wake_line.c" "power_state.c" "power_config.c" "power_store.c" "power_link.c" "power_report.c" "power_battery.c" "power_battery_esp.c" "power_monitor.c" "power_ina226.c" "power_gauge.c" "power_pmic.c" "power_charger.c" "power_monitor_esp.c" "power_charge.c" "power_charge_esp.c" "i2c_part.c" "part_attach.c" "light_sensor.c" "aht20.c" "sht4x.c" "climate.c" "sensor_attach.c" "panel_adc.c" "adc_light.c" "adc_light_esp.c" "clock_chip.c" "motion_sensor_esp.c" "touch_bar_esp.c" "presence.c" "presence_sensor_esp.c" "power_sleep.c" "panel_outputs.c" "panel_outputs_esp.c" "panel_brightness.c" "panel_backlight.c" "wake_source.c" "board_wake.c" "panel_wake.c")
 
+# The setup door answers a typed line: never hot either.
 # @req HW-95 @req DEV-51 @req DEV-44 @req DEV-67 @req DEV-69: a row map per flush and sensor reads ten times a second at most are not hot loops; the PSRAM tier's -O2 would spend flash on them.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    set_source_files_properties(row_stretch.c pixel_fix.c pixel_strips.c i2c_part.c part_attach.c light_sensor.c aht20.c sht4x.c climate.c clock_chip.c sensor_attach.c panel_adc.c adc_light.c adc_light_esp.c coprocessor_readings.c motion_sensor_esp.c touch_bar_esp.c presence.c presence_sensor_esp.c power_monitor.c power_ina226.c power_gauge.c power_pmic.c power_charger.c power_monitor_esp.c power_charge.c power_charge_esp.c
+    set_source_files_properties(panel_setup.c row_stretch.c pixel_fix.c pixel_strips.c i2c_part.c part_attach.c light_sensor.c aht20.c sht4x.c climate.c clock_chip.c sensor_attach.c panel_adc.c adc_light.c adc_light_esp.c coprocessor_readings.c motion_sensor_esp.c touch_bar_esp.c presence.c presence_sensor_esp.c power_monitor.c power_ina226.c power_gauge.c power_pmic.c power_charger.c power_monitor_esp.c power_charge.c power_charge_esp.c
                                 PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 

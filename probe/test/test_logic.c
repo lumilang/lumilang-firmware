@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board_io_orient.h"
 #include "logic.h"
 #include "board_io_letter.h"
 
@@ -713,18 +714,26 @@ static void test_lamp_map_dsi(void)
 
 /* ---- HW-87: an XPT2046 on SPI ------------------------------------------- */
 
-/* @req HW-87. Pressure against the panel driver's rule; a line stuck at a rail is neither at rest nor pressed. */
+/* How a fresh part judges one sample seen twice: a light press needs the second. */
+static bool pressed_twice(const xpt2046_sample_t *sample)
+{
+    xpt2046_rule_t press = {0};
+    xpt2046_sample_press(&press, sample);
+    return xpt2046_sample_press(&press, sample) == XPT2046_DOWN;
+}
+
+/* @req HW-87 @req HW-277. The probe reads a press by the panel's rule; a line stuck at a rail is neither at rest nor pressed. */
 static void test_xpt2046_pressure(void)
 {
     const xpt2046_sample_t rest = {2, 4093, 0, 0}, pressed = {480, 3350, 2010, 1890};
     const xpt2046_sample_t stuck_low = {0, 0, 0, 0}, stuck_high = {4095, 4095, 4095, 4095};
     const xpt2046_sample_t below = {0, 3696, 2000, 2000}, at = {0, 3695, 2000, 2000}, rail = {480, 3350, 4080, 1890};
-    check(xpt2046_at_rest(&rest) && !xpt2046_pressed(&rest), "xpt2046: untouched reads at rest");
-    check(!xpt2046_at_rest(&pressed) && xpt2046_pressed(&pressed), "xpt2046: a press reads pressed");
-    check(!xpt2046_at_rest(&stuck_low) && !xpt2046_pressed(&stuck_low), "xpt2046: MISO stuck low is neither");
-    check(!xpt2046_at_rest(&stuck_high) && !xpt2046_pressed(&stuck_high), "xpt2046: MISO stuck high is neither");
-    check(xpt2046_at_rest(&below) && xpt2046_pressed(&at), "xpt2046: the threshold is Z1 + 4095 - Z2 >= 400");
-    check(!xpt2046_pressed(&rail), "xpt2046: X within 50 counts of a rail is not a press");
+    check(xpt2046_at_rest(&rest) && !pressed_twice(&rest), "xpt2046: untouched reads at rest");
+    check(!xpt2046_at_rest(&pressed) && pressed_twice(&pressed), "xpt2046: a press reads pressed");
+    check(!xpt2046_at_rest(&stuck_low) && !pressed_twice(&stuck_low), "xpt2046: MISO stuck low is neither");
+    check(!xpt2046_at_rest(&stuck_high) && !pressed_twice(&stuck_high), "xpt2046: MISO stuck high is neither");
+    check(xpt2046_at_rest(&below) && !xpt2046_at_rest(&at) && pressed_twice(&at), "xpt2046: a controller is at rest under Z1 + 4095 - Z2 = 400");
+    check(!pressed_twice(&rail), "xpt2046: X within 50 counts of a rail is not a press");
     check(pin_read_only(PL_CHIP_ESP32, 36) && pin_read_only(PL_CHIP_ESP32, 34) && !pin_read_only(PL_CHIP_ESP32, 33)
           && !pin_read_only(PL_CHIP_S3, 36) && pl_pin_reserved(PL_CHIP_ESP32, 0, 36),
           "xpt2046: ESP32 34-39 stay reserved for driving and are read-only for watching");
@@ -830,11 +839,191 @@ static void test_xpt2046_corner_fit(void)
     check(!xpt2046_corner_fit(&upright, narrow, &fit), "xpt2046: a span under 400 counts is refused");
 }
 
+/* @req HW-280. A press is its middle: the landing, the lift and a stray sample move nothing. */
+static void test_xpt2046_press_point(void)
+{
+    xpt2046_press_t press = {.count = 0};
+    int x = -1, y = -1;
+    check(!xpt2046_press_point(&press, &x, &y), "xpt2046 press: none is no point");
+    for (int sample = 0; sample < 100; sample++) {
+        bool edge = sample < 2, stray = sample == 9 || sample == 10;
+        xpt2046_press_add(&press, &(xpt2046_sample_t) {800, 3000, 2000 + sample % 3 - 1 + (edge ? 900 : 0) + (stray ? -1500 : 0), 1000 + (edge ? -400 : 0)});
+    }
+    check(press.count == XPT2046_PRESS_SAMPLES && xpt2046_press_point(&press, &x, &y) && abs(x - 2000) <= 1 && y == 1000,
+          "xpt2046 press: a long one is its first samples' median, whatever lands, lifts or strays");
+    press.count = 0;
+    xpt2046_press_add(&press, &(xpt2046_sample_t) {800, 3000, 700, 900});
+    check(xpt2046_press_point(&press, &x, &y) && x == 700 && y == 900, "xpt2046 press: one sample is its own point");
+}
+
+/* A person's taps on a glass: `aim` pixels of spread an axis, the glass `turned` (radians); deterministic. */
+static double spread_draw(unsigned *seed)
+{
+    double sum = 0;   /* twelve uniform draws: a normal one, near enough */
+    for (int draw = 0; draw < 12; draw++) {
+        *seed = *seed * 1664525u + 1013904223u;
+        sum += (*seed >> 8) / 16777216.0;
+    }
+    return sum - 6;
+}
+
+static void glass_read(int width, int height, double x, double y, double turned, int *raw_x, int *raw_y)
+{
+    double across = x - width / 2.0, down = y - height / 2.0;
+    double real_x = width / 2.0 + across - down * turned, real_y = height / 2.0 + down + across * turned;
+    *raw_x = (int) (369 + 3493 * real_x / (width - 1) + 0.5);
+    *raw_y = (int) (3820 - 3263 * real_y / (height - 1) + 0.5);
+}
+
+static void aimed_taps(const xpt2046_frame_t *frame, double aim, double turned, unsigned *seed, xpt2046_tap_t taps[4])
+{
+    for (int corner = 0; corner < 4; corner++) {
+        touch_mark_centre(corner, frame->width, frame->height, &taps[corner].target_x, &taps[corner].target_y);
+        glass_read(frame->width, frame->height, taps[corner].target_x + aim * spread_draw(seed), taps[corner].target_y + aim * spread_draw(seed), turned,
+                   &taps[corner].raw_x, &taps[corner].raw_y);
+    }
+}
+
+/* @req HW-280. The smallest key is 6.5 mm, so a tap may be read 3.25 mm off. With a finger's own spread at a point (1 mm an axis: Bi, Li, Zhai,
+ * CHI 2013) and a glass laid half a degree askew, 95 of 100 fits read every corner of the screen that well, on 2.4, 3.5 and 7 inches. */
+static void test_xpt2046_aim(void)
+{
+    static const struct { const char *name; int width, height; double density; } GLASS[] = {
+        {"2.4 in", 240, 320, 6.54}, {"3.5 in", 320, 480, 6.54}, {"7 in", 800, 480, 5.19},
+    };
+    for (int size = 0; size < 3; size++) {
+        xpt2046_frame_t frame = {GLASS[size].width, GLASS[size].height, false, false, false};
+        int limit = (int) (2.5 * GLASS[size].density), good = 0, fitted = 0, again = 0, off;
+        unsigned seed = 7;
+        for (int person = 0; person < 1000; person++) {
+            xpt2046_tap_t taps[4];
+            xpt_cal_t fit;
+            aimed_taps(&frame, GLASS[size].density, 0.0087, &seed, taps);
+            again += xpt2046_worst_tap(&frame, taps, limit, 0, &off) >= 0;
+            if (!xpt2046_corner_fit(&frame, taps, &fit)) {
+                continue;
+            }
+            fitted++;
+            double worst = 0;
+            for (int corner = 0; corner < 4; corner++) {
+                int x = corner & 1 ? frame.width - 5 : 4, y = corner & 2 ? frame.height - 5 : 4, raw_x, raw_y, read_x, read_y;
+                glass_read(frame.width, frame.height, x, y, 0.0087, &raw_x, &raw_y);
+                xpt2046_apply(&frame, &fit, raw_x, raw_y, &read_x, &read_y);
+                double square = (double) (read_x - x) * (read_x - x) + (double) (read_y - y) * (read_y - y);
+                worst = square > worst ? square : worst;
+            }
+            good += worst <= 3.25 * 3.25 * GLASS[size].density * GLASS[size].density;
+        }
+        checkf(fitted == 1000 && good >= 950 && again <= 50, "xpt2046 aim: %s: %d of 1000 fitted, %d within 3.25 mm at all four corners, %d asked again",
+               GLASS[size].name, fitted, good, again);
+    }
+}
+
+/* @req HW-280. The corner that slipped is the one asked again, whichever it is and however the picture is turned; an askew glass is no slip. */
+static void test_xpt2046_worst(void)
+{
+    int named = 0, off;
+    for (int shape = 0; shape < 8; shape++) {
+        xpt2046_frame_t frame = {320, 480, shape & 1, (shape & 2) != 0, (shape & 4) != 0};
+        for (int corner = 0; corner < 4; corner++) {
+            unsigned seed = 3;
+            xpt2046_tap_t taps[4];
+            aimed_taps(&frame, 0, 0, &seed, taps);
+            check(xpt2046_worst_tap(&frame, taps, 3, 0, &off) == -1, "xpt2046 worst: four clean taps name none");
+            taps[corner].raw_x += 400;
+            taps[corner].raw_y -= 300;
+            named += xpt2046_worst_tap(&frame, taps, 16, 0, &off) == corner;
+            check(xpt2046_worst_tap(&frame, taps, 16, 1u << corner, &off) != corner, "xpt2046 worst: a corner asked again is not named again");
+        }
+    }
+    checkf(named == 32, "xpt2046 worst: %d of 32 slipped corners named", named);
+    xpt2046_frame_t wide = {800, 480, false, false, false};
+    unsigned seed = 3;
+    xpt2046_tap_t taps[4];
+    aimed_taps(&wide, 0, 0.0175, &seed, taps);
+    checkf(xpt2046_worst_tap(&wide, taps, 13, 0, &off) == -1 && off >= 5, "xpt2046 worst: 7 in, one degree askew, %d px off, is within the limit", off);
+    taps[2].raw_x += 2600;   /* a slip so wide that no fit is made still names its corner */
+    taps[2].raw_y += 2600;
+    xpt_cal_t fit;
+    check(!xpt2046_corner_fit(&wide, taps, &fit) && xpt2046_worst_tap(&wide, taps, 13, 0, &off) == 2, "xpt2046 worst: a slip that refuses the fit is named");
+}
+
+/* One way a panel is wired, keyed, mounted, shown and its glass laid. */
+typedef struct {
+    board_io_flip_t wiring, keys;
+    int mount, shown, lies;
+} panel_way_t;
+
+enum { WAY_WIDTH = 240, WAY_HEIGHT = 320, WAY_POINTS = 6 };
+
+static void way_point(int point, int *x, int *y)
+{
+    touch_mark_centre(point, WAY_WIDTH, WAY_HEIGHT, x, y);
+    if (point > 3) {
+        *x = point == 4 ? 60 : 200;
+        *y = point == 4 ? 210 : 90;
+    }
+}
+
+static void way_raw(int lies, int x, int y, int *raw_x, int *raw_y)
+{
+    int across = x * 3400 / (WAY_WIDTH - 1), down = y * 3400 / (WAY_HEIGHT - 1);
+    across = lies & 1 ? 3700 - across : 300 + across;
+    down = lies & 2 ? 3700 - down : 300 + down;
+    *raw_x = lies & 4 ? down : across;
+    *raw_y = lies & 4 ? across : down;
+}
+
+static bool way_fit(const panel_way_t *way, xpt_cal_t *fit)
+{
+    board_io_flip_t drawn = board_io_touch_flip(way->wiring, way->keys, way->mount, 0);   /* the probe's touch_frame() */
+    xpt2046_frame_t frame = {WAY_WIDTH, WAY_HEIGHT, drawn.swap_xy, drawn.mirror_x, drawn.mirror_y};
+    xpt2046_tap_t taps[4];
+    for (int point = 0; point < 4; point++) {
+        way_point(point, &taps[point].target_x, &taps[point].target_y);
+        way_raw(way->lies, taps[point].target_x, taps[point].target_y, &taps[point].raw_x, &taps[point].raw_y);
+    }
+    return xpt2046_corner_fit(&frame, taps, fit);
+}
+
+/* How far, in pixels, the panel reads a press at `point` from it: panel_xpt2046_open()'s frame, xpt_apply, esp_lcd_touch's mirror and swap. */
+static int way_miss(const panel_way_t *way, const xpt_cal_t *fit, int point)
+{
+    int x, y, raw_x, raw_y;
+    way_point(point, &x, &y);
+    way_raw(way->lies, x, y, &raw_x, &raw_y);
+    bool across = board_io_touch_across(way->wiring.swap_xy != way->keys.swap_xy, way->mount);
+    uint16_t native_x, native_y;
+    xpt_apply(fit, across ? WAY_HEIGHT : WAY_WIDTH, across ? WAY_WIDTH : WAY_HEIGHT, (uint16_t) raw_x, (uint16_t) raw_y, &native_x, &native_y);
+    int read_x = native_x, read_y = native_y;
+    board_io_touch_read(way->wiring, way->keys, way->mount, way->shown, WAY_WIDTH, WAY_HEIGHT, &read_x, &read_y);
+    board_io_area_t lands = board_io_area_turned((board_io_area_t) {read_x, read_y, read_x, read_y}, way->shown, WAY_WIDTH, WAY_HEIGHT);
+    return abs(lands.x1 - x) + abs(lands.y1 - y);
+}
+
+/* @req HW-280 @req HW-191. The probe's fit, handed on as tcal, reads a press at the pixel under it on the panel, under every picture wiring, touch-only
+ * key setting, mounting and shown rotation and every way the glass can lie. */
+static void test_xpt2046_handed_on(void)
+{
+    int worst = 0, fitted = 0;
+    for (int bits = 0; bits < 8192; bits++) {
+        panel_way_t way = {{bits & 1, bits & 2, bits & 4}, {bits & 8, bits & 16, bits & 32}, (bits >> 6 & 3) * 90, (bits >> 8 & 3) * 90, bits >> 10};
+        xpt_cal_t fit;
+        fitted += way_fit(&way, &fit);
+        for (int point = 0; point < WAY_POINTS; point++) {
+            int miss = way_miss(&way, &fit, point);
+            worst = miss > worst ? miss : worst;
+        }
+    }
+    checkf(fitted == 8192 && worst <= 4, "xpt2046 handed on: %d of 8192 ways fitted, worst press %d px off", fitted, worst);
+}
+
 /* One CS's samples from a replay, and what the fixture expects of it. */
 typedef struct {
     int chip_select;
     char expected[16];
     xpt2046_tally_t tally;
+    xpt2046_rule_t press;
 } replay_entry_t;
 
 typedef struct {
@@ -875,7 +1064,8 @@ static void replay_line(replay_t *replay, const char *line)
     for (int index = 0; index < replay->count; index++) {
         if (replay->entries[index].chip_select == chip_select) {
             replay->samples++;
-            replay_count(&replay->entries[index].tally, phase, xpt2046_at_rest(&sample), xpt2046_pressed(&sample));
+            replay_count(&replay->entries[index].tally, phase, xpt2046_at_rest(&sample),
+                         xpt2046_sample_press(&replay->entries[index].press, &sample) != XPT2046_UP);
             if (index == 0) {   /* INT is read once a round, before the first CS */
                 replay_count(&replay->interrupt, phase, level == 1, level == 0);
             }
@@ -1118,6 +1308,10 @@ int main(void)
     test_xpt2046_pressure();
     test_xpt2046_verdict();
     test_xpt2046_corner_fit();
+    test_xpt2046_press_point();
+    test_xpt2046_aim();
+    test_xpt2046_worst();
+    test_xpt2046_handed_on();
     test_xpt2046_replay();
     test_touch_reach();
     test_letter_is_asymmetric();

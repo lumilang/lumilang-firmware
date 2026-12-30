@@ -53,7 +53,7 @@ static void blank(panel_config_t *c)
         c->data[i] = -1;
     }
     c->init_spi[0] = c->init_spi[1] = c->init_spi[2] = -1;
-    c->touch_sda = c->touch_scl = c->touch_int = c->touch_rst = c->touch_cs = c->touch_miso = -1;
+    c->touch_sda = c->touch_scl = c->touch_int = c->touch_rst = c->touch_cs = c->touch_miso = c->touch_sck = c->touch_mosi = -1;
     memset(c->keys, -1, sizeof c->keys);
     memset(c->touch_calibration, -1, sizeof c->touch_calibration);   /* @req HW-40 */
     memset(c->expander_bus, -1, sizeof c->expander_bus);
@@ -617,6 +617,7 @@ static const field_t FIELDS[] = {
     ROW_NUMBER("tsda", touch_sda, NONE), ROW_NUMBER("tscl", touch_scl, NONE), ROW_NUMBER("trst", touch_rst, NONE),
     ROW_NUMBER("tirq", touch_int, NONE), ROW_NUMBER("tadr", touch_addr, 0), ROW_NUMBER("thz", touch_clock_hz, 0),   /* @req HW-64 */
     ROW_NUMBER("tcs", touch_cs, NONE), ROW_NUMBER("tmiso", touch_miso, NONE), ROW_LIST("tcal", touch_calibration, NONE),  /* @req HW-40 */
+    ROW_NUMBER("tsck", touch_sck, NONE), ROW_NUMBER("tmosi", touch_mosi, NONE),
     /* @req HW-11. Absent in an older configuration: a board with no stated physics, which panel_dpi() and
      * panel_shape() say out loud. */
     ROW_NUMBER("wmm", width_mm, 0), ROW_NUMBER("hmm", height_mm, 0), ROW_NUMBER("dmm", diagonal_mm, 0),
@@ -1469,8 +1470,8 @@ void panel_config_report(const panel_config_t *c)
              c->swap_xy, c->mirror_x, c->mirror_y, c->bgr, c->swap_bytes, c->rotation, c->rotation_mount,
              c->rotate_by[0] ? c->rotate_by : "auto");   /* @req HW-70 */
     if (c->touch_cs >= 0) {                      /* @req HW-40 */
-        ESP_LOGI(TAG, "  touch %s on the panel's spi bus, cs %d miso %d", c->touch_controller,
-                 c->touch_cs, c->touch_miso);
+        ESP_LOGI(TAG, "  touch %s on spi, cs %d miso %d sck %d mosi %d (-1: the panel's)", c->touch_controller,
+                 c->touch_cs, c->touch_miso, c->touch_sck, c->touch_mosi);
     } else {
         ESP_LOGI(TAG, "  touch %s", c->touch_sda >= 0 ? "on the I2C bus the probe found" : "none");
     }

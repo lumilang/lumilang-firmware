@@ -785,6 +785,7 @@ static const struct {
     {"expio", LAMP_PINS, offsetof(lamp_map_t, expander_pins), 7, -1, 15},
     {"explow", LAMP_NUMBER, offsetof(lamp_map_t, expander_low), 1, 0, 127},
     {"expup", LAMP_NUMBER, offsetof(lamp_map_t, expander_pull_up), 1, 0, 127},
+    {"rotm", LAMP_NUMBER, offsetof(lamp_map_t, mount), 1, -1, 270},
     {"dsi", LAMP_PINS, offsetof(lamp_map_t, dsi_link), 4, 0, 4000},
     {"exhold", LAMP_HOLDS, offsetof(lamp_map_t, expander_holds), sizeof ((lamp_map_t *) 0)->expander_holds, 0, 0},
 };
@@ -886,14 +887,12 @@ bool pin_read_only(pl_chip_t chip, int gpio)
 
 bool xpt2046_at_rest(const xpt2046_sample_t *sample)
 {
-    return sample->z1 + 4095 - sample->z2 < XPT2046_PRESSURE_MIN;
+    return xpt2046_level(sample->z1, sample->z2) < XPT2046_STRONG;
 }
 
-bool xpt2046_pressed(const xpt2046_sample_t *sample)
+xpt2046_touch_t xpt2046_sample_press(xpt2046_rule_t *press, const xpt2046_sample_t *sample)
 {
-    const int top = 4095 - XPT2046_EDGE;
-    return !xpt2046_at_rest(sample) && sample->x >= XPT2046_EDGE && sample->x <= top && sample->y >= XPT2046_EDGE
-           && sample->y <= top;
+    return xpt2046_press(press, xpt2046_level(sample->z1, sample->z2), sample->x, sample->y);
 }
 
 bool xpt2046_answers_at_rest(const xpt2046_tally_t *tally)
@@ -919,6 +918,48 @@ const char *xpt2046_verdict_name(xpt2046_verdict_t verdict)
     return verdict <= XPT2046_NOT_RELEASED ? NAMES[verdict] : "?";
 }
 
+static int whole_square_root(long value)
+{
+    int root = 0;
+    while ((long) (root + 1) * (root + 1) <= value) {
+        root++;
+    }
+    return root;
+}
+
+void xpt2046_press_add(xpt2046_press_t *press, const xpt2046_sample_t *sample)
+{
+    if (press->count < XPT2046_PRESS_SAMPLES) {
+        press->x[press->count] = (uint16_t) sample->x;
+        press->y[press->count++] = (uint16_t) sample->y;
+    }
+}
+
+/* The middle one of `count` counts, by insertion into a copy. */
+static int middle_count(const uint16_t *counts, int count)
+{
+    uint16_t sorted[XPT2046_PRESS_SAMPLES];
+    for (int next = 0; next < count; next++) {
+        int at = next;
+        for (; at > 0 && sorted[at - 1] > counts[next]; at--) {
+            sorted[at] = sorted[at - 1];
+        }
+        sorted[at] = counts[next];
+    }
+    return (sorted[(count - 1) / 2] + sorted[count / 2]) / 2;
+}
+
+bool xpt2046_press_point(const xpt2046_press_t *press, int *x, int *y)
+{
+    int edge = press->count > 3 * XPT2046_PRESS_EDGE ? XPT2046_PRESS_EDGE : 0, count = press->count - 2 * edge;
+    if (count < 1) {
+        return false;
+    }
+    *x = middle_count(press->x + edge, count);
+    *y = middle_count(press->y + edge, count);
+    return true;
+}
+
 static int rounded(double value)
 {
     return (int) (value < 0 ? value - 0.5 : value + 0.5);
@@ -928,6 +969,7 @@ static int rounded(double value)
 typedef struct {
     int at_start, at_end;
     double spread, disagreement;
+    double off[4];   /* each tap from the line, in native pixels */
 } axis_line_t;
 
 static bool axis_fit(const int native[4], const int raw[4], int length, axis_line_t *out)
@@ -953,15 +995,10 @@ static bool axis_fit(const int native[4], const int raw[4], int length, axis_lin
     out->at_end = rounded(near_mean + slope * (length - 1 - near_native));
     out->spread = far_mean > near_mean ? far_mean - near_mean : near_mean - far_mean;
     out->disagreement = abs(near_raw[0] - near_raw[1]) + abs(far_raw[0] - far_raw[1]);
+    for (int tap = 0; tap < 4; tap++) {
+        out->off[tap] = slope == 0 ? 0 : (raw[tap] - near_mean) / slope + near_native - native[tap];
+    }
     return true;
-}
-
-/* Both axes under one assignment of raw axes to native ones; false when either does not separate cleanly. */
-static bool assignment_fit(const int native_x[4], const int native_y[4], const int raw_for_x[4],
-                           const int raw_for_y[4], const int size[2], axis_line_t line[2])
-{
-    return axis_fit(native_x, raw_for_x, size[0], &line[0]) && axis_fit(native_y, raw_for_y, size[1], &line[1])
-           && line[0].disagreement < line[0].spread && line[1].disagreement < line[1].spread;
 }
 
 /* How far the taps move along both axes, less how much each pair disagrees. */
@@ -970,7 +1007,13 @@ static double fit_score(const axis_line_t line[2])
     return line[0].spread + line[1].spread - line[0].disagreement - line[1].disagreement;
 }
 
-bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt_cal_t *out)
+static bool separates(const axis_line_t line[2])
+{
+    return line[0].disagreement < line[0].spread && line[1].disagreement < line[1].spread;
+}
+
+/* The taps' two lines under the likelier assignment of raw axes to native ones; false when either axis does not split into pairs. */
+static bool taps_lines(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], axis_line_t line[2], bool *swap)
 {
     const int size[2] = {frame->swap_xy ? frame->height : frame->width, frame->swap_xy ? frame->width : frame->height};
     int native_x[4], native_y[4], raw_x[4], raw_y[4];
@@ -983,16 +1026,44 @@ bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4
         raw_x[tap] = taps[tap].raw_x;
         raw_y[tap] = taps[tap].raw_y;
     }
-    axis_line_t straight[2], crossed[2];
-    bool straight_ok = assignment_fit(native_x, native_y, raw_x, raw_y, size, straight);
-    bool crossed_ok = assignment_fit(native_x, native_y, raw_y, raw_x, size, crossed);
-    if (!straight_ok && !crossed_ok) {
+    axis_line_t crossed[2];
+    if (!axis_fit(native_x, raw_x, size[0], &line[0]) || !axis_fit(native_y, raw_y, size[1], &line[1])
+        || !axis_fit(native_x, raw_y, size[0], &crossed[0]) || !axis_fit(native_y, raw_x, size[1], &crossed[1])) {
         return false;
     }
-    bool swap = !straight_ok || (crossed_ok && fit_score(crossed) > fit_score(straight));
-    const axis_line_t *line = swap ? crossed : straight;
+    *swap = separates(crossed) == separates(line) ? fit_score(crossed) > fit_score(line) : separates(crossed);
+    if (*swap) {
+        memcpy(line, crossed, sizeof crossed);
+    }
+    return true;
+}
+
+bool xpt2046_corner_fit(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], xpt_cal_t *out)
+{
+    axis_line_t line[2];
+    bool swap;
+    if (!taps_lines(frame, taps, line, &swap) || !separates(line)) {
+        return false;
+    }
     *out = (xpt_cal_t) {line[0].at_start, line[0].at_end, line[1].at_start, line[1].at_end, swap};
     return xpt_cal_ok(out);
+}
+
+int xpt2046_worst_tap(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[4], int limit, unsigned but, int *off)
+{
+    axis_line_t line[2];
+    bool swap;
+    int worst = -1;
+    *off = 0;
+    for (int tap = 0; taps_lines(frame, taps, line, &swap) && tap < 4; tap++) {
+        double square = line[0].off[tap] * line[0].off[tap] + line[1].off[tap] * line[1].off[tap];
+        int distance = square < 1e8 ? whole_square_root((long) square) : 10000;
+        if (distance > *off && !(but >> tap & 1)) {
+            *off = distance;
+            worst = tap;
+        }
+    }
+    return *off > limit ? worst : -1;
 }
 
 void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x, int raw_y, int *x, int *y)
@@ -1013,16 +1084,7 @@ void touch_mark_centre(int corner, int width, int height, int *x, int *y)
     *y = corner & 2 ? height - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
 }
 
-static int whole_square_root(long value)
-{
-    int root = 0;
-    while ((long) (root + 1) * (root + 1) <= value) {
-        root++;
-    }
-    return root;
-}
-
-int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres)
+int touch_pixels(int tenths_millimetre, int width, int height, int width_millimetres, int diagonal_millimetres)
 {
     long tenths_per_millimetre = 59;   /* 150 dpi */
     if (width_millimetres > 0) {
@@ -1030,7 +1092,12 @@ int touch_reach(int width, int height, int width_millimetres, int diagonal_milli
     } else if (diagonal_millimetres > 0) {
         tenths_per_millimetre = 10L * whole_square_root((long) width * width + (long) height * height) / diagonal_millimetres;
     }
-    return TOUCH_SQUARE_HALF + (int) ((TOUCH_TOLERANCE_MILLIMETRES * tenths_per_millimetre + 5) / 10);
+    return (int) ((tenths_millimetre * tenths_per_millimetre + 50) / 100);
+}
+
+int touch_reach(int width, int height, int width_millimetres, int diagonal_millimetres)
+{
+    return TOUCH_SQUARE_HALF + touch_pixels(10 * TOUCH_TOLERANCE_MILLIMETRES, width, height, width_millimetres, diagonal_millimetres);
 }
 
 bool touch_within(int dx, int dy, int reach)
