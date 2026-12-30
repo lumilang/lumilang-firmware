@@ -27,7 +27,7 @@ static const char *TAG = "lcdinit";
 static const char *const SPACE = "lcdinit", *const KEY = "table";
 
 static uint8_t                *s_bytes;      /* the record held, which s_record points into */
-static board_io_init_record_t  s_record;
+static board_io_init_record_t *s_record;     /* on the heap: a start without a record keeps 4 B for it */
 static board_io_lcd_command_t *s_commands;   /* the panel built from it keeps these */
 static uint8_t                 s_id[BOARD_IO_INIT_ID_MAX];
 static bool                    s_identified, s_even;
@@ -66,10 +66,14 @@ static void hold(uint8_t *bytes, size_t length)
 {
     free(s_commands);
     free(s_bytes);
+    free(s_record);
     s_commands = NULL;
     s_identified = false;
     s_bytes = bytes;
-    if (board_io_init_record_parse(bytes, length, &s_record) != NULL) {
+    s_record = bytes ? malloc(sizeof *s_record) : NULL;
+    if (!s_record || board_io_init_record_parse(bytes, length, s_record) != NULL) {
+        free(s_record);
+        s_record = NULL;
         free(s_bytes);
         s_bytes = NULL;
     }
@@ -151,13 +155,13 @@ void board_io_init_line(const char *args, bool keep, char *answer, size_t size)
 void board_io_init_identify(const char *controller, const board_io_qspi_io_t *config, int reset_gpio)
 {
     s_identified = false;
-    if (!board_io_init_driver(controller) || !s_record.id_register) {
+    if (!board_io_init_driver(controller) || !s_record->id_register) {
         return;
     }
     if (reset_gpio >= 0) {
         gpio_config_t output = {.pin_bit_mask = 1ULL << reset_gpio, .mode = GPIO_MODE_OUTPUT};
         gpio_config(&output);
-        dcs_panel_reset_pulse(reset_gpio, s_record.flags & BOARD_IO_INIT_RESET_HIGH);
+        dcs_panel_reset_pulse(reset_gpio, s_record->flags & BOARD_IO_INIT_RESET_HIGH);
     }
     board_io_qspi_io_t slow = *config;
     slow.pclk_hz = ID_CLOCK_HZ;
@@ -165,15 +169,15 @@ void board_io_init_identify(const char *controller, const board_io_qspi_io_t *co
     if (board_io_qspi_io_open(&slow, &io) != ESP_OK) {
         return;
     }
-    int command = (int) ((unsigned) ID_READ_OPCODE << 24 | (unsigned) s_record.id_register << 8);
+    int command = (int) ((unsigned) ID_READ_OPCODE << 24 | (unsigned) s_record->id_register << 8);
     memset(s_id, 0, sizeof s_id);
-    s_identified = esp_lcd_panel_io_rx_param(io, command, s_id, s_record.id_length) == ESP_OK;
+    s_identified = esp_lcd_panel_io_rx_param(io, command, s_id, s_record->id_length) == ESP_OK;
     esp_lcd_panel_io_del(io);
 }
 
 int board_io_init_clock_hz(const char *controller, int hz)
 {
-    int most = board_io_init_driver(controller) ? s_record.clock_mhz * 1000 * 1000 : 0;
+    int most = board_io_init_driver(controller) ? s_record->clock_mhz * 1000 * 1000 : 0;
     return most && most < hz ? most : hz;
 }
 
@@ -184,13 +188,16 @@ bool board_io_init_even_windows(void)
 
 static esp_err_t create(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
-    int picked = board_io_init_record_pick(&s_record, s_identified ? s_id : NULL);
+    if (!s_record) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    int picked = board_io_init_record_pick(s_record, s_identified ? s_id : NULL);
     if (picked < 0) {
-        ESP_LOGE(TAG, "%s: no table for id %s%02x%02x%02x%02x: nothing sent", s_record.controller,
+        ESP_LOGE(TAG, "%s: no table for id %s%02x%02x%02x%02x: nothing sent", s_record->controller,
                  s_identified ? "" : "unread ", s_id[0], s_id[1], s_id[2], s_id[3]);
         return ESP_ERR_NOT_SUPPORTED;   /* never an abort: the console stays up */
     }
-    const board_io_init_table_t *table = &s_record.table[picked];
+    const board_io_init_table_t *table = &s_record->table[picked];
     free(s_commands);
     s_commands = malloc(table->steps * sizeof *s_commands);
     if (!s_commands) {
@@ -199,8 +206,8 @@ static esp_err_t create(const board_io_panel_args_t *args, esp_lcd_panel_handle_
     board_io_init_record_commands(table, s_commands);
     dcs_panel_config_t config = {.dialect = DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .quad = args->quad,
                                  .init = s_commands, .init_count = table->steps,
-                                 .reset_high = s_record.flags & BOARD_IO_INIT_RESET_HIGH};
-    s_even = s_record.flags & BOARD_IO_INIT_EVEN_WINDOWS;
+                                 .reset_high = s_record->flags & BOARD_IO_INIT_RESET_HIGH};
+    s_even = s_record->flags & BOARD_IO_INIT_EVEN_WINDOWS;
     return dcs_panel_new(args->io, &config, out);
 }
 
@@ -208,7 +215,7 @@ static const board_io_panel_driver_t DRIVER = {BOARD_IO_PANEL_UNKNOWN, BOARD_IO_
 
 const board_io_panel_driver_t *board_io_init_driver(const char *controller)
 {
-    return s_bytes && controller && !strcasecmp(controller, s_record.controller) ? &DRIVER : NULL;
+    return s_bytes && controller && !strcasecmp(controller, s_record->controller) ? &DRIVER : NULL;
 }
 
 #endif
