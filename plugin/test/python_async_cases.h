@@ -140,7 +140,7 @@ static void async_endless(void)
 
 /* What once held the worker for good or took the whole app: a built-in that calls a lambda, a wait shared by two tasks, tasks that wait on each
  * other, two overruns at once, a step that spends its time in one C call. */
-static void async_held(void)
+static void async_overruns(void)
 {
     ok(async_app("lumilang.on('go', lambda: L(sum(map(lambda x: 1, range(1000000000)))))\nL('up')\n") && logged("up", 2000) && cap_python_verb("go"), "a handler whose loop is a built-in over a lambda");
     app_ends("a built-in over a lambda", "one handler ran past");
@@ -155,7 +155,11 @@ static void async_held(void)
            && logged("True slept", 30000) && cap_python_verb("tap"), "a step that spends its time in one C call and then ends or waits (%s)", literal_of("log"));
     ok(logged("True slept tap", 2000) && !cap_python_over(), "is over, not the loop's fault (%s)", cap_python_over() ? cap_python_over() : "-");
     app_closed("one C call");
+}
 
+/* What two tasks both want: one gets it, the other is told, and the loop goes on. */
+static void async_shared(void)
+{
     ok(async_app("one = fetch('GET', U + '/after/200/x')\nasync def share(name, what):\n    try:\n        got = await what\n        L(name, got if type(got) is str else got.status)\n        return got\n"
                  "    except RuntimeError as error:\n        L(name, 'once' in str(error))\nasync def main():\n    first = asyncio.create_task(share('a', one))\n    await asyncio.sleep_ms(1)\n    await share('b', one)\n"
                  "    text = (await first).text()\n    second = asyncio.create_task(share('c', text))\n    await asyncio.sleep_ms(1)\n    await share('d', text)\n    await second\n"
@@ -264,7 +268,8 @@ static void case_async(void)
     async_each();
     async_errors();
     async_endless();
-    async_held();
+    async_overruns();
+    async_shared();
     async_withdrawn();
     async_mixed();
     async_closed();

@@ -129,14 +129,12 @@ class Server(http.server.BaseHTTPRequestHandler):
             return self.chunked()
         if self.path == "/big":
             return self.big()
-        if self.path == "/echo":   # what a header held, for the script to compare
-            return self.reply(200, (self.headers.get("X-Key") or "").encode())
+        if self.path in ("/echo", "/orders"):
+            return self.reply(200, self.told().encode())
         if self.path == "/api/states":
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
         if self.path in FIXED:
             return self.reply(200, *FIXED[self.path])
-        if self.path == "/orders":   # how often /order was asked for
-            return self.reply(200, str(sum(path == "/order" for _, path, _ in Server.seen)).encode())
         if self.path.startswith("/after/"):   # PLG-191
             return self.after(*self.path.split("/")[2:])
         if self.path in BROKEN:
@@ -148,6 +146,10 @@ class Server(http.server.BaseHTTPRequestHandler):
             ok = self.headers.get("Authorization") == "Basic dXNlcjpwdy1TRUNSRVQtMg=="   # user:pw-SECRET-2
             return self.reply(200 if ok else 401, b"basic ok" if ok else b"no")
         return self.reply(404, b"none")
+
+    def told(self) -> str:
+        """What a header held, for the script to compare; or how often /order was asked for."""
+        return self.headers.get("X-Key") or "" if self.path == "/echo" else str(sum(path == "/order" for _, path, _ in Server.seen))
 
     def after(self, wait: str, text: str):
         """`text` after `wait` ms; how many were asked for at once is counted."""
