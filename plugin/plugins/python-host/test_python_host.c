@@ -22,6 +22,8 @@ static const char GRANTED[] = "{\"hardware\":{\"network\":\"00ff10ab000000000000
 
 static const char EVIL[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000099\"},"
                            "\"lumilang\":1,\"id\":\"evil\",\"script\":\"x=2\\n\",\"root\":{\"type\":\"label\",\"id\":\"evil_n\",\"text\":\"n\"}}";
+static const char SPOOF[] = "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000099\"},"
+                            "\"meta\":{\"id\":\"tiny\"},\"lumilang\":1,\"id\":\"tiny\",\"script\":\"x=2\\n\",\"root\":{\"type\":\"label\",\"id\":\"s_n\",\"text\":\"n\"}}";
 static const char *s_copy = GRANTED;   /* what the store hands out for any id */
 
 /* A store of one copy that keeps the yes with it, as PluginFS does. */
@@ -209,11 +211,19 @@ static void the_question_is_for_the_app_drawn(void)
     s_copy = GRANTED;
     hp_open("tiny");
     hp_check(asks(), "a question stands again");
+    s_copy = SPOOF;   /* an app stored as evil whose own document calls itself tiny */
+    hp_open("python-host");
+    hp_open("evil");
+    hp_check(asks() && has("Allow evil network access?") && !has("Allow tiny"), "the question names the id the panel stored the app under, not the one the app claims");
+    hp_open("python-host");
+    s_allowed = false;
+    s_copy = GRANTED;
+    hp_open("tiny");
     hp_check(python_host_api.reload((const uint8_t *) EVIL, strlen(EVIL)) == ESP_OK, "the app is reloaded under it");
     hp_emit("network.allow");
     hp_check(nothing_lent(), "a press before the reloaded app's question was drawn lends nothing");
     const char *drawn = python_host_api.view();
-    hp_check(drawn && strstr(drawn, "Allow evil network access?") && !strstr(drawn, "Allow tiny"), "and the question, once drawn, names the reloaded app");
+    hp_check(drawn && strstr(drawn, "Allow tiny network access?"), "and the question, once drawn, still names the stored id of the app on loan");
     hp_emit("network.allow");
     hp_check(lent_digest_ends(0x99), "a press on that drawn question lends the reloaded app");
     hp_open("python-host");

@@ -247,6 +247,9 @@ void plug_set_store(const plug_store_t *store);
 bool plug_loan_allowed(void);
 bool plug_loan_allow(void);
 
+/* The id the store holds the app on loan under (what its yes is kept by), "" with no loan: not a name the app's own bytes give. */
+const char *plug_loan_id(void);
+
 /* --------------------------------------------------------------- navigation
  *
  * Back, as a thing the runtime does to itself. @req UI-3
