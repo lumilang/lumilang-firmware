@@ -7,9 +7,10 @@
 /* Once, from the display task, before its loop: 30 s task watchdog with panic, this task subscribed. */
 void panel_wdog_start(void);
 
-/* @req HW-196. A trial asking the glass: until a verdict stops it, a timer restarts the panel after TRIAL_GUARD_MS and a task
- * watchdog user the timer feeds resets it should the timer stop, so a display that never starts still ends the trial. */
-void panel_trial_guard_start(void);
+/* @req HW-196. A trial asking the glass: until a verdict stops it, a timer restarts the panel 30 s after the asked
+ * time (those are the display's start) and a task watchdog user the timer feeds resets it should the timer stop, so a
+ * display that never starts still ends the trial. */
+void panel_trial_guard_start(int asked_seconds);
 void panel_trial_guard_stop(void);
 
 /* From the display task's loop, every pass: feeds the task watchdog and restarts the panel when control has lapsed. */
