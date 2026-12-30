@@ -344,7 +344,7 @@ static int console_run(int argc, char **argv)
     for (int command = 4; command < argc; command++) {
         dispatch_until_reset(argv[command]);
     }
-    char *seen = NULL, written[160], edges[2048], driven[160], epd[640], asked[1024], ever[160], strong[160], pads[160];   /* the transcript and what the run did to the simulated hardware */
+    char *seen = NULL, written[160], edges[2048], driven[160], epd[640], asked[1024], ever[160], strong[160], pads[160], i2c[320];   /* the transcript and what the run did to the simulated hardware */
     writes_text(written, sizeof written);
     pin_edges_text(edges, sizeof edges);
     pins_left_driven_text(driven, sizeof driven);
@@ -353,8 +353,9 @@ static int console_run(int argc, char **argv)
     pins_ever_driven_text(ever, sizeof ever);
     pins_ever_strong_text(strong, sizeof strong);
     pads_off_default_text(pads, sizeof pads);
-    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\nepd_frames=%s\nasked_state=%s\npins_ever_driven=%s\npins_ever_strong=%s\npads_off_default=%s\nclock_bits_over=%d\nexpander_ops=%s\ntouch_i2c=%s\n", op_transcript(), g_hal_drives,
-                 written, s_writes_before_consent, pulls_left(), edges, driven, epd, asked, ever, strong, pads, clock_bits_over(), expander_operations_text(), touch_script_log()) < 0) {
+    i2c_drive_text(i2c, sizeof i2c);
+    if (asprintf(&seen, "%s\nhal_drives=%u\ni2c_writes=%s\nwrites_before_consent=%d\npulls_left=%d\npin_edges=%s\npins_left_driven=%s\nepd_frames=%s\nasked_state=%s\npins_ever_driven=%s\npins_ever_strong=%s\npads_off_default=%s\nclock_bits_over=%d\nexpander_ops=%s\ntouch_i2c=%s\ni2c_ma=%s\n", op_transcript(), g_hal_drives,
+                 written, s_writes_before_consent, pulls_left(), edges, driven, epd, asked, ever, strong, pads, clock_bits_over(), expander_operations_text(), touch_script_log(), i2c) < 0) {
         return 2;
     }
     bool ok = needles_in(seen, argv[2], argv[3]);
@@ -364,6 +365,10 @@ static int console_run(int argc, char **argv)
     }
     if (pin_strong_unreserved() >= 0 && !asked_strong) {   /* @req HW-8: every case of every suite, whichever file drove the pin */
         printf("  %-4s drove %s above 5 mA with no picture at the panel's settings asked for\n", argv[2], strong);
+        ok = false;
+    }
+    if (pin_i2c_strong() >= 0) {   /* @req HW-8: every case of every suite */
+        printf("  %-4s used I2C above 10 mA: %s\n", argv[2], i2c);
         ok = false;
     }
     if (!ok) {
