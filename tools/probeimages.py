@@ -41,7 +41,7 @@ UNTESTED = {
     r"BOARD_IO_EPD_GREY4": r"grey_planes|\.grey\s*=",
 }
 NEEDS_BUS = {"BOARD_IO_DSI_PANEL_ID": "dsi", "BOARD_IO_ST7701_MIXED_BUS": "rgb"}   # parts of one bus: no difference on a chip whose probe draws none
-CLOCKED = ("spi", "i80", "qspi")   # rgb and dsi take their clock from the setup line on both sides
+CLOCKED = ("spi", "i80", "qspi")   # dsi takes its timing from the setup line on both sides; rgb: setting_keys
 EXCEPTION_FIELDS = {"id", "keys", "images", "issue", "why", "person"}
 
 
@@ -49,8 +49,13 @@ def read(relative):
     return (ROOT / relative).read_text()
 
 
+def without_comments(text):
+    """C text without its comments, strings kept: a name a comment mentions is no use of it."""
+    return re.sub(r'("(?:\\.|[^"\\])*")|/\*.*?\*/|//[^\n]*', lambda match: match.group(1) or " ", text, flags=re.S)
+
+
 def sources(folder):
-    return "\n".join(path.read_text() for path in sorted((ROOT / folder).glob("*.[ch]")))
+    return "\n".join(without_comments(path.read_text()) for path in sorted((ROOT / folder).glob("*.[ch]")))
 
 
 # ---------------------------------------------------------------------------------------------- the switches of an image
@@ -94,7 +99,7 @@ def switched_on(defaults, values):
 
 
 def published_images():
-    """{image: {chip, values}}: every published class and each experimental twin CI builds of one."""
+    """{image: {chip, psram_modes, values}}: every published class and each experimental twin CI builds of one."""
     targets = json.loads(read("plugin/targets.json"))["targets"]
     twins = set(re.findall(r"\( exp_image (\S+)", "".join(path.read_text() for path in sorted(PANEL_PARTS.glob("*.part")))))
     if not twins:
@@ -109,7 +114,7 @@ def published_images():
             fragments = [each for each in fragments if each != f"sdkconfig.defaults.{record['chip']}"]   # fragment_values adds the twins itself
             fragments += plugc.extra_fragments(record, environment, "")
             images[name + (plugc.EXPERIMENTAL_SUFFIX if twin else "")] = {
-                "chip": record["chip"], "values": fragment_values(ROOT / "panel", fragments, record["chip"])}
+                "chip": record["chip"], "psram_modes": record["psram_modes"], "values": fragment_values(ROOT / "panel", fragments, record["chip"])}
     return images
 
 
@@ -135,29 +140,31 @@ def bus_keys(chip, gate, panel_source):
     return {f"bus:{bus}" for bus in probeparity.BUSES if gate[(name, bus)] and bus not in probeparity.carried_buses(panel_source)}
 
 
-def setting_keys(chip, gate, probe_source):
-    """The buses whose picture the probe never shows at the panel's clock or drive: both sides take each from one board_io name."""
-    name = hwsupport.chip_name(chip)
-    drives = re.findall(r"gpio_set_drive_capability\(\s*[^,]+,\s*([^)]+)\)", probe_display_source(probe_source))
-    keys = {"drive:display"} if any(not re.search(r"\bBOARD_IO_", each) for each in drives) else set()
-    if "board_io_screen_open" in probe_source:
-        return keys
-    return keys | {f"clock:{bus}" for bus in CLOCKED if gate[(name, bus)] and f"BOARD_IO_{bus.upper()}_PCLK_HZ" not in probe_source}
+def setting_keys(chip, gate, probe_source, values):
+    """The settings the probe draws a picture at and the panel does not: clock and drive must come from one board_io name on both sides,
+    an rgb picture from the map's own timing, and its DMA restart from the build setting the panel has."""
+    drawn = {bus for bus in probeparity.BUSES if gate[(hwsupport.chip_name(chip), bus)]}
+    keys = set()
+    if "gpio_set_drive_capability(" in probe_source and not re.search(r"gpio_set_drive_capability\([^;]*\bBOARD_IO_\w+", probe_source):
+        keys.add("drive:display")   # gpio_reset_pin() keeps a pin's drive, so one the wiring tests weakened draws weakly
+    if not re.search(r"\bboard_io_screen_open\(", probe_source):
+        keys |= {f"clock:{bus}" for bus in drawn & set(CLOCKED) if not re.search(rf"\bpclk_hz\s*=\s*BOARD_IO_{bus.upper()}_PCLK_HZ\b", probe_source)}
+    if "rgb" in drawn and re.search(r"(?<!pl_rgb_timing_src_t )\bpl_rgb_timing\(", probe_source):
+        keys.add("timing:rgb")
+    restart = "LCD_RGB_RESTART_IN_VSYNC"
+    if "rgb" in drawn and fragment_values(ROOT / "probe", ["sdkconfig.defaults"], chip).get(restart) == "y" and values.get(restart) != "y":
+        keys.add("restart:rgb")
+    return keys
 
 
-def probe_display_source(probe_source):
-    """The probe's text without the pin search, whose weak drive (PROBE_WEAK) belongs to the wiring tests and draws no picture."""
-    return probe_source.replace("gpio_set_drive_capability(gpio, GPIO_DRIVE_CAP_0)", "")
-
-
-def frame_keys(values, probe_source, panel_display):
-    """The e-paper frame: PSRAM alone in the panel, any memory in the probe."""
+def frame_keys(record, probe_source, panel_display):
+    """The e-paper frame: PSRAM alone in the panel, any memory in the probe. An image without PSRAM, or one that also serves boards without."""
     panel = re.search(r"b1 = heap_caps_aligned_alloc\(4, buffer_bytes \+ packed, ([^)]+)\)", panel_display)
     probe = re.search(r"\*frame = heap_caps_malloc\(bytes, ([^)]+)\)", probe_source)
     if not panel or not probe:
         sys.exit("probeimages: the e-paper frame's allocation moved in panel_display.c or probe/main/display.c: teach frame_keys() where it is")
     needs_psram = "MALLOC_CAP_SPIRAM" in panel.group(1) and "MALLOC_CAP_SPIRAM" not in probe.group(1)
-    return {"memory:epaper-frame"} if needs_psram and values.get("SPIRAM") != "y" else set()
+    return {"memory:epaper-frame"} if needs_psram and (record["values"].get("SPIRAM") != "y" or "none" in record["psram_modes"]) else set()
 
 
 def key_differences(probe_source, fields):
@@ -178,15 +185,15 @@ def differences(state=None):
     for image, record in state["images"].items():
         chip, values = record["chip"], record["values"]
         keys = switch_keys(state["defaults"], chip, switched_on(state["defaults"], values), state["probe"], state["gate"]) \
-            | bus_keys(chip, state["gate"], state["panel"]) | setting_keys(chip, state["gate"], state["probe"]) \
-            | frame_keys(values, state["probe"], state["panel_display"]) | key_differences(state["probe"], state["fields"])
+            | bus_keys(chip, state["gate"], state["panel"]) | setting_keys(chip, state["gate"], state["probe"], values) \
+            | frame_keys(record, state["probe"], state["panel_display"]) | key_differences(state["probe"], state["fields"])
         found |= {(key, image) for key in keys}
     return found
 
 
 def gather():
     return {"images": published_images(), "defaults": kconfig_defaults(KCONFIG.read_text()), "gate": probeparity.probe_gate(),
-            "probe": sources("probe/main"), "panel": probeparity.read_sources()["panel"], "panel_display": read("panel/main/panel_display.c"),
+            "probe": sources("probe/main"), "panel": without_comments(probeparity.read_sources()["panel"]), "panel_display": without_comments(read("panel/main/panel_display.c")),
             "fields": {field["key"] for field in json.loads(SETUP_FIELDS.read_text())["fields"]}}
 
 
@@ -202,13 +209,6 @@ def named_images(entry, images):
     if entry["images"] == "all":
         return list(images)
     return [image for image in images if not image.endswith(plugc.EXPERIMENTAL_SUFFIX)] if entry["images"] == "proven" else entry["images"]
-
-
-def gone_from(entry, covered, found):
-    """What an entry names that differs no more: each image of a list; for `all` and `proven` a key no covered image has left."""
-    if isinstance(entry["images"], list):
-        return covered - found
-    return {(key, "any of its images") for key in entry["keys"] if not any((key, image) in found for _, image in covered)}
 
 
 def shape_problems(entry):
@@ -228,7 +228,7 @@ def judge(found, exceptions, images):
         covered = {(key, image) for key in entry["keys"] for image in named_images(entry, images)}
         problems += shape_problems(entry)
         problems += [f"exception {entry.get('id')} names {key} on {image}, which differs no more: remove it"
-                     for key, image in sorted(gone_from(entry, covered, found))]
+                     for key, image in sorted(covered - found)]
         named |= covered
     return problems + [f"the probe can confirm {key} and the image {image} does not drive it the same way: fix it, or name it in "
                        f"{EXCEPTIONS.relative_to(ROOT)} with an issue" for key, image in sorted(found - named)]

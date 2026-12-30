@@ -39,6 +39,13 @@ def test_images(state, exceptions):
     check(len(gained) == 1 and "P-01" in gained[0] and "remove it" in gained[0], f"an exception whose difference is gone passes: {gained}")
     no_psram = judged(with_value(state, "esp32s3", "SPIRAM", "n"), exceptions)
     check(any("memory:epaper-frame" in each for each in no_psram), "an image that loses PSRAM keeps its e-paper support")
+    served = copy.deepcopy(state)
+    served["images"]["esp32s3-4mb"]["psram_modes"] = ["oct", "none"]
+    check(any("memory:epaper-frame" in each for each in judged(served, exceptions)), "an image that also serves boards without PSRAM is passed over")
+    partly = judged(with_value(state, "esp32s3-4mb", "BOARD_IO_DRIVER_SSD1677", "y"), exceptions)
+    check(len(partly) == 1 and "P-05" in partly[0], f"an exception for `proven` stays whole after one image is fixed: {partly}")
+    restarted = judged(with_value(state, "esp32s3", "LCD_RGB_RESTART_IN_VSYNC", "y"), exceptions)
+    check(len(restarted) == 1 and "P-10" in restarted[0], f"the rgb restart is not compared per image: {restarted}")
 
 
 def test_sources(state, exceptions):
@@ -47,12 +54,15 @@ def test_sources(state, exceptions):
     keyed = dict(state, fields=state["fields"] | {"tsck", "tmosi"})
     check(any("P-06" in each for each in judged(keyed, exceptions)), "the own touch bus stays an exception once its keys exist")
     shared = dict(state, probe=state["probe"] + "\n.pclk_hz = BOARD_IO_SPI_PCLK_HZ, .pclk_hz = BOARD_IO_I80_PCLK_HZ")
-    check(any("P-03" in each for each in judged(shared, exceptions)), "the clock stays an exception once the probe draws at the panel's")
+    check(all(any(name in each for each in judged(shared, exceptions)) for name in ("P-03", "P-08")), "the clock stays an exception once the probe draws at the panel's")
+    said = dict(state, probe=state["probe"] + probeimages.without_comments("\n/* as board_io_screen_open(x) does; .pclk_hz = BOARD_IO_SPI_PCLK_HZ */"))
+    check(not judged(said, exceptions), "a comment counts as code")
     own = dict(state, probe=state["probe"].replace("BOARD_IO_QSPI_PCLK_HZ", "20000000"))
     check(any("clock:qspi" in each for each in judged(own, exceptions)), "a clock of the probe's own passes")
-    driven = dict(state, probe=state["probe"] + "\ngpio_set_drive_capability(clock, GPIO_DRIVE_CAP_3);")
-    check(any("drive:display" in each for each in judged(driven, exceptions)), "a display drive of the probe's own passes")
-    check(not judged(dict(state, probe=state["probe"] + "\ngpio_set_drive_capability(clock, BOARD_IO_DISPLAY_DRIVE);"), exceptions), "the shared drive is refused")
+    driven = dict(state, probe=state["probe"] + "\ngpio_set_drive_capability(clock, BOARD_IO_DISPLAY_DRIVE);")
+    check(any("drive:display" in each for each in judged(driven, exceptions)), "the drive stays an exception once the probe sets the shared one")
+    timed = dict(state, probe=state["probe"].replace("pl_rgb_timing(", "map_timing("))
+    check(any("P-09" in each for each in judged(timed, exceptions)), "the rgb timing stays an exception once the probe has none of its own")
     tested = dict(state, probe=state["probe"] + "\nboard_io_buzzer_start(1);")
     check(any("BOARD_IO_BUZZER" in each for each in judged(tested, exceptions)), "a part the probe starts to test is not compared")
     closed = dict(state, panel=state["panel"].replace("board_io_dsi_open", ""))

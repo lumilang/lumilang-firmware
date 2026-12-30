@@ -11,16 +11,16 @@ exceptions:
     person: the picture works and the touch does not
   - id: P-02
     keys: [memory:epaper-frame]
-    images: [esp32-4mb, esp32-4mb-exp, esp32c3-4mb, esp32c3-4mb-exp]
+    images: [esp32-4mb, esp32-4mb-exp, esp32c3-4mb, esp32c3-4mb-exp, esp32s3-4mb-quad]
     issue: lumilang-firmware#106
-    why: the panel takes its e-paper frames from PSRAM alone, the probe from any memory, and these images have no PSRAM
+    why: the panel takes its e-paper frames from PSRAM alone, the probe from any memory; these images have none or also serve boards without
     person: an e-paper board draws in the test and stays blank with the firmware
   - id: P-03
-    keys: [clock:spi, clock:i80]
+    keys: [clock:spi, drive:display]
     images: all
     issue: lumilang-firmware#107
-    why: the probe draws at 10 MHz and never shows the picture again at the clock board_io runs the panel at (40 MHz SPI, 20 MHz i80)
-    person: a board whose wiring fails at the higher clock shows a garbled picture or none
+    why: the probe draws SPI at 10 MHz (the panel at 40 MHz) and leaves the pins its wiring tests touched at their weakest drive
+    person: a board whose wiring fails at the firmware's clock or drive shows a garbled picture or none
   - id: P-04
     keys: [switch:BOARD_IO_ST7701_MIXED_BUS]
     images: [esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp]
@@ -46,3 +46,21 @@ exceptions:
     images: all
     why: the page tells the probe to use a near controller's init; the panel makes that choice itself from the controller's name (HW-160)
     person: nothing
+  - id: P-08
+    keys: [clock:i80]
+    images: [esp32-4mb, esp32-4mb-exp, esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#107
+    why: the probe draws i80 at 10 MHz, the panel at 20 MHz
+    person: a board whose wiring fails at the higher clock shows a garbled picture or none
+  - id: P-09
+    keys: [timing:rgb]
+    images: [esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#107
+    why: for an rgb map without a timing the probe uses one of its own, and the panel runs the setup line's
+    person: the picture may be shifted or unsteady although the test showed it right
+  - id: P-10
+    keys: [restart:rgb]
+    images: [esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    issue: lumilang-firmware#107
+    why: the ESP32-S3 probe restarts the rgb DMA at every frame, the panel only where the setup line says rgbrst=1
+    person: the picture may shift sideways and stay there although the test showed it right
