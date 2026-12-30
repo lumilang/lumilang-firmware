@@ -107,6 +107,30 @@ static void the_console_survives_a_screen_swap(void)
     else passed();
 }
 
+static void the_console_goes_a_minute_after_its_last_line(void)
+{
+    lumilang_dump_record_t row;
+    net_console_log("one more");
+    net_console_service();
+    rig_run(rig_now() + 50000);
+    net_console_service();
+    start("the strip still stands 50 s after its last line");
+    if (!strcmp(console_text(&row), "(none)")) broke("it is gone.");
+    else passed();
+    rig_run(rig_now() + 11000);
+    net_console_service();
+    rig_run(rig_now() + 5);
+    start("and is gone by itself after a minute");
+    if (strcmp(console_text(&row), "(none)")) broke("it shows \"%s\".", row.text);
+    else passed();
+    net_console_log("back");
+    net_console_service();
+    rig_run(rig_now() + 5);
+    start("the next line brings it back with the lines before it");
+    if (!strstr(console_text(&row), "one more\nback")) broke("it shows \"%s\".", row.text ? row.text : "(none)");
+    else passed();
+}
+
 static void the_fps_graph_is_a_trend_in_the_top_right_corner(void)
 {
     lumilang_dump_record_t row;
@@ -266,6 +290,7 @@ int main(void)
     lumilang_layers_name(LAYER_NAMES, sizeof LAYER_NAMES / sizeof LAYER_NAMES[0]);
     the_console_shows_the_last_four_lines_along_the_bottom();
     the_console_survives_a_screen_swap();
+    the_console_goes_a_minute_after_its_last_line();
     the_fps_graph_is_a_trend_in_the_top_right_corner();
     the_fps_graph_says_whether_frames_were_late();
     a_layer_closed_and_loaded_again_draws_only_its_new_document();

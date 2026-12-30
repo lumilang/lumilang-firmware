@@ -19,11 +19,13 @@
 
 #include "builtin_doc.h"
 #include "lumilang.h"
+#include "lvgl.h"
 
 /* Four lines of label type, the document's max-lines (test_builtin_docs). A strip any taller starts competing with the
  * app for the screen, which would make the console something people want removed. */
 #define LINES 4
 #define COLS  52
+#define STAYS_MS 60000u   /* after its last line: long enough to walk to the panel and read it, and no longer over the app */
 
 #define STATE_OPEN "{\"lines\":\""
 #define STATE_CLOSE "\"}"
@@ -32,6 +34,7 @@ static char s_ring[LINES][COLS];
 static int s_head;                       /* next slot to write */
 static volatile bool s_dirty;
 static bool s_up;
+static uint32_t s_shown_at;               /* the strip's last line; the LVGL task's */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
 void net_console_log(const char *fmt, ...)
@@ -54,8 +57,13 @@ void net_console_log(const char *fmt, ...)
 void net_console_service(void)
 {
     if (!s_dirty) {
+        if (s_up && lv_tick_elaps(s_shown_at) >= STAYS_MS) {
+            lumilang_layer_close("sys_console");
+            s_up = false;
+        }
         return;
     }
+    s_shown_at = lv_tick_get();
     /* room for every line with each `"` and `\` escaped to two bytes, and a "\n" after each */
     char state[sizeof STATE_OPEN STATE_CLOSE + LINES * (2 * (COLS - 1) + 2)] = STATE_OPEN;
     size_t at = sizeof STATE_OPEN - 1;
