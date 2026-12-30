@@ -478,6 +478,10 @@ void probe_panel_down(void)
         s_epd_board = NULL;
     }
     outputs_release();
+    const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
+    if (lines) {   /* a map that names a bus pin as its own output had it let go just above */
+        probe_i2c_pads(lines->bus[0], lines->bus[1]);
+    }
     board_io_expander_lines_stop();   /* last: the panel is told to stop scanning before its power goes */
     s_up = NULL;
 }
@@ -1214,6 +1218,9 @@ static bool outputs_ready(const probe_board_t *b)
         return false;
     }
 
+    if (s_expander_wiring.chip[0]) {
+        probe_i2c_pads(s_expander_wiring.bus[0], s_expander_wiring.bus[1]);
+    }
     if (board_io_expander_lines_start(&s_expander_wiring) != ESP_OK) {   /* the panel's order: expander first, then the bus */
         probe_emitf("{\"t\":\"err\",\"msg\":\"io expander %s at 0x%02x on sda %d scl %d did not start - the panel behind it is not driven\"}",
                     s_expander_wiring.chip, s_expander_wiring.address, s_expander_wiring.bus[0], s_expander_wiring.bus[1]);
@@ -1623,6 +1630,7 @@ static bool touch_bus_leased(const probe_touch_part_t *part, board_io_touch_kind
 {
     const board_io_expander_wiring_t *lines = board_io_expander_lines_wiring();
     s_touch_bus_shared = lines && lines->bus[0] == part->sda && lines->bus[1] == part->scl;
+    probe_i2c_pads(part->sda, part->scl);
     s_tbus = board_io_i2c_lease(part->sda, part->scl, PROBE_TOUCH_PULSE_FILTER);   /* the expander's own pair gives the same bus; its lease is the expander's, this one the touch's */
     if (!s_tbus) {
         s_touch_bus_shared = false;

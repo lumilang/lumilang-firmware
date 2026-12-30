@@ -2643,6 +2643,14 @@ requirements:
     depends_on: [HW-40, HW-107]
     text: requirements/HW-281.md
 
+  - id: HW-282
+    title: An ESP32-S3 fetches a camera picture as a JPEG of the size it draws and unpacks it in software
+    status: next
+    kind: capability
+    projects: [panel, plugins]
+    depends_on: [HW-185, PLG-95]
+    text: requirements/HW-282.md
+
   - id: HW-283
     title: An ILI9488 on SPI is sent 18-bit pixels
     status: next

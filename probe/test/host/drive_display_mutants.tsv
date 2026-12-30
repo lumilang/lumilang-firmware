@@ -20,3 +20,5 @@ a line another chip switches is driven	s/s_at == PL_AT_FIRMWARE ? switched_by_an
 the touch output stays weak	s/^    probe_release_one(s_touch_output);$//
 the touch output is not read back	s/^    if (!output_follows(gpio, 1) || .*$/    if (0) {/
 the band is one for 16 lines on every bus	s/int lines = s_up->bus == BUS_SPI ? 1 :.*$/int lines = 16;/
+the expander's pair is not limited	s/probe_i2c_pads(s_expander_wiring.bus\[0\], s_expander_wiring.bus\[1\]);/;/
+the touch pair is not limited	s/probe_i2c_pads(part->sda, part->scl);/;/

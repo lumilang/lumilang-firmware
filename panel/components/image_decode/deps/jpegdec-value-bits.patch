@@ -1,0 +1,20 @@
+Changes by LumiLang to JPEGDEC (Copyright BitBank Software, Inc., Apache License 2.0, LICENSES/Apache-2.0.txt).
+src/jpeg.inl: a coefficient value that ends past the bit window is read whole (the window is refilled first).
+
+diff --git a/src/jpeg.inl b/src/jpeg.inl
+index d3b062c..52580c3 100644
+--- a/src/jpeg.inl
++++ b/src/jpeg.inl
+@@ -2268,6 +2268,12 @@ static int JPEGDecodeMCU(JPEGIMAGE *pJPEG, int iMCU, int *iDCPredictor)
+             usHuff &= 0xf; // get (SSSS) - extra length
+             if (pZig < pEnd2 && usHuff)
+             {
++                if (ulBitOff + usHuff > REGISTER_WIDTH) // the value's low bits lie past the window
++                {
++                    pBuf += (ulBitOff >> 3);
++                    ulBitOff &= 7;
++                    ulBits = MOTOLONG(pBuf);
++                }
+                 ulCode = ulBits << ulBitOff;
+                 ulTemp = ~(my_ulong) (((my_long) ulCode) >> (REGISTER_WIDTH-1)); // slide sign bit across other 63 bits
+                 ulCode >>= (REGISTER_WIDTH - usHuff);

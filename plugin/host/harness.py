@@ -112,6 +112,7 @@ def lumilangdump_opt(a, name):
 PLUG = ROOT / "panel" / "components" / "plug"
 JSON_STREAM = ROOT / "panel" / "components" / "json_stream"   # PLG-59: plugins read JSON with it
 HEX_TEXT = ROOT / "panel" / "components" / "hex_text"   # PLG-170: plugins and the panel convert hex with it
+IMAGE_DECODE = ROOT / "panel" / "components" / "image_decode"   # HW-185: the JPEG header probe; no decoder on a host
 READING = ROOT / "panel" / "components" / "reading"     # DEV-67 PLG-184: the panel's readings, a plugin's among them
 # panel/main/plug_requires.c (@req PLG-47) is unconditional in PANEL_SRCS -
 # no ESP_PLATFORM guard, deliberately, so this tier compiles it too - and it
@@ -1158,11 +1159,12 @@ def compose(ids, name, https="fake", net="fake", keep="fake", python="fake", bro
             HOST / "core" / "host_tasks.c", HOST / "core" / "host_console.c",
             HOST / "fakes" / "fake_reset.c", ENGINE / "luminode.c", ENGINE / "luminode_merge.c", PORT_HOST_SRC,
             JSON_STREAM / "json_stream.c", JSON_STREAM / "json_pick.c", lwjson_source(), HEX_TEXT / "hex_text.c",
+            IMAGE_DECODE / "image_decode.c", IMAGE_DECODE / "image_decode_codec.c",
             PANEL_MAIN / "plug_doc.c", ENGINE / "lumibundle.c", PORT_HOST / "lumibundle_host.c",
             ENGINE / "generated" / "lumilang_words.c",
             ENGINE / "generated" / "lumilang_value.c"]
     incs = [HOST / "shim", HOST / "core", HOST / "fakes", HOST / "render",
-            PLUG / "include", JSON_STREAM / "include", HEX_TEXT / "include", READING / "include", CJSON, PANEL_MAIN, *ENGINE_INCS, lwjson_dir()]
+            PLUG / "include", JSON_STREAM / "include", HEX_TEXT / "include", IMAGE_DECODE / "include", IMAGE_DECODE, READING / "include", CJSON, PANEL_MAIN, *ENGINE_INCS, lwjson_dir()]
     fakes = []
     link = []
     # A component's own -D, which only its own sources get. See compile_all.

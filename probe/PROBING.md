@@ -165,6 +165,9 @@ controller's rated minimum clock may lie above either setting, which is unproven
 An e-paper keeps its vendor's clock where that is lower. The panel firmware's clocks are `board_io_flush_cost.h`'s, its strengths
 `board_io_pad.h`'s, so both sides change together.
 
+I2C is apart from the pictures: every probe use (the search, a chip's identity, the expander's and the touch part's bus) pulls low at 10 mA, also
+after the confirmation. A line keeps that strength until a picture or a pin test sets its own, or `boot panel` puts it back. Unproven on hardware.
+
 - Before a peripheral gets the bus pins, each output of the map is driven low and high through the pin test (0.2), chip select first
   and high, the clock and then the reset last. A pin that fails is in `failed`, the map is released and not drawn. A pin the chip
   reserves cannot be tested: it is in the `driving` line's `untested`, and the map is never drawn at `firmware`. The second select of a colour
