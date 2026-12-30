@@ -1,4 +1,4 @@
-/* @req HW-40. An XPT2046 resistive touch controller on the panel's own SPI bus (a board class that turns on CONFIG_BOARD_IO_TOUCH_SPI).
+/* @req HW-40. An XPT2046 resistive touch controller on the panel's SPI bus or its own (a board class that turns on CONFIG_BOARD_IO_TOUCH_SPI).
  *
  * Raw ADC counts are mapped to the glass by the configuration's tcal= fit; a board without one runs on
  * Elecrow's figures until the board-settings test fits it from its four taps (panel_confirm.c). */
@@ -6,7 +6,6 @@
 
 #if PANEL_HAS_XPT2046
 
-#include "board_io_touch_spi.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "xpt2046_fit.h"
@@ -58,7 +57,7 @@ bool panel_xpt2046_counts(int *x, int *y)
     return true;
 }
 
-esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *out)
+esp_err_t panel_xpt2046_open(const panel_config_t *c, const board_io_touch_spi_bus_t *own_bus, esp_lcd_touch_handle_t *out)
 {
     s_w = panel_touch_swapped(c) ? c->height : c->width;
     s_h = panel_touch_swapped(c) ? c->width : c->height;
@@ -69,7 +68,7 @@ esp_err_t panel_xpt2046_open(const panel_config_t *c, esp_lcd_touch_handle_t *ou
         ESP_LOGW(TAG, "no tcal for this panel: Elecrow's figures, another unit's, until the board-settings test fits it");
     }
     const board_io_touch_spi_t spi = {
-        .chip_select = c->touch_cs, .x_max = s_w, .y_max = s_h, .process_coordinates = to_native,
+        .own_bus = own_bus, .chip_select = c->touch_cs, .x_max = s_w, .y_max = s_h, .process_coordinates = to_native,
         .swap_xy = c->swap_xy, .mirror_x = c->mirror_x, .mirror_y = c->mirror_y,
     };
     esp_err_t error = board_io_touch_open_spi(BOARD_IO_TOUCH_XPT2046, &spi, out, NULL);

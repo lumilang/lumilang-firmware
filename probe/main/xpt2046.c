@@ -418,6 +418,16 @@ static void defaults(job_t *job, uint64_t moved)
     }
 }
 
+static bool own_pins_named(const job_t *job)
+{
+    return job->clock >= 0 || job->data_out >= 0 || job->data_in >= 0;
+}
+
+static bool own_pins_whole(const job_t *job)
+{
+    return job->clock >= 0 && job->data_out >= 0 && job->data_in >= 0;
+}
+
 /* A panel up on SPI with a MISO to read through and a CS of its own: one tied low would take every byte as a command. */
 static bool display_bus_ready(void)
 {
@@ -438,8 +448,8 @@ void probe_xpt2046_command(char *words)
     job_t job = {.clock = -1, .data_out = -1, .data_in = -1};
     s_found = (probe_xpt2046_t) {.chip_select = -1, .data_in = -1, .interrupt = -1};
     bool parsed = probe_words_parse(words, job_word, &job);
-    bool own = job.clock >= 0 || job.data_out >= 0 || job.data_in >= 0;
-    if (!parsed || probe_safe_mode() || (own && (job.clock < 0 || job.data_out < 0 || job.data_in < 0))
+    bool own = own_pins_named(&job);
+    if (!parsed || probe_safe_mode() || (own && !own_pins_whole(&job))
         || (!own && !display_bus_ready())) {
         probe_emitf("{\"t\":\"err\",\"msg\":\"usage: xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1] "
                     "- without sck/mosi/miso a panel must be up on SPI with a MISO and a CS; not in safe mode\"}");
@@ -486,13 +496,13 @@ static void taps_to_hits(const xpt2046_frame_t *frame, const xpt2046_tap_t taps[
     }
 }
 
-/* Why the marks cannot be tried on these words and this panel (the display's own bus only), else NULL with the job filled. */
+/* Why the marks cannot be tried on these words and this panel, else NULL with the job filled: on the display's bus, or whole pins of its own. */
 static const char *marks_refused(char *words, job_t *job)
 {
-    if (!probe_words_parse(words, job_word, job) || job->clock >= 0 || job->data_out >= 0 || job->data_in >= 0 || job->taps) {
+    if (!probe_words_parse(words, job_word, job) || job->taps || (own_pins_named(job) && !own_pins_whole(job))) {
         return "other";
     }
-    if (probe_safe_mode() || !display_bus_ready()) {
+    if (probe_safe_mode() || !(own_pins_named(job) ? probe_panel_is_up() : display_bus_ready())) {
         return "map_unready";
     }
     defaults(job, 0);

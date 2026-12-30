@@ -182,8 +182,9 @@ def touch_setup(t, pin, word):
     # @req HW-64: beside its reset pin, a GT911's INT, held while reset rises, and the address it is held for.
     if "GT911" in str(t.get("controller", "")).upper() and isinstance(t.get("rst"), int) and isinstance(t.get("int"), int):
         fields += [f"tirq={t['int']}"] + ([f"tadr={int(str(t['addr']).strip(chr(34) + chr(39)), 0)}"] if t.get("addr") else [])
-    # @req HW-40: an SPI touch controller on the panel's bus - its CS, and the bus's MISO.
-    return fields + ([f"tcs={pin(t.get('cs'))}", f"tmiso={pin(t.get('miso'))}"] if t.get("bus") == "spi" else [])
+    # @req HW-40: an SPI touch controller on the panel's bus - its CS, and the bus's MISO - or, with sck and mosi, on its own.
+    own = [f"tsck={pin(t.get('sck'))}", f"tmosi={pin(t.get('mosi'))}"] if pin(t.get("sck")) >= 0 else []
+    return fields + ([f"tcs={pin(t.get('cs'))}", f"tmiso={pin(t.get('miso'))}", *own] if t.get("bus") == "spi" else [])
 
 
 def touch_flip_setup(t):

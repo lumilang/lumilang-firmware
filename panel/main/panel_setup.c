@@ -392,7 +392,7 @@ static void setup_defaults(panel_config_t *c)
     memset(c, 0, sizeof(*c));
     strlcpy(c->controller, "unknown", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
-    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
+    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = c->touch_sck = c->touch_mosi = -1;
     c->expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT;   /* @req HW-67: resets active low unless explow= says */
     for (size_t field_index = 0; field_index < NFIELDS; field_index++) {
         const setup_field_t *field = &FIELDS[field_index];
@@ -779,6 +779,10 @@ static bool parts_refused(const panel_config_t *c)
              "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
         return true;
     }
+    if ((c->touch_sck >= 0 || c->touch_mosi >= 0) && (c->touch_sck < 0 || c->touch_mosi < 0 || c->touch_miso < 0 || c->touch_cs < 0)) {   /* @req HW-40 */
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"half a touch bus\",\"note\":\"tsck=, tmosi=, tmiso= and tcs= come together.\"}");
+        return true;
+    }
     board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];
     if (panel_config_charge_holds(c, charge) < 0) {   /* @req HW-186: chg= is FREE, so it may reach no supply */
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"chg= names a pin that is no charger switch of this board\","
@@ -840,6 +844,8 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     out[count++] = config->touch_scl;
     out[count++] = config->touch_rst;
     out[count++] = config->touch_int;
+    out[count++] = config->touch_sck;
+    out[count++] = config->touch_mosi;
     out[count++] = config->expander_bus[0];   /* @req HW-67 */
     out[count++] = config->expander_bus[1];
     for (int line = 0; line < 7; line++) out[count++] = config->coprocessor_pins[line];   /* @req HW-88 */
@@ -862,7 +868,7 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (42 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
+#define PINS_MAX (44 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
 
 /* @req HW-132 @req DEV-69. The ADC and power pins of the cell and of the light sensor appended at `count`: they may share a rail, so
  * only the reserved and strap scan reads them. */

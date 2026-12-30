@@ -23,6 +23,7 @@
 
 typedef struct {
     int sda, scl, reset, address, chip_select;
+    bool own_bus;   /* `touch spi` with sck=, mosi= or miso= */
     char controller[16];
 } touch_job_t;
 
@@ -213,11 +214,11 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
     return stopped ? "stopped" : NULL;
 }
 
-/* An STMPE610 on the display's own SPI bus, opened through board_io and tapped as an I2C part is. */
+/* An STMPE610 on the display's SPI bus, opened through board_io and tapped as an I2C part is; on pins of its own it is not tried. */
 static const char *spi_marks(const touch_job_t *job, probe_hit_t hits[MARK_COUNT])
 {
-    bool carried = true;
-    probe_touch_open_t opened = probe_touch_open_spi(job->chip_select, &carried);
+    bool carried = !job->own_bus;
+    probe_touch_open_t opened = carried ? probe_touch_open_spi(job->chip_select, &carried) : PROBE_TOUCH_UNUSABLE;
     if (!carried) {
         return "no_driver";
     }
@@ -254,6 +255,7 @@ static bool spi_word(void *target, const char *key, char *value)
     } else if (!strcmp(key, "cs")) {
         job->chip_select = atoi(value);
     }
+    job->own_bus = job->own_bus || !strcmp(key, "sck") || !strcmp(key, "mosi") || !strcmp(key, "miso");
     return true;
 }
 
@@ -277,12 +279,12 @@ static bool touch_parsed(char *words, bool *spi, touch_job_t *job, char **rest)
         return false;
     }
     if (!pins) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
     }
     return pins;
 }
 
-/* `touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
+/* `touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
 void probe_touch_command(char *words)
 {
     touch_job_t job = {.sda = -1, .scl = -1, .reset = -1, .chip_select = -1};

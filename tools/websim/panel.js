@@ -4,7 +4,7 @@ import { Contexts } from "./contexts.js";
 import { resident, iconsOf, timeGlobals } from "./wasi.js";
 import { picturesOf, wantsOf, putsOf } from "./pictures.js";
 
-const LUMILANG_CAPS = ["drag","drag_zones","fill_pattern","fill_ramp","image","inline_values","mdi","python","scene3d","setup_bsense","setup_chg","setup_colink","setup_light","setup_out","setup_part","setup_wake","shadow","swipe_set","text_input","theme","tint_state","while"];  // tools/lumilangcaps.py write
+const LUMILANG_CAPS = ["drag","drag_zones","fill_pattern","fill_ramp","image","inline_values","mdi","python","scene3d","setup_bsense","setup_chg","setup_colink","setup_light","setup_out","setup_part","setup_tsck","setup_wake","shadow","swipe_set","text_input","theme","tint_state","while"];  // tools/lumilangcaps.py write
 
 /* mqtt_link.c's MQTT_LINK_WILL, registered the way a board registers it. @req DEV-18 */
 export const WILL = { leaf: "status", payload: "offline", qos: 1, retain: true };

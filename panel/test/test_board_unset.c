@@ -56,7 +56,7 @@ static bool bus_pins_off(const panel_config_t *config)
 static bool touch_pins_off(const panel_config_t *config)
 {
     return config->touch_sda < 0 && config->touch_scl < 0 && config->touch_int < 0 && config->touch_rst < 0 &&
-           config->touch_cs < 0 && config->touch_miso < 0;
+           config->touch_cs < 0 && config->touch_miso < 0 && config->touch_sck < 0 && config->touch_mosi < 0;
 }
 
 static bool rail_pins_off(const panel_config_t *config)

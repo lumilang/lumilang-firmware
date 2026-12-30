@@ -5,9 +5,9 @@
 exceptions:
   - id: P-01
     keys: [switch:BOARD_IO_TOUCH_SPI]
-    images: [esp32c3-4mb, esp32c3-4mb-exp, esp32p4, esp32p4-rev3, esp32s3, esp32s3-exp, esp32s3-4mb, esp32s3-4mb-exp, esp32s3-4mb-quad]
+    images: [esp32c3-4mb, esp32c3-4mb-exp, esp32p4, esp32p4-rev3]
     issue: lumilang-firmware#105
-    why: only the ESP32 class listed boards with a resistive touch on SPI when the driver was linked
+    why: the ESP32 and ESP32-S3 images link the driver; few known boards of the other chips have such a touch
     person: the picture works and the touch does not
   - id: P-02
     keys: [memory:epaper-frame]
@@ -35,12 +35,6 @@ exceptions:
     issue: lumilang-firmware#109
     why: drivers no board of ours has run ship in the experimental images alone (HW-274); a board installed without a pick is not offered one
     person: the display stays dark
-  - id: P-06
-    keys: [touch-bus:own-spi-pins]
-    images: all
-    issue: lumilang-firmware#110
-    why: the probe reads a resistive touch on SPI pins of its own, and the setup line has no key for them
-    person: the picture works and the touch does not
   - id: P-07
     keys: [key:borrow]
     images: all
