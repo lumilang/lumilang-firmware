@@ -30,6 +30,7 @@ typedef struct {
     void (*say)(const char *text);                                /* a bound met and floored, not a fault */
     const void *module;                                           /* the mp_obj_module_t a script knows as `lumilang` */
     size_t (*read_text)(const char *key, char *out, size_t room);   /* as cap_python_host_t's get_text; NULL: no long text */
+    void (*batch)(bool open);   /* a set() call opens (true) and closes (false) around its keys: the host applies them together; NULL: nothing is applied mid-call */
 } python_route_t;
 
 /* python_vm.c, called on the interpreter's stack. `compiled` (or NULL) runs between the compile and the top level. */

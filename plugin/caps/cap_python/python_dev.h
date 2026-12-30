@@ -78,6 +78,7 @@ void python_dev_lock(void);
 void python_dev_unlock(void);
 /* lumilang.set/emit for the UI task; NULL queued, else why not (the queue is full past the call bound). */
 const char *python_dev_queue_write(const char *key, const char *literal);
+void python_dev_batch(bool open);   /* one lumilang.set call is writing: the UI task applies its keys after the call, together */
 const char *python_dev_queue_emit(const char *verb, const double *value);
 /* lumilang.get through the UI task: false for no such key. */
 dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found);
