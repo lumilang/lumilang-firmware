@@ -19,7 +19,7 @@ owns it, not its wire format.
 | verb | does |
 |---|---|
 | `ALIVE` | `@@HERE` — a bare connectivity echo, no plugin required. Was `PING`/`@@PONG` until `@req LAB-16`: that name collided with net-scan's own registered `PING <ip>` (a real network probe) and, matched before `cap_control_dispatch()` ever ran, made net-scan's verb permanently unreachable whenever both were composed. Renamed so the two no longer share a name — `PING <ip>` now reaches net-scan below |
-| `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | inject a stroke that owns the pointer until LVGL has read its release, whatever the touch controller says (`ctrl_stroke.c`, `LAB-23`); `@@TAPEND press=1 release=1` follows the read; at most 6 queued, else `@@ERR stroke queue full` |
+| `TAP`/`DOWN`/`MOVE`/`UP`/`SWIPE` | inject a stroke that owns the pointer until LVGL has read its release, whatever the touch controller says (`ctrl_stroke.c`, `LAB-23`); `@@TAPEND press=1 release=1` follows the read; at most 6 queued, else `@@ERR stroke queue full`. A step that deletes a login, changes the server or the network, changes where updates come from or grants access (`panel/main/control_hand.c`) takes only a press by hand: a stroke from here that reaches one is refused, counted and said as `@@VERBHAND {"v":<verb>,"n":<count>}`, and every other tap works as before (`SEC-63`) |
 | `NEXTAPP` | hand the screen to the next app in the composed set |
 | `TREE` | dump the node tree on screen, with tap coordinates |
 | `SCROLLTO`/`SCROLL` | scroll a node, by its id on the screen or a sheet, into view, or a scroller to a pixel offset |
@@ -56,6 +56,7 @@ Console (`NET-3`): a line from the broker writes one line on the panel's console
 |---|---|
 | `LUMILANG <json>` | load a LumiLang document straight onto the screen, bypassing every plugin |
 | `FSTATE <json>` | set the state bound into whatever document is showing |
+| `HANDGATE [0\|1]` | whether the strokes of this channel count as a hand for the steps `control_hand.c` lists: off in the emulator build, which its tests rely on, on in every board image (which has no such verb); bare, the state (`SEC-63`) |
 | `DTEST align\|motion\|colour\|burst\|ghost\|light\|off` | start a mode of the display test (UI-118), or stop it; no board image has this verb |
 
 ## Plugins (composed in, absent otherwise)

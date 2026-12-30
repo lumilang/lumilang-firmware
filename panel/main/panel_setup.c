@@ -57,6 +57,15 @@
 
 extern void plug_stack_watch(const char *label, void *task, uint32_t size) __attribute__((weak));
 
+/* A secret is for an app with the network: only an image that can ask for that has the door's `secret`. @req SEC-67 */
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
+#define DOOR_SECRETS 1
+#endif
+#include "../../plugin/caps/cap_secret/include/cap_secret.h"
+#pragma weak cap_secret_put
+#pragma weak cap_secret_row
+#pragma weak cap_secret_erase
+
 /* cap_keep ships with the capability; weak so an image without it links. */
 __attribute__((weak)) esp_err_t cap_keep_get(const char *plugin, const char *key,
                                              char *out, size_t n);
@@ -392,7 +401,7 @@ static void setup_defaults(panel_config_t *c)
     memset(c, 0, sizeof(*c));
     strlcpy(c->controller, "unknown", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
-    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
+    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = c->touch_sck = c->touch_mosi = -1;
     c->expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT;   /* @req HW-67: resets active low unless explow= says */
     for (size_t field_index = 0; field_index < NFIELDS; field_index++) {
         const setup_field_t *field = &FIELDS[field_index];
@@ -770,6 +779,19 @@ static bool rgb_refused(const panel_config_t *c)
  * there is somebody to tell: a configuration failing them would be stored,
  * rejected at the next boot and left unconfigured. `nsig` is -1 when
  * the line left sig as stored. */
+/* @req HW-281. A touch chip's own SPI bus is four pins or none, and opening it on a pin the display is sent on would stop the picture. */
+static bool touch_bus_refused(const panel_config_t *c)
+{
+    if (c->touch_sck < 0 && c->touch_mosi < 0) {
+        return false;
+    }
+    bool refused = c->touch_sck < 0 || c->touch_mosi < 0 || c->touch_miso < 0 || c->touch_cs < 0;
+    for (int signal = 0; signal < 8; signal++) {
+        refused |= c->sig[signal] >= 0 && (c->sig[signal] == c->touch_sck || c->sig[signal] == c->touch_mosi);
+    }
+    return refused;
+}
+
 /* What a line names beyond its pin map that the next boot could not use: an expander with no bus,
  * a tri-colour choice with no variant, a DSI panel with no timing or link. */
 static bool parts_refused(const panel_config_t *c)
@@ -777,6 +799,11 @@ static bool parts_refused(const panel_config_t *c)
     if (c->expander[0] && (c->expander_bus[0] < 0 || c->expander_bus[1] < 0)) {   /* @req HW-67 */
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an io expander with no bus\","
              "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
+        return true;
+    }
+    if (touch_bus_refused(c)) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"half a touch bus\","
+             "\"note\":\"tsck=, tmosi=, tmiso= and tcs= come together, none of them a display pin.\"}");
         return true;
     }
     board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];
@@ -840,6 +867,10 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     out[count++] = config->touch_scl;
     out[count++] = config->touch_rst;
     out[count++] = config->touch_int;
+    out[count++] = config->touch_sck;
+    out[count++] = config->touch_mosi;
+    out[count++] = config->touch_miso;
+    out[count++] = config->touch_cs;
     out[count++] = config->expander_bus[0];   /* @req HW-67 */
     out[count++] = config->expander_bus[1];
     for (int line = 0; line < 7; line++) out[count++] = config->coprocessor_pins[line];   /* @req HW-88 */
@@ -862,7 +893,7 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (42 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
+#define PINS_MAX (46 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
 
 /* @req HW-132 @req DEV-69. The ADC and power pins of the cell and of the light sensor appended at `count`: they may share a rail, so
  * only the reserved and strap scan reads them. */
@@ -1421,6 +1452,30 @@ static bool keep_holds_secret(const char *key, const char *value)
 
 /* `keep get|set|secret|erase <plugin> <key> [value]`: value is the rest of the line. The answer repeats no word of it, for a password may
  * stand in the wrong place. @req WEB-16 @req SEC-60 */
+/* `keep`'s `action` done, its answer in `*done`; false for an action it has not. */
+static bool keep_do(const char *action, const char *plugin, const char *key, const char *value, char *got, size_t room, esp_err_t *done)
+{
+#if DOOR_SECRETS
+    if (strncmp(plugin, CAP_SECRET_OWNER, sizeof CAP_SECRET_OWNER - 1) == 0) {
+        *done = ESP_ERR_NOT_ALLOWED;       /* `secret`'s rows: a half-written one would lose its value and keep its name @req SEC-67 */
+        return true;
+    }
+#endif
+    if (strcmp(action, "get") == 0) {
+        *done = cap_keep_get(plugin, key, got, room);
+        *done = *done == ESP_OK && keep_holds_secret(key, got) ? ESP_ERR_NOT_ALLOWED : *done;
+    } else if (strcmp(action, "set") == 0) {
+        *done = keep_holds_secret(key, value) ? ESP_ERR_NOT_ALLOWED : cap_keep_set(plugin, key, value);
+    } else if (strcmp(action, "secret") == 0) {
+        *done = cap_keep_set_secret(plugin, key, value);
+    } else if (strcmp(action, "erase") == 0) {
+        *done = cap_keep_erase(plugin, key);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 static void cmd_keep(char *args)
 {
     char *plugin = split(args);
@@ -1437,16 +1492,7 @@ static void cmd_keep(char *args)
     }
     char got[257];                         /* CAP_KEEP_VALUE_MAX and its NUL */
     esp_err_t e;
-    if (strcmp(args, "get") == 0) {
-        e = cap_keep_get(plugin, key, got, sizeof(got));
-        e = e == ESP_OK && keep_holds_secret(key, got) ? ESP_ERR_NOT_ALLOWED : e;
-    } else if (strcmp(args, "set") == 0) {
-        e = keep_holds_secret(key, value) ? ESP_ERR_NOT_ALLOWED : cap_keep_set(plugin, key, value);
-    } else if (strcmp(args, "secret") == 0) {
-        e = cap_keep_set_secret(plugin, key, value);
-    } else if (strcmp(args, "erase") == 0) {
-        e = cap_keep_erase(plugin, key);
-    } else {
+    if (!keep_do(args, plugin, key, value, got, sizeof(got), &e)) {
         emit("{\"t\":\"err\",\"msg\":\"keep get|set|secret|erase\"}");
         return;
     }
@@ -1458,6 +1504,49 @@ static void cmd_keep(char *args)
         emit("{\"t\":\"keep\",\"ok\":true}");
     }
 }
+
+#if DOOR_SECRETS
+#define LENT_USAGE "secret set <app> <name> <https://host> <value>, secret list, secret erase <app> [name]"
+
+static void secret_rows(void)
+{
+    cap_secret_row_t row;
+    unsigned count = 0;
+    for (size_t index = 0; index < CAP_SECRET_ROWS; index++) {
+        if (cap_secret_row(index, &row)) {
+            count++;
+            emit("{\"t\":\"secret\",\"app\":\"%s\",\"name\":\"%s\",\"origin\":\"%s\"}", row.app, row.name, row.origin);
+        }
+    }
+    emit("{\"t\":\"secret\",\"kept\":%u}", count);
+}
+
+/* `secret set <app> <name> <origin> <value>`, `secret list`, `secret erase <app> [name]`: what a person lends a Python app to
+ * sign in with. As `keep`, an answer repeats no word of the line and nothing reads a value back. @req SEC-67 @req SEC-60 */
+static void cmd_secret(char *args)   // namecheck: ok the door's cmd_<verb> table, as every verb here
+{
+    char *app = split(args), *name = split(app);
+    char *origin = split(name), *value = split(origin);
+    esp_err_t done = ESP_ERR_INVALID_ARG;
+    if (!cap_secret_put) {   /* one object file: all or none */
+        done = ESP_ERR_NOT_SUPPORTED;
+    } else if (strcmp(args, "list") == 0) {
+        secret_rows();
+        return;
+    } else if (strcmp(args, "set") == 0) {
+        done = cap_secret_put(app, name, origin, value);
+        memset(value, 0, strlen(value));
+    } else if (strcmp(args, "erase") == 0) {
+        done = cap_secret_erase(app, name[0] ? name : NULL);
+    }
+    if (done == ESP_OK) {
+        emit("{\"t\":\"secret\",\"ok\":true}");
+    } else {
+        emit("{\"t\":\"secret\",\"err\":\"%s\",\"note\":\"%s\"}", esp_err_to_name(done),
+             cap_secret_put ? LENT_USAGE : "this image has no secret capability");
+    }
+}
+#endif
 
 /* RFC 4648 base64 of n bytes; out holds 4 * ceil(n / 3) + 1. */
 static void base64(char *out, const uint8_t *in, size_t n)
@@ -1662,6 +1751,9 @@ static void cmd_help(char *args)
          "forget' erases it; 'wifi scan' lists the networks in reach\"}");
     emit("{\"t\":\"help\",\"cmd\":\"keep get|set|secret|erase <plugin> "
          "<key> [value]  a plugin's keep; a secret is never printed\"}");
+#if DOOR_SECRETS
+    emit("{\"t\":\"help\",\"cmd\":\"%s  what an app signs in with; never printed\"}", LENT_USAGE);
+#endif
     emit("{\"t\":\"help\",\"cmd\":\"ident state|cert|reset   the cloud identity's "
          "state and id, its self-signed certificate; 'reset' erases its key, a new key is a new id\"}");
     emit("{\"t\":\"help\",\"cmd\":\"follow [url]       which set this "
@@ -1687,6 +1779,9 @@ static const struct {
 } COMMANDS[] = {
     {"setup", cmd_setup},   {"id", cmd_id},         {"who", cmd_id},
     {"forget", cmd_forget}, {"wifi", cmd_wifi},     {"keep", cmd_keep}, {"ident", cmd_ident},
+#if DOOR_SECRETS
+    {"secret", cmd_secret},
+#endif
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"confirm", cmd_confirm}, {"help", cmd_help},
     {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
 };

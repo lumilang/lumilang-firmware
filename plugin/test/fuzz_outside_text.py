@@ -28,7 +28,7 @@ BOARD_IO, BOARD_FINGERPRINT = ROOT / "components" / "board_io", ROOT / "componen
 PLUG_INCLUDE = ROOT / "panel" / "components" / "plug" / "include"
 HEX_TEXT = ROOT / "panel" / "components" / "hex_text"
 DOOR_INCLUDES = [HOST / "shim", HOST / "core", HOST / "fakes", HOST / "platform", MAIN, BOARD_IO / "include",
-                 BOARD_FINGERPRINT / "include", PLUG_INCLUDE, HEX_TEXT / "include", CAPS / "cap_keep" / "include"]
+                 BOARD_FINGERPRINT / "include", PLUG_INCLUDE, HEX_TEXT / "include", CAPS / "cap_keep" / "include", CAPS / "cap_secret" / "include"]
 
 # Per target: the harness and what it links, its include directories, and its seeds.
 TARGETS = {
@@ -50,7 +50,7 @@ TARGETS = {
     "setup_line": ([PANEL_TEST / "fuzz_setup_line.c", MAIN / "pixel_fix.c", MAIN / "pixel_strips.c", MAIN / "row_stretch.c",
                     MAIN / "wake_line.c", HEX_TEXT / "hex_text.c", MAIN / "part_attach.c"]
                    + [BOARD_IO / f"board_io_{name}.c" for name in ("st7701", "orient", "power", "wake", "out", "part", "line", "verdict")]
-                   + [HOST / "fakes" / "fake_cap_keep.c", HOST / "platform" / "fake_uart.c", HOST / "core" / "host_shim.c",
+                   + [CAPS / "cap_secret" / "cap_secret.c", HOST / "fakes" / "fake_cap_keep.c", HOST / "platform" / "fake_uart.c", HOST / "core" / "host_shim.c",
                       HOST / "core" / "host_tasks.c", BOARD_FINGERPRINT / "bfp_core.c"],
                    DOOR_INCLUDES,
                    [b"setup id=a w=320 h=240 bus=spi sig=1,2,3,4,5,6 pwr=1:1 out=led:1,2,3 wake=key:1:0",

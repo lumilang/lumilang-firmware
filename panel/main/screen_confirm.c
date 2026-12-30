@@ -478,7 +478,15 @@ int confirm_ask_touch(confirm_ask_t *ask, int x, int y, const confirm_geometry_t
         if (++ask->step == CONFIRM_CORNERS && !ask->fitting) {
             ask->state = CONFIRM_KEPT;
         }
-    } else if (++ask->misses >= CONFIRM_MISSES) {
+    } else if (++ask->misses >= CONFIRM_MISSES && ask->refits) {
+        ask->fitting = true;   /* the presses so far stay as evidence; the four corners start over, with the whole time (e-paper has no limit) */
+        ask->refits = false;
+        ask->reached = 0;
+        ask->step = ask->misses = 0;
+        if (ask->deadline_ms != CONFIRM_NO_DEADLINE) {
+            ask->deadline_ms = now_ms + CONFIRM_SECONDS * 1000;
+        }
+    } else if (ask->misses >= CONFIRM_MISSES) {
         ask->state = CONFIRM_REVERTED;
         ask->reason = CONFIRM_REASON_MISSES;
     }
@@ -531,14 +539,31 @@ void confirm_ask_fitting(confirm_ask_t *ask)
     ask->fitting = ask->input == CONFIRM_TOUCH;
 }
 
+/* A live change being tried (panel_settings_try()): what keeps it and what undoes it. */
+static void (*s_keep)(void), (*s_undo)(void);
+
+bool confirm_may_refit(const panel_config_t *config)
+{
+    char source[16] = "";
+    panel_nvs_text_get(TRIAL, "src", source, sizeof(source));
+    return !strncasecmp(config->touch_controller, "XPT2046", 7) && !confirm_needs_fit(config) && !s_keep && !s_undo && !trial_is_later()
+           && strcmp(source, "derived");
+}
+
+void confirm_ask_refits(confirm_ask_t *ask)
+{
+    ask->refits = ask->input == CONFIRM_TOUCH;
+}
+
 bool confirm_ask_taps(const confirm_ask_t *ask, int x[CONFIRM_CORNERS], int y[CONFIRM_CORNERS],
                       int raw_x[CONFIRM_CORNERS], int raw_y[CONFIRM_CORNERS])
 {
-    if (!ask->fitting || ask->state != CONFIRM_ASKING || ask->step != CONFIRM_CORNERS || ask->touch_count != CONFIRM_CORNERS) {
+    if (!ask->fitting || ask->state != CONFIRM_ASKING || ask->step != CONFIRM_CORNERS || ask->touch_count < CONFIRM_CORNERS || ask->touches_dropped) {
         return false;
     }
+    const confirm_touch_t *taps = &ask->touches[ask->touch_count - CONFIRM_CORNERS];   /* misses may stand before them */
     for (int tap = 0; tap < CONFIRM_CORNERS; tap++) {
-        const confirm_touch_t *touch = &ask->touches[tap];
+        const confirm_touch_t *touch = &taps[tap];
         if (touch->raw_x < 0 || touch->raw_y < 0) {
             return false;
         }
@@ -921,8 +946,6 @@ static void report_verdict(const panel_config_t *config, const confirm_ask_t *as
     free(line);
 }
 
-/* A live change being tried (panel_settings_try()): what keeps it and what undoes it. */
-static void (*s_keep)(void), (*s_undo)(void);
 
 esp_err_t panel_settings_try(const panel_config_t *tried, const char *source, void (*keep)(void), void (*undo)(void))
 {

@@ -8,7 +8,7 @@
 # takes an I2C grant. @req PLG-124 @req PLG-134
 set(session 0)
 set(session_sources)
-set(session_requires cap_https cap_network cap_ssdp json_stream mbedtls xml_stream)
+set(session_requires cap_https cap_network cap_secret cap_ssdp json_stream mbedtls xml_stream)
 if(CAP_PYTHON_SESSION OR "$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
     set(session 1)
     set(session_sources "python_dev_session.c" "python_dev_vm.c" "python_dev_http.c" "python_dev_codec.c"
@@ -23,6 +23,9 @@ idf_component_register(SRCS "cap_python.c" "python_vm.c" "python_json.c" "python
                        PRIV_INCLUDE_DIRS "port" "."
                        PRIV_REQUIRES esp_timer heap freertos spi_flash ${session_requires})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_PYTHON_SESSION=${session})
+if(session AND NOT CMAKE_BUILD_EARLY_EXPANSION)   # a few calls a request: -Os in every image, as json_stream
+    set_source_files_properties("python_dev_http.c" PROPERTIES COMPILE_OPTIONS "-Os")
+endif()
 
 # cap_ble's adapter only where the set composes cap_ble (capability.json `chips`, `sdkconfig`): a dev image for a chip
 # with no radio, or a set without the BLE stack, carries no `lumilang.ble`. @req PLG-109

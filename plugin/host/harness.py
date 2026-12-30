@@ -2113,7 +2113,7 @@ def build_os(ids, name, driver="host_os.c", density=1, ctrl="fake", broker=True)
     res, setdir, srcs, incs, fakes, per_src, extra = compose_os(ids, name,
                                                                driver=driver, ctrl=ctrl, broker=broker)
     srcs = srcs + [ROOT / "panel" / "test" / "lvglcmp" / "cmp_heap.c"] + more_srcs   # LumiLang's heap as the RAM census counts it (CAP-6)
-    flags = base_flags(incs) + lv_flags(depth) + MONO_FLAGS + records + more_flags + ["-DPANEL_UPDATE_CHANNEL=1"]   # as CMake sets it build-wide (OTA-18)
+    flags = base_flags(incs) + lv_flags(depth) + MONO_FLAGS + records + more_flags + ["-DPANEL_UPDATE_CHANNEL=1", "-DHAND_GATE_OFF=1"]   # as CMake sets it build-wide (OTA-18); the host's taps are a hand (SEC-63)
     units = [(s, f"{name}__{s.stem}", per_src.get(s, [])) for s in srcs]
     objs, built = compile_all(units, flags, BUILD / "os" / name, "os")
     exe = BUILD / "os" / name / "os"

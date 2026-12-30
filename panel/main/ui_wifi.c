@@ -197,7 +197,18 @@ static void first_scan(lv_timer_t *t)
 
 /* ---------------------------------------------------------------- page two */
 
-static char s_password[64];
+/* The network a person confirmed, taken whole at that press: no later word changes it (SEC-63). While it waits to be joined every
+ * Wi-Fi step is ignored. */
+static void do_join(lv_timer_t *t);
+static struct { bool pending; char ssid[33]; char password[64]; } s_confirmed;
+
+static void confirmed_join(const char *ssid, const char *password)
+{
+    strlcpy(s_confirmed.ssid, ssid, sizeof s_confirmed.ssid);
+    strlcpy(s_confirmed.password, password, sizeof s_confirmed.password);
+    s_confirmed.pending = true;
+    lv_timer_create(do_join, 600, NULL);
+}
 
 /* The password page; `naming` swaps its field for the name of a network that hides it. */
 static void show_password(const char *status, bool naming)
@@ -218,14 +229,22 @@ static void show_password(const char *status, bool naming)
 static void do_join(lv_timer_t *t)
 {
     lv_timer_delete(t);
-    char password[sizeof(s_password)];
-    strlcpy(password, s_password, sizeof(password));
-    memset(s_password, 0, sizeof(s_password));
-    panel_wifi_provision(s_ssid, password);
+    __typeof__(s_confirmed) taken = s_confirmed;
+    memset(&s_confirmed, 0, sizeof s_confirmed);
+    panel_wifi_provision(taken.ssid, taken.password);
+}
+
+/* Any verb of this screen: the first letters every one of them has. */
+static bool wifi_step(const char *verb)
+{
+    return verb && !strncmp(verb, VERB_PICK, strlen("sys.wifi") + 1);
 }
 
 bool ui_wifi_text(const char *verb, const char *text)
 {
+    if (s_confirmed.pending) {
+        return wifi_step(verb);
+    }
     if (verb && !strcmp(verb, VERB_NAME)) {
         size_t length = strlen(text ? text : "");
         if (length == 0 || length >= sizeof(s_ssid)) {
@@ -239,9 +258,8 @@ bool ui_wifi_text(const char *verb, const char *text)
     if (!verb || strcmp(verb, VERB_JOIN)) {
         return false;
     }
-    strlcpy(s_password, text ? text : "", sizeof(s_password));
+    confirmed_join(s_ssid, text ? text : "");
     show_password("Saving, and restarting into it...", false);
-    lv_timer_create(do_join, 600, NULL);
     return true;
 }
 
@@ -256,7 +274,7 @@ static void pick(int index)
     if (s_rows[index].open) {
         snprintf(s_status, sizeof(s_status), "Saving, and restarting into it...");
         redraw();
-        lv_timer_create(do_join, 600, NULL);
+        confirmed_join(s_rows[index].ssid, "");
         return;
     }
     show_password(s_rows[index].security_differs ? ASK_EMPTY_IF_OPEN : "", false);
@@ -264,8 +282,8 @@ static void pick(int index)
 
 bool ui_wifi_event(const char *verb)
 {
-    if (!verb) {
-        return false;
+    if (!verb || s_confirmed.pending) {
+        return wifi_step(verb);
     }
     if (!strcmp(verb, V_SCAN)) {
         start_scan();
