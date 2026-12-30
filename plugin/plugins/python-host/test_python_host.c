@@ -202,10 +202,6 @@ static void a_stopped_app_says_so(void)
     hp_tick();
     hp_check(has("App stopped") && !has("\xed\xa0\x80"), "half a surrogate pair, which the parser refuses, is not");
     hp_emit("app.again");
-    fake_python_over = "the script's top level raised, script stopped: Traceback (most recent call last):   File \"script\", line 1, in <module>\nValueError: no such room";
-    hp_tick();
-    hp_check(has("ValueError: no such room") && !has("Traceback"), "of a traceback the error itself is shown");
-    hp_emit("app.again");
     fake_python_over = "another script took its place";
     hp_tick();
     hp_open("python-host");

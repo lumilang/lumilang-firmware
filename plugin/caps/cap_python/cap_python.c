@@ -80,6 +80,7 @@ typedef struct {
     uint32_t timed_calls, longest_us;   /* the running script's handler calls and what they cost */
     uint64_t interpreter_us, renderer_us;
     char report[CAP_PYTHON_REPORT_BYTES];
+    size_t error;   /* how much of `report`'s end is the error a traceback names; 0: no traceback */
     bool closed;   /* the script was stopped with its document: `report` is then its figures, no fault */
     uint8_t heap[CAP_PYTHON_HEAP_BYTES];
 } python_room_t;
@@ -144,8 +145,11 @@ void python_say(const char *format, ...)
     va_start(arguments, format);
     vsnprintf(s_room->report, sizeof s_room->report, format, arguments);
     va_end(arguments);
+    s_room->error = 0;
     log_report(true);
 }
+
+void python_say_error(size_t length) { s_room->error = length; }
 
 uint32_t python_now_ms(void) { return s_host->now_ms(); }
 
@@ -619,7 +623,12 @@ static bool dispatch_or_stop(void)
 
 const char *cap_python_report(void) { return s_room ? s_room->report : ""; }
 /* Why the document's script no longer runs, unless it ended by itself or with its document; NULL then. */
-static const char *document_over(void) { return s_room && !s_room->closed && s_room->report[0] ? s_room->report : NULL; }
+static const char *document_over(void)
+{
+    if (!s_room || s_room->closed || !s_room->report[0]) return NULL;
+    size_t length = strlen(s_room->report);
+    return s_room->report + (s_room->error && s_room->error < length ? length - s_room->error : 0);
+}
 const char *cap_python_over(void) { return cap_python_running() ? NULL : document_over(); }
 
 /* What a document's script printed: a ring allocated by its first reader, so an image nobody reads it on spends no heap;

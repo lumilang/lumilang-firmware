@@ -1022,7 +1022,7 @@ static void app_over(void)
     uint8_t digest[32];
     ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
     const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
-    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && strstr(cap_python_over(), "<module>\nZeroDivisionError"), "a document's script that raises is over too, its error a line of its own (%s)", cap_python_over());
+    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && !strcmp(cap_python_over(), "ZeroDivisionError: divide by zero"), "a document's script that raises is over too, by its error alone (%s)", cap_python_over());
     const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
     ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
     fake_set("drawn", "0");

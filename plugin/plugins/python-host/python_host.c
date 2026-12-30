@@ -55,8 +55,7 @@ static void show_panel(panel_view_t shown)
 /* The app's screen gives way to this once its script has ended by a fault or a stop: what it showed would age unseen. @req PLG-190 */
 static void show_over(const char *why)
 {
-    const char *error = strrchr(why, '\n');   /* a traceback's last line */
-    char *kept = strdup(error ? error + 1 : why);   /* the app's end is forgotten once its document goes */
+    char *kept = strdup(why);   /* the app's end is forgotten once its document goes */
     if (!kept) return;   /* asked again on the next tick */
     show_panel(PANEL_NONE);
     s_panel = PANEL_OVER;
