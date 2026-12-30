@@ -9,8 +9,9 @@ docs/architecture/dev-python-session.md over disp/<id>/dn/ctrl and disp/<id>/up/
 console's devpy=, PYRUN/PYSRC/PYGO with the source window, PYIN/PYEOF into lumilang.stdin, out events PYACKed with no
 gap, json.loads and lumilang.json.stream at the edge of the target's 31-bit small int, a traceback, an output larger
 than the 128 KB ring, lumilang.http GET and a streamed POST against a server on the lab's loopback, PYSTOP of a running
-loop, a server that never answers, a stored secret (SEC-67), PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read back from
-the widget tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab
+loop, a server that never answers, a stored secret (SEC-67), an installed app's network question beside a running script
+(SEC-63), PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read
+back from the widget tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab
 runs it.
 
 @req DEV-49 @req PLG-119 @req PLG-121
@@ -24,14 +25,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "panel" / "test"))
+sys.path.insert(0, str(ROOT / "tools"))
 from mqtt_recorder import Recorder  # noqa: E402
-from qemu_python import Panel, check, fails, label_text, merged, node_centre  # noqa: E402  - the QEMU esp32s3 console harness
+from otaflash import chunks  # noqa: E402
+from qemu_python import Panel, asks, check, fails, go_home, label_text, merged, node_centre, tap_node  # noqa: E402  - the QEMU esp32s3 console harness
 
 SET = "devpy"
 BROKER_PORT = 18849
@@ -47,9 +51,15 @@ def build():
                    if not key.startswith("PANEL_MQTT_") and key not in ("PANEL_OTA_KEY", "MQTT_LINK_CA", "MQTT_LINK_CN")}
     uri = f"mqtt://10.0.2.2:{BROKER_PORT}"
     environment.update(PANEL_SIM="1", PANEL_PSRAM="quad", PLUG_LINK="openeth", PANEL_DEV_PYTHON="1",
-                       PANEL_SIM_BROKER="1", MQTT_LINK_URI=uri, MQTT_LINK_ID="admin", MQTT_LINK_PASS="recorder", MQTT_LINK_BUILD_WINS="1")
-    subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
-                    "clock-faces", "mqtt-link", "--name", SET], env=environment, check=True)
+                       PANEL_SIM_BROKER="1", PANEL_MQTT_OTA="1", PANEL_MQTT_PLUG="1",
+                       MQTT_LINK_URI=uri, MQTT_LINK_ID="admin", MQTT_LINK_PASS="recorder", MQTT_LINK_BUILD_WINS="1")
+    # plugc builds in a login shell, whose profile may name a lab's own broker: the last profile read names this one.
+    home = os.environ.get("HOME", "/root")
+    with tempfile.TemporaryDirectory() as profile:
+        Path(profile, ".bash_profile").write_text(
+            f"export HOME={home} PANEL_MQTT_URI={uri} PANEL_MQTT_USER=recorder PANEL_MQTT_PASS=recorder\nunset PANEL_MQTT_CA PANEL_MQTT_CN\n")
+        subprocess.run([sys.executable, str(ROOT / "plugin/plugc.py"), "--target", "esp32s3", "build", "launcher",
+                        "clock-faces", "mqtt-link", "--name", SET], env={**environment, "HOME": profile}, check=True)
 
 
 class Upload(http.server.BaseHTTPRequestHandler):
@@ -401,6 +411,57 @@ def prove_secret(panel, wire):
     check(not any(MADE_UP in line for line in panel.log[begun:]), "nor on its console")
 
 
+def install(wire, app):
+    """A Python app that asks for the network, pushed as `app` over dn/plug; whether the panel kept it."""
+    script = "import lumilang\n"
+    document = {"lumilang": 1, "id": app, "root": {"type": "label", "id": "lab_label", "text": "the app"}, "script": script}
+    blob = json.dumps({"hardware": {"network": hashlib.sha256(script.encode()).hexdigest()}, **document}, separators=(",", ":")).encode()
+    header = {"id": app, "size": len(blob), "sha256": hashlib.sha256(blob).hexdigest(), "version": "1", "kind": "python", "caps": ["python"]}
+    device = wire.down.split("/")[1]
+    begun = len(wire.recorder.messages)
+    for _ in range(30):   # the push's own connection comes up on its own schedule
+        wire.recorder.deliver(f"disp/{device}/dn/ota/approve", device.encode())
+        time.sleep(1)
+        if any(topic.endswith("/up/ota") and b"approved" in payload for topic, payload in wire.recorder.messages[begun:]):
+            break
+    wire.recorder.deliver(f"disp/{device}/dn/plug/begin", json.dumps(header, separators=(",", ":")).encode())
+    for _, payload in chunks(blob, 512):
+        wire.recorder.deliver(f"disp/{device}/dn/plug/data", payload)
+    wire.recorder.deliver(f"disp/{device}/dn/plug/end", b"")
+    for _ in range(60):
+        replies = [payload for topic, payload in wire.recorder.messages[begun:] if topic.endswith(("/up/plug", "/up/ota"))]
+        if any(b"not part of this image's linked set" in reply for reply in replies):   # its words for a stored app
+            return True
+        time.sleep(0.5)
+    print(f"  up/plug: {replies}")
+    return False
+
+
+def prove_question(panel, wire):
+    """The network question on the glass takes its yes from a press by hand; a running script's emit is no press. @req SEC-63"""
+    check(install(wire, "lab"), "an app that asks for the network is stored")
+    check(tap_node(panel, go_home(panel), "open_lab"), "its tile is on the home screen")
+    panel.drain(4)
+    widgets = panel.tree()
+    check(asks(panel), "its first open asks")
+    check(all(any(address in line and name in line for line in widgets) for name, address in (("home", "http://10.0.2.2"), ("far", "http://10.0.2.9"))),
+          "and names each secret stored for it with its address")
+    panel.send("HANDGATE 1")
+    check(panel.wait(r"@@OK HANDGATE 1", 10) is not None, "only a press by hand counts")
+    begun = len(panel.log)
+    _, out, _ = wire.run("s6d", "lumilang.emit('light.on')\nlumilang.emit('network.allow')\nprint('emitted')\n")
+    panel.drain(3)
+    said = panel.log[begun:]
+    check(b"emitted" in out, f"a session's script ran beside it ({out!r})")
+    check(any('@@VERB {"v":"light.on"}' in line for line in said), "its ordinary verb is dispatched")
+    check(not any('@@VERB {"v":"network.allow"}' in line for line in said), "the question's answer is not")
+    check(any('@@VERBHAND {"v":"network.allow"' in line for line in said), "and the panel says it refused it")
+    check(asks(panel), "the question still stands")
+    panel.send("HANDGATE 0")
+    panel.wait(r"@@OK HANDGATE 0", 10)
+    go_home(panel)
+
+
 def prove_stop(wire):
     data = "n = 0\nwhile True:\n    n += 1\n    if n % 20000 == 0:\n        print('spin', n)\n".encode()
     wire.send(f"PYRUN s7 {len(data)} {hashlib.sha256(data).hexdigest()}")
@@ -492,6 +553,7 @@ def proofs(panel, wire):
     prove_http(wire)
     prove_silence(wire)
     prove_secret(panel, wire)
+    prove_question(panel, wire)
     prove_stop(wire)
     prove_front(panel, wire)
     prove_render(panel, wire)
