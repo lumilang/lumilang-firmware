@@ -973,6 +973,17 @@ static const char *app_take_locked(size_t *bytes)
     return source;
 }
 
+/* Whose secrets the run may use: the opened app's, or the one PYRUN named. @req SEC-67 */
+static void owner_take_locked(bool app)
+{
+#if PANEL_DEV_PYTHON
+    memcpy(session.owner, app ? session.app_owner : session.dev_owner, sizeof session.owner);
+#else
+    (void) app;
+    memcpy(session.owner, session.app_owner, sizeof session.owner);
+#endif
+}
+
 /* One run on the worker's stack: the interpreter claimed from the document's script, the grants lent, given back. */
 static void run_claimed(const char *source, size_t source_bytes, bool app)
 {
@@ -997,11 +1008,7 @@ static void run_claimed(const char *source, size_t source_bytes, bool app)
     s_owns = true;
     session.run_start_ms = session.yielded_ms = python_dev_now_ms();
     session.waited_ms = 0;
-#if PANEL_DEV_PYTHON
-    memcpy(session.owner, app ? session.app_owner : session.dev_owner, sizeof session.owner);
-#else
-    memcpy(session.owner, session.app_owner, sizeof session.owner);
-#endif
+    owner_take_locked(app);
     session.heap_bytes = session.heap_free = session.heap_least = heap_bytes;
     python_dev_unlock();
 #if PANEL_DEV_PYTHON

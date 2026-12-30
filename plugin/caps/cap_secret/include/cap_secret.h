@@ -2,10 +2,9 @@
 /*
  * Capability `secret` - what a person lends one Python app so it can sign in somewhere (a token, an API key).
  *
- * A row is an app's id, a name, the one origin it may be sent to and the value. Rows are `keep` values (PLG-25), each a
- * keep owner of its own so one row has the whole quota, the value under keep's secret mark: plaintext in NVS, as every
- * credential of a panel without flash encryption. The value leaves this file through cap_secret_use() alone, for the
- * app and that origin; no list, answer or log carries it. @req SEC-67
+ * A row is an app's id, a name, the one origin it may go to and the value: `keep` values (PLG-25), a keep owner a row for
+ * its quota, plaintext in NVS as every credential of a panel. The value leaves through cap_secret_use() alone, for that app
+ * and origin; no list, answer or log carries it. @req SEC-67
  */
 #include <stdbool.h>
 #include <stddef.h>

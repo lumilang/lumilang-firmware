@@ -1430,6 +1430,30 @@ static bool keep_holds_secret(const char *key, const char *value)
 
 /* `keep get|set|secret|erase <plugin> <key> [value]`: value is the rest of the line. The answer repeats no word of it, for a password may
  * stand in the wrong place. @req WEB-16 @req SEC-60 */
+/* `keep`'s `action` done, its answer in `*done`; false for an action it has not. */
+static bool keep_do(const char *action, const char *plugin, const char *key, const char *value, char *got, size_t room, esp_err_t *done)
+{
+#if DOOR_SECRETS
+    if (strncmp(plugin, CAP_SECRET_OWNER, sizeof CAP_SECRET_OWNER - 1) == 0) {
+        *done = ESP_ERR_NOT_ALLOWED;       /* `secret`'s rows: a half-written one would lose its value and keep its name @req SEC-67 */
+        return true;
+    }
+#endif
+    if (strcmp(action, "get") == 0) {
+        *done = cap_keep_get(plugin, key, got, room);
+        *done = *done == ESP_OK && keep_holds_secret(key, got) ? ESP_ERR_NOT_ALLOWED : *done;
+    } else if (strcmp(action, "set") == 0) {
+        *done = keep_holds_secret(key, value) ? ESP_ERR_NOT_ALLOWED : cap_keep_set(plugin, key, value);
+    } else if (strcmp(action, "secret") == 0) {
+        *done = cap_keep_set_secret(plugin, key, value);
+    } else if (strcmp(action, "erase") == 0) {
+        *done = cap_keep_erase(plugin, key);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 static void cmd_keep(char *args)
 {
     char *plugin = split(args);
@@ -1446,21 +1470,7 @@ static void cmd_keep(char *args)
     }
     char got[257];                         /* CAP_KEEP_VALUE_MAX and its NUL */
     esp_err_t e;
-#if DOOR_SECRETS
-    if (strncmp(plugin, CAP_SECRET_OWNER, sizeof CAP_SECRET_OWNER - 1) == 0) {
-        e = ESP_ERR_NOT_ALLOWED;           /* `secret`'s rows: a half-written one would lose its value and keep its name @req SEC-67 */
-    } else
-#endif
-    if (strcmp(args, "get") == 0) {
-        e = cap_keep_get(plugin, key, got, sizeof(got));
-        e = e == ESP_OK && keep_holds_secret(key, got) ? ESP_ERR_NOT_ALLOWED : e;
-    } else if (strcmp(args, "set") == 0) {
-        e = keep_holds_secret(key, value) ? ESP_ERR_NOT_ALLOWED : cap_keep_set(plugin, key, value);
-    } else if (strcmp(args, "secret") == 0) {
-        e = cap_keep_set_secret(plugin, key, value);
-    } else if (strcmp(args, "erase") == 0) {
-        e = cap_keep_erase(plugin, key);
-    } else {
+    if (!keep_do(args, plugin, key, value, got, sizeof(got), &e)) {
         emit("{\"t\":\"err\",\"msg\":\"keep get|set|secret|erase\"}");
         return;
     }

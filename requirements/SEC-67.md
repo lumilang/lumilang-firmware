@@ -24,14 +24,12 @@ The script never holds the characters, so neither its prints nor its screen nor 
 
 ## note
 
-The value is in NVS as every other credential of the panel: not encrypted, since no image turns flash encryption on, so
-someone who takes the flash chip's contents has it. A secret for an `http://` origin crosses the network readable. A server at the stored origin that repeats a request's header in its
-answer hands the value to the script; the origin is chosen by the person for that reason.
+Weak points. The value is in NVS unencrypted, as every credential of the panel: no image turns flash encryption on, so
+someone who takes the flash chip's contents has it. A development session names any app, so whoever may run a script on
+an armed one can use any app's secret towards its origin; no published image has such a session:
+`plugc.py` refuses `PANEL_DEV_PYTHON=1` beside the release signing key. A server at the origin that repeats a request's
+header hands the value to the script, and an `http://` origin sends it readable: the person chooses the origin.
 
-A secret belongs to an app's id, not to one version of its script: a new copy under the same id asks for the network again
-(PLG-150), names the secret in that question, and then has it. The question is asked once a copy: a secret stored after the
-yes is used without another, since storing it for that app is the person's own act at the door.
-
-A dev session names any id, so whoever may run a script on an armed dev image can make a request with any app's secret to
-that secret's origin. No published image has one: `plugc.py` refuses `PANEL_DEV_PYTHON=1` together with the release signing
-key. Only an image that can run a network app (S3 with PSRAM, P4) has `secret` at the door.
+A secret belongs to an app's id. The network question is asked once a copy, so one stored after the yes is used without
+another: storing it for that app is the person's own act. Only an image that can run a network app (S3 with PSRAM, P4)
+has `secret` at the door.

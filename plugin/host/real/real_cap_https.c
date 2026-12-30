@@ -520,23 +520,17 @@ static size_t on_header_reply(char *line, size_t item_size, size_t item_count, v
 {
     request_sink_t *state = user;
     cap_https_reply_t *reply = state->reply;
-    size_t total = item_size * item_count, key = sizeof("Content-Type:") - 1;
+    size_t total = item_size * item_count;
     const char *colon = memchr(line, ':', total);
-    if (colon) {
-        const char *value = colon + 1, *end = line + total;
-        while (value < end && (*value == ' ' || *value == '\t')) value++;
-        while (end > value && strchr("\r\n ", end[-1])) end--;
-        https_answer_line(state->request, line, (size_t) (colon - line), value, (size_t) (end - value));
-    }
-    if (total > key && !strncasecmp(line, "Content-Type:", key)) {
-        const char *value = line + key;
-        size_t length = total - key;
-        while (length && (*value == ' ' || *value == '\t')) { value++; length--; }
-        while (length && (value[length - 1] == '\r' || value[length - 1] == '\n' || value[length - 1] == ' ')) length--;
-        if (length < sizeof(reply->content_type)) {
-            memcpy(reply->content_type, value, length);
-            reply->content_type[length] = '\0';
-        }
+    if (!colon) return total;
+    const char *value = colon + 1, *end = line + total;
+    while (value < end && strchr(" \t", *value)) value++;
+    while (end > value && strchr("\r\n ", end[-1])) end--;
+    size_t key = (size_t) (colon - line), length = (size_t) (end - value);
+    https_answer_line(state->request, line, key, value, length);
+    if (key == sizeof("Content-Type") - 1 && !strncasecmp(line, "Content-Type", key) && length < sizeof(reply->content_type)) {
+        memcpy(reply->content_type, value, length);
+        reply->content_type[length] = '\0';
     }
     return total;
 }
@@ -565,7 +559,6 @@ static esp_err_t request_ok(const cap_https_request_t *request)
     static const char *const METHODS[] = { "GET", "POST", "PUT", "DELETE", "HEAD" };
     static const char *const OWNED[] = { "Host", "Content-Length", "Transfer-Encoding", "Connection" };
     s_why[0] = '\0';
-    if (request && request->answer_headers) request->answer_headers[0] = '\0';
     if (!request || !request->url || !request->method) {
         snprintf(s_why, sizeof(s_why), "no method or url");
         return ESP_ERR_INVALID_ARG;
@@ -647,6 +640,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
     if (reply) {
         *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
     }
+    https_answer_none(request);
     esp_err_t result = request_ok(request);
     if (result != ESP_OK) {
         return result;
@@ -703,6 +697,7 @@ static size_t on_read_body(char *buffer, size_t item_size, size_t item_count, vo
 /* A streamed request's checks, as the ESP half makes them; why said otherwise. */
 static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source)
 {
+    https_answer_none(request);
     esp_err_t result = request_ok(request);
     if (result != ESP_OK) {
         return result;

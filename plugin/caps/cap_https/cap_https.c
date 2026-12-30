@@ -591,7 +591,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld ms=%u", status, (long long) len,
              since(t0));
-    if (len < 0 || status <= 0) {
+    if (len < 0) {
         return unanswered(cli, t0);
     }
     if (!meta_wants_body(cli, d, status, len) || d->head) {
@@ -897,7 +897,6 @@ static esp_err_t request_ok(const cap_https_request_t *request, esp_http_client_
         { "DELETE", HTTP_METHOD_DELETE, true }, { "HEAD", HTTP_METHOD_HEAD, false },
     };
     s_why[0] = '\0';
-    if (request && request->answer_headers) request->answer_headers[0] = '\0';
     if (!request || !request->url || !request->method) {
         snprintf(s_why, sizeof(s_why), "no method or url");
         return ESP_ERR_INVALID_ARG;
@@ -969,6 +968,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
         *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
     }
     esp_http_client_method_t method = HTTP_METHOD_GET;
+    https_answer_none(request);
     esp_err_t result = request_ok(request, &method);
     if (result != ESP_OK) {
         return result;
@@ -1055,6 +1055,7 @@ static esp_err_t sink_answer(esp_http_client_handle_t cli, cap_https_sink_t sink
 /* A streamed request's method, and that it is let out at all; why said otherwise. */
 static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source, esp_http_client_method_t *method)
 {
+    https_answer_none(request);
     esp_err_t result = request_ok(request, method);
     if (result != ESP_OK) {
         return result;
@@ -1100,7 +1101,7 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
     int64_t length = esp_http_client_fetch_headers(cli);
     int status = esp_http_client_get_status_code(cli);
     ESP_LOGI(TAG, "net http=%d len=%lld up=%u ms=%u", status, (long long) length, (unsigned) sent, since(began));
-    if (length < 0 || status <= 0) {
+    if (length < 0) {
         result = unanswered(cli, began);
     } else {
         result = meta_wants_body(cli, &diagnostics, status, length) ? sink_answer(cli, sink, sink_context) : ESP_OK;

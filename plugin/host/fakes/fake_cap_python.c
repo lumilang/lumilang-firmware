@@ -1,15 +1,13 @@
 /* @req PLG-21 @req PLG-102
  *
- * The `python` capability's double. It runs no script: the real capability needs MicroPython's
- * embed package, which plugin/test/test_cap_python.py builds and runs on the host itself.
+ * The `python` capability's double. It runs no script: plugin/test/test_cap_python.py runs the real one on the host.
  *
  * @mirrors plugin/caps/cap_python/cap_python.c
  *   - a script over CAP_PYTHON_SOURCE_MAX is refused, and the report names the bound;
  *   - nothing runs before cap_python_up();
  *   - any other script is refused here, and the report says this double runs none.
  *   - cap_python_lend_network() records the grant a host lent; nothing reaches a network. @req PLG-124
- *   - cap_python_lend_secrets() records the app a host named; no secret is read. cap_python_secret_kept() answers what a
- *     test put into fake_python_kept, whatever the app. @req SEC-67
+ *   - cap_python_lend_secrets() records the app; cap_python_secret_kept() answers fake_python_kept. @req SEC-67
  */
 #include <stdio.h>
 #include <string.h>

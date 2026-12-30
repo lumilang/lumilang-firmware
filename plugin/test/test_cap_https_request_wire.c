@@ -131,6 +131,19 @@ static bool collect(const void *data, size_t count, void *context)
     return !client->stop_after || client->length < client->stop_after;
 }
 
+/* The answer's headers, whole lines only. @req PLG-187 */
+static void answer_headers(cap_https_reply_t *reply, unsigned char *buffer)
+{
+    collect_t got;
+    char headers[256] = "what was there before", small[24] = "before";
+    cap_https_request_t request = { "GET", URL("/missing"), NULL, 0, NULL, 0, headers, sizeof(headers) };
+    memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = BIG_LENGTH;
+    ok(cap_https_request_stream(&request, reply, collect, &got) == ESP_OK && strstr(headers, "Content-Type: text/plain\n") && !strstr(headers, "before"), "a header of the answer comes back as sent");
+    request.answer_headers = small; request.answer_room = sizeof(small);
+    memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = BIG_LENGTH;
+    ok(cap_https_request_stream(&request, reply, collect, &got) == ESP_OK && strlen(small) < sizeof(small) && (!small[0] || small[strlen(small) - 1] == '\n'), "with little room no header is cut");
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -161,18 +174,9 @@ int main(void)
     {   /* any status streams its body */
         cap_https_request_t request = { "GET", URL("/missing"), NULL, 0, NULL, 0, NULL, 0 };
         memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        esp_err_t result = cap_https_request_stream(&request, &reply, collect, &got);
-        ok(result == ESP_OK && reply.status == 404 && got.length == 4 && !memcmp(buffer, "nope", 4) && !strcmp(reply.content_type, "text/plain"), "a 404 is ESP_OK with its body streamed");
+        ok(cap_https_request_stream(&request, &reply, collect, &got) == ESP_OK && reply.status == 404 && got.length == 4 && !memcmp(buffer, "nope", 4) && !strcmp(reply.content_type, "text/plain"), "a 404 is ESP_OK with its body streamed");
     }
-    {   /* the answer's headers, whole lines only @req PLG-187 */
-        char headers[256] = "what was there before", small[24] = "before";
-        cap_https_request_t request = { "GET", URL("/missing"), NULL, 0, NULL, 0, headers, sizeof(headers) };
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        ok(cap_https_request_stream(&request, &reply, collect, &got) == ESP_OK && strstr(headers, "Content-Type: text/plain\n") && !strstr(headers, "before"), "a header of the answer comes back as sent");
-        request.answer_headers = small; request.answer_room = sizeof(small);
-        memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
-        ok(cap_https_request_stream(&request, &reply, collect, &got) == ESP_OK && strlen(small) < sizeof(small) && (!small[0] || small[strlen(small) - 1] == '\n'), "with little room no header is cut");
-    }
+    answer_headers(&reply, buffer);
     {   /* a redirect is returned */
         cap_https_request_t request = { "GET", URL("/moved"), NULL, 0, NULL, 0, NULL, 0 };
         memset(&got, 0, sizeof(got)); got.data = buffer; got.cap = sizeof(buffer);
