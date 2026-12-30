@@ -3,10 +3,11 @@
 
     python3 plugin/plugins/python-host/test_consent_fit.py     (needs lumilang/render_harness built: lumilang/render_harness/build.py)
 
-Renders the panel's screen consent_ask (panel/main/screens) with lumilang/render_harness at 240x240 round 265 dpi, 320x170 191 dpi, 320x240 167 dpi
-and 480x320 165 dpi, and requires `python_host_deny` and `python_host_allow` to lie inside the screen (and their centres
-inside a round one) and, when all of it fits, centred, at least 7 mm wide and 7 mm high (lumilang/TOUCH.md), and not on top of each other;
-and the question's line to stand at least a fifth taller than the explanation's, so it reads as the heading. With six stored secrets of the longest name and address, each is shown whole (SEC-67).
+Renders the panel's screen consent_ask (panel/main/screens) with lumilang/render_harness on the screens in SCREENS, for an app
+with the longest id and no secret, one, and six of the longest name and address (SEC-67). `python_host_deny` and
+`python_host_allow` must lie inside the screen without scrolling (and their centres inside a round one), at least 7 mm wide and
+high (lumilang/TOUCH.md) and not on top of each other; no text is cut; without a secret nothing scrolls, and all of it is centred;
+and the question's line stands at least a fifth taller than the explanation's, so it reads as the heading.
 
 @req PLG-150
 """
@@ -19,7 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 HARNESS = ROOT / "lumilang" / "render_harness" / "build" / "render_harness"
-SCREENS = [("240x240", 265, "round"), ("320x170", 191, "rect"), ("320x240", 167, "rect"), ("480x320", 165, "rect")]
+SCREENS = [("240x240", 265, "round"), ("320x170", 191, "rect"), ("170x320", 191, "rect"), ("320x240", 167, "rect"), ("240x320", 167, "rect"),
+           ("480x320", 165, "rect"), ("480x480", 170, "rect"), ("800x480", 133, "rect")]
 TOUCH_MILLIMETRES = 7
 
 
@@ -27,6 +29,10 @@ HEADING_RATIO = 1.2
 
 
 LONGEST = "a-secret-name15 to https://" + "a-long-host-name." * 5 + "io"   # 15 characters and 95 with the scheme: cap_secret.h's room
+
+
+SHORT = "token to https://api.example.com"
+LONGEST_APP = "fifteen-letters"   # cap_secret.h's CAP_SECRET_ID_BYTES, PluginFS's bound of an app's id
 
 
 def nodes_of(node: dict):
@@ -40,28 +46,33 @@ def question(kept: tuple = ()) -> dict:
     source = (ROOT / "plugin" / "plugins" / "python-host" / "python_host.c").read_text()
     label = json.loads('"' + "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', source.split("snprintf(said, sizeof said, ")[1].split(", kept);")[0])) + '"')
     text = (ROOT / "panel" / "main" / "screens" / "consent_ask.lumi.json").read_text()
-    text = text.replace("$ ", "", 1)   # the title without the app
+    text = text.replace("$", LONGEST_APP, 1)
     for secret in kept:
         text = text.replace("|| 1", "|| 0").replace("$", label.replace("%s", secret))
     return json.loads(text.replace("$", ""))
 
 
-def secret_problems(scratch: Path, size: str, dpi: int, shape: str) -> list:
-    """Six secrets with the longest names and addresses: every line whole, and both answers still there to scroll to. @req SEC-67"""
-    asked = question((LONGEST,) * 6)
-    for at, node in enumerate(node for node in nodes_of(asked["root"]) if node.get("text") == LONGEST):
-        node["id"] = f"secret_{at}"
-    alone = {**asked, "root": {"type": "col", "width": "fill", "children": [
-        {"type": "label", "id": "whole", "class": "reach", "width": "fill", "text": LONGEST, "text-overflow": "wrap", "max-lines": 20}]}}
-    document = scratch / "secrets.lumi.json"
-    heights = []
-    for shown in (alone, asked):
-        document.write_text(json.dumps(shown))
-        heights.append({node["name"]: node["h"] for node in render(document, scratch, size, dpi, shape)["nodes"]})
-    whole = heights[0]["whole"]
-    lines = [height for name, height in heights[1].items() if name.startswith("secret_")]
-    problems = [] if len(lines) == 6 and min(lines) >= whole else [f"six secrets show as {lines} px, one whole line is {whole} px"]
-    return problems + ([] if {"python_host_deny", "python_host_allow"} <= set(heights[1]) else ["six secrets push an answer out"])
+def text_problems(scratch: Path, name: str, kept: tuple, screen: tuple) -> list:
+    """Every line of the text whole, and both answers on the glass while it scrolls; the plain question scrolls nowhere. @req PLG-150 @req SEC-67"""
+    asked = question(kept)
+    labels = [node for node in nodes_of(asked["root"]) if node["type"] == "label" and "refused_title" not in node.get("id", "")]
+    for at, node in enumerate(labels):
+        node["id"] = f"text_{at}"
+    document, shown = scratch / "asked.lumi.json", []
+    for lines in (None, 20):
+        for node in labels:
+            node["max-lines"] = lines or node["max-lines"]
+        document.write_text(json.dumps(asked))
+        shown.append(render(document, scratch, *screen))
+    heights = [{node["name"]: node["h"] for node in panel["nodes"] if node["name"].startswith("text_")} for panel in shown]
+    problems = [] if heights[0] == heights[1] else [f"a text is cut: {heights[0]}, whole {heights[1]}"]
+    if not kept and any(node.get("scroll_y_max", 0) > 0 for node in shown[0]["nodes"]):
+        problems.append("the question scrolls")
+    return [f"{name}: {problem}" for problem in problems + answer_problems(answers(shown[0]), shown[0], *screen[1:])]
+
+
+def answers(panel: dict) -> dict:
+    return {node["name"]: node for node in panel["nodes"] if node["name"] in ("python_host_deny", "python_host_allow")}
 
 
 def line_heights(document: dict) -> dict:
@@ -145,8 +156,9 @@ def main() -> int:
         for size, dpi, shape in SCREENS:
             heading = heading_problems(render(lines, scratch, size, dpi, shape))
             panel = render(document, scratch, size, dpi, shape)
-            found = {node["name"]: node for node in panel["nodes"] if node["name"] in ("python_host_deny", "python_host_allow")}
-            problems = answer_problems(found, panel, dpi, shape) + centring_problems(panel) + heading + secret_problems(scratch, size, dpi, shape)
+            problems = centring_problems(panel) + heading
+            for name, kept in (("no secret", ()), ("one", (SHORT,)), ("one, the longest", (LONGEST,)), ("six, the longest", (LONGEST,) * 6)):
+                problems += text_problems(scratch, name, kept, (size, dpi, shape))
             print(f"  {'ok  ' if not problems else 'FAIL'}  {size} at {dpi} dpi, {shape}: {'; '.join(problems) or 'both answers on the glass'}")
             failures += bool(problems)
     return 1 if failures else 0
