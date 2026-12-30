@@ -1,5 +1,5 @@
 # Expected differences between the probe's and the panel's streams for one board (tools/lcdgolden.py).
-# clock: probe opens its panel io at 10 MHz; the panel at 40 MHz (spi, qspi) or 20 MHz (i80)
+# clock: before the person confirmed the screen the probe opens its panel io at 8 MHz at most; the panel at 40 MHz (spi, qspi), 20 MHz (i80) or an e-paper's own (HW-8)
 # queue: probe queues 4 transfers; the panel 10
 # callback: probe registers the transfer-done callback when it opens the io; the panel registers it after LVGL starts
 # buffer: the panel gives the ILI9488 a staging buffer sized from its draw buffer; the probe lets the driver choose
@@ -11,40 +11,40 @@
 # driver: the panel falls through to the ILI9341 init for a name with no driver of its own; the probe builds none (BOARD_IO_REJECT_NO_DRIVER)
 # refused: one side builds a driver the other refuses or does not have
 dis03024h	callback	io_spi.done probe=1 panel=0
-dis03024h	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+dis03024h	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 dis03024h	queue	io_spi.queue probe=4 panel=10
 dis03024h	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 wt32_sc01	callback	io_spi.done probe=1 panel=0
-wt32_sc01	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+wt32_sc01	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 wt32_sc01	queue	io_spi.queue probe=4 panel=10
 wt32_sc01	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 esp32-2424s012	callback	io_spi.done probe=1 panel=0
-esp32-2424s012	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+esp32-2424s012	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 esp32-2424s012	queue	io_spi.queue probe=4 panel=10
 esp32-2424s012	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
 esp32-2424s012	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xEF tx_param 0xEB 14 tx_param 0x36 08 panel_disp_on panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xEF tx_param 0xEB 14 tx_param 0x36 08 panel_invert panel_disp_on
 m5dial	callback	io_spi.done probe=1 panel=0
-m5dial	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+m5dial	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 m5dial	queue	io_spi.queue probe=4 panel=10
 m5dial	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 st7789_class	callback	io_spi.done probe=1 panel=0
-st7789_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+st7789_class	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 st7789_class	queue	io_spi.queue probe=4 panel=10
 st7789_class	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
 st7789_class	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 tx_param 0x36 00 panel_disp_on panel_gap panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB2 0C 0C 00 33 tx_param 0xB7 35 tx_param 0x36 00 panel_gap panel_invert panel_disp_on
 st7735_class	callback	io_spi.done probe=1 panel=0
-st7735_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+st7735_class	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 st7735_class	queue	io_spi.queue probe=4 panel=10
 st7735_class	probe-only	panel_swap_xy draw_bitmap panel_del io_del spi_bus_free
 st7735_class	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB1 01 2C 2D tx_param 0xC0 A2 02 84 tx_param 0x36 08 panel_mirror panel_disp_on panel_gap panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB1 01 2C 2D tx_param 0xC0 A2 02 84 tx_param 0x36 08 panel_gap panel_invert panel_mirror panel_disp_on
 unnamed_spi	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=ili9341 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
 dlc35010r	callback	io_i80.done probe=1 panel=0
-dlc35010r	clock	io_i80.pclk_hz probe=10000000 panel=20000000
+dlc35010r	clock	io_i80.pclk_hz probe=8000000 panel=20000000
 dlc35010r	queue	io_i80.queue probe=4 panel=10
 dlc35010r	buffer	panel_new.buffer probe=0 panel=1
 dlc35010r	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
 dlc35010r_swapped	callback	io_i80.done probe=1 panel=0
-dlc35010r_swapped	clock	io_i80.pclk_hz probe=10000000 panel=20000000
+dlc35010r_swapped	clock	io_i80.pclk_hz probe=8000000 panel=20000000
 dlc35010r_swapped	queue	io_i80.queue probe=4 panel=10
 dlc35010r_swapped	i80-options	io_i80.swap_bytes probe=1 panel=0
 dlc35010r_swapped	buffer	panel_new.buffer probe=0 panel=1
@@ -58,33 +58,38 @@ dis08070h	rgb-timing	rgb_panel.vsync probe=4,8,8 panel=31,13,1
 dis08070h	probe-only	panel_invert draw_bitmap panel_del
 dis08070h	panel-only	rgb_vsync_callback
 nm-epd-420	callback	io_spi.done probe=1 panel=0
+nm-epd-420	clock	io_spi.pclk_hz probe=8000000 panel=10000000
 nm-epd-420	queue	io_spi.queue probe=4 panel=10
 nm-epd-420	probe-only	panel_swap_xy panel_mirror panel_invert epd_draw panel_del io_del spi_bus_free
 nm-epd-420	order	probe: panel_reset panel_init panel_disp_on panel_disp_on | panel: panel_reset panel_init panel_disp_on
 trmnl-og-75	callback	io_spi.done probe=1 panel=0
+trmnl-og-75	clock	io_spi.pclk_hz probe=8000000 panel=10000000
 trmnl-og-75	queue	io_spi.queue probe=4 panel=10
 trmnl-og-75	probe-only	panel_swap_xy panel_mirror panel_invert epd_draw panel_del io_del spi_bus_free
 trmnl-og-75	order	probe: panel_reset panel_init panel_disp_on panel_disp_on | panel: panel_reset panel_init panel_disp_on
+jc3248w535	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 jc3248w535	queue	io_spi.queue probe=4 panel=10
 jc3248w535	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+sh8601_class	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 sh8601_class	queue	io_spi.queue probe=4 panel=10
 sh8601_class	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
+co5300_class	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 co5300_class	queue	io_spi.queue probe=4 panel=10
 co5300_class	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 hx8357d_featherwing	callback	io_spi.done probe=1 panel=0
-hx8357d_featherwing	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+hx8357d_featherwing	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 hx8357d_featherwing	queue	io_spi.queue probe=4 panel=10
 hx8357d_featherwing	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 ssd1963_buydisplay7	callback	io_i80.done probe=1 panel=0
-ssd1963_buydisplay7	clock	io_i80.pclk_hz probe=10000000 panel=20000000
+ssd1963_buydisplay7	clock	io_i80.pclk_hz probe=8000000 panel=20000000
 ssd1963_buydisplay7	queue	io_i80.queue probe=4 panel=10
 ssd1963_buydisplay7	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
 ssd1351_oled128	callback	io_spi.done probe=1 panel=0
-ssd1351_oled128	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+ssd1351_oled128	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 ssd1351_oled128	queue	io_spi.queue probe=4 panel=10
 ssd1351_oled128	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del spi_bus_free
 gc9107_atoms3	callback	io_spi.done probe=1 panel=0
-gc9107_atoms3	clock	io_spi.pclk_hz probe=10000000 panel=40000000
+gc9107_atoms3	clock	io_spi.pclk_hz probe=8000000 panel=40000000
 gc9107_atoms3	queue	io_spi.queue probe=4 panel=10
 gc9107_atoms3	probe-only	panel_swap_xy panel_mirror draw_bitmap panel_del io_del spi_bus_free
 gc9107_atoms3	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB0 C0 tx_param 0xB2 2F tx_param 0x36 00 panel_disp_on panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB0 C0 tx_param 0xB2 2F tx_param 0x36 00 panel_invert panel_disp_on
