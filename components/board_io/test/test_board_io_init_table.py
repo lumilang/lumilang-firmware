@@ -132,9 +132,35 @@ MUTANTS = [
 ]
 
 
+def filtered():
+    """--licence: all without it, only the named licences with it, and no table of another one left behind."""
+    faults = []
+    data = lcdinit.load()
+    every = sorted({table["licence"] for table in data["tables"].values()})
+    if lcdinit.licensed(data, every)["records"] != data["records"]:
+        faults.append("licence: allowing every licence drops a record")
+    some = lcdinit.licensed(data, [each for each in every if each != "none"])
+    if any(table["licence"] == "none" for table in some["tables"].values()):
+        faults.append("licence: a table without a licence is left")
+    gone = set(data["records"]) - set(some["records"])
+    if gone != {board for board in data["records"] if "none" in lcdinit.licences(data, board)} or not gone:
+        faults.append(f"licence: the wrong records are dropped: {sorted(gone)}")
+    command = [sys.executable, str(COMPONENT.parent.parent / "tools" / "lcdinit.py")]
+    def ran(*args):
+        return subprocess.run([*command, *args], capture_output=True, text=True)
+    if len(ran("--list").stdout.splitlines()) != len(data["records"]):
+        faults.append("licence: --list without a filter does not name every record")
+    for board in sorted(gone):
+        if ran(board).returncode or not ran("--licence", "Apache-2.0,MIT", board).returncode:
+            faults.append(f"licence: {board} is not printed by default only")
+    if not ran("--licence", "Apache", "--list").returncode:
+        faults.append("licence: an unknown licence is taken")
+    return faults
+
+
 def run_all():
     with tempfile.TemporaryDirectory() as directory:
-        faults = check(build(directory))
+        faults = check(build(directory)) + filtered()
         for name, source, old, new in MUTANTS:
             text = (COMPONENT / f"{source}.c").read_text()
             if text.count(old) != 1:
