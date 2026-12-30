@@ -1,5 +1,5 @@
 /* @req HW-40 @req HW-66 @req HW-87. The SPI touch controllers, opened and read the same way by the panel and the probe:
- * the XPT2046 and the STMPE610 on SPI2_HOST, the display's own bus. */
+ * the XPT2046 and the STMPE610 on SPI2_HOST, the display's bus, or on a bus of their own where the board wires one. */
 #pragma once
 
 #include <stdbool.h>
@@ -10,7 +10,10 @@
 #include "esp_err.h"
 #include "esp_lcd_touch.h"
 
+typedef struct { int clock, data_out, data_in; } board_io_touch_spi_bus_t;
+
 typedef struct {
+    const board_io_touch_spi_bus_t *own_bus;   /* NULL: the display's */
     int      chip_select;
     int      x_max, y_max;                  /* the controller's frame, before the swap */
     bool     swap_xy, mirror_x, mirror_y;
@@ -18,8 +21,9 @@ typedef struct {
                                   uint8_t *count, uint8_t max);   /* NULL: none; an XPT2046's raw counts arrive here */
 } board_io_touch_spi_t;
 
-/* An XPT2046 (600 kHz, polled) or an STMPE610 through esp_lcd_touch, on the bus the display already opened.
- * ESP_ERR_NOT_SUPPORTED where this image leaves CONFIG_BOARD_IO_TOUCH_SPI off; on failure nothing is left open.
+/* An XPT2046 (600 kHz, polled) or an STMPE610 through esp_lcd_touch, on the bus the display already opened or on `own_bus`,
+ * which takes SPI3_HOST. ESP_ERR_NOT_SUPPORTED where this image leaves CONFIG_BOARD_IO_TOUCH_SPI off or the chip has no
+ * third SPI host (C3); on failure nothing is left open.
  * `io` (may be NULL) gets the device to delete after the touch handle. */
 esp_err_t board_io_touch_open_spi(board_io_touch_kind_t kind, const board_io_touch_spi_t *config, esp_lcd_touch_handle_t *touch,
                                   esp_lcd_panel_io_handle_t *io);

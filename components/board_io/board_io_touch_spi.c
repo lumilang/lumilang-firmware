@@ -8,6 +8,7 @@
 #include "esp_rom_sys.h"
 
 #include "sdkconfig.h"
+#include "soc/soc_caps.h"
 
 #if CONFIG_BOARD_IO_TOUCH_SPI
 #include "esp_lcd_touch_stmpe610.h"
@@ -19,6 +20,23 @@
 
 /* Power-down mode 00: PENIRQ stays on. */
 enum { COMMAND_Z1 = 0xB0, COMMAND_Z2 = 0xC0, COMMAND_X = 0xD0, COMMAND_Y = 0x90 };
+
+/* The host the touch is on: the display's, or SPI3_HOST opened on the touch chip's own pins. No DMA: a reading is three bytes. */
+static esp_err_t touch_host(const board_io_touch_spi_bus_t *own_bus, spi_host_device_t *host)
+{
+    *host = SPI2_HOST;
+    if (!own_bus) {
+        return ESP_OK;
+    }
+#if CONFIG_BOARD_IO_TOUCH_SPI && SOC_SPI_PERIPH_NUM > 2
+    *host = SPI3_HOST;
+    const spi_bus_config_t pins = {.sclk_io_num = own_bus->clock, .mosi_io_num = own_bus->data_out, .miso_io_num = own_bus->data_in,
+                                   .quadwp_io_num = -1, .quadhd_io_num = -1};
+    return spi_bus_initialize(SPI3_HOST, &pins, SPI_DMA_DISABLED);
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
 
 esp_err_t board_io_touch_open_spi(board_io_touch_kind_t kind, const board_io_touch_spi_t *config, esp_lcd_touch_handle_t *touch,
                                   esp_lcd_panel_io_handle_t *io)
@@ -40,11 +58,13 @@ esp_err_t board_io_touch_open_spi(board_io_touch_kind_t kind, const board_io_tou
     default:
         return ESP_ERR_NOT_SUPPORTED;
     }
-    esp_lcd_panel_io_handle_t device = NULL;
-    esp_err_t error = esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config, &device);
+    spi_host_device_t host;
+    esp_err_t error = touch_host(config->own_bus, &host);
     if (error != ESP_OK) {
         return error;
     }
+    esp_lcd_panel_io_handle_t device = NULL;
+    error = esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t) host, &io_config, &device);
     esp_lcd_touch_config_t touch_config = {
         .x_max = (uint16_t) config->x_max,
         .y_max = (uint16_t) config->y_max,
@@ -53,10 +73,15 @@ esp_err_t board_io_touch_open_spi(board_io_touch_kind_t kind, const board_io_tou
         .process_coordinates = config->process_coordinates,
         .flags = {.swap_xy = config->swap_xy, .mirror_x = config->mirror_x, .mirror_y = config->mirror_y},
     };
-    error = create(device, &touch_config, touch);
-    if (error != ESP_OK) {
-        esp_lcd_panel_io_del(device);
-        device = NULL;
+    if (error == ESP_OK) {
+        error = create(device, &touch_config, touch);
+        if (error != ESP_OK) {
+            esp_lcd_panel_io_del(device);
+            device = NULL;
+        }
+    }
+    if (error != ESP_OK && config->own_bus) {
+        spi_bus_free(host);
     }
     if (io) {
         *io = device;
