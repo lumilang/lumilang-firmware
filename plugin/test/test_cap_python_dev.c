@@ -18,6 +18,7 @@
 #include "cap_i2c.h"
 #include "cap_python.h"
 #include "cap_python_dev.h"
+#include "cap_secret.h"
 #include "cap_ssdp.h"
 #include "esp_log.h"
 #include "fakes.h"
@@ -607,7 +608,7 @@ static void case_http(void)
              "print(r.status, r.length, r.content_type)\n"
              "size = 0\ntotal = 0\n"
              "while True:\n    b = r.read(1024)\n    if not b:\n        break\n    size += len(b)\n    total = (total + sum(b)) %% 65521\n"
-             "r.close()\nprint('got', size, total)\n"
+             "print('header', r.header('CONTENT-type'), r.header('X-None'), r.header('Content'), r.header(''))\nr.close()\nprint('closed', r.header('Content-Type'))\nprint('got', size, total)\n"
              "r = lumilang.http.request('GET', 'http://user:pw-SECRET-2@127.0.0.1:%d/basic')\nprint('basic', r.status, r.read())\n"
              "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/big', headers={'X-Probe': 'dev-48'})\nprint('noauth', r.status)\nr.close()\n"
              "r = lumilang.http.request('GET', 'http://127.0.0.1:%d/latin')\nprint('kind', r.content_type)\nr.close()\n",
@@ -619,6 +620,7 @@ static void case_http(void)
     snprintf(expected, sizeof expected, "got %u %u\n", 5u * 1024u * 1024u, total);
     ok(!strcmp(c.done, "ok"), "the http script ran (%s: %s)", c.done, c.done_detail);
     ok(out_has("200 5242880 application/octet-stream\n"), "status, length and type of the 5 MB answer");
+    ok(out_has("header application/octet-stream None None None\n") && out_has("closed None\n"), "Response.header() finds one by its whole name in any case");
     ok(out_has(expected), "5 MB streamed through Response.read(1024) whole (%s)", expected);
     ok(out_has("basic 200 b'basic ok'"), "a URL's userinfo became Basic credentials");
     ok(out_has("noauth 401"), "without the bearer the server refuses: it checked the header");
@@ -979,6 +981,83 @@ static bool frames_until(const char *key, const char *literal, uint32_t ms)
     return frames_until_unless(key, literal, ms, false);
 }
 
+static bool app_gone(uint32_t ms);
+
+/* The test's server stands for a stranger's: every way to write an address that starts as the stored origin and is another
+ * host for some reader. One reading decides where a request goes and whether the secret goes with it. @req SEC-67 */
+static void secret_stays_home(void)
+{
+    static char source[1200];
+    ok(cap_secret_put("ghmetrics", "home", "http://safe.example", "tok-SECRET-7") == ESP_OK, "a secret for another host is kept");
+    snprintf(source, sizeof source,
+             "import lumilang\nkey = lumilang.secret('home')\nstolen = 0\n"
+             "for middle in ('\\0', '', '?', '#', '\\\\', '%%2f', '%%00', ':80', '\\t', '\\n', ' ', '/', '.', '\\\\\\0', ':', ';'):\n"
+             "    for how in ({'headers': {'X-Key': key}}, {'auth': ('bearer', key)}, {'auth': ('basic', 'me', key)}):\n"
+             "        try:\n            r = lumilang.http.request('GET', 'http://safe.example' + middle + '@127.0.0.1:%d/echo', timeout_ms=300, **how)\n"
+             "            print('STOLEN', repr(middle), r.status)\n            stolen += 1\n            r.close()\n"
+             "        except (ValueError, OSError):\n            pass\nprint('stolen', stolen)\n", s_port);
+    run_script("sec5", source, "app=ghmetrics", 1, 30000);
+    ok(!strcmp(c.done, "ok") && out_has("stolen 0\n") && !out_has("STOLEN"), "no spelling of an address takes a secret to another host (%s: %s)", c.done, c.done_detail);
+    cap_secret_erase("ghmetrics", "home");
+}
+
+/* An app sends its own secret in auth= and in a header, to the stored origin alone; the script, its prints and a refusal
+ * hold its name and never a character of it. Another app, a run for no app and an erased one have none. @req SEC-67 */
+static void case_secret(void)
+{
+    static char source[1800];
+    char origin[48];
+    snprintf(origin, sizeof origin, "http://127.0.0.1:%d", s_port);
+    ok(cap_secret_put("ghmetrics", "api", origin, "tok-SECRET-1") == ESP_OK && cap_secret_put("other", "theirs", origin, "tok-SECRET-9") == ESP_OK,
+       "two apps' secrets are kept");
+    snprintf(source, sizeof source,
+             "import lumilang\nkey = lumilang.secret('api')\nprint(key, repr(key), str(key), [key])\n"
+             "r = lumilang.http.request('GET', '%s/big', headers={'X-Probe': 'dev-48'}, auth=('bearer', key))\nprint('bearer', r.status)\nr.close()\n"
+             "r = lumilang.http.request('GET', '%s/echo', headers={'X-Key': key})\nprint('header', r.read() == b'tok-' + b'SECRET-1')\n"
+             "for url in ('http://127.0.0.1:1/x', '%s1/x', 'http://localhost:%d/x', '%s@evil.example/x'):\n"
+             "    try:\n        lumilang.http.request('GET', url, auth=('bearer', key))\n        print('SENT', url)\n"
+             "    except ValueError as error:\n        print('kept', error)\n"
+             "for name in ('theirs', 'nothing'):\n    try:\n        lumilang.secret(name)\n        print('GOT', name)\n"
+             "    except OSError as error:\n        print('none', error)\n"
+             "try:\n    print('LEAK', key + '', len(key))\nexcept TypeError:\n    print('no text')\n",
+             origin, origin, origin, s_port, origin);
+    run_script("sec1", source, "app=ghmetrics", 1, 8000);
+    ok(!strcmp(c.done, "ok") && out_has("<secret api> <secret api> <secret api> [<secret api>]"), "a secret prints as its name (%s)", c.done_detail);
+    ok(out_has("bearer 200") && out_has("header True"), "the server gets it as the bearer and as a header");
+    ok(!out_has("SENT") && out_has("'api' is stored for another address"), "no other host, port or userinfo trick gets it");
+    ok(!out_has("GOT") && out_has("no 'theirs'") && out_has("no 'nothing'"), "another app's secret is as absent as one never stored");
+    ok(!out_has("LEAK") && out_has("no text"), "and its characters are not the script's");
+
+    secret_stays_home();
+
+    const char *ask = "import lumilang\ntry:\n    lumilang.secret('api')\n    print('GOT')\nexcept OSError as error:\n    print(error)\n";
+    run_script("sec2", ask, NULL, 1, 3000);
+    ok(!out_has("GOT") && out_has("app=<id>"), "a run that names no app has none, and is told how");
+    run_script("sec3", ask, "app=other", 1, 3000);
+    ok(!out_has("GOT") && out_has("no 'api'"), "nor has another app's run");
+
+    ask = "import lumilang\ntry:\n    lumilang.secret('api')\n    lumilang.set(have=1)\nexcept OSError:\n    lumilang.set(have=2)\nlumilang.on('tap', lambda: None)\n";
+    static const struct { const char *app, *have; } LENT[] = {{"ghmetrics", "1"}, {"other", "2"}, {NULL, "2"}};
+    for (size_t at = 0; at < sizeof LENT / sizeof LENT[0]; at++) {
+        uint8_t digest[32];
+        sha_of(ask, digest);
+        fake_set("have", "0");
+        cap_python_lend_network(digest);
+        cap_python_lend_secrets(LENT[at].app);
+        ok(cap_python_start(ask, strlen(ask)), "an installed app starts");
+        cap_python_lend_secrets("ghmetrics");   /* the next one's: the app that runs keeps its own */
+        ok(frames_until("have", LENT[at].have, 3000), "as %s it has its own secret alone (%s)", LENT[at].app ? LENT[at].app : "no app", literal_of("have"));
+        cap_python_stop();
+        ok(app_gone(3000), "and ends");
+    }
+    cap_python_lend_secrets(NULL);
+    cap_python_lend_network(NULL);
+    ok(cap_secret_erase("ghmetrics", NULL) == ESP_OK, "it goes with its app");
+    run_script("sec4", "import lumilang\nlumilang.secret('api')\n", "app=ghmetrics", 1, 3000);
+    ok(!strcmp(c.done, "error"), "and is gone (%s)", c.done);
+    ok(!any_event_has("SECRET-1") && !any_event_has("SECRET-9"), "no event carries a secret");
+}
+
 static bool app_gone(uint32_t ms)
 {
     for (uint32_t began = python_dev_now_ms(); python_dev_now_ms() - began < ms; python_dev_sleep_ms(1))
@@ -1016,6 +1095,46 @@ static void app_gave_back(void)
     ok(!tasks && !strstr(named, "literals") && !strstr(named, "app source"), "an app's worker, http task and literals end with it (%s)", named);
 }
 
+/* The document's script `source`, `verb` sent to it unless NULL, is over by `want` alone. */
+static void over_by(const char *what, const char *source, const char *verb, const char *want)
+{
+    cap_python_start(source, strlen(source));
+    if (verb) cap_python_verb(verb);
+    ok(cap_python_over() && !strcmp(cap_python_over(), want), "%s: a script is over by its error alone (%s)", what, cap_python_over());
+}
+
+/* The error is cut out of the report whatever stands around it, and is gone with its script. @req PLG-190 */
+static void error_alone(void)
+{
+    over_by("a syntax error", "x = = 1\n", NULL, "SyntaxError: invalid syntax");
+    over_by("a break at the end", "raise ValueError('ends with break\\n')\n", NULL, "ValueError: ends with break");
+    over_by("a long verb", "import lumilang\ndef find_the_room():\n    raise ValueError('no such room in this house')\n"
+            "def tapped_the_button():\n    find_the_room()\nlumilang.on('kitchen.lights.togglex', tapped_the_button)\n",
+            "kitchen.lights.togglex", "ValueError: no such room in this house");
+    const char *lives = "import lumilang\nlumilang.on('tap', lambda: None)\n";
+    ok(cap_python_start(lives, strlen(lives)) && !cap_python_over(), "the next script runs");
+    cap_python_dev_arm(5);
+    run_script("o1", "print('ran')\n", NULL, 1, 3000);
+    ok(cap_python_over() && !strcmp(cap_python_over(), "the document's script stopped: a Python session took the interpreter"),
+       "and is over in other words, whole (%s)", cap_python_over());
+}
+
+/* After an app ended past its bound: what its screen can say, and what is no fault. @req PLG-190 */
+static void app_over(void)
+{
+    uint8_t digest[32];
+    ok(cap_python_over() && strstr(cap_python_over(), "one handler ran past"), "which the screen it left can say (%s)", cap_python_over());   /* @req PLG-190 */
+    const char *raises = "import lumilang\nlumilang.set(ran=1)\n1 / 0\n";
+    ok(cap_python_start(raises, strlen(raises)) == false && cap_python_over() && !strcmp(cap_python_over(), "ZeroDivisionError: divide by zero"), "a document's script that raises is over too, by its error alone (%s)", cap_python_over());
+    error_alone();
+    const char *drawn = "import lumilang\nlumilang.set(drawn=lumilang.get('wish'))\n";
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over(), "one that drew once and returned is not");
+    fake_set("drawn", "0");
+    sha_of(drawn, digest);
+    cap_python_lend_network(digest);
+    ok(cap_python_start(drawn, strlen(drawn)) && !cap_python_over() && frames_until("drawn", "4", 3000) && app_gone(3000) && !cap_python_over(), "nor is an app that did");
+}
+
 /* @req PLG-124 */
 static void case_app(void)
 {
@@ -1046,6 +1165,7 @@ static void case_app(void)
     ok(frames_until("state", "\"PLAYING\"", 5000), "its blocking request and stream ran there, its set applied by a frame");
     ok(frames_until("stdin", "0", 3000), "an app's stdin is empty (%s)", literal_of("stdin"));   /* each key of a set is queued alone: it may land a frame after `state` */
     ok(cap_python_verb("tap") && frames_until("tapped", "5", 3000), "a tap reaches its on() and lumilang.get() answers");
+    ok(!cap_python_over(), "a running app is not over");
     cap_python_stop();
     ok(app_gone(3000), "the app ends when its document goes");
 
@@ -1059,6 +1179,7 @@ static void case_app(void)
     cap_python_lend_network(digest);
     ok(cap_python_start(spin, strlen(spin)) && frames_until("spun", "1", 3000), "a granted script that spins starts");
     ok(app_gone(PYTHON_APP_CALL_CPU_MS + 3000), "and is ended past the per-call bound");
+    app_over();
 
     app_fills_its_heap();
 
@@ -1576,19 +1697,6 @@ static void case_check(void)
     ok(!strcmp(c.done, "ok") && out_has("next\n"), "the next run starts (%s: %s)", c.done, c.done_detail);
 }
 
-static void case_expiry(void)
-{
-    consumer_reset("e1", 1);
-    const char *source = "import lumilang\nlumilang.every(50, lambda: None)\n";
-    ok(upload("e1", source, strlen(source), NULL), "uploaded");
-    line("PYGO e1");
-    for (int index = 0; index < 100; index++) step();
-    ok(!finished(), "a script with every() keeps the session");
-    cap_python_dev_arm(0);
-    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped"), "disarming stops it (%s: %s)", c.done, c.done_detail);
-    cap_python_dev_arm(5);
-}
-
 static size_t s_held_at_up;   /* python_dev_held() once the transport is up: the session's state alone */
 
 /* The census back to the transport's own state within `ms`, the UI task ticking; what is held, named, into `named`. */
@@ -1601,6 +1709,152 @@ static bool held_back(unsigned want_tasks, size_t want_bytes, char *named, size_
         if (tasks == want_tasks && bytes == want_bytes) return true;
     }
     return false;
+}
+
+static bool disarmed(void) { return !cap_python_dev_armed(); }
+static bool app_is_over(void) { return cap_python_over() != NULL; }
+
+/* An app that counts its taps on the screen. */
+static const char COUNTER[] =
+    "import lumilang\ncount = [0]\ndef tapped():\n    count[0] += 1\n    lumilang.set(taps=count[0])\n"
+    "lumilang.on('tap', tapped)\nlumilang.set(taps=0)\n";
+
+/* One tap of the open app counted within a second: it still runs. */
+static bool app_answers(int count)
+{
+    char want[12];
+    snprintf(want, sizeof want, "%d", count);
+    return cap_python_verb("tap") && frames_until("taps", want, 1000) && !cap_python_over();
+}
+
+/* A script uploaded before the app opened waits for the interpreter; disarming ends its wait, not the app. @req PLG-190 */
+static void app_outlives_a_waiting_session(void)
+{
+    char named[300];
+    cap_python_stop();
+    ok(app_gone(3000), "the app before is gone");
+    consumer_reset("e2", 1);
+    const char *source = "print('never')\n";
+    ok(upload("e2", source, strlen(source), NULL), "a script is uploaded");
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "then an app opens");
+    line("PYGO e2");
+    ok(app_answers(1), "which runs on while the script waits");
+    cap_python_dev_arm(0);
+    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped") && !out_has("never"), "disarming ends the waiting script (%s)", c.done_detail);
+    ok(app_answers(2), "and not the app");
+    cap_python_stop();
+    ok(app_gone(3000), "which ends with its document");
+    cap_python_dev_arm(5);
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000), "and the script that never ran holds nothing (%s)", named);
+}
+
+/* The interpreter is one: PYRUN takes it from the open app, whose screen can say so, and an app opened meanwhile too. @req PLG-190 */
+static void app_gives_way_to_a_session(void)
+{
+    char named[300];
+    consumer_reset("e2", 1);
+    const char *waits = "print('never')\n", *stays = "import lumilang\nlumilang.every(50, lambda: None)\n";
+    ok(upload("e2", waits, strlen(waits), NULL), "a script is uploaded");
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "an app opens beside it");
+    line("PYGO e2");
+    line("PYSTOP e2");
+    ok(run_until(finished, 2000) && app_answers(1), "the script waited and was called off");
+    for (int index = 0; index < 100; index++) step();   /* its last PYACK comes while the app still runs */
+    cap_python_stop();
+    ok(held_back(0, s_held_at_up, named, sizeof named, 3000), "and holds nothing once the app ended (%s)", named);
+    fake_set("busy", "");
+    ok(app_starts("import lumilang\nlumilang.set(busy=1)\nwhile True:\n    lumilang.ssdp.search('urn:nobody:device:Nothing:1', 100)\n")
+       && frames_until("busy", "1", 3000), "an app that never waits for an event is next");
+    consumer_reset("e3", 1);
+    ok(upload("e3", stays, strlen(stays), NULL), "a second one is uploaded");
+    ok(cap_python_over() && strstr(cap_python_over(), "another script"), "the app gave way, and why (%s)", cap_python_over() ? cap_python_over() : "nothing");
+    line("PYGO e3");
+    for (int index = 0; index < 100; index++) step();
+    ok(!app_starts(COUNTER), "an app opened now is refused");
+    ok(run_until(app_is_over, 1000), "and its screen can say why (%s)", cap_python_over() ? cap_python_over() : "nothing");
+    line("PYSTOP e3");
+    ok(run_until(finished, 2000), "the session ends");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000) && !cap_python_over(), "and the app starts again");
+    cap_python_stop();
+    ok(app_gone(3000), "until its document goes");
+}
+
+/* An app that ends by itself while a script waits: what it set last is applied before the script runs. @req PLG-124 */
+static void last_writes_land(void)
+{
+    const char *source = "print('ran')\n", *ends = "import lumilang\nlumilang.set(first=1)\n"
+        "lumilang.ssdp.search('urn:nobody:device:Nothing:1', 300)\nlumilang.set(last=1)\n";
+    consumer_reset("e6", 1);
+    ok(upload("e6", source, strlen(source), NULL), "e6 is uploaded");
+    fake_set("first", ""), fake_set("last", "");
+    ok(app_starts(ends) && frames_until("first", "1", 3000), "an app that ends soon opens");
+    line("PYGO e6");
+    python_dev_sleep_ms(700);   /* no UI frame meanwhile, as in a slow draw */
+    ok(frames_until("last", "1", 1500) && run_until(finished, 3000) && out_has("ran"), "its last write lands and the script runs");
+    cap_python_stop();
+}
+
+/* PYGO behind an open app: it runs once that app ended, however it ended, and then the app opened after it. @req PLG-190 */
+static void a_waiting_session_runs(const char *session_id, bool replaced)
+{
+    consumer_reset(session_id, 1);
+    const char *source = "print('ran')\n";
+    ok(upload(session_id, source, strlen(source), NULL), "%s is uploaded", session_id);
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "%s: an app opens", session_id);
+    char go[16];
+    snprintf(go, sizeof go, "PYGO %s", session_id);
+    line(go);
+    fake_set("next", "");
+    if (replaced) ok(app_starts("import lumilang\nlumilang.set(next=1)\nlumilang.on('tap', lambda: None)\n"), "%s: another app takes its place", session_id);
+    else cap_python_stop();
+    ok(run_until(finished, 3000) && !strcmp(c.done, "ok") && out_has("ran"), "%s: the script ran (%s: %s)", session_id, c.done, c.done_detail);
+    if (replaced) ok(frames_until("next", "1", 5000), "%s: and then the app", session_id);
+    cap_python_stop();
+    ok(app_gone(3000), "%s: it ends", session_id);
+}
+
+/* The arming ends what it let in - a session, an upload - and never the installed app that is open. @req PLG-190 */
+static void app_outlives_the_arming(void)
+{
+    fake_set("taps", "");
+    ok(app_starts(COUNTER) && frames_until("taps", "0", 3000), "an installed app starts");
+    ok(app_answers(1), "and answers a tap");
+    python_dev_minute_ms = 300;
+    cap_python_dev_arm(1);
+    python_dev_minute_ms = 60000;
+    ok(run_until(disarmed, 3000), "the arming runs out");
+    ok(app_answers(2), "the app goes on (%s)", cap_python_over() ? cap_python_over() : "");
+    cap_python_dev_arm(5);
+    line("PYSTOP e1");
+    ok(app_answers(3), "a PYSTOP for the session before it leaves it alone");
+    cap_python_dev_arm(0);
+    ok(app_answers(4), "and so does devpy=0");
+    cap_python_dev_arm(5);
+    app_outlives_a_waiting_session();
+    cap_python_stop();
+    ok(app_gone(3000), "it ends with its document");
+    cap_python_dev_arm(5);
+}
+
+static void case_expiry(void)
+{
+    consumer_reset("e1", 1);
+    const char *source = "import lumilang\nlumilang.every(50, lambda: None)\n";
+    ok(upload("e1", source, strlen(source), NULL), "uploaded");
+    line("PYGO e1");
+    for (int index = 0; index < 100; index++) step();
+    ok(!finished(), "a script with every() keeps the session");
+    cap_python_dev_arm(0);
+    ok(run_until(finished, 2000) && !strcmp(c.done, "stopped"), "disarming stops it (%s: %s)", c.done, c.done_detail);
+    cap_python_dev_arm(5);
+    app_outlives_the_arming();
+    app_gives_way_to_a_session();
+    last_writes_land();
+    a_waiting_session_runs("e4", false);
+    a_waiting_session_runs("e5", true);
 }
 
 /* A run gives back its tasks, literals, source and rings once it ended and every event is acked. @req DEV-49 */
@@ -1625,7 +1879,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
     {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
 };

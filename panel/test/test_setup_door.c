@@ -271,6 +271,23 @@ static void test_keep(void)
     CHECK(!strstr(door("s3cret-rest-of-a-line"), "s3cret"), "a line that is no verb is not echoed back");
 }
 
+/* The generic `keep` takes none of `secret`'s rows: written or erased there, a row kept its name and lost its value. @req SEC-67 */
+static void test_secret_rows(void)
+{
+    fake_keep_reset();
+    CHECK(strstr(door("secret set gh api https://api.example.com made-up-1"), "\"ok\":true"), "a secret is stored");
+    static const char *const TRIED[] = {"keep secret secret-0 value made-up-2", "keep erase secret-0 value", "keep erase secret-0 app", "keep set secret-0 origin https://evil.example",
+                                        "keep set secret-5 app gh", "keep get secret-0 origin"};
+    for (size_t index = 0; index < sizeof TRIED / sizeof TRIED[0]; index++) {
+        const char *said = door(TRIED[index]);
+        CHECK(strstr(said, "ESP_ERR_NOT_ALLOWED") && !strstr(said, "\"ok\""), TRIED[index]);
+    }
+    char value[CAP_SECRET_VALUE_BYTES] = "";
+    CHECK(cap_secret_use("gh", "api", "https://api.example.com", value, sizeof value) == ESP_OK && !strcmp(value, "made-up-1"), "and the secret is what it was");
+    CHECK(strstr(door("secret list"), "\"kept\":1") && !fake_keep_peek("secret-5", "app", NULL), "one row, whole");
+    CHECK(strstr(door("secret erase gh"), "\"ok\":true") && strstr(door("secret list"), "\"kept\":0"), "its own door erases it whole");
+}
+
 static void announce(void *cfg) { panel_setup_announce(cfg); }
 
 /* @req HW-275. Every target the firmware builds for, and what the flashing page and the board catalogue call its chip.
@@ -1646,6 +1663,7 @@ int main(void)
     test_setup_refused();
     test_dispatch();
     test_keep();
+    test_secret_rows();
     test_ident();
     test_announce_lacks();
     test_chip_name();

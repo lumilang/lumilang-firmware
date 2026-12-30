@@ -15,6 +15,7 @@
     { "cap": "https", "range": "^1.5" },
     { "cap": "i2c", "range": "^0.1.0" },
     { "cap": "network", "range": "^0.1.0" },
+    { "cap": "secret", "range": "^0.1.0" },
     { "cap": "ssdp", "range": "^1.3" }
   ],
   "uses": [

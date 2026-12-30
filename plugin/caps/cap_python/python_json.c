@@ -37,7 +37,7 @@ static void bounded_put(void *data, const char *text, size_t length)
     vstr_add_strn(sink->text, text, length);
 }
 
-/* WIRE: compact, UTF-8 as is (the document, lumilang.render); LITERAL: lumilang.set's scalar; PYTHON: json.dumps as CPython writes it. */
+/* WIRE: compact, UTF-8 as is (the document, lumilang.render); LITERAL: lumilang.set's scalar or flat list; PYTHON: json.dumps as CPython writes it. */
 typedef enum { STYLE_WIRE, STYLE_LITERAL, STYLE_PYTHON } style_t;
 
 /* The bytes JSON escapes short, and each one's letter at the same index. */
@@ -129,7 +129,7 @@ static void write_array(const mp_print_t *print, mp_obj_t value, int depth, styl
     mp_print_str(print, "]");
 }
 
-/* STYLE_LITERAL: a lumilang.set value, so a scalar. */
+/* STYLE_LITERAL: a lumilang.set value, so a scalar or, at depth 0, a list of them. @req PLG-173 */
 static void write_value(const mp_print_t *print, mp_obj_t value, int depth, style_t style)
 {
     if (mp_obj_is_bool(value)) {
@@ -140,8 +140,8 @@ static void write_value(const mp_print_t *print, mp_obj_t value, int depth, styl
         write_float(print, value, style);
     } else if (mp_obj_is_str(value)) {
         write_string(print, value, style);
-    } else if (style == STYLE_LITERAL) {
-        mp_raise_TypeError(MP_ERROR_TEXT("set: a value is a number, a boolean or a string"));
+    } else if (style == STYLE_LITERAL && (depth || !(mp_obj_is_type(value, &mp_type_list) || mp_obj_is_type(value, &mp_type_tuple)))) {
+        mp_raise_TypeError(MP_ERROR_TEXT("set: a value is a number, a boolean, a string or a flat list of them"));
     } else if (value == mp_const_none) {
         mp_print_str(print, "null");
     } else if (mp_obj_is_type(value, &mp_type_dict)) {
@@ -167,7 +167,7 @@ size_t python_json_write(void *value, char *out, size_t room)
 
 void python_literal_text(mp_obj_t value, vstr_t *out)
 {
-    bounded_t sink = { out, CAP_PYTHON_LITERAL_MAX + 1, MP_ERROR_TEXT("set: a string is at most %d bytes as JSON text, escapes included") };
+    bounded_t sink = { out, CAP_PYTHON_LITERAL_MAX + 1, MP_ERROR_TEXT("set: a value is at most %d bytes as JSON text, escapes included") };
     mp_print_t print = { &sink, bounded_put };
     write_value(&print, value, 0, STYLE_LITERAL);
 }

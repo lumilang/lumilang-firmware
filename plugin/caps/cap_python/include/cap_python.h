@@ -85,6 +85,10 @@ bool cap_python_frame(uint32_t now_ms);
 /* The last refusal, stop or bound met, as the log line said it; "" for none. */
 const char *cap_python_report(void);
 
+/* Why the last script started no longer runs: it failed, was stopped or was refused. NULL while it runs, and when it ended
+ * by itself or with its document. The capability's, until the next start. @req PLG-190 */
+const char *cap_python_over(void);
+
 /* The last CAP_PYTHON_LOG_BYTES a document's script printed, oldest first, into `out` with its NUL; its length. @req PLG-186 */
 #define CAP_PYTHON_LOG_BYTES 1024u
 size_t cap_python_log(char *out, size_t room);
@@ -92,3 +96,7 @@ size_t cap_python_log(char *out, size_t room);
 /* The network grant of a Python app (PLG-124): a script whose sha256 is `digest` runs on the session's worker with
  * lumilang.http, lumilang.ssdp and the streams; NULL lends none and ends the app. False: this build runs no such app. */
 bool cap_python_lend_network(const uint8_t digest[32]);
+/* The app whose stored secrets (cap_secret) the script under the network grant may send; NULL for none. @req SEC-67 */
+void cap_python_lend_secrets(const char *app);
+/* The first secret kept for `app` at or after `*row`, as "<name> to <origin>" and never its value, `*row` then past it; false: no more. @req SEC-67 */
+bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room);

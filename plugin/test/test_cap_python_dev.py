@@ -53,6 +53,7 @@ MUTANTS = [
     ("window", "python_dev_session.c", "offset >= session.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES",
      "false", ["window"]),
     ("grant", "cap_python.c", "return !memcmp(digest, s_network_digest, sizeof digest);", "return true;", ["app"]),
+    ("secret_of_the_run", "python_dev_session.c", "memcpy(session.app_owner, s_lent_owner, sizeof session.app_owner);", "", ["secret"]),
     ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
      ["http_later", "http_example"]),
 ]
@@ -119,6 +120,8 @@ class Server(http.server.BaseHTTPRequestHandler):
             return self.chunked()
         if self.path == "/big":
             return self.big()
+        if self.path == "/echo":   # what a header held, for the script to compare
+            return self.reply(200, (self.headers.get("X-Key") or "").encode())
         if self.path == "/api/states":
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
         if self.path == "/latin":   # a Latin-1 header, as an older device sends one
@@ -232,9 +235,14 @@ def session_sources(swap=None) -> list:
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
                    CAPS / "cap_ssdp" / "cap_ssdp_python.c", CAPS / "cap_ssdp" / "cap_ssdp.c", HOST / "fakes" / "fake_wall_clock.c",
+                   CAPS / "cap_secret" / "cap_secret.c", HOST / "fakes" / "fake_cap_keep.c",
                    CAPS / "cap_ble" / "cap_ble_python.c", CAPS / "cap_ble" / "cap_ble.c", HOST / "fakes" / "fake_cap_ble.c",
                    HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c",
                    COMPONENTS / "json_stream" / "json_stream.c", harness.lwjson_source(), COMPONENTS / "xml_stream" / "xml_stream.c"]
+
+
+def secret_includes() -> list:
+    return [CAPS / "cap_secret" / "include", CAPS / "cap_keep" / "include"]
 
 
 def stream_includes() -> list:
@@ -254,7 +262,7 @@ def renderer_parts(package: Path) -> tuple:
     includes = [*(path for path in lumilang_cc.INCLUDES if path.name != "lvmock"), harness.lwjson_dir(), harness.mdi_dir(),
                 ROOT / "panel" / "test", CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include",
                 CAPS / "cap_https" / "include", CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include",
-                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", CAPS / "cap_control" / "include",
+                CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", *secret_includes(), HOST / "fakes", CAPS / "cap_control" / "include",
                 ROOT / "plugin/plugins/mqtt-link/include", *stream_includes()]
     library = harness.build_lvgl(quiet=True)
     # LUMILANG_TEST_HOOKS: lumilang_records_rig.c links lumilang_frames_asked_debug(), which lumilang.c defines only with it.
@@ -296,7 +304,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     if not package:
         return None
     includes = [CAP / "port", package, CAP / "include", CAP, CAPS / "cap_i2c" / "include", CAPS / "cap_https" / "include",
-                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include", *stream_includes()]
+                CAPS / "cap_tcp" / "include", CAPS / "cap_network" / "include", CAPS / "cap_ble" / "include", CAPS / "cap_ssdp" / "include", *secret_includes(), HOST / "fakes", HOST / "shim", ROOT / "plugin" / "test", ROOT / "lumilang" / "engine", ROOT / "lumilang" / "include", *stream_includes()]
     ours = session_sources(swap) + [*harness.NUMBER_HOST, ROOT / "plugin/test/test_cap_python_dev.c"]
     # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",

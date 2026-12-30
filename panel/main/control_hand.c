@@ -19,6 +19,7 @@ static const char *const NEEDS_HAND[] = {
     "sys.channel_unpin",      /* leaves the pinned image */
     "network.allow",          /* an app's network access */
     "local.toggle",           /* the panel's own web page */
+    NULL
 };
 
 static struct { bool down, by_hand; uint32_t last_ms; } s_press;
@@ -52,15 +53,12 @@ bool hand_press_by_hand(uint32_t now_ms)
     return s_press.by_hand && (s_press.down || now_ms - s_press.last_ms <= HAND_PRESS_MS);
 }
 
-static bool starts(const char *verb, const char *prefix)
+/* Whether `names` (NULL-terminated, or NULL) has `verb`: a name whole, one ending in a dot as a prefix. */
+static bool listed(const char *verb, const char *const *names)
 {
-    return !strncmp(verb, prefix, strlen(prefix));
-}
-
-static bool app_lists(const char *verb, const hand_app_t *app)
-{
-    for (unsigned index = 0; app && app->verbs && app->verbs[index]; index++) {
-        if (starts(verb, app->verbs[index])) return true;
+    for (; names && *names; names++) {
+        size_t length = strlen(*names);
+        if (!strncmp(verb, *names, length + ((*names)[length - 1] != '.'))) return true;   /* a whole name's NUL compares too */
     }
     return false;
 }
@@ -68,19 +66,14 @@ static bool app_lists(const char *verb, const hand_app_t *app)
 bool hand_verb_needs_hand(const char *verb, const hand_app_t *app)
 {
     if (!verb) return false;
-    if (app_lists(verb, app)) return true;
-    if (!strcmp(verb, "sys.channel") && s_channel_asks && s_channel_asks()) return true;   /* only when it asks, not when it returns to Production */
-    for (unsigned index = 0; index < sizeof NEEDS_HAND / sizeof NEEDS_HAND[0]; index++) {
-        size_t length = strlen(NEEDS_HAND[index]);
-        if (NEEDS_HAND[index][length - 1] == '.' ? starts(verb, NEEDS_HAND[index]) : !strcmp(verb, NEEDS_HAND[index])) return true;
-    }
-    return false;
+    if (!strcmp(verb, "sys.channel")) return s_channel_asks && s_channel_asks();   /* only when it asks, not when it returns to Production */
+    return listed(verb, app ? app->verbs : NULL) || listed(verb, NEEDS_HAND);
 }
 
 bool hand_verb_admitted(const char *verb, const hand_app_t *app, bool local, const char *from, uint32_t now_ms)
 {
     if (!s_gate || !hand_verb_needs_hand(verb, app)) return true;
-    bool own = app_lists(verb, app) && app->own_view && *app->own_view;
+    bool own = app && listed(verb, app->verbs) && app->own_view && *app->own_view;
     return (local || own) && hand_press_by_hand(now_ms) && !(from && !strcmp(from, HAND_SCRIPT_FROM));
 }
 

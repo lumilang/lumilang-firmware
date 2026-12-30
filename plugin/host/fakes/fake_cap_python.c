@@ -1,13 +1,13 @@
 /* @req PLG-21 @req PLG-102
  *
- * The `python` capability's double. It runs no script: the real capability needs MicroPython's
- * embed package, which plugin/test/test_cap_python.py builds and runs on the host itself.
+ * The `python` capability's double. It runs no script: plugin/test/test_cap_python.py runs the real one on the host.
  *
  * @mirrors plugin/caps/cap_python/cap_python.c
  *   - a script over CAP_PYTHON_SOURCE_MAX is refused, and the report names the bound;
  *   - nothing runs before cap_python_up();
  *   - any other script is refused here, and the report says this double runs none.
  *   - cap_python_lend_network() records the grant a host lent; nothing reaches a network. @req PLG-124
+ *   - cap_python_lend_secrets() records the app; cap_python_secret_kept() answers fake_python_kept. @req SEC-67
  */
 #include <stdio.h>
 #include <string.h>
@@ -71,6 +71,9 @@ bool cap_python_frame(uint32_t now_ms)
 
 const char *cap_python_report(void) { return s_report; }
 
+const char *fake_python_over;
+const char *cap_python_over(void) { return fake_python_over; }
+
 /* Nothing runs here, so nothing was printed. @req PLG-186 */
 size_t cap_python_log(char *out, size_t room)
 {
@@ -86,6 +89,22 @@ bool cap_python_lend_network(const uint8_t digest[32])
     s_network_lent = digest != NULL;
     memset(s_network, 0, sizeof s_network);
     if (digest) memcpy(s_network, digest, sizeof s_network);
+    return true;
+}
+
+static char s_secrets_of[16];
+
+void cap_python_lend_secrets(const char *app) { snprintf(s_secrets_of, sizeof s_secrets_of, "%s", app ? app : ""); }
+
+const char *fake_python_secrets_of(void) { return s_secrets_of; }
+
+const char *fake_python_kept[2];
+
+bool cap_python_secret_kept(const char *app, size_t *row, char *out, size_t room)
+{
+    (void) app;
+    if (*row >= 2 || !fake_python_kept[*row]) return false;
+    snprintf(out, room, "%s", fake_python_kept[(*row)++]);
     return true;
 }
 
