@@ -5,9 +5,10 @@
 This firmware drives pins on unidentified hardware. Every drive goes out at
 the weakest strength the silicon has, about 5 mA, and a picture's bus runs no
 faster than that strength carries, until the person has confirmed what the
-screen shows. That makes a mistake survivable, not unlikely. At this strength the pad itself answers: 5 mA across
-whatever holds a line does not reach a logic high, so a pin that loses a
-contest reads back as the level it was not given, and a short reads low.
+screen shows. That makes a mistake survivable, not unlikely. At this strength
+the pad itself answers: 5 mA across whatever holds a line does not reach a
+logic high, so a pin that loses a contest reads back as the level it was not
+given, and a short reads low.
 
 Two follow. A pin that fails is released and struck off for the run, never
 retried harder, since winning the contest is the only outcome that could
@@ -43,9 +44,11 @@ wrong; both settings are reported.
 
 Tested on the host simulator, where a fake GPIO keeps each pad's strength
 (`probe/test/host/drive_cases.sh`), and in `probe/test/test_logic.c`; QEMU
-reads the real drive registers (`probe/test/qemu_drive.py`). None of them has
-an electrical model: that 5 mA and 8 MHz carry a picture over a real flex, and
-that a contested pad reads back wrong, only a board can show.
+runs ESP-IDF's own bus drivers and reads the drive fields they leave
+(`probe/test/qemu_drive.py`; it has no pad registers, so the test image keeps
+them in memory). None of them has an electrical model: that 5 mA and 8 MHz
+carry a picture over a real flex, and that a contested pad reads back wrong,
+only a board can show.
 
 Three things stay outside the first line. I2C lines are open-drain and pull
 low at the pads' reset strength. MIPI-DSI lanes are a PHY with no such
