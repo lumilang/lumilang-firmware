@@ -43,7 +43,8 @@ static chip_t fresh(uint8_t id, uint8_t enabled)
     return chip;
 }
 
-int main(void)
+/* Each rail's write order, value and bit. */
+static void rails_are_set(void)
 {
     chip_t chip = fresh(0x4A, 0x0D);
     board_io_pmic_wire_t wire = {&chip, read_register, write_register};
@@ -60,6 +61,12 @@ int main(void)
     check(board_io_pmic_light(&wire, BOARD_IO_PART_AXP2101_CORES3, false) && chip.registers[0x90] == 0x1D, "light off: bit 7 alone");
     check(chip.written[0] == 0x99, "the voltage is written before the rail ever comes on");
 
+}
+
+static void refusals_write_nothing(void)
+{
+    chip_t chip = fresh(0x4A, 0x00);
+    board_io_pmic_wire_t wire = {&chip, read_register, write_register};
     chip = fresh(0x03, 0x00);   /* an AXP192 answers 0x03 */
     check(!board_io_pmic_prepare(&wire, BOARD_IO_PART_AXP2101_CORES3) && chip.writes == 0, "another chip is not written");
     chip = fresh(0x4A, 0x00);
@@ -71,7 +78,12 @@ int main(void)
     chip = fresh(0x4A, 0x00);
     check(!board_io_pmic_prepare(&wire, BOARD_IO_PART_AXP2101) && chip.writes == 0, "a part that names no board's rail writes nothing");
 
-    chip = fresh(0x00, 0x00);
+}
+
+static void expander_lines_become_inputs(void)
+{
+    chip_t chip = fresh(0x00, 0x00);
+    board_io_pmic_wire_t wire = {&chip, read_register, write_register};
     chip.registers[0x10] = 0x23;
     chip.registers[0x05] = 0x40;
     check(board_io_pmic_cores3_inputs(&wire) && chip.registers[0x04] == 0x18 && chip.registers[0x05] == 0x4C, "the interrupt lines are inputs, the rest as found");
@@ -79,11 +91,23 @@ int main(void)
     chip = fresh(0x00, 0x00);
     check(!board_io_pmic_cores3_inputs(&wire) && chip.writes == 0, "another expander is not written");
 
+}
+
+static void the_line_names_a_rail(void)
+{
     board_io_part_t parts[BOARD_IO_PART_MAX];
     check(board_io_part_parse("cores3bl:touch:0x34:-", parts) == 1 && parts[0].chip == BOARD_IO_PART_AXP2101_CORES3, "the line names the CoreS3");
     check(board_io_part_parse("ws206pwr:touch:0x34:-", parts) == 1 && parts[0].chip == BOARD_IO_PART_AXP2101_AMOLED206, "the line names the 2.06");
     check(board_io_part_parse("cores3bl:touch:0x34:-,ws206pwr:12.11:0x34:-", parts) == -1, "one board's rail a line");
 
+}
+
+int main(void)
+{
+    rails_are_set();
+    refusals_write_nothing();
+    expander_lines_become_inputs();
+    the_line_names_a_rail();
     printf("test_board_io_pmic: %d failures\n", failures);
     return failures ? 1 : 0;
 }
