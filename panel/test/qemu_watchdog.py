@@ -2,20 +2,23 @@
 """The two watches on the booted panel (QEMU esp32c3, a PANEL_CRASH_TEST image with mqtt-link, which carries the WDOG verb):
 queries alone never start the agent-control period and the panel is not restarted in plain operation past 5 minutes;
 control then silence restarts it at the period with the cause recorded, further control extends it, a query does not,
-FOLLOW RELEASE ends it; a display loop that is blocked or spinning is reset in seconds with the cause "ui stalled".
+FOLLOW RELEASE ends it; a display loop that is blocked or spinning is reset in seconds with the cause "ui stalled";
+a document is settled by finished passes of the display loop, not by time alone (SEC-22).
 
 Full or tiny lab, one QEMU at a time, about 10 minutes:
 
     PANEL_CRASH_TEST=1 python3 panel/test/qemu_watchdog.py [--no-build] [--quick]
 
-`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall` runs one group. QEMU delivers no timer-group
+`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall|settle` runs one group. QEMU delivers no timer-group
 watchdog interrupt (esp32c3 and esp32s3), so the stall cases end through the expiry's own IDF path (`WDOG fire`) and the
 hardware reset is only proved on glass.
 
 @req DEV-27
 @req DEV-41
+@req SEC-22
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -172,11 +175,36 @@ def stall_case(how):
     check('"cause":"ui stalled"' in log and '"kind":"twdt"' in log, "...and the fault record says kind twdt, cause ui stalled")
 
 
+DOCUMENT = '{"lumilang":1,"id":"settle","root":{"type":"label","text":"settle"}}'
+
+
+def pushed():
+    """DOCUMENT put up over LUMILANG: its reply as a dict, or {}."""
+    off = espsim.log_size()
+    espsim.send("LUMILANG " + DOCUMENT)
+    match = re.search(r"@@LUMILANG (\{.*\})", espsim.wait_for(r"@@LUMILANG [^\n]*\n", off, 20.0) or "")
+    return json.loads(match[1]) if match else {}
+
+
+def settle_case():
+    """No pass finishes after the document went up: time alone does not settle it, so the second reset sets it aside."""
+    for turn in ("first", "second"):
+        check(pushed().get("ok") is True, f"the document goes up the {turn} time")
+        off = espsim.log_size()
+        espsim.send("WDOG hang")
+        time.sleep(STALL_SECONDS + 2)
+        espsim.send("WDOG fire")
+        check(restart_after(off, 20) is not None, "...and the panel resets with no pass finished")
+        settle(off)
+    check(pushed().get("err") == "barred", "after the second the document is set aside")
+    check(pass_age_ms() is not None, "...and the panel answers without it")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--quick", action="store_true", help="skip the 5-minute plain-operation wait")
-    parser.add_argument("--only", choices=("plain", "lapse", "stall"), help="one group of cases")
+    parser.add_argument("--only", choices=("plain", "lapse", "stall", "settle"), help="one group of cases")
     args = parser.parse_args()
     if not args.no_build:
         subprocess.run([*ESPSIM, "build", "launcher", "mqtt-link"], check=True)
@@ -190,6 +218,8 @@ def main():
     if args.only in (None, "stall"):
         stall_case("hang")
         stall_case("spin")
+    if args.only in (None, "settle"):
+        settle_case()
     subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"qemu_watchdog: {len(fails)} failed")
     return 1 if fails else 0

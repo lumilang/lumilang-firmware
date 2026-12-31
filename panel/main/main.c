@@ -63,6 +63,7 @@
 #include "crash_report.h"
 #include "doc_guard.h"
 #include "panel_wdog.h"
+#include "pass_gauge.h"
 #include "ctrl_channel.h"
 #include "control_hand.h"
 #include "power_sleep.h"
@@ -497,9 +498,10 @@ static const plug_image_ops_t s_image_ops = {
     .abandon = lumilang_image_abandon, .unchanged = lumilang_image_unchanged,
 };
 
-/* @req PLG-101 - the app in front survives a restart; "!id" until it has held the screen 20 s. */
+/* @req PLG-101 - the app in front survives a restart; "!id" until the loop has passed for 20 s with it. */
+#define FRONT_HOLD_MS 20000
 static const char *s_front;
-static esp_timer_handle_t s_stable;
+static pass_hold_t s_front_hold;
 static nvs_handle_t s_nvs;   /* opened by boot_open(); a failed open leaves 0, and every call below errors harmlessly */
 
 static void last_put(bool stable, const char *id)
@@ -514,24 +516,12 @@ static void last_put(bool stable, const char *id)
     nvs_commit(s_nvs);
 }
 
-static void stable_cb(void *arg)
-{
-    last_put(true, s_front);
-}
-
 /* Runs inside enter(), on whichever task switched apps. */
 static void on_front(const char *id)
 {
-    const esp_timer_create_args_t a = { .callback = stable_cb };
-    if (!s_stable) {
-        esp_timer_create(&a, &s_stable);
-    }
-    esp_timer_stop(s_stable);
+    pass_hold_start(&s_front_hold);
     s_front = id;
     last_put(false, id);
-    if (id) {
-        esp_timer_start_once(s_stable, 20 * 1000000);
-    }
 }
 
 static const plug_entry_t *boot_open(void)
@@ -689,12 +679,15 @@ static confirm_boot_t boot_trial(void)
     return screen_confirm_boot();
 }
 
-/* Each pass of the loop, once it has drawn: a handover is kept (a sleeper confirms for itself), and a stable run clears the crash count. @req OTA-20 @req OTA-21 */
+/* Each pass of the loop, once it has drawn: what went up settles, a handover is kept (a sleeper confirms for itself), and a stable run clears the crash count. @req OTA-20 @req OTA-21 */
 static void image_step(void)
 {
     static int64_t first_us;
     static bool stable;
+    uint32_t now_ms = (uint32_t) (esp_timer_get_time() / 1000);
     if (!first_us) first_us = esp_timer_get_time();
+    doc_guard_passed(now_ms);
+    if (pass_hold_over(&s_front_hold, now_ms, FRONT_HOLD_MS) && s_front) last_put(true, s_front);
     if (s_handover && !power_confirm_deferred()) {
         s_handover = false;
         panel_ota_keep_handover();

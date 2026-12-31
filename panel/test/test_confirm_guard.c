@@ -7,6 +7,7 @@
  *     cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_confirm_guard test_confirm_guard.c -Iguard_shim -I../main \
  *        -I../../plugin/host/shim && ./test_confirm_guard
  */
+#include "../main/pass_gauge.c"
 #include "../main/doc_guard.c"
 #include "../main/screen_confirm.c"
 #include "fake_panel_nvs.h"
@@ -19,9 +20,6 @@ uint32_t panel_lv_assert_restarted;   // namecheck: ok lv_assert_hook.c owns the
 esp_log_level_t host_log_level = ESP_LOG_ERROR;
 static esp_reset_reason_t s_reason;
 esp_reset_reason_t esp_reset_reason(void) { return s_reason; }
-esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out) { (void) args; *out = (esp_timer_handle_t) 1; return ESP_OK; }
-esp_err_t esp_timer_start_once(esp_timer_handle_t timer, uint64_t timeout_us) { (void) timer; (void) timeout_us; return ESP_OK; }
-esp_err_t esp_timer_stop(esp_timer_handle_t timer) { (void) timer; return ESP_OK; }
 
 static panel_config_t s_current, s_previous;
 static bool s_have_previous, s_restart_asked;
@@ -113,6 +111,14 @@ static void test_configuration_crashes(void)
     CHECK(!strcmp(s_current.id, "confirmed") && doc_guard_admit(DOCUMENT), "back on the confirmed one, and the document is not blamed");
 }
 
+/* The display loop passes for DOC_GUARD_SETTLE_MS with the document up. */
+static void settled(void)
+{
+    doc_guard_rendered();
+    doc_guard_passed(1000);
+    doc_guard_passed(1000 + DOC_GUARD_SETTLE_MS);
+}
+
 static void test_document_settles(void)
 {
     printf("a document that crashed once and then stays up\n");
@@ -124,9 +130,37 @@ static void test_document_settles(void)
     boot(ESP_RST_PANIC);
     boot(ESP_RST_SW);
     doc_guard_admit(DOCUMENT);
-    settled(NULL);   /* DOC_GUARD_SETTLE_MS passed with it up */
+    settled();   /* DOC_GUARD_SETTLE_MS passed with it up */
     boot(ESP_RST_PANIC);   /* a later, unrelated crash */
     CHECK(doc_guard_admit(DOCUMENT), "forgiven once it stayed up: one crash later is no second strike");
+}
+
+/* `passes_ms` ends the passes of one boot, 0 ends the list; then the task watchdog resets. */
+static bool admitted_after(const uint32_t *passes_ms)
+{
+    CHECK(doc_guard_admit(DOCUMENT), "the document goes up");
+    doc_guard_rendered();
+    for (; *passes_ms; passes_ms++) {
+        doc_guard_passed(*passes_ms);
+    }
+    boot(ESP_RST_TASK_WDT);
+    return doc_guard_admit(DOCUMENT);
+}
+
+static void test_settles_by_passes(void)
+{
+    printf("a document settles by finished passes, not by time\n");
+    static const uint32_t none[] = {0}, one[] = {40000, 0}, slow[] = {25000, 50000, 0};
+    reset_all();
+    CHECK(admitted_after(none) && s_rec.strikes == 1, "no pass finished: one strike");
+    CHECK(!admitted_after(none), "again: set aside");
+    reset_all();
+    CHECK(admitted_after(one) && s_rec.strikes == 1, "one late pass only starts its clock: one strike");
+    CHECK(!admitted_after(one), "again: set aside");
+    reset_all();
+    for (int boot_count = 0; boot_count < 4; boot_count++) {
+        CHECK(admitted_after(slow) && !s_rec.strikes, "a panel that needs 25 s for a pass settles it all the same");
+    }
 }
 
 #define OTHER 0x00fedcba98765432ULL
@@ -145,7 +179,7 @@ static void test_script_stalls_every_boot(void)
     reset_all();
     CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "boot 1: the script starts");
     doc_guard_script_stalled();
-    settled(NULL);   /* it stayed up past DOC_GUARD_SETTLE_MS: crash strikes are forgiven, a stall is not */
+    settled();   /* it stayed up past DOC_GUARD_SETTLE_MS: crash strikes are forgiven, a stall is not */
     CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "boot 2: one stall is no bar");
     doc_guard_script_stalled();
     CHECK(!boot_with_script(ESP_RST_SW, DOCUMENT), "boot 3: two stalls bar its script, and the document goes up");
@@ -164,7 +198,7 @@ static void test_good_script_never_barred(void)
     reset_all();
     for (int boot_count = 0; boot_count < 5; boot_count++) {
         CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "its script starts on every boot");
-        settled(NULL);
+        settled();
     }
     CHECK(boot_with_script(ESP_RST_POWERON, DOCUMENT) && !s_rec.stalls && !s_rec.strikes, "nothing counted against it");
 }
@@ -174,13 +208,13 @@ static void test_watchdog_with_script_running(void)
     printf("a watchdog reset while a script ran, in a place the stall guard cannot suspend\n");
     reset_all();
     CHECK(boot_with_script(ESP_RST_SW, DOCUMENT), "the script starts");
-    settled(NULL);   /* past the settle time: the restart-loop strike no longer covers it */
+    settled();   /* past the settle time: the restart-loop strike no longer covers it */
     CHECK(boot_with_script(ESP_RST_TASK_WDT, DOCUMENT) && s_rec.stalls == 1 && !s_rec.strikes, "reset 1: a stall against it, no crash strike");
     CHECK(!boot_with_script(ESP_RST_TASK_WDT, DOCUMENT) && s_rec.stalls == DOC_GUARD_STRIKES, "reset 2: its script is barred");
 
     reset_all();
     doc_guard_admit(DOCUMENT);   /* a document with no script up at the reset */
-    settled(NULL);
+    settled();
     CHECK(boot_with_script(ESP_RST_TASK_WDT, DOCUMENT) && !s_rec.stalls, "a watchdog reset with no script running counts no stall");
     CHECK(boot_with_script(ESP_RST_PANIC, DOCUMENT) && !s_rec.stalls, "a panic with a script running is no stall");
     reset_all();
@@ -195,6 +229,7 @@ int main(void)
     test_document_crashes_mid_trial();
     test_configuration_crashes();
     test_document_settles();
+    test_settles_by_passes();
     test_script_stalls_every_boot();
     test_good_script_never_barred();
     test_watchdog_with_script_running();
