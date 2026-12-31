@@ -276,6 +276,7 @@ static void refused(void)
     fake_mqtt_refuse(5);
     ticks(2);
     hp_eq_int(fake_mqtt_live_clients(), 0, "a server that refuses the guest is not asked again and again");
+    at(CAP_MQTT_JOIN_REFUSED, "and the screen says that the panel was not added");
 }
 
 #define DESIGN "disp/" FAKE_IDENT_ID "/dn/lumilang/doc"
@@ -540,6 +541,26 @@ static void held_by_the_last_session(void)
     at(CAP_MQTT_JOIN_CODE, "the code is up at once when the server takes the panel");
 }
 
+static void busy_for_ever(void)
+{
+    fresh_boot();
+    fake_join_answer("a1b2", "Home", HOME);
+    cap_mqtt_join_step("look", NULL);
+    ticks(4);
+    fake_mqtt_refuse(3);
+    ticks(4 * 110);
+    at(CAP_MQTT_JOIN_CONNECTING, "a lost session is waited out");
+    ticks(4 * 15);
+    at(CAP_MQTT_JOIN_UNREACHABLE, "then the screen says that the server does not answer");
+    fake_mqtt_refuse(3);
+    ticks(4);
+    at(CAP_MQTT_JOIN_UNREACHABLE, "and does not go back to connecting");
+    hp_eq_int(fake_mqtt_live_clients(), 1, "while the panel dials on");
+    fake_mqtt_connect();
+    ticks(1);
+    at(CAP_MQTT_JOIN_CODE, "so the code still comes");
+}
+
 /* Only the server that gave the login can end the wait for its word, and no login is kept that it cannot be told of. */
 static void last_word(void)
 {
@@ -700,6 +721,7 @@ int main(void)
     more_than_sessions();
     slow_and_full();
     held_by_the_last_session();
+    busy_for_ever();
     last_word();
     closed_elsewhere();
     flooded();

@@ -40,6 +40,7 @@ _Static_assert(JOIN_ADOPT_MAX + 64 <= GUEST_BUFFER, "a whole dn/adopt with its t
 #define VERIFY_US 5000000LL        /* a seek's answer comes this soon after the guest is in, or the address is not taken */
 #define ANSWER_US 10000000LL       /* a server that took the code's last try has this long to end it */
 #define CONFIRM_US 8000000LL       /* the panel's last word reaches the server within this, or no login is kept: the server drops it after ten */
+#define BUSY_US 120000000LL        /* a server that takes nobody now is waited for this long, past the 90 s it holds a lost session; then the screen says it does not answer */
 #define CLOSING_US 5000000LL       /* the link waits this long for the guests' memory */
 
 typedef struct {
@@ -69,6 +70,7 @@ typedef struct {
     reach_t reach;
     int acknowledged;                /* the newest message the server has */
     int64_t hold_until_us;           /* dialing, or just lost: no waiting row takes its place before */
+    int64_t busy_until_us;           /* 0 until it first took nobody; the client's task sets it before `reach` */
     bool was_in;
     size_t row;                      /* of `found` */
     bool announce_due;
@@ -384,6 +386,19 @@ static void guest_in(session_t *session, esp_mqtt_client_handle_t client)
     reach_set(session, REACH_IN);
 }
 
+static void guest_refused(session_t *session, esp_mqtt_connect_return_code_t code)
+{
+    if (code != MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE) {
+        reach_set(session, REACH_REFUSED);
+        return;
+    }
+    int64_t now = esp_timer_get_time();
+    if (!session->busy_until_us) {
+        session->busy_until_us = now + BUSY_US;
+    }
+    reach_set(session, now < session->busy_until_us ? REACH_BUSY : REACH_SILENT);
+}
+
 static void on_guest_event(void *context, esp_event_base_t base, int32_t id, void *data)
 {
     (void) base;
@@ -406,7 +421,7 @@ static void on_guest_event(void *context, esp_event_base_t base, int32_t id, voi
     } else if (id == MQTT_EVENT_ERROR && event->error_handle) {
         const esp_mqtt_error_codes_t *error = event->error_handle;
         if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
-            reach_set(session, error->connect_return_code == MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE ? REACH_BUSY : REACH_REFUSED);
+            guest_refused(session, error->connect_return_code);
         } else if (reach_get(session) == REACH_BUSY) {
             reach_set(session, REACH_SILENT);   /* gone since */
         }
@@ -903,6 +918,8 @@ static void sessions_step(void)
             session_end(session);
             session->reach = late ? REACH_SILENT : REACH_REFUSED;
             changed();
+        } else if (reach == REACH_BUSY && esp_timer_get_time() > session->busy_until_us) {
+            reach_set(session, REACH_SILENT);   /* its client dials on */
         }
         cap_control_critical_enter();
         bool announce = session->announce_due;
