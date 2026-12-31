@@ -42,10 +42,13 @@ static uint8_t s_first, s_pieces;   /* the picked table's pieces; none before bo
 static bool    s_skipped, s_even;
 static RTC_NOINIT_ATTR uint32_t s_trial;   /* ON_TRIAL while the stored table is new to this start; kept across a crash */
 
+static esp_timer_handle_t s_trial_timer;
+
 static void trial_over(void *unused)
 {
     (void) unused;
     s_trial = 0;
+    esp_timer_delete(s_trial_timer);
 }
 
 /* True once after a crash (or brownout) that came while the stored table was on trial: this start goes without it, so a table that
@@ -61,11 +64,10 @@ static bool crashed_on_it(void)
 
 static void start_trial(void)
 {
-    static esp_timer_handle_t timer;
     const esp_timer_create_args_t args = {.callback = trial_over, .name = "lcdinit"};
     s_trial = ON_TRIAL;
-    if (timer || esp_timer_create(&args, &timer) == ESP_OK) {
-        esp_timer_start_once(timer, TRIAL_US);
+    if (esp_timer_create(&args, &s_trial_timer) == ESP_OK) {
+        esp_timer_start_once(s_trial_timer, TRIAL_US);
     }
 }
 
