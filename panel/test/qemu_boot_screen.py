@@ -58,7 +58,9 @@ def boot(network):
 
 def wait_until(predicate, seconds):
     deadline = time.time() + seconds
-    while time.time() < deadline and not predicate():
+    while time.time() < deadline:
+        if predicate():
+            return True   # one read: a second may come after the next change, or fail on a busy host
         time.sleep(1)
     return predicate()
 
@@ -92,8 +94,7 @@ def main():
         first = shot(args.shots, "1")
         time.sleep(1.5)
         check(shot(args.shots, "2") != first, "the firefly moves between two shots 1.5 s apart")
-    wait_until(lambda: text("status") == WAITS, 60)
-    check(text("status") == WAITS, f"a start that takes long says what it waits for ({text('status')!r})")
+    check(wait_until(lambda: text("status") == WAITS, 60), f"a start that takes long says what it waits for ({text('status')!r})")
     recorder.start()
     linked = ("Waiting for approval", "Nothing to show yet")   # the app's titles once the link is up, not the server limit's
     check(wait_until(lambda: text("wait_title") in linked, 60), f"the broker's answer puts the app's first screen in its place ({text('wait_title')!r})")
