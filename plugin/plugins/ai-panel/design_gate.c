@@ -111,16 +111,29 @@ static bool pixels(const char *text)
     return length && strspn(text + length, "=") < 3 && !text[length + strspn(text + length, "=")];
 }
 
+/* Whether `text` may stand at `place`; `open`: any text may. */
+static bool text_fits(const char *text, unsigned place, bool open)
+{
+    switch (place) {
+    case EMIT: return verb(text);
+    case PICTURE: return picture(text);
+    case CHOICE: return *text != '{' && picture(text);
+    case DATA: return pixels(text);
+    default: return open;
+    }
+}
+
 static bool text_good(const luminode_doc_t *design, uint16_t handle, unsigned value, bool open)
 {
     int word = luminode_vocab(design, handle);
     unsigned place = value % SHOWN, length;
-    if (place == KIND && (word == LUMIVV_PASSWORD || word == LUMIVV_PIN || (luminode_meta(design, handle) & LUMINODE_F_ESCAPED))) return false;
+    bool escaped = luminode_meta(design, handle) & LUMINODE_F_ESCAPED;
+    if (place == KIND && (escaped || word == LUMIVV_PASSWORD || word == LUMIVV_PIN)) return false;
     if (place == TYPE) return word && memchr(KINDS, word, sizeof KINDS);
     const char *text = luminode_program(design, handle), *span = text ? text : luminode_span(design, handle, &length);
     char *plain = NULL;
     if (!span) return !place;   /* a length or a colour */
-    if (luminode_meta(design, handle) & LUMINODE_F_ESCAPED) {
+    if (escaped) {
         length = strlen(span);
         if (!(plain = malloc(length + 1)) || luminode_decode(span, length, plain, length + 1) < 0) {
             free(plain);
@@ -128,8 +141,7 @@ static bool text_good(const luminode_doc_t *design, uint16_t handle, unsigned va
         }
         span = plain;
     }
-    bool good = place == EMIT ? verb(span) : place == PICTURE ? picture(span) : place == CHOICE ? *span != '{' && picture(span) : place == DATA ? pixels(span) : open;
-    good = good && !reads_panel(span, value);
+    bool good = text_fits(span, place, open) && !reads_panel(span, value);
     free(plain);
     return good;
 }
@@ -144,10 +156,38 @@ static bool object_good(const luminode_doc_t *design, uint16_t handle, unsigned 
     return !kind || !type || luminode_vocab(design, type) != LUMIVV_INPUT || memchr(INPUT_KINDS, luminode_vocab(design, kind), sizeof INPUT_KINDS);
 }
 
+/* What may stand at `handle`, whose container allows `value`; REFUSED for a name that may not. */
+static unsigned value_here(const luminode_doc_t *design, uint16_t handle, unsigned value, bool array)
+{
+    unsigned place = value % SHOWN, length;
+    if (array) {   /* in a list no name is the design's choice */
+        return luminode_type(design, handle) == LUMIN_OBJECT && (place == NAMED || place == SET) ? ANY : value;
+    }
+    const char *name = luminode_key_span(design, handle, &length);
+    if ((luminode_meta(design, handle) & LUMINODE_F_KEY_ESC) || (place == GLOBALS && !begins(name, "g.time."))) return REFUSED;
+    if ((place == ANY || place == ON) && length == 6 && !memcmp(name, "script", 6)) return REFUSED;
+    int key = luminode_key(design, handle);
+    value = rule(place, key);
+    /* A name the design chose may be one of these too: its string is read the same way. */
+    if (place == NAMED) value |= rule(ANY, key) & (SHOWN | EXPRESSION);
+    if (place == SET) value |= rule(ANY, key) & EXPRESSION;
+    return value;
+}
+
+static bool good_here(const luminode_doc_t *design, uint16_t handle, unsigned value)
+{
+    unsigned place = value % SHOWN;
+    int type = luminode_type(design, handle);
+    bool open = place == ANY || place == KIND || (place >= ON && place <= GLOBALS && place != ACTION);   /* anything but an object may stand there too */
+    if (type == LUMIN_STRING || type == LUMIN_PROGRAM) return text_good(design, handle, value, open);
+    if (type == LUMIN_OBJECT) return (place <= GLOBALS || place == KIND) && object_good(design, handle, place);
+    return open;
+}
+
 bool design_gate(const luminode_doc_t *design)
 {
     struct { uint16_t end; uint8_t value; bool array; } levels[LUMINODE_MAX_DEPTH + 1];
-    unsigned depth = 0, length;
+    unsigned depth = 0;
     uint16_t handle = luminode_root(design);
     if (!handle || luminode_type(design, handle) != LUMIN_OBJECT) return false;
     levels[0].end = design->n;
@@ -155,34 +195,14 @@ bool design_gate(const luminode_doc_t *design)
     levels[0].array = true;   /* of the one design */
     for (; handle < design->n; handle = luminode_step(design, handle)) {
         while (handle >= levels[depth].end) depth--;
-        unsigned value = levels[depth].value, place = value % SHOWN;
+        unsigned value = value_here(design, handle, levels[depth].value, levels[depth].array);
+        if (!good_here(design, handle, value)) return false;
         int type = luminode_type(design, handle);
-        if (type == LUMIN_OBJECT && (place == NAMED || place == SET) && levels[depth].array) value = place = ANY;   /* in a list no name is the design's choice */
-        if (!levels[depth].array) {
-            const char *name = luminode_key_span(design, handle, &length);
-            if ((luminode_meta(design, handle) & LUMINODE_F_KEY_ESC) || (place == GLOBALS && !begins(name, "g.time.")) ||
-                ((place == ANY || place == ON) && length == 6 && !memcmp(name, "script", 6))) return false;
-            int key = luminode_key(design, handle);
-            value = rule(place, key);
-            /* A name the design chose may be one of these too: its string is read the same way. */
-            if (place == NAMED || place == SET) value |= rule(ANY, key) & (place == SET ? EXPRESSION : SHOWN | EXPRESSION);
-            place = value % SHOWN;
-        }
-        bool open = place == ANY || place == KIND || (place >= ON && place <= GLOBALS && place != ACTION);   /* anything but an object may stand there too */
-        if (type == LUMIN_STRING || type == LUMIN_PROGRAM) {
-            if (!text_good(design, handle, value, open)) return false;
-        } else if (type == LUMIN_OBJECT) {
-            if ((place > GLOBALS && place != KIND) || !object_good(design, handle, place)) return false;
-        } else if (!open) {
-            return false;
-        }
-        if (type >= LUMIN_ARRAY && type <= LUMIN_OBJECT && !luminode_packed(design, handle)) {
-            if (place == KIND && type == LUMIN_OBJECT) value = ANY;
-            depth++;
-            levels[depth].end = luminode_end(design, handle);
-            levels[depth].value = (uint8_t) value;
-            levels[depth].array = type == LUMIN_ARRAY;
-        }
+        if (type < LUMIN_ARRAY || type > LUMIN_OBJECT || luminode_packed(design, handle)) continue;
+        depth++;
+        levels[depth].end = luminode_end(design, handle);
+        levels[depth].value = (uint8_t) (value % SHOWN == KIND && type == LUMIN_OBJECT ? ANY : value);
+        levels[depth].array = type == LUMIN_ARRAY;
     }
     return true;
 }

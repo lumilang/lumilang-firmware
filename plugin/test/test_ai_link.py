@@ -1,10 +1,12 @@
 """test_ai_link - the panel's side of vectors/mcp-session.json (SEC-45): test_ai_panel.py builds test_ai_link.c with link.c and calls check().
 
-This file plays the service with lumilang-interfaces/tools/mcppanel.py, the contract's own arithmetic, so nothing of link.c judges itself.
+This file plays the service with lumilang-interfaces/tools/mcppanel.py, the contract's own steps, so nothing of link.c judges itself.
 """
 import importlib.util
 import json
 import subprocess
+
+import host_crypto
 
 START = 1799000000
 
@@ -102,55 +104,68 @@ class Panel:
         return parts, number
 
     def step_do(self, step):
-        do, rest, more = step[0], step[1:], step[-1] if isinstance(step[-1], dict) else {}
+        do, *rest = step
         if do == ">":
             if not self.up:
                 self.connect()
-            return self.sent(rest[0], rest[1], more)
+            self.sent(rest[0], rest[1], rest[-1] if isinstance(rest[-1], dict) else {})
+            return
         if do in ("ask", "end", "open", "back") or do in ("restart", "lost") and rest[0] == "service":   # these happen in the service alone
-            return None
+            return
         if self.came:
             raise Wrong(f"it sent {len(self.came)} more than it should, before {step}: {self.came[0][:12].hex()}")
-        if do == "<":
-            parts, number = self.made(rest[0], rest[1] if len(rest) > 1 else None, more)
-            for name in ("held", "name"):
-                if name in more:
-                    self.kept[more[name]] = parts, number
-            if "held" not in more:
-                for part in parts:
-                    self.take(part)
-        elif do == "start":
-            self.connect()
-        elif do == "wait":
-            value = self.values[rest[0]]
-            self.wait((value[0] if isinstance(value, list) else value) + 1)
-        elif do in ("deliver", "forge", "cut") and rest[0] in self.kept:
-            for at, part in enumerate(self.kept[rest[0]][0]):
-                if do == "forge":
-                    part = part[:-1] + bytes([part[-1] ^ 1])
-                elif do == "cut":
-                    part = part[:rest[1]]
-                elif len(rest) > 1 and at != rest[1]:
-                    continue
-                self.take(part)
-        elif do == "bytes" and rest[0] == "<":
-            self.take(bytes.fromhex(rest[1]))
-        elif do in ("restart", "lost") and rest[0] == "panel":
-            self.tell("down")
-            self.wait(self.values["reconnect_first_s"])
-            self.connect()
-        elif do == "number":
-            if rest[0] == ">":
-                self.tell("number", rest[2])
-                self.sessions[rest[1]]["last"] = rest[2] - 1
-            else:
-                self.sessions[rest[1]]["next"] = rest[2]
-        elif do == "press":
-            for number in self.open:
-                self.tell("say", f'answer {{"re":{number}}}')
-            self.open.clear()
-        elif do != "deliver":   # what the panel sent, and the service kept back
+        does = {"<": self.receive, "start": self.connect, "wait": self.wait_named, "deliver": self.deliver, "forge": self.forge, "cut": self.cut,
+                "bytes": self.receive_bytes, "restart": self.restart, "lost": self.restart, "number": self.number, "press": self.press}
+        if do not in does:
             raise Wrong(f"unknown step {do}")
+        does[do](*rest)
+
+    def receive(self, kind, *rest):
+        more = rest[-1] if rest and isinstance(rest[-1], dict) else {}
+        parts, number = self.made(kind, rest[0] if rest else None, more)
+        for name in ("held", "name"):
+            if name in more:
+                self.kept[more[name]] = parts, number
+        if "held" not in more:
+            for part in parts:
+                self.take(part)
+
+    def wait_named(self, name):
+        value = self.values[name]
+        self.wait((value[0] if isinstance(value, list) else value) + 1)
+
+    def deliver(self, name, only=None):
+        for at, part in enumerate(self.kept[name][0] if name in self.kept else []):   # else the panel sent it, and the service kept it back
+            if only in (None, at):
+                self.take(part)
+
+    def forge(self, name):
+        for part in self.kept[name][0]:
+            self.take(part[:-1] + bytes([part[-1] ^ 1]))
+
+    def cut(self, name, count):
+        for part in self.kept[name][0]:
+            self.take(part[:count])
+
+    def receive_bytes(self, _, text):
+        self.take(bytes.fromhex(text))
+
+    def restart(self, _):
+        self.tell("down")
+        self.wait(self.values["reconnect_first_s"])
+        self.connect()
+
+    def number(self, end, name, value):
+        if end == ">":
+            self.tell("number", value)
+            self.sessions[name]["last"] = value - 1
+        else:
+            self.sessions[name]["next"] = value
+
+    def press(self):
+        for number in self.open:
+            self.tell("say", f'answer {{"re":{number}}}')
+        self.open.clear()
 
     def end(self):
         if self.came:
@@ -353,6 +368,7 @@ def check(interfaces, binary):
     spec = importlib.util.spec_from_file_location("mcppanel", interfaces / "tools" / "mcppanel.py")
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
+    host_crypto.lend(tool)
     said = json.loads((interfaces / "mcp-panel" / "values.json").read_text())
     cases = json.loads((interfaces / "vectors" / "mcp-session.json").read_text())["cases"]
     runs = {case["shows"]: lambda panel, case=case: steps(panel, case["steps"]) for case in cases if case.get("side") != "service"}
