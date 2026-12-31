@@ -13,6 +13,7 @@
 #include "board_io.h"
 #include "board_io_st7701.h"
 
+enum { GUITION_STEPS = 36 };
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("  FAIL  " __VA_ARGS__); printf("\n"); fails++; } } while (0)
 
@@ -94,14 +95,21 @@ static void fwait(void *ctx, int ms) { (void) ctx; s_waited += ms; }
 /* @req HW-89. The Smart 86 Box's own sequence; any other id, and none, the Guition one. */
 static void check_sequences(void)
 {
+    size_t size = 0, guition = 0;
+    board_io_step_t steps[64];
+    const uint8_t *box = board_io_st7701_sequence("waveshare-esp32-s3-smart-86-box", &size);
     int count = 0;
-    const st7701_op_t *steps = board_io_st7701_sequence("waveshare-esp32-s3-smart-86-box", &count);
-    CHECK(count == 38 && steps[0].cmd == 0xFF && steps[1].cmd == 0x36 && steps[2].cmd == 0x3A && steps[3].cmd == 0x11,
+    for (const uint8_t *at = box; at < box + size && count < 64; count++) {
+        at = board_io_step_read(at, &steps[count]);
+    }
+    CHECK(count == 38 && board_io_steps_count(box, size) == 38 && steps[0].command == 0xFF && steps[1].command == 0x36
+          && steps[2].command == 0x3A && steps[3].command == 0x11,
           "the 4B starts with esp_lcd_st7701's bank 0, MADCTL and COLMOD, then sleep-out: %d steps", count);
-    CHECK(steps[count - 2].cmd == 0x21 && steps[count - 2].ms == 120 && steps[count - 1].cmd == 0x29,
+    CHECK(steps[count - 2].command == 0x21 && steps[count - 2].pause_ms == 120 && steps[count - 1].command == 0x29,
           "and ends with inversion on, 120 ms, display on");
-    CHECK(board_io_st7701_sequence("esp32-4848s040c", &count) == BOARD_IO_ST7701_INIT
-          && count == BOARD_IO_ST7701_INIT_COUNT && board_io_st7701_sequence(NULL, &count) == BOARD_IO_ST7701_INIT,
+    const uint8_t *fallback = board_io_st7701_sequence(NULL, &guition);
+    CHECK(fallback != box && board_io_st7701_sequence("esp32-4848s040c", &size) == fallback && size == guition
+          && board_io_steps_count(fallback, size) == GUITION_STEPS,
           "every other board gets the Guition sequence");
 }
 
@@ -170,9 +178,7 @@ static void check_dark(void)
     s_event_count = 0;
     CHECK(!board_io_st7701_dark("esp32-4848s040c", &port, &hooks, true) && s_event_count == 0, "another board sends nothing");
     CHECK(!board_io_st7701_dark(board, NULL, &hooks, true) && s_event_count == 0, "no init bus, nothing sent and the caller lights alone");
-    int count = 0;
-    const st7701_op_t *off = board_io_st7701_blank(board, true, &count), *on = board_io_st7701_blank(board, false, &count);
-    CHECK(off && on && off->cmd == 0x28 && on->cmd == 0x29 && !board_io_st7701_blank(NULL, true, &count),
+    CHECK(board_io_st7701_blank(board, true) == 0x28 && board_io_st7701_blank(board, false) == 0x29 && !board_io_st7701_blank(NULL, true),
           "0x28 off, 0x29 on, no board none");
 }
 
@@ -208,7 +214,7 @@ int main(void)
 
     s_lv[0] = 1;
     st7701_port_t port = {.pin = fpin, .wait_ms = fwait};
-    CHECK(board_io_st7701_send_init(&port, "esp32-4848s040c", false) == BOARD_IO_ST7701_INIT_COUNT, "the Guition sequence alone");
+    CHECK(board_io_st7701_send_init(&port, "esp32-4848s040c", false) == GUITION_STEPS, "the Guition sequence alone");
 
     CHECK(s_nw >= 1 && s_words[0] == 0x101, "the init starts with SWRESET (no reset line)");
     CHECK(s_nw - 1 == nwant, "words after SWRESET: %d, Arduino_GFX type9 has %d", s_nw - 1, nwant);
@@ -218,8 +224,8 @@ int main(void)
             break;
         }
     }
-    CHECK(s_cs_frames == BOARD_IO_ST7701_INIT_COUNT, "one CS frame per command: %d of %d",
-          s_cs_frames, BOARD_IO_ST7701_INIT_COUNT);
+    CHECK(s_cs_frames == GUITION_STEPS, "one CS frame per command: %d of %d",
+          s_cs_frames, GUITION_STEPS);
     CHECK(s_lv[0] == 1, "CS ends released");
     CHECK(s_waited == 240, "SWRESET and sleep-out each wait 120 ms, waited %d", s_waited);
     CHECK(board_io_st7701_wants("ST7701") && board_io_st7701_wants("st7701s")
@@ -237,7 +243,7 @@ int main(void)
     CHECK(board_io_rgb_bounce_lines(40, 800, 480, 1UL << 20) == 16, "at most 16 lines");
     CHECK(board_io_rgb_bounce_lines(4, 480, 480, 40000) == 3 && board_io_rgb_bounce_lines(4, 480, 480, 30000) == 0,
           "and never into the 32 KB reserve");
-    printf("st7701: %d ops, %d words, %s\n", BOARD_IO_ST7701_INIT_COUNT, s_nw,
+    printf("st7701: %d ops, %d words, %s\n", GUITION_STEPS, s_nw,
            fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

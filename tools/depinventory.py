@@ -53,7 +53,7 @@ NOTICE = {"OFL": "ships: the font's copyright and OFL text must accompany the im
 WANT = ("license", "source", "why")
 DRIVERS = "components/board_io/"
 # A start-up table at file level, and values written inline in a header.
-TABLE = re.compile(r"^(?:static )?const (?:uint8_t|board_io_lcd_command_t|st7701_op_t) (\w+)\[[^=;]*=", re.M)
+TABLE = re.compile(r"^(?:static )?const (?:uint8_t|board_io_lcd_command_t) (\w+)\[[^=;]*=", re.M)
 INLINE = re.compile(r"\(const uint8_t\[\]\) ?\{")
 
 

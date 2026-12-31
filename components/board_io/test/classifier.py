@@ -94,19 +94,20 @@ int main(int count, char **words)
         return 0;
     }
     if (count > 2 && !strcmp(words[1], "st7701")) {   /* st7701 <board>: the sequence it is sent */
-        int steps = 0;
-        const st7701_op_t *sequence = board_io_st7701_sequence(words[2], &steps);
-        for (int step = 0; step < steps; step++) {
-            printf("%02x %u %u", sequence[step].cmd, sequence[step].n, sequence[step].ms);
-            for (int byte = 0; byte < sequence[step].n; byte++) printf(" %02x", sequence[step].d[byte]);
+        size_t size = 0;
+        const uint8_t *steps = board_io_st7701_sequence(words[2], &size);
+        for (const uint8_t *at = steps; at < steps + size;) {
+            board_io_step_t step;
+            at = board_io_step_read(at, &step);
+            printf("%02x %u %u", step.command, step.length, step.pause_ms);
+            for (int byte = 0; byte < step.length; byte++) printf(" %02x", step.data[byte]);
             printf("\n");
         }
         return 0;
     }
     if (count > 2 && !strcmp(words[1], "st7701-blank")) {   /* st7701-blank <board>: the command that blanks it in sleep, or none */
-        int steps = 0;
-        const st7701_op_t *blank = board_io_st7701_blank(words[2], true, &steps);
-        if (blank) printf("%02x\n", blank->cmd); else printf("none\n");
+        uint8_t blank = board_io_st7701_blank(words[2], true);
+        if (blank) printf("%02x\n", blank); else printf("none\n");
         return 0;
     }
     if (count > 2 && !strcmp(words[1], "revision")) {   /* revision <board> [answering address register-byte]... */
