@@ -44,7 +44,7 @@ static const char *const OTHER_LIST[] = { "other.", NULL };
 static const bool OWN = true, NOT_OWN = false;
 static const hand_app_t MANAGER_APP = { MANAGER_LIST, &OWN }, OTHER_APP = { OTHER_LIST, &NOT_OWN };
 /* The apps that own the two verbs that are no sys. verb: the Python host's question and the local-edit page. */
-static const char *const HOST_LIST[] = { "network.allow", NULL }, *const EDIT_LIST[] = { "local.toggle", NULL };
+static const char *const HOST_LIST[] = { "network.allow", NULL }, *const EDIT_LIST[] = { "local.toggle", "local.again", NULL };
 static const hand_app_t HOST_QUESTION = { HOST_LIST, &OWN }, HOST_APP_DOC = { HOST_LIST, &NOT_OWN },
                         EDIT_PAGE = { EDIT_LIST, &OWN }, EDIT_LENT = { EDIT_LIST, &NOT_OWN },
                         MANAGER_LENT = { MANAGER_LIST, &NOT_OWN }, SERVER_DOC = { NULL, NULL };
