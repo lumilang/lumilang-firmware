@@ -434,13 +434,18 @@ void panel_no_room(void)
     if (!lv_timer_create(no_room_over, NO_ROOM_MS, NULL)) no_room_end();   /* never a notice nothing ends */
 }
 
+/* One screen at a time: the app left gives its screen's memory back before the next is asked for. These words take its
+ * place, seen only if the next is refused, which puts them back up (DEV-9). @req DEV-72 */
+static void leave_screen(const plug_entry_t *next)
+{
+    if (s_glass_app && next != s_glass_app && notice("{\"why\":\"This screen could not be shown.\"}") == ESP_OK) s_glass_app = NULL;
+}
+
 static void render(const plug_entry_t *app, const char *state_json)
 {
     /* An update (OTA-14) or a screen the person opened (SEC-32) holds the glass; the app keeps its view till it is back. */
     if (lumilang_unloaded() || ui_settings_handed_off()) return;
-    /* One screen at a time: the app left gives its screen's memory back before the next is asked for. These words take its
-     * place, seen only if the next is refused, which puts them back up (DEV-9). @req DEV-72 */
-    if (s_glass_app && app != s_glass_app && notice("{\"why\":\"This screen could not be shown.\"}") == ESP_OK) s_glass_app = NULL;
+    leave_screen(app);
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     if (doc == plug_view_keep && on_glass(app)) {
         patch_kept(app, state_json);
