@@ -288,6 +288,18 @@ bool wire_open(const wire_login_t *login, const session_ends_t *known, const lin
     return false;
 }
 
+static void redial(wire_t *wire, uint32_t second)
+{
+    cap_control_critical_enter();
+    bool due = wire->redials && (int32_t) (second - wire->redial_at) >= 0;
+    if (due) wire->redials = false;
+    cap_control_critical_exit();
+    if (!due || esp_mqtt_client_reconnect(wire->client) == ESP_OK) return;
+    cap_control_critical_enter();   /* its task is not waiting yet */
+    wire->redials = true;
+    cap_control_critical_exit();
+}
+
 void wire_step(uint32_t now)
 {
     static uint32_t s_second;
@@ -297,20 +309,13 @@ void wire_step(uint32_t now)
         s_wire->now = now;
         s_wire->now_at = second;
         cap_control_critical_exit();
+        redial(s_wire, second);
     }
     if (plug_working() || !s_wire) return;   /* its memory goes in a job alone, and none runs now */
-    wire_t *wire = s_wire;
     cap_control_critical_enter();
-    bool due = !s_closing && wire->redials && (int32_t) (second - wire->redial_at) >= 0;
-    bool work = s_closing || wire->first || wire->turn != wire->seen || second != s_second;
-    if (due) wire->redials = false;
+    bool work = s_closing || s_wire->first || s_wire->turn != s_wire->seen || second != s_second;
     cap_control_critical_exit();
-    if (due && esp_mqtt_client_reconnect(wire->client) != ESP_OK) {   /* its task is not waiting yet */
-        cap_control_critical_enter();
-        wire->redials = true;
-        cap_control_critical_exit();
-    }
-    if (work && plug_submit(job, wire)) s_second = second;
+    if (work && plug_submit(job, s_wire)) s_second = second;
 }
 
 wire_state_t wire_state(void)
