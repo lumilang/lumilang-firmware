@@ -41,11 +41,11 @@ def document(kind):
 
 
 def build():
-    run = subprocess.run([sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "render", "clock-face", "--android-colour", "--no-tree"],
+    run = subprocess.run([sys.executable, str(ROOT / "plugin" / "host" / "harness.py"), "render", "clock-faces", "--android-colour", "--no-tree"],
                          cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
         sys.exit(f"test_exact_motion: the 32-bit render build failed: {run.stderr[-300:]}")
-    renderer = ROOT / "plugin" / "host" / "build" / "t2" / "t2-clock-face-colour32" / "render"
+    renderer = ROOT / "plugin" / "host" / "build" / "t2" / "t2-clock-faces-colour32" / "render"
     if not renderer.exists():
         sys.exit(f"test_exact_motion: no {renderer}")
     return renderer

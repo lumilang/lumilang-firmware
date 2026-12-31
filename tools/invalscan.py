@@ -191,12 +191,12 @@ def flagged(e):
 
 
 def native(exe=None):
-    """--exe, else the tier-2 render CI's step builds (`harness.py render clock-face`; other sets' are built beside it
+    """--exe, else the tier-2 render CI's step builds (`harness.py render clock-faces`; other sets' are built beside it
     with other flags), else wasmsim's native build."""
-    t2 = ROOT / "plugin" / "host" / "build" / "t2" / "t2-clock-face" / "render"
+    t2 = ROOT / "plugin" / "host" / "build" / "t2" / "t2-clock-faces" / "render"
     exe = Path(exe) if exe else t2 if t2.exists() else ROOT / "tools" / "wasmsim" / "build" / "native" / "render"
     if not exe.exists():
-        sys.exit(f"invalscan: no {exe}: `python3 plugin/host/harness.py render clock-face --no-tree` builds one")
+        sys.exit(f"invalscan: no {exe}: `python3 plugin/host/harness.py render clock-faces --no-tree` builds one")
     return exe
 
 

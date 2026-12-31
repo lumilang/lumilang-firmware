@@ -232,8 +232,8 @@
       "arms": [
         "lumilang"
       ],
-      "doc": "plugin/plugins/clock-face/clock.lumi.json",
-      "state": "{\"time\":\"10:20\",\"note\":\"Tuesday\"}",
+      "doc": "plugin/plugins/clock-faces/landscape.lumi.json",
+      "state": "{\"hm\":648,\"ss\":36,\"rise\":1,\"wd\":\"Thu\",\"d\":31,\"day\":\"31\",\"mon\":\"December\",\"short\":\"Dec\",\"note\":\"\",\"lost\":0}",
       "why": "the document the fleet actually ships for the clock, not a synthetic stand-in"
     },
     {
@@ -1004,8 +1004,8 @@
       "arms": [
         "lumilang"
       ],
-      "doc": "plugin/plugins/clock-faces/greenglow.lumi.json",
-      "why": "the clock face the fleet ships with a scale for its hour and minute marks"
+      "doc": "plugin/host/render/docs/greenglow.lumi.json",
+      "why": "a dial with a scale for its hour and minute marks"
     },
     {
       "id": "grid-1-build",

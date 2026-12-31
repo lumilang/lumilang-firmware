@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import (ROOT, clock_faces_render_binary,  # noqa: E402
                               differing_pixels, render_raw)
 
-RECEDE = ROOT / "plugin" / "plugins" / "clock-faces" / "recede.lumi.json"
+RECEDE = ROOT / "plugin" / "host" / "render" / "docs" / "recede.lumi.json"
 W, H = 320, 240
 MARGIN = 3  # px of anti-aliasing slack around the envelope
 

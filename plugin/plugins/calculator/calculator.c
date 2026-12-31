@@ -2,7 +2,7 @@
  * Four functions, on the glass.
  *
  * This plugin is here to be the first one that is *used* rather than merely
- * composed. clock-face proved a set could be built without touching the core;
+ * composed. An earlier clock proved a set could be built without touching the core;
  * this one proves a set can be interacted with - a tap reaches code, code
  * changes a value, and the value comes back through the same renderer that
  * drew the keypad. Nothing else in the tree exercised that round trip.
