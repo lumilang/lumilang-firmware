@@ -340,7 +340,7 @@ TABLE = (
     ("tools/lumilangpack/", {"panel", "os_e2e", "lvglcmp"}),   # panel/main/screens/screenpack.py packs the screens through it
     ("tools/lvbase.py", {"os_e2e"}), ("tools/lumilang-lsp/fixtures/", {"os_e2e"}),   # lumilang/test_full_colour.py draws lvbase's band and the probe documents that name these
     ("tools/fleetboards.py", {"os_e2e"}),   # test_regress.py draws each case on every board through it
-    ("tools/lumilang-lsp/moved_examples.py", {"os_e2e"}), ("tools/lumilang-lsp/examples-at-pin.json", {"os_e2e"}),   # the examples the label check judges at 4.5:1
+    ("tools/lumilang-lsp/moved_examples.py", {"os_e2e"}), ("tools/lumilang-lsp/moved_labels.py", {"os_e2e"}), ("tools/lumilang-lsp/examples-at-pin.json", {"os_e2e"}),   # the examples the label check judges, by the engine's baseline
     ("tools/logic-reads.json", NONE),   # which logic host steps a change reaches (ci_when --traced); logic always runs
     ("tools/os-e2e-reads.json", {"os_e2e"}), ("tools/localgate_scope.py", {"os_e2e"}),   # which of its steps a change reaches          # lumilang/test_lazy.py splits documents through it
     ("tools/commitrule.py", NONE), ("tools/commitrule_exceptions.txt", NONE), (".githooks/commit-msg", NONE),   # the commit message rule (CI-23), checked in os-e2e-result

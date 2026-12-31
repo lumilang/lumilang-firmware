@@ -1,6 +1,6 @@
 {
  "instrument": "tools/wasmsim render.wasm (wasm32, LVGL max_used over load, build and first draw, whole-frame)",
- "head": "4b0f2d50",
+ "head": "d30ceffa",
  "margin": {
   "fraction": 0.25,
   "least": 4096
@@ -14,8 +14,8 @@
    "boards": [
     "dis03024h"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 11724,
    "allowance": 1672,
    "tightest": [
@@ -50,8 +50,8 @@
    "boards": [
     "dis08070h"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 26216,
    "allowance": 2012,
    "tightest": [
@@ -86,8 +86,8 @@
    "boards": [
     "dlc35010r"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 15744,
    "allowance": 1672,
    "tightest": [
@@ -123,8 +123,8 @@
     "esp32-2424s012",
     "m5dial"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 11748,
    "allowance": 1712,
    "tightest": [
@@ -160,8 +160,8 @@
     "esp32-4848s040c",
     "waveshare-esp32-s3-smart-86-box"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 15744,
    "allowance": 1740,
    "tightest": [
@@ -196,8 +196,8 @@
    "boards": [
     "m5stack-tab5"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 37540,
    "allowance": 2808,
    "tightest": [
@@ -232,8 +232,8 @@
    "boards": [
     "nm-epd-420"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 15708,
    "allowance": 2328,
    "tightest": [
@@ -268,13 +268,13 @@
    "boards": [
     "trmnl-og-75"
    ],
-   "documents": 270,
-   "rows": 685,
-   "peak": 24376,
+   "documents": 284,
+   "rows": 731,
+   "peak": 24384,
    "allowance": 2708,
    "tightest": [
     [
-     24376,
+     24384,
      "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
      "parking_gauge-back.state.json"
     ],
@@ -304,8 +304,8 @@
    "boards": [
     "waveshare-p4-7b"
    ],
-   "documents": 270,
-   "rows": 685,
+   "documents": 284,
+   "rows": 731,
    "peak": 26240,
    "allowance": 2284,
    "tightest": [
