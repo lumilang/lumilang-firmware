@@ -16,10 +16,13 @@
 # HW-32: no PSRAM and no way to add it (ESP32-C3FN4). The fleet's "every board has
 # PSRAM" does not hold here, so the LVGL pool is 24 KB (48 KB from 2026-10-21, 32 KB from 2026-10-07; HW-32 sizes it).
 
+# Maker: Guition's own page says "Brand: GUITION" (retrieved 2026-12-31), https://www.guition.com/esp32-display-module/1-28-inch-esp32-display-module
+# The rzeldent board files list it under Sunton; the name keeps that word so a search for it finds the board.
+
 id: esp32-2424s012
 sku: ESP32-2424S012C
 name: Guition (Sunton) ESP32-2424S012 1.28" round
-vendor: Sunton / Guition
+vendor: Guition
 diagonal_inch: 1.28
 diagonal_inch_source: declared
 schematic: https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-2424S012C.json

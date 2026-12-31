@@ -1489,14 +1489,14 @@ MUTATIONS = {
             (INPUT, '    s_kb.language = keyboard_language_of(tag);',
              '    s_kb.language = keyboard_language_of(tag + strlen(tag));')]),
         ('four rows of four columns, space two wide', 'four rows of four columns, space two wide', [
-            (INPUT, 's_live->form = px_versus_tenth_millimetres(width, 600) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;',
-             's_live->form = px_versus_tenth_millimetres(width, 400) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;')]),
+            (INPUT, 's_live->form = px_versus_tenth_millimetres(narrowest, 600) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;',
+             's_live->form = px_versus_tenth_millimetres(narrowest, 400) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;')]),
         ('two taps on abc are b, another key starts a new letter', 'two taps on abc are b, another key starts a new letter', [
             (INPUT, 'bool again = s_live->cycle_key == index &&',
              'bool again = s_live->cycle_key != index &&')]),
         ('72 mm wide: the full rows', '72 mm wide: the full rows', [
-            (INPUT, 's_live->form = px_versus_tenth_millimetres(width, 600) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;',
-             's_live->form = px_versus_tenth_millimetres(width, 800) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;')]),
+            (INPUT, 's_live->form = px_versus_tenth_millimetres(narrowest, 600) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;',
+             's_live->form = px_versus_tenth_millimetres(narrowest, 800) >= 0 ? KEYBOARD_FULL : KEYBOARD_COMPACT;')]),
         ('the typing carried over, the keyboard still up', 'the typing carried over, the keyboard still up', [
             (INPUT, '    memcpy(field->text, before->text, sizeof field->text);\n    field->typed = before->typed;',
              '    field->typed = before->typed;')]),

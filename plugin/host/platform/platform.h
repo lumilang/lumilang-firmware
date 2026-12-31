@@ -120,6 +120,7 @@ int         fake_wifi_mode(void);
 const char *fake_wifi_sta_ssid(void);
 const char *fake_wifi_sta_pass(void);
 const char *fake_wifi_ap_ssid(void);
+void        fake_wifi_no_radio(bool none);   /* a chip without Wi-Fi of its own (the P4): no station or access-point address */
 int         fake_wifi_connect_count(void);
 int         fake_wifi_scan_count(void);
 int         fake_wifi_start_count(void);

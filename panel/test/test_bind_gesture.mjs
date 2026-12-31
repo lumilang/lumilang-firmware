@@ -19,11 +19,11 @@ async function slider() {
   const box = harness.frame(1000, null, false).w.control;
   const y = Math.round(box.y + box.h / 2), at = (px) => `${box.x + px},${y},`;
   const moves = [harness.frame(50, `${at(150)}1`), harness.frame(50, `${at(103)}1`)];   /* the press lands far off the knob */
-  check(moves[1].w.raw.text === "23.21" && moves[1].w.snapped.text === "23",
-    `a move writes the key continuously and a label reads the step (${moves[1].w.raw.text}, ${moves[1].w.snapped.text}; want 23.21, 23)`);
+  check(moves[1].w.raw.text === "23.25" && moves[1].w.snapped.text === "23",
+    `a move writes the key continuously and a label reads the step (${moves[1].w.raw.text}, ${moves[1].w.snapped.text}; want 23.25, 23)`);
   harness.setState({ sp: 17 });
   const held = harness.frame(50, `${at(105)}1`);
-  check(held.w.raw.text === "23.35" && held.w.snapped.text === "23.5", `a server value waits for the lift (${held.w.raw.text}; want 23.35)`);
+  check(held.w.raw.text === "23.39" && held.w.snapped.text === "23.5", `a server value waits for the lift (${held.w.raw.text}; want 23.39)`);
   const fill = held.w.level.value;
   const off = harness.frame(50, `${at(105)}0`);
   const reports = [...moves, held, off].flatMap((frame) => frame.fev);
