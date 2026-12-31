@@ -16,6 +16,7 @@ void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
 static esp_reset_reason_t s_reset_reason = ESP_RST_POWERON;
 esp_reset_reason_t esp_reset_reason(void) { return s_reset_reason; }
+void panel_wdog_start(void) {}
 void panel_boot_guard_start(void) {}
 void panel_boot_guard_stop(void) {}
 static jmp_buf s_restarted;   /* crash_report_restart() does not return: a test that expects it waits here */

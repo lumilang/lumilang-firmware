@@ -423,7 +423,7 @@ void panel_display_boot(esp_err_t (*start)(const panel_config_t *config), void (
                         const panel_config_t *config);
 /* True when this start runs without its display: an unconfirmed image is not kept then. */
 bool panel_display_dark(void);
-/* The display loop starts on its first screen (watched as a try of the display), and has finished its first pass. */
+/* The display loop starts on its first screen, watched and part of the display's try, and has finished its first pass. */
 void panel_boot_draws(void);
 void panel_boot_done(void);
 /* Restarts as crash_report_restart() does, counted as a try of the display that failed. */

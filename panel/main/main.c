@@ -768,8 +768,7 @@ static bool probation_step(uint32_t loop_ms)
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
 {
-    panel_wdog_start();   /* @req DEV-27: the first screen is watched like every later pass */
-    panel_boot_draws();
+    panel_boot_draws();   /* @req DEV-27: the first screen is watched like every later pass */
 #if PANEL_SIM
     /* The bench boots straight into the set. Provisioning screens want a radio
      * and a person standing at the glass, and the emulator models neither. */

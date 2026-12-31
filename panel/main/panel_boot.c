@@ -57,7 +57,11 @@ void panel_display_boot(esp_err_t (*start)(const panel_config_t *config), void (
     s_tries.phase = TRY_NONE;
 }
 
-void panel_boot_draws(void) { s_tries.phase = TRY_RUNS; }
+void panel_boot_draws(void)
+{
+    s_tries.phase = TRY_RUNS;
+    panel_wdog_start();
+}
 
 void panel_boot_done(void)
 {
