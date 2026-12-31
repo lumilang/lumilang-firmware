@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "board_io_sequences.h"
+#include "board_io_steps.h"
 #include "dcs_panel.h"
 #include "epd_stub.h"
 #include "esp_lcd_panel_interface.h"
@@ -50,30 +51,33 @@ static void on_gpio(int pin, int level)
     printf("gpio %d=%d\n", pin, level);
 }
 
-static void print_sequence(const board_io_sequence_t *sequence, char lines[][160])
+static int print_sequence(const board_io_sequence_t *sequence, const char *source, char lines[][160])
 {
-    printf("sequence %s\n", sequence->source);
-    for (int step = 0; step < sequence->count; step++) {
-        const board_io_lcd_command_t *each = &sequence->commands[step];
-        int used = snprintf(lines[step], 160, "tx %02X", each->command);
-        for (size_t index = 0; index < each->length; index++) {
-            used += snprintf(lines[step] + used, (size_t) (160 - used), " %02X", ((const uint8_t *) each->data)[index]);
+    printf("sequence %s\n", source);
+    int count = 0;
+    for (const uint8_t *at = sequence->steps; at < sequence->steps + sequence->size; count++) {
+        board_io_step_t each;
+        at = board_io_step_read(at, &each);
+        int used = snprintf(lines[count], 160, "tx %02X", each.command);
+        for (size_t index = 0; index < each.length; index++) {
+            used += snprintf(lines[count] + used, (size_t) (160 - used), " %02X", each.data[index]);
         }
-        printf("%s%s", lines[step], each->delay_ms ? "" : "\n");
-        if (each->delay_ms) {
-            printf(" then %u\n", each->delay_ms);
+        printf("%s%s", lines[count], each.pause_ms ? "" : "\n");
+        if (each.pause_ms) {
+            printf(" then %u\n", each.pause_ms);
         }
     }
+    return count;
 }
 
 static const board_io_sequence_t *open_table(board_io_panel_kind_t kind, dcs_panel_config_t *config, esp_lcd_panel_handle_t *panel)
 {
     const board_io_sequence_t *sequence = board_io_sequence(kind);
-    *config = (dcs_panel_config_t) {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = RESET_PIN, .bgr = false, .init = sequence->commands, .init_count = sequence->count};
+    *config = (dcs_panel_config_t) {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = RESET_PIN, .bgr = false, .init = sequence->steps, .init_size = sequence->size};
     return dcs_panel_new((esp_lcd_panel_io_handle_t) 1, config, panel) == ESP_OK ? sequence : NULL;
 }
 
-static int check_table(board_io_panel_kind_t kind, const char *name)
+static int check_table(board_io_panel_kind_t kind, const char *name, const char *source)
 {
     char table[64][160];
     esp_lcd_panel_handle_t panel;
@@ -83,12 +87,12 @@ static int check_table(board_io_panel_kind_t kind, const char *name)
         return 1;
     }
     printf("== %s\n", name);
-    print_sequence(sequence, table);
+    int count = print_sequence(sequence, source, table);
     panel->reset(panel);
     s_wire_count = 0;
     panel->init(panel);
-    int matches = s_wire_count == sequence->count;
-    for (int step = 0; matches && step < sequence->count; step++) {
+    int matches = s_wire_count == count;
+    for (int step = 0; matches && step < count; step++) {
         matches = !strcmp(s_wire[step], table[step]);
     }
     printf("init_matches_table %d\n", matches);
@@ -101,7 +105,10 @@ int main(void)
     epd_stub_on_tx = on_tx;
     epd_stub_on_color = on_color;
     epd_stub_on_gpio = on_gpio;
-    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963") || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351") || check_table(BOARD_IO_PANEL_GC9107, "gc9107") || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d")) {
+    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h:308-395 SSD1963_800BD_DRIVER, PLL wait 100 ms per datasheet")
+        || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h:2-34 and SSD1351_Rotation.h:6-32 rotation 0")
+        || check_table(BOARD_IO_PANEL_GC9107, "gc9107", "espressif/esp-iot-solution@4962410c80 esp_lcd_gc9107.c:94,179-206,211-213 with FE EF per datasheet V1.2")
+        || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d", "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd")) {
         return 1;
     }
     esp_lcd_panel_handle_t panel;
