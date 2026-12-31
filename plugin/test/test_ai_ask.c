@@ -268,6 +268,7 @@ static void check_waiting(void)   /* judged when it would be drawn, not when it 
     begin();
     s.busy = true;
     sends(A, 1);
+    CHECK(s.asking == 1);                            /* the service hears of it before the glass is free */
     later(1000);
     CHECK(s.ask.waits && !s.page);           /* a question's time starts when it shows */
     s.busy = false;
