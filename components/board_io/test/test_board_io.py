@@ -1334,7 +1334,7 @@ def check_support_tables(program):
             check(run(program, "rgb", name) == [str(int(init == "BUS"))], f"RGB controller {name!r} is not init {init}")
     check(run(program, "rgb", "GC9503V") == ["0"], "an RGB controller with no row gets no init, as before the table")
     ili9488 = {family: buses for _, family, buses, _ in lcdgolden.table_rows()}["ILI9488"]
-    check(ili9488 == "BOARD_IO_BUS_ILI9488_SERIAL | BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}")
+    check(ili9488 == "ILI9488_SERIAL_BUS | BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}")
 
 
 def run(program, *words):

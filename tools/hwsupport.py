@@ -45,7 +45,7 @@ EXCEPTIONS = ROOT / "components/board_io/support_exceptions.yml"
 LINE_BUSES = ("spi", "i80", "qspi", "rgb", "dsi")
 BUS_NAME = {"mipi_dsi": "dsi"}
 BUS_OF_FLAG = {"BOARD_IO_BUS_SPI": "spi", "BOARD_IO_BUS_I80": "i80", "BOARD_IO_BUS_QSPI": "qspi", "BOARD_IO_BUS_EPD": "spi",
-               "BOARD_IO_BUS_ILI9488_SERIAL": "spi"}
+               "ILI9488_SERIAL_BUS": "spi"}
 SOC_CAPS = ROOT / "components/board_io/idf_soc_caps.json"   # ESP-IDF's soc_caps.h per chip: the commit and the sha256 of each file
 SOC_FLAGS = {"i80": "SOC_LCD_I80_SUPPORTED", "rgb": "SOC_LCD_RGB_SUPPORTED", "dsi": "SOC_MIPI_DSI_SUPPORTED"}
 SCREEN_CRITICAL = re.compile(r"^(?:lcd|disp|bl_|backlight)")
