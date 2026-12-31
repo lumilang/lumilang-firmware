@@ -401,6 +401,9 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
     return ESP_OK;
 }
 
+static void (*s_mid_subscribe)(void);
+void fake_mqtt_mid_subscribe(void (*once)(void)) { s_mid_subscribe = once; }
+
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
                               const char *topic, int qos)
 {
@@ -419,6 +422,9 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t client,
     snprintf(s_sub_qos[slot].topic, sizeof s_sub_qos[slot].topic, "%s", topic ? topic : "");
     s_sub_qos[slot].qos = qos;
     s_sub_qos[slot].message_id = s_subscribe_count;
+    void (*other_task)(void) = s_mid_subscribe;
+    s_mid_subscribe = NULL;
+    if (other_task) other_task();
     return s_subscribe_count;
 }
 
