@@ -562,7 +562,7 @@ static void camera_changed_while_out(void)
         hp_settle(1000);
         hp_tick();
         s_room = SIZE_MAX;
-        hp_eq_int(s_unchanged, unchanged, "%s is the old link's, not the new one's", cases[case_index].answer);
+        hp_check(s_unchanged == unchanged, "%s of the old link says nothing of the new one's picture", cases[case_index].answer);
         fetch_round(150);
         hp_check(fake_https_call_count() == calls + 1, "after %s the change gap is waited", cases[case_index].answer);
         fetch_round(100);
