@@ -25,6 +25,7 @@ again unless somebody says to forget.
 - credentials survive the application being re-flashed over USB, unless the operator asks for the board to be erased
 - a network with no password does not ask for one
 - the setup page's form stores exactly the name (1 to 32 bytes) and password (0 to 64 bytes) it was sent, or nothing: a longer one, a broken or NUL escape or a body longer than the form can be is refused on the page (`panel/test/test_wifi_portal.c`)
+- a network that could not be stored is said where it was entered (screen, setup page, console), and the panel neither restarts nor calls it saved (`test_wifi_portal.c`, `test_wifi_picker.c`, `test_setup_door.c`)
 - a stored name of 32 bytes and a stored 64-digit key reach the radio whole, from either route (`panel/test/test_wifi_portal.c`)
 - the setup page's optional server line (`scheme://login:password@address[:port][/path]`, mqtt or ws), or an install link its script turns into one with the claim after a `#`, goes unread to the composed network plugin, which keeps address, login, secret password and secret claim; one it cannot keep stores nothing, Wi-Fi included (`panel/test/test_wifi_portal.c`, `test_wifi_portal_link.js`)
 - scanning never blocks the screen
