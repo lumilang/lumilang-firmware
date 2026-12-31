@@ -309,9 +309,9 @@ void wire_step(uint32_t now)
         s_wire->now = now;
         s_wire->now_at = second;
         cap_control_critical_exit();
-        redial(s_wire, second);
     }
-    if (plug_working() || !s_wire) return;   /* its memory goes in a job alone, and none runs now */
+    if (plug_working() || !s_wire) return;   /* its memory goes in a job alone, and none runs now; a dial would keep one waiting */
+    if (!s_closing) redial(s_wire, second);
     cap_control_critical_enter();
     bool work = s_closing || s_wire->first || s_wire->turn != s_wire->seen || second != s_second;
     cap_control_critical_exit();

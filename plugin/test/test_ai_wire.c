@@ -295,6 +295,31 @@ static void check_lost(void)
     s_did[0] = '\0';
 }
 
+static void lost_and_late(void)
+{
+    event(MQTT_EVENT_DISCONNECTED, 0);
+    s_time += 300;
+    int before = s_reconnects;
+    wire_step(77);
+    CHECK(s_reconnects == before);
+}
+
+/* A dial holds the client's lock, for which the job that runs would wait. */
+static void check_dial_waits(void)
+{
+    work();
+    s_meanwhile = lost_and_late;
+    whole("x1");
+    s_expected = 77;
+    work();
+    int before = s_reconnects;
+    work();
+    CHECK(s_reconnects == before + 1);
+    in();
+    work();
+    s_did[0] = '\0';
+}
+
 /* The connection comes back before the worker ran at all: the old session is over all the same. */
 static void check_quick(void)
 {
@@ -411,6 +436,7 @@ int main(void)
     check_says();
     check_room();
     check_lost();
+    check_dial_waits();
     check_quick();
     check_meanwhile();
     check_slow();
