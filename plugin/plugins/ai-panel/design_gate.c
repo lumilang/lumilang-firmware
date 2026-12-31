@@ -49,11 +49,11 @@ static unsigned rule(unsigned place, int name)
 
 static bool begins(const char *text, const char *with) { return !strncmp(text, with, strlen(with)); }
 
-/* How many letters, digits, _ and - a text begins with. */
-static size_t name_span(const char *text)
+/* How many letters, digits and either of `two` a text begins with. */
+static size_t span(const char *text, const char two[2])
 {
     size_t length = 0;
-    while (isalnum((unsigned char) text[length]) || text[length] == '_' || text[length] == '-') length++;
+    while (isalnum((unsigned char) text[length]) || text[length] == two[0] || text[length] == two[1]) length++;
     return length;
 }
 
@@ -63,7 +63,7 @@ static const char *past_icon(const char *text, bool quoted)
     if (quoted && *(text += strspn(text, " \t\r\n")) != '\'') return NULL;
     text += quoted;
     if (begins(text, "mdi:")) text += 4;
-    size_t length = name_span(text);
+    size_t length = span(text, "_-");
     text += length;
     if (length - 1 >= 64 || (quoted && *text != '\'')) return NULL;
     return quoted ? text + 1 + strspn(text + 1, " \t\r\n") : text;
@@ -84,7 +84,7 @@ static bool picture(const char *text)
 static bool verb(const char *text)
 {
     return !begins(text, "nav.") && !begins(text, "sys.") && strcmp(text, "home") && strcmp(text, "exit") && strcmp(text, "quit") &&
-           (!strchr(text, '{') || (name_span(text) && text[name_span(text)] == '.'));
+           (!strchr(text, '{') || (span(text, "_-") && text[span(text, "_-")] == '.'));
 }
 
 /* Of the panel's values (`g.`) only the time may be read; `tick` is an old name of one. */
@@ -92,8 +92,7 @@ static bool reads_panel(const char *text, unsigned value)
 {
     bool braces = value & EXPRESSION;
     for (char before = '\0'; *text; before = *text++) {
-        size_t length = 0;
-        while (isalnum((unsigned char) text[length]) || text[length] == '_' || text[length] == '.') length++;
+        size_t length = span(text, "_.");
         if ((braces || !(value & SHOWN)) && begins(text, "g.") && !begins(text, "g.time.")) return true;
         if (braces && length == 4 && begins(text, "tick") && before != '/') return true;
         text += length;
@@ -106,8 +105,7 @@ static bool reads_panel(const char *text, unsigned value)
 /* Base64 with at most two `=` at its end. */
 static bool pixels(const char *text)
 {
-    size_t length = 0;
-    while (isalnum((unsigned char) text[length]) || text[length] == '+' || text[length] == '/') length++;
+    size_t length = span(text, "+/");
     return length && strspn(text + length, "=") < 3 && !text[length + strspn(text + length, "=")];
 }
 
@@ -130,18 +128,18 @@ static bool text_good(const luminode_doc_t *design, uint16_t handle, unsigned va
     bool escaped = luminode_meta(design, handle) & LUMINODE_F_ESCAPED;
     if (place == KIND && (escaped || word == LUMIVV_PASSWORD || word == LUMIVV_PIN)) return false;
     if (place == TYPE) return word && memchr(KINDS, word, sizeof KINDS);
-    const char *text = luminode_program(design, handle), *span = text ? text : luminode_span(design, handle, &length);
+    const char *text = luminode_program(design, handle), *said = text ? text : luminode_span(design, handle, &length);
     char *plain = NULL;
-    if (!span) return !place;   /* a length or a colour */
+    if (!said) return !place;   /* a length or a colour */
     if (escaped) {
-        length = strlen(span);
-        if (!(plain = malloc(length + 1)) || luminode_decode(span, length, plain, length + 1) < 0) {
+        length = strlen(said);
+        if (!(plain = malloc(length + 1)) || luminode_decode(said, length, plain, length + 1) < 0) {
             free(plain);
             return false;
         }
-        span = plain;
+        said = plain;
     }
-    bool good = text_fits(span, place, open) && !reads_panel(span, value);
+    bool good = text_fits(said, place, open) && !reads_panel(said, value);
     free(plain);
     return good;
 }
