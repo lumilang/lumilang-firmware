@@ -97,7 +97,7 @@ static const char *dcs_driver_name(const dcs_panel_config_t *config)
     static const struct { board_io_panel_kind_t kind; const char *name; } ROWS[] = {
         {BOARD_IO_PANEL_SSD1963, "ssd1963"}, {BOARD_IO_PANEL_SSD1351, "ssd1351"}, {BOARD_IO_PANEL_GC9107, "gc9107"}, {BOARD_IO_PANEL_HX8357D, "hx8357d"}};
     for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
-        if (config->init == board_io_sequence(ROWS[row].kind)->commands) {
+        if (config->init == board_io_sequence(ROWS[row].kind)->steps) {
             return ROWS[row].name;
         }
     }

@@ -1776,7 +1776,7 @@ static int dcs_driver(const dcs_panel_config_t *config)
     static const struct { board_io_panel_kind_t kind; int driver; } ROWS[] = {
         {BOARD_IO_PANEL_SSD1963, DRV_1963}, {BOARD_IO_PANEL_SSD1351, DRV_1351}, {BOARD_IO_PANEL_GC9107, DRV_9107}, {BOARD_IO_PANEL_HX8357D, DRV_8357D}};
     for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
-        if (config->init == board_io_sequence(ROWS[row].kind)->commands) {
+        if (config->init == board_io_sequence(ROWS[row].kind)->steps) {
             return ROWS[row].driver;
         }
     }
