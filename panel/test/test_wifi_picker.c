@@ -417,7 +417,7 @@ static void server_join(void)
     CHECK(strstr(s_state, "open Displays, then Panels"), "the code screen does not name Home Assistant's menu", of);
     s_language = "de";
     join_shows(2);
-    CHECK(strstr(s_state, "Designs, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
+    CHECK(strstr(s_state, "Displays, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
     s_language = "en";
     join_shows(2);
     int before = s_loads;

@@ -70,7 +70,7 @@ typedef struct {
     reach_t reach;
     int acknowledged;                /* the newest message the server has */
     int64_t hold_until_us;           /* dialing, or just lost: no waiting row takes its place before */
-    int64_t busy_until_us;           /* 0 until it first took nobody; the client's task sets it before `reach` */
+    int64_t busy_until_us;           /* 0 until it first took nobody; the client's task alone uses it */
     bool was_in;
     size_t row;                      /* of `found` */
     bool announce_due;
@@ -383,6 +383,7 @@ static void guest_in(session_t *session, esp_mqtt_client_handle_t client)
         cap_control_critical_exit();
         esp_mqtt_client_enqueue(client, s_guest->topic_up, s_guest->announce, 0, 1, 0, true);
     }
+    session->busy_until_us = 0;
     reach_set(session, REACH_IN);
 }
 
@@ -918,8 +919,6 @@ static void sessions_step(void)
             session_end(session);
             session->reach = late ? REACH_SILENT : REACH_REFUSED;
             changed();
-        } else if (reach == REACH_BUSY && esp_timer_get_time() > session->busy_until_us) {
-            reach_set(session, REACH_SILENT);   /* its client dials on */
         }
         cap_control_critical_enter();
         bool announce = session->announce_due;
