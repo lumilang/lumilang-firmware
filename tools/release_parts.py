@@ -22,7 +22,7 @@ import firstflash  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 # What every copy of the images must come with; the installer publishes these paths beside its page.
-NOTICES = ("LICENSE", "NOTICE", "LICENSES", "lumilang-engine/LICENSE", "lumilang-engine/NOTICE", "lumilang-engine/licenses")
+NOTICES = ("LICENSE", "NOTICE", "LICENSES", "LICENSES/third-party.txt", "lumilang-engine/LICENSE", "lumilang-engine/NOTICE", "lumilang-engine/licenses")
 
 
 def copy_notices(root, out):

@@ -1,7 +1,7 @@
 /*
  * A keypad that states its column count.
  *
- * This plugin exists to be evidence, in the same way clock-face does: it is
+ * This plugin exists to be evidence, in the same way the first clock did: it is
  * the smallest thing that will put the document beside it on a booted panel,
  * so that `cols` has been seen doing its job on glass rather than only in a
  * tree dump on a laptop (CI-6).

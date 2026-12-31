@@ -2786,7 +2786,7 @@ requirements:
 
   - id: LIC-3
     title: Every published firmware image carries a third-party notices file generated from its SBOM
-    status: open
+    status: done
     kind: constraint
     projects: [panel, probe]
     depends_on: [LIC-2]

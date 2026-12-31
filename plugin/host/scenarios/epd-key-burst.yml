@@ -28,7 +28,7 @@ wifi:
 
 images:
   - name: keys
-    set: [launcher, plugin-manager, calculator, clock-face]
+    set: [launcher, plugin-manager, calculator, clock-faces]
     version: 0.1.0
     boots: true
 
@@ -45,7 +45,7 @@ steps:
     do: key
     target: step
     expect:
-      hit: open_clock-face
+      hit: open_clock-faces
       flushes: 1
   - name: rest
     do: wait
