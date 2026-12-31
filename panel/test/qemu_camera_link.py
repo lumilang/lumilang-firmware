@@ -19,7 +19,6 @@ its answers must come at once, so use it with --fps 0, a new picture for each re
 @req PLG-191
 """
 import argparse
-import hashlib
 import io
 import json
 import os
