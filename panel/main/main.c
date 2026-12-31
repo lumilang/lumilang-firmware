@@ -584,15 +584,23 @@ static __attribute__((noinline)) void bench_first_screen(void)
 #endif
 
 #if !PANEL_SIM
+/* The frame drawn before the light: LVGL draws on its next timer pass, and until then the glass shows old memory. An e-paper
+ * keeps what it shows with no light and each flush is a visible refresh, so it takes its one frame from that pass. @req UI-210 */
+static void light_after_frame(void)
+{
+    if (!panel_display_is_epd()) lumilang_refresh_now();
+    panel_display_backlight(true);
+}
+
 /* The boot screen lit until the app's view replaces it, or the view that says there is no app. The light comes on after
  * a first screen, so never over LVGL's unthemed default. @req UI-210 */
 static void board_first_screen(void)
 {
     ui_boot_show();
-    if (ui_boot_up()) panel_display_backlight(true);
+    if (ui_boot_up()) light_after_frame();
     if (!first_screen_open()) panel_home();
     notice_if_nothing_drawn();
-    panel_display_backlight(true);
+    light_after_frame();
 }
 #endif
 

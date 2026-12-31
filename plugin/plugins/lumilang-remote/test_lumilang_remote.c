@@ -844,6 +844,10 @@ static void setup_screens(void)
              "Wrong username or password. In Home Assistant, open Displays", "a refusal names its reason and the way out");
     hp_check(strstr(hp_state(), "\"sys_more\":1") != NULL, "and the line under it shows");
     fake_mqtt_connect();
+    fake_mqtt_refuse(3);   /* the broker is busy: a passing fault says so and never points to Forget server (#49) */
+    setup_is("mdi:alert-circle", "Home Assistant refused this panel", "Broker unavailable. The server is busy or restarting", "a busy server is not a refused login");
+    hp_check(strstr(hp_state(), "Forget") == NULL && strstr(hp_state(), "reinstall") == NULL, "and no advice to erase or reinstall");
+    fake_mqtt_connect();
     setup_is("mdi:check-network-outline", "Nothing to show yet", "give this panel a screen", "up with no document yet");
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "and back on the broker, the demo");
     hp_eq_str(hp_state_str("sys_id"), FAKE_IDENT_ID, "and names this panel under it");
