@@ -40,9 +40,9 @@ panel:
   # rotation 1 (landscape). Portrait with MX is read from that, unverified.
   rotation:
     mirror_x: true
-  # [E]'s sketches all run rotation 1, landscape (MADCTL MV alone): that is 270 degrees on the portrait wiring above.
-  # Read from the source, never seen on glass.
-  rotation_shown: 270
+  # [E]'s sketches all run rotation 1, landscape (MADCTL MV alone): board_io_flip_turned() gives that at 90 degrees on the
+  # portrait wiring above; 270 is MV|MX|MY, [E]'s rotation 3, upside down. Read from the source, never seen on glass.
+  rotation_shown: 90
   rgb_order: bgr                # [E] leaves TFT_RGB_ORDER unset, and TFT_eSPI's ILI9341 default is BGR; unverified
   pins:
     sck: 14                     # [E] [W]; shared with the XPT2046
