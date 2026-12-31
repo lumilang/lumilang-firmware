@@ -1237,7 +1237,7 @@ static void cam_barred(const cam_done_t *d, cam_t *c, int64_t soonest)
     if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
 }
 
-/* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported. */
+/* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported, a 304 tells the renderer. */
 static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 {
     if (d->len && d->buf == d->lent) {   /* the frame on the glass, written over in part: neither picture */
@@ -1256,7 +1256,10 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         return;
     }
 #endif
-    if (!d->refused) return;
+    if (!d->refused) {
+        if (d->status == 304 && !d->len && c && !c->changed) plug_image_unchanged(d->slot);   /* a link that changed meanwhile has not answered */
+        return;
+    }
     if (c) c->due_ms = soonest + CAMERA_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
 }
@@ -1285,7 +1288,7 @@ static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole
     return now + camera->wait_ms;
 }
 
-/* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
+/* A fetch that came back: a whole 200 is drawn, a 304 leaves the picture. */
 static void cam_took(const cam_done_t *d)
 {
     cam_t *c = cam_of(d->slot, false);

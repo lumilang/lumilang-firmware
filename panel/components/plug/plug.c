@@ -816,6 +816,11 @@ void plug_image_abandon(void *image)
     if (s_image_ops && image) s_image_ops->abandon(image);
 }
 
+void plug_image_unchanged(uint32_t slot)
+{
+    if (s_image_ops && s_image_ops->unchanged) s_image_ops->unchanged(slot);
+}
+
 static const plug_doc_ops_t *s_doc_ops;
 static plug_doc_t *s_handed;
 const char plug_view_doc[] = "";

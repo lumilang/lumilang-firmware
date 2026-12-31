@@ -168,22 +168,24 @@ static void wiring_from(char **lines)
     }
 }
 
-static void sequence_print(const st7701_op_t *steps, int count)
+static void sequence_print(const uint8_t *steps, size_t size)
 {
-    for (int index = 0; index < count; index++) {
-        printf("%02x %d %d", steps[index].cmd, steps[index].n, steps[index].ms);
-        for (int byte = 0; byte < steps[index].n; byte++) {
-            printf(" %02x", steps[index].d[byte]);
+    for (const uint8_t *at = steps; at < steps + size;) {
+        board_io_step_t step;
+        at = board_io_step_read(at, &step);
+        printf("%02x %d %d", step.command, step.length, step.pause_ms);
+        for (int byte = 0; byte < step.length; byte++) {
+            printf(" %02x", step.data[byte]);
         }
         printf("\n");
     }
 }
 
 /* The words the expander and GPIO lines carried against a plain port's, then the GPIOs released by stop. */
-static int verdict(const st7701_op_t *steps, int count)
+static int verdict(const uint8_t *steps, size_t size)
 {
     const st7701_port_t reference = {.pin = reference_pin, .wait_ms = reference_wait};
-    board_io_st7701_send(&reference, steps, count);
+    int count = board_io_st7701_send(&reference, steps, size);
     bool same = s_bus.count == s_reference.count && s_bus.count > count && !s_bus.torn && !s_reference.torn && !s_stray
                 && memcmp(s_bus.words, s_reference.words, sizeof s_bus.words[0] * (size_t) s_bus.count) == 0;
     uint64_t gpio_lines = s_outputs;
@@ -205,14 +207,14 @@ int main(int argc, char **argv)
         printf("not started\n");
         return 1;
     }
-    int count = 0;
-    const st7701_op_t *steps = board_io_st7701_sequence(argv[1], &count);
-    sequence_print(steps, count);
+    size_t size = 0;
+    const uint8_t *steps = board_io_st7701_sequence(argv[1], &size);
+    sequence_print(steps, size);
     const st7701_port_t *port = board_io_expander_lines_init_port();
     if (!port) {
         printf("no port\n");
         return s_stray ? 1 : 0;
     }
     board_io_st7701_send_init(port, argv[1], false);
-    return verdict(steps, count);
+    return verdict(steps, size);
 }

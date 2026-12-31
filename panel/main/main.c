@@ -494,7 +494,7 @@ static bool image_want(size_t i, plug_image_want_t *out)
 
 static const plug_image_ops_t s_image_ops = {
     .want = image_want, .begin = lumilang_image_begin, .lend = lumilang_image_lend, .put = lumilang_image_put,
-    .abandon = lumilang_image_abandon,
+    .abandon = lumilang_image_abandon, .unchanged = lumilang_image_unchanged,
 };
 
 /* @req PLG-101 - the app in front survives a restart; "!id" until it has held the screen 20 s. */
