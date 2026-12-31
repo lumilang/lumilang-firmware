@@ -806,6 +806,12 @@ static int sub_qos(void)
     return cap_control_sleep_kind() == CAP_CONTROL_SLEEP_NONE ? 1 : 0;
 }
 
+/* `leaf`'s topic under the namespace the client uses; false when it does not fit. */
+static bool down_topic(char topic[MQTT_LINK_TOPIC_MAX], const char *leaf)
+{
+    return snprintf(topic, MQTT_LINK_TOPIC_MAX, DOWN_TOPIC, s_ns, leaf) < MQTT_LINK_TOPIC_MAX;
+}
+
 static void subscribe_all(void)
 {
     char leaves[CAP_MQTT_SUBS_MAX][CAP_MQTT_LEAF_MAX];   /* all at once: an unsubscribe meanwhile closes its gap in the table */
@@ -817,8 +823,9 @@ static void subscribe_all(void)
     cap_control_critical_exit();
     for (int i = 0; i < count; i++) {
         char topic[MQTT_LINK_TOPIC_MAX];
-        snprintf(topic, sizeof(topic), DOWN_TOPIC, s_ns, leaves[i]);
-        esp_mqtt_client_subscribe(s_client, topic, sub_qos());
+        if (down_topic(topic, leaves[i])) {
+            esp_mqtt_client_subscribe(s_client, topic, sub_qos());
+        }
     }
 }
 
@@ -826,7 +833,7 @@ static void subscribe_all(void)
 static void hand_over_leaf(handoff_kind_t kind, const char *leaf, int qos)
 {
     char topic[MQTT_LINK_TOPIC_MAX];
-    if (snprintf(topic, sizeof(topic), DOWN_TOPIC, s_ns, leaf) < (int) sizeof(topic)) {
+    if (down_topic(topic, leaf)) {
         hand_over(kind, topic, NULL, 0, qos, false);
     }
 }
