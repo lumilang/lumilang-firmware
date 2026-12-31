@@ -704,7 +704,7 @@ static void image_step(void)
     }
     doc_guard_passed(now_ms);
     if (pass_hold_over(&s_front_hold, now_ms, FRONT_HOLD_MS) && s_front) last_put(true, s_front);
-    if (s_handover && !power_confirm_deferred() && !panel_display_dark()) {
+    if (s_handover && !power_confirm_deferred()) {
         s_handover = false;
         panel_ota_keep_handover();
     }
