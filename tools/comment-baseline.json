@@ -56,7 +56,7 @@
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 4996,
+   "line": 4997,
    "lines": 9,
    "words": 106
   },
@@ -92,7 +92,7 @@
   },
   ".github/workflows/build.yml::beba5bf6ae": {
    "file": ".github/workflows/build.yml",
-   "line": 4875,
+   "line": 4876,
    "lines": 41,
    "words": 426
   },
@@ -602,7 +602,7 @@
   },
   "panel/main/main.c::03336725f6": {
    "file": "panel/main/main.c",
-   "line": 649,
+   "line": 662,
    "lines": 8,
    "words": 109
   },
@@ -614,19 +614,19 @@
   },
   "panel/main/main.c::cb88583233": {
    "file": "panel/main/main.c",
-   "line": 771,
+   "line": 784,
    "lines": 15,
    "words": 184
   },
   "panel/main/main.c::d12310156c": {
    "file": "panel/main/main.c",
-   "line": 850,
+   "line": 863,
    "lines": 14,
    "words": 145
   },
   "panel/main/main.c::d9a9a62e3e": {
    "file": "panel/main/main.c",
-   "line": 1020,
+   "line": 1033,
    "lines": 11,
    "words": 128
   },
@@ -2882,6 +2882,6 @@
   }
  },
  "gate_words": 100,
- "measured": 3228,
+ "measured": 3229,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }
