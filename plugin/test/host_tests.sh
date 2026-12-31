@@ -237,6 +237,8 @@ run test_ssdp_send_fail
 $CC -o "$OUT/test_ai_wire" test_ai_wire.c ../plugins/ai-panel/wire.c -I../plugins/ai-panel/include -I../plugins/mqtt-link/include \
     -I../caps/cap_control/include -I../../panel/components/plug/include -I../host/shim
 run test_ai_wire
+$CC -o "$OUT/test_ai_ask" test_ai_ask.c ../plugins/ai-panel/ask.c ../plugins/ai-panel/grant.c -I../plugins/ai-panel/include
+run test_ai_ask
 echo "== test_ai_panel"
 python3 test_ai_panel.py
 
