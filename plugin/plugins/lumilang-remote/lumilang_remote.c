@@ -714,6 +714,39 @@ static setup_words_t unset_words(void)
                            "Tap Pair for a code, then enter it in Home Assistant under Displays, Panels."};
 }
 
+/* The panel's language, as the pairing screens read it; English where nothing answers. */
+__attribute__((weak)) const char *plug_language(void);
+
+static bool german(void)
+{
+    const char *tag = plug_language ? plug_language() : NULL;
+    return tag && !strncmp(tag, "de", 2);
+}
+
+/* A refusal for the certificate, in the panel's language; a date refusal's title says which and write_setup() puts the panel's date in
+ * front. Only a change the person may have made names Forget. @req SEC-65 @req SEC-40 */
+enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED };
+static const char *const certificate_words[][2][2] = {   /* title and detail, in English and in German */
+    [EXPIRED] = {{"Certificate expired", "If that is right, check the server's certificate."},
+                 {"Zertifikat abgelaufen", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
+    [NOT_YET] = {{"Certificate not valid yet", "If that is right, check the server's certificate."},
+                 {"Zertifikat noch nicht gültig", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
+    [CHANGED] = {{"Certificate changed", "If you changed it, forget this server in Settings."},
+                 {"Zertifikat geändert", "Selbst geändert? Vergiss den Server in den Einstellungen."}},
+    [NOT_PROVED] = {{"Server could not be proved", "Check the network: someone may be interfering."},
+                    {"Server nicht bestätigt", "Prüfe das Netzwerk: jemand könnte stören."}},
+};
+
+/* The row of what refused the certificate, by the reason mqtt-link gives; -1 where it is no certificate, or one the glass cannot forget. */
+static int certificate_row(void)
+{
+    static const char said[][8] = {[EXPIRED] = "expired", [NOT_YET] = "yet", [CHANGED] = "changed"};
+    int row = 0;
+    if (s_conn != CAP_MQTT_REFUSED || !s_conn_why || !strstr(s_conn_why, "certificate") || !cap_mqtt_forgettable()) return -1;
+    while (row < NOT_PROVED && !strstr(s_conn_why, said[row])) row++;
+    return row;
+}
+
 /* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
  * server. NULL: the reason is a login's (or unknown) and the caller's advice stands. @req SEC-40 */
 static const char *passing_fault_words(const char *why)
@@ -758,13 +791,20 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     }
 }
 
-/* The refusal or failure first, capitalised, then the words' own line. */
+/* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
+ * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
 static void write_setup(plug_doc_writer_t *w)
 {
-    setup_words_t words = setup_words(s_conn);
+    setup_words_t words;
     char why[48] = "";
-    if (s_conn_why && s_conn_why[0]) {
-        cap_control_json_safe(why, sizeof(why), s_conn_why);
+    int row = certificate_row();
+    if (row >= 0) {
+        const char *const *said = certificate_words[row][german()];
+        words = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
+        if (row <= NOT_YET) cap_time_format(why, sizeof why, german() ? "Datum des Panels: %Y-%m-%d" : "Panel's date: %Y-%m-%d");
+    } else {
+        words = setup_words(s_conn);
+        if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
     plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",

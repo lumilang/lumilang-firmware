@@ -98,7 +98,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "lumilangpack"))
 import fetchdep                                              # noqa: E402
+import packdocument                                          # noqa: E402
 
 
 def cmake_text(d, pid):
@@ -1030,7 +1032,7 @@ def extra_fragments(target_record, environment, key, capability=()):
     return ([PSRAM_FRAGMENT, *target_record.get("psram_fragments", [])] if tier else []) \
         + ([QUAD_FRAGMENT] if quad else []) + ([QEMU_ESP32S3_FRAGMENT] if target_record["chip"] == "esp32s3" and (quad or environment.get("PANEL_SIM") == "1") else []) \
         + depth_fragments(environment) + profile_fragments(environment) + list(capability) \
-        + ([EXPERIMENTAL_FRAGMENT] if experimental(environment) else []) + ([SIGNED_FRAGMENT] if key else [])
+        + ([EXPERIMENTAL_FRAGMENT, *target_record.get("experimental_fragments", [])] if experimental(environment) else []) + ([SIGNED_FRAGMENT] if key else [])
 
 
 def capability_fragments(resolved):
@@ -2583,6 +2585,9 @@ def embedded_bytes(d):
             if f.exists():
                 total += f.stat().st_size + terminator
                 names.append(name)
+    for name in packdocument.named(text):
+        total += len(packdocument.packed(d / name))   # every chip's screens: an upper bound where some are left out
+        names.append(name)
     return total, names
 
 

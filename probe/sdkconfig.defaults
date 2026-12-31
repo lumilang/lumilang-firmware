@@ -50,3 +50,6 @@ CONFIG_APP_COMPILE_TIME_DATE=n
 
 # @req HW-288: start-up tables only in the ESP32-S3 probe (sdkconfig.defaults.esp32s3), as in the panel images.
 # CONFIG_BOARD_IO_INIT_TABLE is not set
+
+# @req HW-285. A lamp search tries maps on a board nobody has named; it sets no power chip rail.
+# CONFIG_BOARD_IO_PMIC_PANEL is not set

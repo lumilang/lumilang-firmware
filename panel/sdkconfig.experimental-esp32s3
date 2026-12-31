@@ -1,0 +1,7 @@
+# @req HW-285 @req HW-274
+# On top of sdkconfig.experimental for the esp32s3 image alone (targets.json `experimental_fragments`): every board whose
+# display depends on an AXP2101 rail takes that image, so the other experimental images do not carry the driver.
+CONFIG_BOARD_IO_PMIC_PANEL=y
+
+# @req HW-288: start-up tables sent with the setup; every board that has one and an image is an ESP32-S3.
+CONFIG_BOARD_IO_INIT_TABLE=y

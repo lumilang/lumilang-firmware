@@ -20,7 +20,7 @@ menu "board_io display drivers"
         default y
         help
             @req HW-288 @req HW-274. A record of start-up commands, sent over the console, drives the SPI, QSPI or i80
-            controller it names. On in the ESP32-S3 probe and experimental images (panel/sdkconfig.experimental.esp32s3),
+            controller it names. On in the ESP32-S3 probe and experimental images (panel/sdkconfig.experimental-esp32s3 and -esp32s3-4mb),
             off in every other.
 
     config BOARD_IO_DRIVER_ILI9341
@@ -229,6 +229,12 @@ config BOARD_IO_SHIFT_REGISTER
 # part (panel/sdkconfig.defaults, then the class's own fragment), which tools/test_boards.py holds.
 config BOARD_IO_EPD_POWER
     bool "TPS65185 and TPS65186 e-paper PMIC (panel supplies through an IO expander)"
+    default y
+
+# @req HW-285 @req HW-274. On only in the experimental esp32s3 image (panel/sdkconfig.experimental-esp32s3); the probe does not try rails on a
+# board nobody has named.
+config BOARD_IO_PMIC_PANEL
+    bool "AXP2101 display rail of a named board (M5Stack CoreS3, Waveshare AMOLED 2.06)"
     default y
 
 # @req HW-226. On in the probe; off in the panel unless a board class carries a board whose file states a buzzer

@@ -71,7 +71,7 @@ BOARDS = ["480x320", "320x240"]
 # Anything that can change what the renderer reports; a commit touching none of these cannot move a number.
 INPUT_PATHS = ["panel/main", "panel/components/plug", "plugin/host", "tools/wasmsim",
                "panel/test/lvglcmp/cmp_heap.c", "panel/test/lvglcmp/cmp_heap.h", "lumilang/examples",
-               "lumilang/engine", "plugin/plugins/clock-face", "plugin/targets.json"]
+               "lumilang/engine", "plugin/plugins/clock-faces", "plugin/targets.json"]
 TOLERANCE = 0.01
 META = ("commit", "commit_date", "subject", "pr", "content_key")
 BASELINE_PATH = ROOT / "benchmarks" / "memory-baseline.json"

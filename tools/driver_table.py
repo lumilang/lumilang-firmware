@@ -2,6 +2,7 @@
 # @req HW-97
 """What board_io's Kconfig and its driver table say: each switch and what it needs, which switches a firmware leaves on, and the table's rows.
 Shared by tools/lcdgolden.py, the board_io tests and tools/hwsupport.py."""
+import json
 import re
 import sys
 from pathlib import Path
@@ -17,7 +18,7 @@ ROWLESS_SWITCHES = {"BOARD_IO_INIT_TABLE", "BOARD_IO_BUS_QSPI", "BOARD_IO_TOUCH_
                     "BOARD_IO_COPROCESSOR_LINK", "BOARD_IO_SHIFT_REGISTER", "BOARD_IO_AT_MODEM", "BOARD_IO_EPD_POWER", "BOARD_IO_TOUCH_BAR",
                     "BOARD_IO_BUZZER", "BOARD_IO_LED_STRIP", "BOARD_IO_EPD_GREY4", "BOARD_IO_EXPANDER_CH32V003", "BOARD_IO_EXPANDER_MCP23017",
                     "BOARD_IO_EXPANDER_M5STACK", "BOARD_IO_EXPANDER_PCAL6416", "BOARD_IO_EXPANDER_STC8H1K28", "BOARD_IO_DRIVER_SSD1683_CASCADE",
-                    "BOARD_IO_DSI_PANEL_ID", "BOARD_IO_ST7701_MIXED_BUS"}
+                    "BOARD_IO_DSI_PANEL_ID", "BOARD_IO_ST7701_MIXED_BUS", "BOARD_IO_PMIC_PANEL"}
 
 
 def kconfig_switches():
@@ -42,6 +43,7 @@ def switches_on(firmware):
 
 
 EXPERIMENTAL_FRAGMENT = ROOT / "panel" / "sdkconfig.experimental"
+SWITCH_ON = re.compile(r"^CONFIG_(BOARD_IO_\w+)=y$", re.M)
 
 
 def experimental_names():
@@ -53,15 +55,20 @@ def experimental_names():
 
 
 def experimental_switches():
-    """The switches the experimental images turn on over the panel's own (panel/sdkconfig.experimental, HW-274)."""
+    """The switches the experimental images turn on over the panel's own: every image's (panel/sdkconfig.experimental, HW-274), then
+    those only some carry."""
     text = EXPERIMENTAL_FRAGMENT.read_text() if EXPERIMENTAL_FRAGMENT.is_file() else ""
-    return re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M) + switches_of_a_chip(EXPERIMENTAL_FRAGMENT)
+    return SWITCH_ON.findall(text) + sorted(switches_of_some_images())
 
 
-def switches_of_a_chip(fragment):
-    """The switches only a chip's own twin of FRAGMENT turns on (ESP-IDF reads FRAGMENT.<chip> after it). @req HW-288"""
-    texts = [path.read_text() for path in sorted(fragment.parent.glob(f"{fragment.name}.*"))]
-    return sorted({switch for text in texts for switch in re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M)})
+def switches_of_some_images():
+    """{switch: the images whose experimental build alone carries it}, from targets.json `experimental_fragments`. @req HW-285"""
+    images = {}
+    for name, target in json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"].items():
+        for fragment in target.get("experimental_fragments", []):
+            for switch in SWITCH_ON.findall((ROOT / "panel" / fragment).read_text()):
+                images.setdefault(switch, set()).add(name)
+    return images
 
 
 def table_rows():

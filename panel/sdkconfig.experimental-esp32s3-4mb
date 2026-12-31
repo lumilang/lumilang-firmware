@@ -1,0 +1,4 @@
+# @req HW-288 @req HW-274
+# On top of sdkconfig.experimental for the esp32s3-4mb image alone (targets.json `experimental_fragments`): start-up tables sent with the
+# setup; every board that has one and an image is an ESP32-S3.
+CONFIG_BOARD_IO_INIT_TABLE=y

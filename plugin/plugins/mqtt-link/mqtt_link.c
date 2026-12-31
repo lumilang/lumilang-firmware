@@ -1314,6 +1314,40 @@ static void refused_by_broker(const char *why)
 
 /* No silent way on: only pairing again takes another certificate. @req SEC-40 */
 #define CERTIFICATE_CHANGED "the certificate has changed"
+/* A date outside the certificate's life, by the panel's answered clock (SEC-65): the screen says which, and what to do. */
+#define CERTIFICATE_EXPIRED "the certificate has expired"
+#define CERTIFICATE_EARLY "the certificate is not valid yet"
+
+/* panel/main/tls_dates.c's last verdict on a date, where esp-tls gives none; absent on the host tiers. */
+__attribute__((weak)) int tls_dates_last_flags(void);
+
+static bool dials_tls(void)
+{
+    return join_secure(s_uri) || !strncmp(s_uri, "mqtts://", 8);
+}
+
+/* The date flag of a refusal the dates alone caused, 0 for any other: a certificate nobody vouches for is not called expired. */
+static int lapsed(int flags)
+{
+    const int dates = MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE;
+    flags |= tls_dates_last_flags ? tls_dates_last_flags() : 0;
+    return flags & ~dates ? 0 : flags;
+}
+
+static bool verify_failed(const esp_mqtt_error_codes_t *err)
+{
+    return err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
+                   err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR);   /* no authority */
+}
+
+/* What the glass says of a certificate that failed its check. NULL: a person's own mqtts:// broker, which names its dates only. */
+static const char *certificate_fault(int flags)
+{
+    int dates = lapsed(flags);
+    if (dates & MBEDTLS_X509_BADCERT_EXPIRED) return CERTIFICATE_EXPIRED;
+    if (dates) return CERTIFICATE_EARLY;
+    return join_secure(s_uri) ? "the certificate is not valid" : NULL;
+}
 
 static void on_error(const esp_mqtt_error_codes_t *err)
 {
@@ -1321,10 +1355,17 @@ static void on_error(const esp_mqtt_error_codes_t *err)
         refused_by_broker(refusal(err->connect_return_code));
         return;
     }
-    if (join_secure(s_uri) && (tls_changed() || (err && (err->esp_tls_stack_err == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ||
-                                                   err->esp_tls_stack_err == -MBEDTLS_ERR_X509_FATAL_ERROR)))) {   /* no authority */
-        refused_by_broker(tls_changed() ? CERTIFICATE_CHANGED : "the certificate is not valid");
+    if (join_secure(s_uri) && tls_changed()) {
+        refused_by_broker(CERTIFICATE_CHANGED);
         return;
+    }
+    if (dials_tls() && verify_failed(err)) {
+        const char *fault = certificate_fault(err->esp_tls_cert_verify_flags);
+        if (fault) {
+            refused_by_broker(fault);
+            return;
+        }
+        s_refused = NULL;   /* an earlier reason is not this one's; the DISCONNECTED after it says "connecting" again */
     }
     ESP_LOGW(TAG, "transport error (esp-tls 0x%x)", err ? err->esp_tls_last_esp_err : 0);
 }
@@ -1366,11 +1407,6 @@ static void run_command(const char *line)
 
 static void *s_watched;          /* the client task up/input reports; unwatched before the client goes */
 static bool s_watch_off;         /* set from unwatch to the next client, so no event re-watches a dying task */
-
-static bool dials_tls(void)
-{
-    return join_secure(s_uri) || !strncmp(s_uri, "mqtts://", 8);
-}
 
 /* The client task's stack: the set's verbs on a plaintext broker, 12 KB for TLS. @req DEV-54 */
 static uint32_t link_stack(void)

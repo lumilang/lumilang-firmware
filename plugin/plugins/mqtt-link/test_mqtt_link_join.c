@@ -703,9 +703,25 @@ static void never_left(void)
     hp_eq_int(fake_join_browses(), browsed + 1, "and with nobody closing the paired screen a moved server is still looked for");
 }
 
+/* After Forget on an install-link panel, with Home Assistant on another network (nothing found by browsing): the address typed as a
+ * web address pairs again, over TLS on its own port. @req SEC-40 */
+static void another_network_after_forget(void)
+{
+    fresh_boot();
+    cap_mqtt_join_ask();
+    cap_mqtt_join_step("look", NULL);
+    ticks(4);
+    at(CAP_MQTT_JOIN_NOTHING, "nothing found on this network");
+    cap_mqtt_join_step("hand", NULL);
+    hp_check(cap_mqtt_join_step("type", "https://ha.example.org"), "a name typed as a web address is taken");
+    ticks(2);
+    hp_check(fake_mqtt_speak_as("wss://ha.example.org:443/api/lumilang/mqtt"), "and dialed over TLS on its own port, as an install link does");
+}
+
 int main(void)
 {
     nothing_found();
+    another_network_after_forget();
     outdated();
     one_code_for_all();
     three_tries();
