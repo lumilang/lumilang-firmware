@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""A release without its licences is not laid out (tools/release_parts.py), and this tree holds them. @req CI-60"""
+"""A release without its licences is not laid out (tools/release_parts.py), and this tree holds them, each linked library's
+among them (tools/thirdparty_notices.py). @req CI-60 @req LIC-3"""
 import shutil
 import tempfile
 from pathlib import Path
 
 import firstflash
 import release_parts
+import thirdparty_notices
 
 
 def refused(root, out):
@@ -35,4 +37,10 @@ with tempfile.TemporaryDirectory() as temporary:
         target = broken / missing
         shutil.rmtree(target) if target.is_dir() else target.unlink()
         assert refused(broken, folder / f"out{count}"), f"a release without {missing} was laid out"
+assert thirdparty_notices.main(["check"]) == 0, "LICENSES/third-party.txt is not this tree's"
+held = f"{thirdparty_notices.RULE}\nlwip\nversion: v1\nlicence: BSD-3-Clause\n"
+for wanted, said in (({"lwip": ("part", {}, "v1")}, []), ({"lwip": ("part", {}, "v2")}, ["lwip at v1"]), ({}, ["no image holds"]),
+                     ({"lwip": ("part", {}, "v1"), "acme": ("component", {}, None)}, ["no section for acme"])):
+    found = thirdparty_notices.findings(held, wanted)
+    assert len(found) == len(said) and all(text in line for text, line in zip(said, found)), (said, found)
 print("release notices: ok")

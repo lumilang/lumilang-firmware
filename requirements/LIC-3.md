@@ -10,11 +10,11 @@ and Pages with none.
 
 ## accepts
 
-- each image the store and Pages publish has a NOTICES file beside it,
-  generated from `panel/sbom.cdx.json` with each shipping component's
-  copyright and licence text
-- CI fails when a shipping component maps to no line in it, as WEB-18's
-  LICENSES test does for the virtual panel
+- every firmware release, and the setup page made from it, carries `LICENSES/third-party.txt`: each library
+  `dependencies.yml` says ships, with its copyright and licence text (`tools/thirdparty_notices.py write`)
+- `tools/test_release_notices.py`, in CI, fails when a shipping library has no section in it, a section names none, or
+  the version of a pin or of ESP-IDF moved; a release without the file is not laid out
+- `NOTICE` and the engine's hold start-up tables, fonts and icons; the file does not repeat them
 
 ## note
 
