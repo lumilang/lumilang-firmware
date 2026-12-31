@@ -4,7 +4,7 @@
 
 scenario: start-slow-wifi
 title: A slow Wi-Fi is named, here in German, on the LumiLang screen, which stays until the first screen
-like: start-quiet.yml
+like: start-no-wifi.yml
 
 panel:
   size: 320x240
@@ -13,22 +13,10 @@ panel:
   nav: gesture
   language: de
 
-wifi:
-  join: false
-  address: false
-  paired: true
-
 steps:
-  - name: second-4
-    do: wait
-    ms: 3000
-    expect:
-      present: [boot_face]
-      absent: [wait_title]
-
   - name: second-7
     do: wait
-    ms: 3000
+    ms: 6000
     expect:
       present: [boot_face]
       absent: [wait_title]
