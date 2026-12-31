@@ -39,7 +39,7 @@ DEV = os.environ.get("PANEL_DEV_PYTHON", "") == "1"
 APP_ADAPTERS = [adapter for adapter in ADAPTERS if adapter.parent.name in ("cap_network", "cap_ssdp")]
 # The session's MicroPython-facing files (PLG-124, DEV-49), scanned only for a session build.
 SESSION_SOURCES = [HERE / "python_dev_vm.c", HERE / "python_dev_http.c", HERE / "python_dev_stream.c", HERE / "python_dev_filter.c",
-                   HERE / "python_dev_async.c", HERE / "python_time.c",
+                   HERE / "python_dev_async.c", HERE / "python_dev_time.c",
                    *(ADAPTERS if DEV else APP_ADAPTERS)]
 SESSION = DEV or os.environ.get("CAP_PYTHON_SESSION", "") == "1"
 # The Android app's surface calls (DEV-63): a part of python_dev_vm.c that the app's build names here, so its qstrs are

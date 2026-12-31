@@ -14,5 +14,5 @@ bool python_waits_any(void);               /* a task waits for a request */
 bool python_waits_serve(void);             /* the next request started, answers that stand still given up, tasks woken; whether one was */
 void python_wait_remove(mp_obj_t task);    /* that task is cancelled: its request is closed */
 
-/* python_time.c @req PLG-192 */
+/* python_dev_time.c @req PLG-192 */
 extern const mp_obj_module_t python_time_module, python_calendar_module;

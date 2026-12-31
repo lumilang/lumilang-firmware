@@ -564,11 +564,12 @@ mp_obj_t python_filter_end(python_filter_t *filter)
     return result;
 }
 
-static mp_obj_t json_open(mp_obj_t text)
+/* The call before jq, stream([paths], scratch=512), is told the new one, not that a keyword is unknown. */
+static mp_obj_t json_open(size_t count, const mp_obj_t *arguments, mp_map_t *named)
 {
-    return MP_OBJ_FROM_PTR(python_filter_new(text));
+    return MP_OBJ_FROM_PTR(python_filter_new(count == 1 && !named->used ? arguments[0] : mp_const_none));
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(json_open_obj, json_open);   // namecheck: ok MicroPython's macro
+static MP_DEFINE_CONST_FUN_OBJ_KW(json_open_obj, 1, json_open);   // namecheck: ok MicroPython's macro
 
 /* close(): a document that is not read to its end. */
 static mp_obj_t stream_close(mp_obj_t self)

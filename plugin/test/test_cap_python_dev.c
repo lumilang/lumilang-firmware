@@ -876,6 +876,10 @@ static const char *STREAMS =
     "        module.stream(path)\n"
     "    except (ValueError, TypeError) as error:\n"
     "        print('unparsed', error)\n"
+    "try:\n"
+    "    lumilang.json.stream(['/items/^/id'], scratch=512)\n"
+    "except TypeError as error:\n"
+    "    print('before jq', error)\n"
     "cut = lumilang.json.stream('.a')\n"
     "cut.feed('{\"a\":1')\n"
     "try:\n"
@@ -919,6 +923,7 @@ static void case_stream(void)
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
     ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
        "a path that does not parse is named with its place in the list");
+    ok(out_has("before jq json: a filter is one str, as jq has it: '.items[].id'\n"), "a call written before jq is told the new form");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");
     ok(out_has("limit xml: 4 streams are open; close one\n") && out_has("limit json: 4 documents are being read; close one\n"),

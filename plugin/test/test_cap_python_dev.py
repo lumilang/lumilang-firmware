@@ -256,7 +256,7 @@ def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
                                     "python_dev_http.c", "python_json.c", "python_math.c", "python_dev_codec.c",
-                                    "python_dev_stream.c", "python_dev_filter.c", "python_dev_async.c", "python_time.c")]
+                                    "python_dev_stream.c", "python_dev_filter.c", "python_dev_async.c", "python_dev_time.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
