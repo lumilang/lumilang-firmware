@@ -242,7 +242,18 @@
               "quiet"
             ],
             "width": "fill",
-            "text": "Others on your network can open the page and read what is sent, but change nothing without the code. It stays on, also after a restart, until you turn it off.",
+            "text": "Others on your network can open the page and read what is sent, but change nothing without the code.",
+            "hidden": "{on == 3}"
+          },
+          {
+            "type": "label",
+            "id": "local_stays",
+            "class": [
+              "body",
+              "quiet"
+            ],
+            "width": "fill",
+            "text": "It stays on, also after a restart, until you turn it off.",
             "hidden": "{on == 3}"
           }
         ]
