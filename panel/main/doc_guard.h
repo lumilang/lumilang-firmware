@@ -13,8 +13,10 @@
 void doc_guard_boot(void);
 /* Before document `id` goes up: false when it is barred (logged), else it is armed. */
 bool doc_guard_admit(uint64_t id);
-/* After it went up: DOC_GUARD_SETTLE_MS later it is disarmed and its strikes forgiven. */
+/* After it went up: it is disarmed and its strikes forgiven once the display loop has passed for DOC_GUARD_SETTLE_MS. */
 void doc_guard_rendered(void);
+/* The display loop, at the end of each pass. */
+void doc_guard_passed(uint32_t now_ms);
 /* Before the up document's script starts (cap_python.c): false when its stalls bar it; else the script counts as running. */
 bool doc_guard_script_allowed(void);
 /* The stall guard stopped the up document's script (cap_python.c): one stall against it, kept across restarts. */
