@@ -13,3 +13,6 @@ screen as it was, and tapping again does nothing.
 - a settings sheet refused for memory says the same
 - while a board settings trial asks the glass (HW-73) there is no notice
 - while an update has the glass (OTA-14) the notice's end leaves it alone
+- the screen an app leaves is freed before the next app's view is asked for, so the two never share the heap; a next view
+  that is refused leaves "This screen could not be shown." on the glass, never a black one
+  (`panel/test/test_screens_free_first.py`)
