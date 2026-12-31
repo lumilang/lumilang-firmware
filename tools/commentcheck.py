@@ -41,7 +41,6 @@ SKIP = (
     "/build/",
     "node_modules/",
     "lumilang/engine/theme/",
-    "plugin/host/render/hidpi/fonts/",
     "lumilang/engine/generated/",
     "panel/main/images/",
 )
