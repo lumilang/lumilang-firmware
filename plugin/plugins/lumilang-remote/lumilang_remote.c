@@ -1245,7 +1245,7 @@ static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole
     return now + camera->wait_ms;
 }
 
-/* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
+/* A fetch that came back: a whole 200 is drawn, a 304 says the picture is still that. */
 static void cam_took(const cam_done_t *d)
 {
     cam_t *c = cam_of(d->slot, false);
@@ -1256,6 +1256,7 @@ static void cam_took(const cam_done_t *d)
         c->done_ms = answered_ms;
         c->due_ms = camera_next_due(c, d, whole, answered_ms);
     }
+    if (d->err == ESP_OK && d->status == 304 && c && !c->changed) plug_image_unchanged(d->slot);   /* a link that changed meanwhile has not answered */
     if (whole && c) camera_draw(d, c);
     else cam_missed(d, c, answered_ms);
     /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
