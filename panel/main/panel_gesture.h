@@ -38,6 +38,7 @@
  * lifts, and the app sees what actually happened — the touch was taken away —
  * rather than a phantom tap.
  */
+#include "sdkconfig.h"
 #include <stdbool.h>
 
 #include "lvgl.h"
@@ -60,6 +61,13 @@ void panel_gesture_service(void);
 
 /* The pill over whatever is on the glass, for `ms`; its layer is up since the first gesture, so it needs next to no memory.
  * A press ends PANEL_SAY_OPENING, and with it what waits. LVGL task. @req DEV-72 */
+/* 0 in the ESP32-P4's image, whose every board has PSRAM: nothing waits for memory there. @req DEV-72 */
+#if CONFIG_IDF_TARGET_ESP32P4
+#define PANEL_WAITS_FOR_ROOM 0
+#else
+#define PANEL_WAITS_FOR_ROOM 1
+#endif
+
 typedef enum { PANEL_SAY_NOTHING, PANEL_SAY_HOME, PANEL_SAY_OPENING, PANEL_SAY_NO_ROOM } panel_say_t;
 void panel_gesture_say(panel_say_t what, uint32_t ms);
 panel_say_t panel_gesture_saying(void);

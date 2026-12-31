@@ -407,8 +407,9 @@ static uint64_t s_over;   /* the document it waits over */
 
 static void show_settle(panel_say_t say)
 {
-    if (s_again || say == PANEL_SAY_NO_ROOM) panel_gesture_say(say, 4000);
-    if (s_again) lv_timer_delete(s_again);
+    bool waited = PANEL_WAITS_FOR_ROOM && s_again;
+    if (waited || say == PANEL_SAY_NO_ROOM) panel_gesture_say(say, 4000);
+    if (waited) lv_timer_delete(s_again);
     s_again = NULL;
     s_tries = 0;
 }
@@ -461,7 +462,7 @@ void ui_settings_show(void)
     if (!s_up) {
         /* DEV-9: a refused load leaves no layer up, so the app stays on the glass. */
         if (s_tries % SHEET_TRIES == 0) ESP_LOGE(TAG, "the settings sheet did not render (%s)", esp_err_to_name(result));   /* first and last */
-        if (result == LUMILANG_ERR_NO_MEM && show_waits()) return;
+        if (PANEL_WAITS_FOR_ROOM && result == LUMILANG_ERR_NO_MEM && show_waits()) return;
         show_settle(result == LUMILANG_ERR_NO_MEM ? PANEL_SAY_NO_ROOM : PANEL_SAY_NOTHING);
         return;
     }

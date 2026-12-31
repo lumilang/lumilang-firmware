@@ -180,7 +180,7 @@ static void read_cb(lumilang_sample_t *sample)
     /* Asked on the press sample in a strip alone: the records' walk is per press, not per pointer read. */
     bool excl = false;
     bool press_edge = pressed && !s_g.down;
-    if (press_edge && panel_gesture_saying() == PANEL_SAY_OPENING) said_ends();
+    if (PANEL_WAITS_FOR_ROOM && press_edge && panel_gesture_saying() == PANEL_SAY_OPENING) said_ends();
     if (press_edge && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
         /* @lv-obj-del TA1 claims_back,excluded_at: lv_obj_has_flag lv_obj_hit_test -> lumilang_claims_at */
         excl = lumilang_claims_at(x, y) & LUMILANG_CLAIM_STRIP;   /* @req UI-4: a drag or `touch-action: none` claimed it back */
@@ -457,7 +457,7 @@ void panel_gesture_say(panel_say_t what, uint32_t ms)
 
 void panel_gesture_ready(void)
 {
-    if (!s_handle_refused) return;
+    if (!PANEL_WAITS_FOR_ROOM || !s_handle_refused) return;
     s_handle_refused = false;
     handle_patch();
 }
