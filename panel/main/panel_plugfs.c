@@ -290,7 +290,7 @@ size_t panel_plugfs_list(panel_plugfs_entry_t *out, size_t max)
     size_t count = 0;
     for (uint32_t index = 0; index < pf.fs.entry_count; index++) {
         const struct plugstore_entry *entry = &pf.fs.entries[index];
-        if (!(entry->flags & PLUGINFS_FLAG_OCCUPIED)) {
+        if (pluginfs_find(&pf.fs, entry->plugin_id) != entry) {   /* reserved, or still being moved */
             continue;
         }
         if (count < max) {

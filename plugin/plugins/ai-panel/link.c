@@ -6,7 +6,7 @@
 
 enum { WELCOME = 2, CALL = 4 };   /* values.json: types */
 enum { WELCOMES = 8 };            /* read for one hello: a false one costs as much as a true one */
-enum { EXPIRY = 60, ANSWER_WAIT = 20, CALL_EVERY = 10, RECONNECT_MAX = 120, SESSION_MAX = 82800, SESSION_END_AFTER = 3600 };
+enum { EXPIRY = 60, ANSWER_WAIT = 20, CALL_EVERY = 10, RECONNECT_MAX = 120, SESSION_MAX = 82800, SESSION_END_AFTER = 3600, TOLERANCE = 30 };
 static const uint8_t RETRY[] = {5, 10, 20, 40, 60};   /* hello_retry_s */
 
 static void wait(link_t *link, grant_clock_t clock, link_step_t step, uint32_t seconds)
@@ -29,6 +29,7 @@ static void hello(link_t *link, grant_clock_t clock)
     link->welcomes = 0;
     wait(link, clock, LINK_ASKED, clock.now ? RETRY[link->tries] : 1);
     if (!clock.now) return;   /* no network time yet */
+    link->started = clock.now - clock.running_s;
     if (link->tries + 1u < sizeof RETRY) link->tries++;
     snprintf(payload, sizeof payload, "{\"at\":%lu,\"max\":%u}", (unsigned long) clock.now, (unsigned) link->session.max);
     size_t length = session_hello(&link->session, link->known, link->calls->random_fill, payload, message);
@@ -39,6 +40,14 @@ static void anew(link_t *link, grant_clock_t clock)
 {
     link->tries = 0;
     hello(link, clock);
+}
+
+/* Asked for from outside, by a `call` or a clock that was set: once in CALL_EVERY. */
+static void wakes(link_t *link, grant_clock_t clock)
+{
+    if (clock.running_s < link->call_deaf) return;
+    link->call_deaf = clock.running_s + CALL_EVERY;
+    anew(link, clock);
 }
 
 static bool say(link_t *link, grant_clock_t clock, const char *kind, const char *payload)
@@ -137,10 +146,7 @@ void link_take(link_t *link, grant_clock_t clock, const uint8_t *bytes, size_t l
     if (bytes[1] == WELCOME) {
         welcome(link, clock, bytes, length);
     } else if (bytes[1] == CALL && length == 2) {
-        if (clock.running_s >= link->call_deaf) {
-            link->call_deaf = clock.running_s + CALL_EVERY;
-            anew(link, clock);
-        }
+        wakes(link, clock);
     } else if (session_take(&link->session, bytes, length, clock.now, &message)) {
         if (link->step == LINK_SAID) wait(link, clock, LINK_OPEN, link->since + SESSION_MAX - clock.running_s);
         link->calls->proved(link->context, clock.now);
@@ -150,13 +156,22 @@ void link_take(link_t *link, grant_clock_t clock, const uint8_t *bytes, size_t l
     leave(link);
 }
 
+/* The time was set by more than the service lets pass: it may drop what the panel says now, and only a `hello` tells which one is wrong. */
+static bool clock_set(const link_t *link, grant_clock_t clock)
+{
+    return link->step != LINK_DOWN && clock.now && clock.now - clock.running_s - link->started + TOLERANCE > 2 * TOLERANCE;
+}
+
 void link_tick(link_t *link, grant_clock_t clock)
 {
     if (!enter(link)) return;
     session_tick(&link->session, clock.now);
     if (link->session.live && clock.running_s - link->since > SESSION_MAX + SESSION_END_AFTER) {
         up(link, clock);
-    } else if (link->step != LINK_DOWN && clock.running_s >= link->due && !(link->step == LINK_OPEN && link->busy)) {
+    } else if (link->step == LINK_OPEN && link->busy) {   /* a new session would end the question */
+    } else if (clock_set(link, clock)) {
+        wakes(link, clock);
+    } else if (link->step != LINK_DOWN && clock.running_s >= link->due) {
         if (link->step == LINK_SAID && !link->tries++) status(link, clock);
         else if (link->step == LINK_ASKED) hello(link, clock);
         else anew(link, clock);

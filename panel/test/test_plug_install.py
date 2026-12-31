@@ -42,8 +42,8 @@ MUTATIONS = [
     ("a refused begin fetches nothing", "request, filename, version, reason, reason_size)) {", "request, filename, version, reason, reason_size) && 0) {"),
     ("body longer than declared", "if (size > job->bytes - job->received) {", "if (0) {"),
     ("body shorter than declared", "if (job.received != job.bytes) {", "if (0) {"),
-    ("sha256", "if (!request->local && memcmp(actual, request->sha256, sizeof actual) != 0) {", "if (0) {"),
-    ("abort on failure", "} else if (!commit) {", "} else if (0) {"),
+    ("sha256", "request->local ? NULL : request->sha256", "NULL"),
+    ("abort on failure", "} else {                                                                  /* GUARD: cleanup", "} else if (0) {   /* GUARD: cleanup"),
     ("writer released", "    ports->hold(ports->context, false);\n", ""),
     ("writer held while open", "        ports->hold(ports->context, true);\n", ""),
 ]
