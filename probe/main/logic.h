@@ -335,7 +335,7 @@ typedef struct {
     int dsi_link[4];   /* @req HW-154. dsi=lanes,Mbps a lane,LDO channel,LDO mV; the timing is rgb= */
     pl_rgb_timing_t rgb;
     char ignored[96];   /* keys kept out, comma-separated */
-    char shape[8];      /* shape=round: the corner marks stand inside the glass circle */
+    bool round;         /* shape=round: the corner marks stand inside the glass circle */
 } lamp_map_t;
 
 /* ---- gentle until the person confirmed the screen (HW-8) ------------------ */

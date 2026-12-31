@@ -225,8 +225,6 @@ bool probe_letter_band(void);   /* the stripes under the F that switch every dat
 bool probe_ramps(void);
 bool probe_mark_corner(int corner, uint16_t colour);   /* 0=TL 1=TR 2=BL 3=BR */
 bool probe_panel_round(void);                           /* the panel that is up: its marks stand inside the circle */
-void probe_ask_box(int inset);                          /* the next question carries the box its corner marks were drawn in */
-const char *probe_ask_box_member(void);                 /* `,"box":[x,y,w,h]` once, "" for none: for whoever asks the question */
 bool probe_mark_aim(int corner, uint16_t colour);      /* the same square with a cross at its centre to aim a tap at */
 void probe_set_rotation(bool swap_xy, bool mirror_x, bool mirror_y);
 

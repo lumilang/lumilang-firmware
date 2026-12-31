@@ -636,6 +636,20 @@ static void test_lamp_map_controller(void)
 }
 
 /* @req HW-86. What the probe does not take, and what it keeps out but names. */
+/* HW-107: shape=round is kept; any other shape, long or unknown, is kept out and never refuses the line */
+static void test_lamp_map_shape(void)
+{
+    static const char *const OTHER[] = {"rectangle", "rect", "square", "a.very.long.shape"};
+    for (size_t row = 0; row < sizeof OTHER / sizeof OTHER[0]; row++) {
+        lamp_map_t map;
+        lamp_map_clear(&map);
+        check(!lamp_map_word(&map, "shape", OTHER[row]) && !strcmp(map.ignored, "shape"), OTHER[row]);
+    }
+    lamp_map_t map;
+    lamp_map_clear(&map);
+    check(!lamp_map_word(&map, "shape", "round") && !map.ignored[0], "shape=round is taken");
+}
+
 static void test_lamp_map_refused(void)
 {
     static const char *const REFUSED[][2] = {
@@ -1395,6 +1409,7 @@ int main(void)
     test_join_ints();
     test_lamp_map();
     test_lamp_map_refused();
+    test_lamp_map_shape();
     test_lamp_map_expander();
     test_lamp_map_dsi();
     test_lamp_map_controller();

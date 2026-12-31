@@ -1780,7 +1780,7 @@ static void scratch_from_map(const lamp_map_t *map)
     s_scratch.name = "a map the server sent";
     s_scratch.controller = map->controller;
     s_scratch.bus = (probe_bus_t) map->bus;
-    s_scratch.shape = map->shape;
+    s_scratch.shape = map->round ? "round" : NULL;
     s_scratch.width = map->width ? map->width : 240;
     s_scratch.height = map->height ? map->height : 240;
     s_scratch.width_mm = map->width_millimetres;

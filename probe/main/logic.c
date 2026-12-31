@@ -787,7 +787,6 @@ static const struct {
     {"expup", LAMP_NUMBER, offsetof(lamp_map_t, expander_pull_up), 1, 0, 127},
     {"rotm", LAMP_NUMBER, offsetof(lamp_map_t, mount), 1, -1, 270},
     {"dsi", LAMP_PINS, offsetof(lamp_map_t, dsi_link), 4, 0, 4000},
-    {"shape", LAMP_NAME, offsetof(lamp_map_t, shape), sizeof ((lamp_map_t *) 0)->shape, 0, 0},
     {"exhold", LAMP_HOLDS, offsetof(lamp_map_t, expander_holds), sizeof ((lamp_map_t *) 0)->expander_holds, 0, 0},
 };
 
@@ -839,6 +838,10 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
                  : !strcmp(value, "rgb") ? PL_BUS_RGB : !strcmp(value, "dsi") ? PL_BUS_DSI
                  : !strcmp(value, "qspi") ? PL_BUS_QSPI : PL_BUS_UNKNOWN;
         return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80, rgb, dsi or qspi" : NULL;
+    }
+    if (!strcmp(key, "shape") && !strcmp(value, "round")) {   /* any other shape, long or unknown, is kept out below, never refused */
+        map->round = true;
+        return NULL;
     }
     return !strcmp(key, "pwr") ? lamp_power(map, value) : !strcmp(key, "rgb") ? lamp_rgb(map, value)
          : lamp_ignore(map, key);
