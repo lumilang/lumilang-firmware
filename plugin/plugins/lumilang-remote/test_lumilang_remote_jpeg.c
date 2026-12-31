@@ -32,7 +32,7 @@ image_decode_status_t image_decode_jpeg_into(const uint8_t *jpeg, size_t length,
     return IMAGE_DECODE_OK;
 }
 
-static const uint32_t SLOT = 3;
+static uint32_t s_slot = 3;   /* another camera after each JPEG refused: that one is asked for raw from then on */
 static size_t s_room = SIZE_MAX, s_put_bytes;
 static int s_puts, s_held;
 static uint8_t s_header[12];
@@ -43,7 +43,7 @@ static size_t s_glass_bytes;
 static bool t_want(size_t i, plug_image_want_t *out)
 {
     if (i) return false;
-    *out = (plug_image_want_t) { .slot = SLOT, .src = "http://192.168.1.20/api/lumilang/camera/tok", .w = 96, .h = 64 };
+    *out = (plug_image_want_t) { .slot = s_slot, .src = "http://192.168.1.20/api/lumilang/camera/tok", .w = 96, .h = 64 };
     return true;
 }
 
@@ -57,7 +57,7 @@ static void *t_begin(size_t bytes)
 static void *t_lend(uint32_t slot, size_t *bytes)
 {
     *bytes = s_glass_bytes;
-    return slot == SLOT ? s_glass : NULL;
+    return slot == s_slot ? s_glass : NULL;
 }
 
 static void t_abandon(void *image)
@@ -141,12 +141,14 @@ int main(void)
     s_decoder_refuses = false;
     hp_eq_int(s_puts, 1, "a picture the decoder refuses is not put");
     hp_check(fake_mqtt_publish_count() > publishes && strstr(last(), "\"why\":\"jpeg\""), "and is reported (%s)", last());
+    s_slot++;
 
     fake_https_reset();
     fake_https_reply_of_size("/api/lumilang/camera/", 500);
     fake_https_etag("\"d\"");
     fetch_round(70000);
     hp_eq_int(s_puts, 1, "a body that is no JPEG is not put");
+    s_slot++;
 
     /* One frame's room: the one on the glass is written in place, and dropped when the decoder fails in it. */
     s_glass_bytes = 12 + 96 * 64 * 2;
@@ -163,6 +165,7 @@ int main(void)
     s_decoder_starved = false;
     hp_eq_int(s_puts, 2, "no memory for the decoder leaves the lent frame on the glass");
     hp_check(fake_mqtt_publish_count() > publishes && strstr(last(), "\"why\":\"no_room\""), "and says no_room (%s)", last());
+    s_slot++;
     serve("\"f\"");
     s_decoder_refuses = true;
     fetch_round(70000);
@@ -170,6 +173,7 @@ int main(void)
     hp_eq_int(s_puts, 3, "a failed decode in place hands the frame back");
     hp_eq_int((long) s_put_bytes, 0, "as no picture");
     hp_eq_int(s_held, 0, "every frame begun was put or given back");
+    s_slot++;
 
     s_room = SIZE_MAX;
     fake_heap_internal_free = PLUG_HEAP_RESERVE + 500;   /* room for the job, none for the body */

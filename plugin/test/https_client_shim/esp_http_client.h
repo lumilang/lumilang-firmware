@@ -29,6 +29,10 @@ typedef struct {
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config);
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value);
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *key);
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url);
+esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t client, void *data);
+bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client);
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length);
 int esp_http_client_write(esp_http_client_handle_t client, const char *data, int length);
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client);

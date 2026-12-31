@@ -314,14 +314,66 @@ static void record_address(const char *url, const char *pinned)
     }
 }
 
+/* The kept connection: a name for the origin and the address it was opened to. Closed after any error, as the real one. */
+struct cap_https_kept {
+    char origin[88], address[20];
+};
+static int s_links_opened, s_links_open;
+
+int fake_https_links_opened(void) { return s_links_opened; }
+bool fake_https_link_open(void) { return s_links_open > 0; }
+
+bool cap_https_kept_for(const cap_https_kept_t *kept, const char *url)
+{
+    size_t length = kept ? strlen(kept->origin) : 0;
+    return length && !strncmp(url, kept->origin, length) && strchr("/?#", url[length]);
+}
+
+void cap_https_kept_close(cap_https_kept_t **kept)
+{
+    if (*kept) {
+        s_links_open--;
+        free(*kept);
+        *kept = NULL;
+    }
+}
+
+static void keep(cap_https_kept_t **kept, const char *url)
+{
+    cap_https_kept_close(kept);
+    const char *host = strstr(url, "://");
+    size_t length = host ? (size_t) (host + 3 - url) + strcspn(host + 3, "/?#") : 0;
+    s_links_opened++;
+    if (length == 0 || length >= sizeof((*kept)->origin) || memchr(url, '@', length)) {
+        return;
+    }
+    *kept = calloc(1, sizeof(**kept));
+    if (*kept) {
+        s_links_open++;
+        memcpy((*kept)->origin, url, length);
+        memcpy((*kept)->address, s_address, sizeof(s_address));
+    }
+}
+
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx)
 {
-    record_address(url, meta->address);
+    if (meta->kept && cap_https_kept_for(*meta->kept, url)) {
+        memcpy(s_address, (*meta->kept)->address, sizeof(s_address));
+    } else {
+        record_address(url, meta->address);
+        if (meta->kept) {
+            keep(meta->kept, url);
+        }
+    }
     meta->retry_after = -1;
     snprintf(s_header, sizeof(s_header), "%s%s", meta->if_none_match ? "If-None-Match: " : "",
              meta->if_none_match ? meta->if_none_match : "");
-    return transact_stream("GET", url, meta, sink, ctx);
+    esp_err_t result = transact_stream("GET", url, meta, sink, ctx);
+    if (result != ESP_OK && meta->kept) {
+        cap_https_kept_close(meta->kept);
+    }
+    return result;
 }
 
 /* Records what a POST (whole-buffer or streaming - both call this

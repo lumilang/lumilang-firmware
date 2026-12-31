@@ -496,6 +496,18 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
     return run_stream("GET", url, NULL, meta->if_none_match ? inm : NULL, NULL, meta, sink, ctx);
 }
 
+/* This backend opens a connection for each request and leaves `meta->kept` empty, as an answer that closes it does. */
+bool cap_https_kept_for(const cap_https_kept_t *kept, const char *url)
+{
+    (void) kept, (void) url;
+    return false;
+}
+
+void cap_https_kept_close(cap_https_kept_t **kept)
+{
+    (void) kept;
+}
+
 esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx)

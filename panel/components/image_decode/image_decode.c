@@ -86,6 +86,21 @@ image_decode_status_t image_decode_jpeg(const uint8_t *jpeg, size_t length, size
     return image_decode_codec(jpeg, length, &info, out);
 }
 
+#if defined(IMAGE_DECODE_INTO) && !defined(IMAGE_DECODE_SOFTWARE)
+/* The codec writes whole blocks into cache-line aligned memory of its own, so the picture is copied out of it, unpadded. */
+image_decode_status_t image_decode_jpeg_into(const uint8_t *jpeg, size_t length, const image_jpeg_info_t *info,
+                                             uint16_t *pixels)
+{
+    image_decoded_t decoded = {0};
+    image_decode_status_t status = image_decode_codec(jpeg, length, info, &decoded);
+    if (status != IMAGE_DECODE_OK) return status;
+    for (size_t row = 0; row < info->height; row++)
+        memcpy(pixels + row * info->width, decoded.pixels + row * decoded.stride_pixels, info->width * sizeof *pixels);
+    image_decode_release(&decoded);
+    return IMAGE_DECODE_OK;
+}
+#endif
+
 const char *image_decode_status_text(image_decode_status_t status)
 {
     switch (status) {
