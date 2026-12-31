@@ -28,7 +28,7 @@ wifi:
 
 images:
   - name: keys
-    set: [launcher, plugin-manager, calculator, clock-face]
+    set: [launcher, plugin-manager, calculator, clock-faces]
     version: 0.1.0
     boots: true
 
@@ -47,9 +47,9 @@ steps:
       open: launcher
   - name: open-again
     do: tap
-    target: open_clock-face
+    target: open_clock-faces
     expect:
-      open: clock-face
+      open: clock-faces
   - name: home
     do: key
     target: system

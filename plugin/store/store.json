@@ -20,7 +20,6 @@
   "listed": [
     "net-scan",
     "net-agent",
-    "clock-face",
     "clock-faces",
     "launcher",
     "plugin-manager",
@@ -151,6 +150,13 @@
       "since": "2026-12-25",
       "reason": "Not fit to ship: it returns only after a rework. Its source and tests stay in the tree.",
       "reaches": "This store, every set it offers and every image built after this date. A panel already running an image with it keeps it until it takes the next image of its set."
+    },
+    {
+      "plugin": "clock-face",
+      "version": "0.2.0",
+      "since": "2026-12-31",
+      "reason": "clock-faces does the same and more: the time in large figures, on a dial or dimmed for the night, with the date.",
+      "reaches": "This store. No set it offers contained it, and an image somebody built with it keeps it."
     }
   ]
 }

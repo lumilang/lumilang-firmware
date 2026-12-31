@@ -9,7 +9,7 @@
  "documents": [
   {"name": "thermostat", "path": "lumilang/examples/thermostat/thermostat.lumi.json", "patch": {"key": "sp", "value": 22.5}},
   {"name": "clock_face", "path": "lumilang/examples/clock-face/clock-face.lumi.json", "patch": {"key": "sec_n", "value": 55}},
-  {"name": "clock_classical", "path": "plugin/plugins/clock-faces/classical.lumi.json"},
+  {"name": "clock_classical", "path": "plugin/host/render/docs/classical.lumi.json"},
   {"name": "energy_house", "path": "lumilang/examples/energy_house/energy_house.lumi.json", "patch": {"key": "pv_power", "value": 1.0}},
   {"name": "heatpump_house", "path": "lumilang/examples/heatpump_house/heatpump_house.lumi.json", "patch": {"key": "outdoor_temp", "value": 5.0}},
   {"name": "room_iso", "path": "lumilang/examples/room_iso/room_iso.lumi.json", "patch": {"key": "lamp.on", "value": 0}},

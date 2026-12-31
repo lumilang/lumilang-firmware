@@ -29,7 +29,7 @@ wifi:
 
 images:
   - name: keys
-    set: [launcher, plugin-manager, calculator, clock-face]
+    set: [launcher, plugin-manager, calculator, clock-faces]
     version: 0.1.0
     boots: true
 
@@ -39,7 +39,7 @@ steps:
     do: key
     target: next
     expect:
-      hit: open_clock-face
+      hit: open_clock-faces
       dispatched: []
   - name: next-again
     do: key
@@ -50,7 +50,7 @@ steps:
     do: key
     target: prev
     expect:
-      hit: open_clock-face
+      hit: open_clock-faces
   - name: jump-forward
     do: key
     target: next
@@ -74,7 +74,7 @@ steps:
     do: key
     target: next
     expect:
-      hit: open_clock-face
+      hit: open_clock-faces
   - name: next-3
     do: key
     target: next

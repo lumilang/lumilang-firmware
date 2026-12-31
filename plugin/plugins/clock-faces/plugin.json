@@ -1,33 +1,38 @@
 {
   "plugin": 1,
   "id": "clock-faces",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "title": "Clock",
   "kind": "app",
   "component": "clock_faces",
   "symbol": "clock_faces_api",
-  "summary": "The time on one of five faces, a tap apart - and, when there is no time, which kind of not-having-it this is.",
+  "summary": "The time in large figures, on a dial or dimmed for the night, a tap apart, with the date and week; without a time, which kind of not-having-it this is.",
   "requires": [
     {
       "cap": "time",
+      "range": "^1.0"
+    },
+    {
+      "cap": "keep",
       "range": "^1.0"
     }
   ],
   "provides": [],
   "designed_for": {
-    "shape": "rect",
+    "shape": "any",
     "class": "compact",
     "min": [
-      320,
+      240,
       240
     ]
   },
   "provenance": {
     "origin": "generated",
-    "request": "build the new clock plugin: four faces, switched by tapping the face to cycle, replacing clock-face in the shipped set",
+    "request": "a nicer clock app in place of the old one",
     "source": "plugin/plugins/clock-faces",
     "derived_from": [
-      "requirements/UI-32.md"
+      "requirements/UI-24.md",
+      "requirements/UI-25.md"
     ],
     "expectation": "plugin/plugins/clock-faces/EXPECTATION.md",
     "tested_against": [
@@ -35,7 +40,7 @@
       "plugin/test/test_boundaries.py",
       "plugin/test/test_qemu.py"
     ],
-    "note": "The faces are not this plugin's design work. F2 Halo, F1 Orbit, F3 Neon sweep and B4 Classical were drawn, rendered, checked and costed in the faces' design record against the arc style keys of UI-26 (#268), and this manifest's plugin is the host: one state document, one cadence, and the tap that cycles. Three changes were made to the designed documents and each is argued in the pull request - a tap target and an id on every root, a de-energised failure state on Orbit and Neon sweep which had none, and Classical's hour bound to minutes-past-twelve rather than to a 0-12 `hh_n` that the same state document already spends on Orbit's 0-24 day ring. `designed_for` says `rect` and 320x240 because that is the panel every face in the record was rendered and measured on; a centred round dial would very likely be at home on a round panel too, and nobody has looked at one, so the manifest does not claim it. This is the field clock-face never declared, which is why uicheck returned TOUCH-14 on every dump that included it. Recede (the fifth face, added later) is a different kind of addition: not from the design record, but the first face built on real hands - lumilang's `line` node's `needle` (UI-30) and `ticks` (UI-32), which did not exist when the other four were drawn. Its own hour/minute/second are real lines, not an arc's knob - `EXPECTATION.md`'s own Face 5 section is this face's approval record, the same status the other four went through."
+    "note": "The figures are Young Serif 3.003's tabular lining digits (the panel's own digit typeface, OFL 1.1), its curves joined to within 2.5 of 1000 units and written as `path` outlines, so they are sharp at every size."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
   "icon": ""

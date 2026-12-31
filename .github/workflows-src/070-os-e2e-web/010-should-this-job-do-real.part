@@ -41,5 +41,5 @@
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e-web/The tier-2 render the parallel steps share is built' --traced --check || exit 0
-          python3 plugin/host/harness.py render clock-face --no-tree
+          python3 plugin/host/harness.py render clock-faces --no-tree
 

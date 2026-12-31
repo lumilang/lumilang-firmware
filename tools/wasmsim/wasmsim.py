@@ -772,7 +772,7 @@ def sent_path(doc, into):
     return panelformat.emitted(libdoc.resolved_path(doc, into))
 
 
-def diff_doc(run, wasm, doc, geometries, plugin="clock-face",
+def diff_doc(run, wasm, doc, geometries, plugin="clock-faces",
              scale=1.0, tick=1000, seed=1, verbose=True):
     """Render one document both ways at each geometry. Returns [(geo, ok)].
 
@@ -1007,7 +1007,7 @@ def main():
     r.set_defaults(fn=cmd_render)
     d = sub.add_parser("diff", help="render a document both ways and compare")
     d.add_argument("doc")
-    d.add_argument("--plugin", default="clock-face",
+    d.add_argument("--plugin", default="clock-faces",
                    help="harness.py render needs a set to compose even for "
                         "--doc, which renders no plugin; any resolvable id "
                         "does and this one has no capabilities")
@@ -1021,7 +1021,7 @@ def main():
     s.set_defaults(fn=cmd_size)
     c = sub.add_parser("check", help="every document, both word sizes; "
                                      "this is the CI entry point")
-    c.add_argument("--plugin", default="clock-face",
+    c.add_argument("--plugin", default="clock-faces",
                    help="the set harness.py render composes around a --doc")
     c.add_argument("--size", default="",
                    help="restrict to these geometries (default: every panel "

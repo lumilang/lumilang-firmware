@@ -56,7 +56,7 @@ DOCS = {
     "audio_mixer": ["lumilang/examples/audio_mixer/audio_mixer.lumi.json"],
     "thermostat": ["lumilang/examples/thermostat/thermostat.lumi.json"],
     "clock_face": ["lumilang/examples/clock-face/clock-face.lumi.json"],
-    "clock_classical": ["plugin/plugins/clock-faces/classical.lumi.json"],
+    "clock_classical": ["plugin/host/render/docs/classical.lumi.json"],
     "energy_house": ["lumilang/examples/energy_house/energy_house.lumi.json"],
     "heatpump_house": ["lumilang/examples/heatpump_house/heatpump_house.lumi.json"],
     "room_iso": ["lumilang/examples/room_iso/room_iso.lumi.json"],
@@ -71,7 +71,7 @@ BOARDS = ["480x320", "320x240"]
 # Anything that can change what the renderer reports; a commit touching none of these cannot move a number.
 INPUT_PATHS = ["panel/main", "panel/components/plug", "plugin/host", "tools/wasmsim",
                "panel/test/lvglcmp/cmp_heap.c", "panel/test/lvglcmp/cmp_heap.h", "lumilang/examples",
-               "lumilang/engine", "plugin/plugins/clock-face", "plugin/targets.json"]
+               "lumilang/engine", "plugin/plugins/clock-faces", "plugin/targets.json"]
 TOLERANCE = 0.01
 META = ("commit", "commit_date", "subject", "pr", "content_key")
 BASELINE_PATH = ROOT / "benchmarks" / "memory-baseline.json"
