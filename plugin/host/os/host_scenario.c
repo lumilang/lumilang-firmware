@@ -491,6 +491,12 @@ static void wifi_doubles(cJSON *wifi)
     if (flag(wifi, "join", false)) {
         fake_wifi_join_succeeds(0x0A00A8C0u);      /* 192.168.0.10 */
     }
+    if (flag(wifi, "paired", false)) {
+        fake_ident_provision();                    /* the key a first start made, so the server is dialled at once */
+        if (!flag(wifi, "join", false)) {
+            fake_wifi_join_fails();                /* out of reach or refused: the panel tries again, until a `net` step */
+        }
+    }
     if (!flag(wifi, "address", true)) {
         fake_tcp_set_up(ESP_ERR_INVALID_STATE);    /* the tcp capability has no address to offer a plugin */
     }
@@ -646,6 +652,38 @@ static int step_console(int32_t index, const char *name, const char *line, int32
     return 0;
 }
 
+/* A panel's network and server as a start meets them, in an image with mqtt-link (weak: the double is linked with it). @req UI-210 */
+#pragma weak fake_mqtt_connect
+#pragma weak fake_mqtt_disconnect
+#pragma weak fake_mqtt_deliver_retained
+#pragma weak fake_ident_provision
+
+/* The panel's language setting, which no image carries yet: `panel: language:`. */
+static char s_language[8];
+const char *plug_language(void);
+const char *plug_language(void) { return s_language; }
+
+/* `net`: the Wi-Fi or the server comes or goes. `send`: the server's state and document, as its retained messages arrive. */
+static bool step_net(cJSON *step, const char *action, const char *target)
+{
+    if (!strcmp(action, "send")) {
+        fake_mqtt_deliver_retained("disp/" FAKE_IDENT_ID "/dn/lumilang/state", str(step, "state", "{}"));
+        fake_mqtt_deliver_retained("disp/" FAKE_IDENT_ID "/dn/lumilang/doc", str(step, "doc", ""));
+    } else if (strcmp(action, "net")) {
+        return false;
+    } else if (!strcmp(target, "wifi-up")) {
+        fake_wifi_join_succeeds(0x0A00A8C0u);
+        fake_tcp_set_up(ESP_OK);
+    } else if (!strcmp(target, "wifi-down")) {
+        fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    } else if (!strcmp(target, "server-up")) {
+        fake_mqtt_connect();
+    } else {
+        fake_mqtt_disconnect();
+    }
+    return true;
+}
+
 /* The steps that only let time pass; false for an action that is none of them. */
 static bool step_pass_time(const char *action, int32_t after, int32_t wait)
 {
@@ -724,6 +762,7 @@ int main(int argc, char **argv)
     lumilang_set_max_nodes(num(run, "max_nodes", 0));
     fake_app_desc(str(run, "version", "0.1.0+hosted"), str(run, "project", "panel"));
 
+    snprintf(s_language, sizeof s_language, "%s", str(run, "language", "en"));
     host_os_store_board(w, h, str(run, "board", "dlc35010r"));
 
     /* The navigation the person chose. It is a preference in NVS rather than a
@@ -870,6 +909,8 @@ int main(int argc, char **argv)
                 rc = 2;
                 break;
             }
+            pump_ms(after);
+        } else if (step_net(st, action, target)) {
             pump_ms(after);
         } else if (!step_pass_time(action, after, num(st, "ms", 1000))) {
             fprintf(stderr, "scenario: step %d has no such action: %s\n",

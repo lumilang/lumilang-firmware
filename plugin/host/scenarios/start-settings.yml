@@ -1,0 +1,35 @@
+# A tap on the LumiLang screen opens the settings. @req UI-210
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/start-settings.yml --out /tmp/start-settings
+
+scenario: start-settings
+title: A tap on the LumiLang screen opens the settings
+
+panel:
+  size: 320x240
+  shape: rect
+  dpi: 143        # boards: esp32-2432s028 (diag 71 mm)
+  nav: gesture
+
+time:
+  tick: 33
+  settle: 1000
+
+wifi:
+  join: true
+  address: true
+  paired: true
+
+images:
+  - name: remote
+    set: [mqtt-link, lumilang-remote]
+    version: 0.1.3
+    boots: true
+
+steps:
+  - name: settings
+    do: tap
+    target: boot_face
+    after_ms: 1000
+    expect:
+      present: [set_light]

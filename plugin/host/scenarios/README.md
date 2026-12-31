@@ -33,6 +33,7 @@ panel:
   shape: rect | round
   nav: gesture | buttons | edge
   keys: {step: 45, act: 0}    # optional: role: GPIO, in the order of boards/README.md's role sets (HW-42)
+  language: de                # optional, default en: what the panel's own screens speak
   touch: false                # optional, default true: no touch bus (one key is then `scan`, not `system`)
   dpi: 119                    # optional: the glass's density; the panel is told its size in mm (150 if absent)
   density: 2                  # optional, default 1: device pixels per document pixel, the Android app's libpanel2x.so (APP-3); size, x, y, dx and dy stay document pixels
@@ -49,6 +50,7 @@ wifi:
   join: true                  # the network answers
   creds: true                 # there are credentials to answer with
   ssid: workshop
+  paired: true                # optional, default false: the panel has its key already, so it dials its server at once
   address: false              # optional: the tcp capability answers no address (cap_tcp_up), as on a panel off its network
 
 store:
@@ -72,7 +74,7 @@ images:                       # every image this panel can be running
 
 steps:
   - name: launcher
-    do: shot | tap | drag | scroll_to | key | wait | doc | sntp   # `sntp`: the time server answers, so an app draws again
+    do: shot | tap | drag | scroll_to | key | wait | doc | sntp | net | send   # `sntp`: the time server answers, so an app draws again
     target: open_calculator   # a node id, resolved in the laid-out tree
                               #   (`scroll_to` takes this and nothing else;
                               #   `key`: a role of panel.keys, held hold_ms; `hit` is
@@ -83,6 +85,8 @@ steps:
     dx: 0                     # `drag` only: how far the finger travels,
     dy: -150                  #   in document pixels (device pixels at density 1)
     ms: 70000                 # `wait` only
+                              #   `net`: target wifi-up | wifi-down | server-up | server-down; `send`: the server
+                              #   sends `doc:` with `state:` (an image with mqtt-link and lumilang-remote; UI-210)
     doc: keys-lab.lumi.json  # `doc` only: this file on the screen, shown with `state: {key: value}`
     after_ms: 500             # frames run after the step, before the picture
     hold_ms: 120              # how long the finger is down

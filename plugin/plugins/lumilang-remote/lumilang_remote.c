@@ -764,11 +764,13 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     case CAP_MQTT_UNSET:
         return unset_words();
     case CAP_MQTT_JOINING:
-        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026", ""};
+        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026",
+                               "To choose a network, open Settings: swipe down from the top edge."};
     case CAP_MQTT_LOST:
         return (setup_words_t){"mdi:wifi-off", "No Wi-Fi", "The network is out of reach. Retrying\u2026"};
     case CAP_MQTT_REACHING:
-        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026", ""};
+        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026",
+                               "Is Home Assistant running? The panel keeps trying."};
     case CAP_MQTT_UP:
         if (!s_known) {
             return (setup_words_t){"mdi:home-assistant", "Waiting for approval",
@@ -960,13 +962,21 @@ static void ask_again(void)
     }
 }
 
-/* Until the first other view this boot, joining the network or reaching the server keeps the panel's boot screen:
- * nothing there for a person to act on. Live, since the first view comes before a tick. @req UI-210 */
+/* A server sends its screen this soon after the link is up, a sleeper's wait for `rev` (REV_WAIT_US) and a slow network included. */
+#define FIRST_SCREEN_US 5000000
+
+/* From a start until its first screen: the panel's boot screen stays while the network and the server are reached and
+ * while a connected server may still send the screen. Whatever needs a person ends it at once, a server with nothing to
+ * send after FIRST_SCREEN_US. Live, since the first view comes before a tick. @req UI-210 */
 static bool booting(void)
 {
     static bool shown_other;
+    static int64_t up_us;
+    int64_t now = esp_timer_get_time();
     cap_mqtt_state_t link = cap_mqtt_state(NULL);
-    shown_other = shown_other || plug_boot_ended() || s_doc || (link != CAP_MQTT_JOINING && link != CAP_MQTT_REACHING);   /* s_doc: it came before the link dropped */
+    if (link != CAP_MQTT_UP) up_us = now;
+    shown_other = shown_other || plug_boot_ended() || s_doc || link == CAP_MQTT_UNSET || link >= CAP_MQTT_REFUSED ||
+                  now - up_us >= FIRST_SCREEN_US;   /* s_doc: it came before the link dropped */
     return !shown_other;
 }
 
@@ -1506,9 +1516,9 @@ static void tick(void)
     follow_sources();
     bool mail = take_mail();
     cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
-    bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
+    bool known = s_heard, demo = !s_server && !booting() && conn == CAP_MQTT_UP;   /* booting() asked each pass: it times the link */
     bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
-    bool changed = mail || link != s_link || s_dirty ||
+    bool changed = mail || link != s_link || s_dirty || demo != s_demo ||
                    (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));
     s_repaint = s_repaint || demo != s_demo;   /* the placeholder changed documents */
     s_link = link;

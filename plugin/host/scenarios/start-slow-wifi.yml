@@ -1,0 +1,71 @@
+# A slow Wi-Fi is named, here in German, on the LumiLang screen, which stays until the first screen. @req UI-210
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/start-slow-wifi.yml --out /tmp/start-slow-wifi
+
+scenario: start-slow-wifi
+title: A slow Wi-Fi is named, here in German, on the LumiLang screen, which stays until the first screen
+
+panel:
+  size: 320x240
+  shape: rect
+  dpi: 143        # boards: esp32-2432s028 (diag 71 mm)
+  nav: gesture
+  language: de
+
+time:
+  tick: 33
+  settle: 1000
+
+wifi:
+  join: false
+  address: false
+  paired: true
+
+images:
+  - name: remote
+    set: [mqtt-link, lumilang-remote]
+    version: 0.1.3
+    boots: true
+
+steps:
+  - name: second-4
+    do: wait
+    ms: 3000
+    expect:
+      present: [boot_face]
+      absent: [wait_title]
+
+  - name: second-7
+    do: wait
+    ms: 3000
+    expect:
+      present: [boot_face]
+      absent: [wait_title]
+      text:
+        status: Verbinde mit dem WLAN…
+
+  - name: wifi
+    do: net
+    target: wifi-up
+    after_ms: 6500   # the panel tries again after 1, 2, 3, 4 and 5 s
+    expect:
+      present: [boot_face]
+      absent: [wait_title]
+      text:
+        status: Verbinde mit Home Assistant…
+
+  - name: server
+    do: net
+    target: server-up
+    after_ms: 1000
+    expect:
+      present: [boot_face]
+      absent: [wait_title]
+
+  - name: first-screen
+    do: send
+    doc: lumilang/examples/thermostat/thermostat.lumi.json
+    state: lumilang/examples/thermostat/thermostat.state.json
+    after_ms: 300
+    expect:
+      absent: [boot_face, wait_title]
