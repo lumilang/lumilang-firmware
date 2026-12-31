@@ -186,8 +186,9 @@ def check(program):
 
 # name, the check that sees it, source, what is broken
 MUTANTS = [
-    ("the slot switched before it is checked", check_kept, "board_io_init_driver", "slot_good(spare, (int) count,", "use_slot(spare) == ESP_OK && slot_good(spare, (int) count,"),
+    ("the slot switched before it is checked", check_kept, "board_io_init_driver", "slot_good(spare, (int) count,", "kept(nvs_set_u8(store(), KEY, (uint8_t) spare)) == ESP_OK && slot_good(spare, (int) count,"),
     ("written over the record in use", check_cut, "board_io_init_driver", "return slot_in_use() == 0 ? 1 : 0;", "return 0;"),
+    ("the pieces erased before the mark", check_cut, "board_io_init_driver", "    nvs_erase_key(store(), KEY);   /* first: a table half erased is never in use */\n", ""),
     ("no checksum", check_kept, "board_io_init_driver", " && got == sum;", " && (got == sum || count);"),
     ("steps not checked", check_records, "board_io_init_driver", "    return at == size;", "    return true;"),
     ("a broken-off transfer left lying", check_kept, "board_io_init_driver", "    empty(spare_slot());   /* what a transfer cut short left */\n", ""),

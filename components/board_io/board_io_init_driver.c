@@ -71,21 +71,20 @@ static void start_trial(void)
     }
 }
 
-/* A slot's own namespace, or for NO_SLOT the one that names the slot in use. */
-static esp_err_t open_slot(int slot, nvs_open_mode_t mode, nvs_handle_t *store)
+/* The one store, open from its first use on. Where it cannot be, every call on it says so. */
+static nvs_handle_t store(void)
 {
-    const char space[] = {'l', 'c', 'd', 'i', 'n', 'i', 't', slot == NO_SLOT ? '\0' : (char) ('0' + slot), '\0'};
-    return nvs_open(space, mode, store);
+    static nvs_handle_t s_store;
+    if (!s_store) {
+        nvs_open("lcdinit", NVS_READWRITE, &s_store);
+    }
+    return s_store;
 }
 
 static int slot_in_use(void)
 {
-    nvs_handle_t store;
     uint8_t slot = SLOTS;
-    if (open_slot(NO_SLOT, NVS_READONLY, &store) == ESP_OK) {
-        nvs_get_u8(store, KEY, &slot);
-        nvs_close(store);
-    }
+    nvs_get_u8(store(), KEY, &slot);
     return slot < SLOTS ? slot : NO_SLOT;
 }
 
@@ -94,42 +93,31 @@ static int spare_slot(void)
     return slot_in_use() == 0 ? 1 : 0;
 }
 
-static esp_err_t closed(nvs_handle_t store, esp_err_t error)
+static esp_err_t kept(esp_err_t error)
 {
-    error = error ? error : nvs_commit(store);
-    nvs_close(store);
-    return error;
+    return error ? error : nvs_commit(store());
 }
 
-/* Everything in a slot (or the mark, for NO_SLOT) gone; one that never held anything is not made for it. */
-static esp_err_t empty(int slot)
+/* The key of a slot's piece; good until the next call. */
+static const char *key_of(int slot, int index)
 {
-    nvs_handle_t store;
-    if (open_slot(slot, NVS_READONLY, &store) != ESP_OK) {
-        return ESP_OK;
+    static char s_key[4];
+    s_key[0] = (char) ('0' + slot), s_key[1] = (char) ('0' + index / 10), s_key[2] = (char) ('0' + index % 10);
+    return s_key;
+}
+
+static void empty(int slot)
+{
+    for (int index = 0; index < PIECES_MAX; index++) {
+        nvs_erase_key(store(), key_of(slot, index));
     }
-    nvs_close(store);
-    esp_err_t error = open_slot(slot, NVS_READWRITE, &store);
-    return error ? error : closed(store, nvs_erase_all(store));
-}
-
-static const char *key_of(int index, char key[3])
-{
-    key[0] = (char) ('0' + index / 10), key[1] = (char) ('0' + index % 10), key[2] = '\0';
-    return key;
+    kept(ESP_OK);
 }
 
 static int read_piece(int slot, int index, uint8_t out[BOARD_IO_PIECE_BYTES])
 {
-    char key[3];
-    nvs_handle_t store;
     size_t size = BOARD_IO_PIECE_BYTES;
-    if (open_slot(slot, NVS_READONLY, &store) != ESP_OK) {
-        return -1;
-    }
-    esp_err_t error = nvs_get_blob(store, key_of(index, key), out, &size);
-    nvs_close(store);
-    return error == ESP_OK ? (int) size : -1;
+    return nvs_get_blob(store(), key_of(slot, index), out, &size) == ESP_OK ? (int) size : -1;
 }
 
 /* The pieces the head counts, itself included, and its name at `*name`; 0 for a head this image does not take. */
@@ -192,30 +180,20 @@ static size_t unhex(char *hex)
 
 static esp_err_t write_piece(int slot, int index, char *hex)
 {
-    char key[3];
-    nvs_handle_t store;
     size_t size = unhex(hex);
-    esp_err_t error = size && index < PIECES_MAX ? ESP_OK : ESP_ERR_INVALID_ARG;
-    error = error || index ? error : empty(slot);   /* piece 0 starts over */
-    error = error ? error : open_slot(slot, NVS_READWRITE, &store);
-    return error ? error : closed(store, nvs_set_blob(store, key_of(index, key), hex, size));
-}
-
-static esp_err_t use_slot(int slot)
-{
-    nvs_handle_t store;
-    esp_err_t error = open_slot(NO_SLOT, NVS_READWRITE, &store);
-    return error ? error : closed(store, nvs_set_u8(store, KEY, (uint8_t) slot));
+    if (!size || index >= PIECES_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!index) {
+        empty(slot);   /* piece 0 starts over */
+    }
+    return kept(nvs_set_blob(store(), key_of(slot, index), hex, size));
 }
 
 esp_err_t board_io_init_forget(void)
 {
-    esp_err_t error = empty(NO_SLOT);
-    for (int slot = 0; slot < SLOTS; slot++) {
-        esp_err_t emptied = empty(slot);
-        error = error ? error : emptied;
-    }
-    return error;
+    nvs_erase_key(store(), KEY);   /* first: a table half erased is never in use */
+    return kept(nvs_erase_all(store()));
 }
 
 esp_err_t board_io_init_line(char *args)
@@ -232,7 +210,7 @@ esp_err_t board_io_init_line(char *args)
         if (!end) {
             error = write_piece(spare, (int) count, rest + 1);
         } else if (slot_good(spare, (int) count, (uint32_t) strtoul(rest + 1, NULL, 16))) {
-            error = use_slot(spare);
+            error = kept(nvs_set_u8(store(), KEY, (uint8_t) spare));
         } else {
             error = ESP_ERR_INVALID_CRC;
         }

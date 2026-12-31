@@ -130,6 +130,17 @@ esp_err_t nvs_get_u8(nvs_handle_t store, const char *key, uint8_t *out)
 esp_err_t nvs_set_blob(nvs_handle_t store, const char *key, const void *value, size_t length) { return put(store, key, value, length); }
 esp_err_t nvs_set_u8(nvs_handle_t store, const char *key, uint8_t value) { return put(store, key, &value, 1); }
 
+esp_err_t nvs_erase_key(nvs_handle_t store, const char *key)
+{
+    int item = find(store, key, false);
+    if (item < 0) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+    change(store);
+    memset(&s_items[item], 0, sizeof s_items[item]);
+    return ESP_OK;
+}
+
 /* Item by item, as NVS does it: the power may go between two. */
 esp_err_t nvs_erase_all(nvs_handle_t store)
 {
@@ -242,7 +253,6 @@ int main(void)
         if (!strcmp(line, "start")) {
             off = false;
             s_writes_left = -1;
-            memset(s_handles, 0, sizeof s_handles);
             s_reason = (esp_reset_reason_t) atoi(words);
             board_io_init_load();
         } else if (!off && setjmp(s_power)) {
