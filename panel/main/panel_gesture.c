@@ -360,6 +360,14 @@ static void handle_kill(void)
     lumilang_layer_close(HANDLE_LAYER);
 }
 
+/* One of its two marks left the glass: patched while the other is up, else the document goes too, so what is not on the
+ * glass holds no memory. The next stroke loads it again. */
+static void handle_left(void)
+{
+    if (s_handle.shown || s_handle.said) handle_patch();
+    else handle_kill();
+}
+
 /* Which chevron. Derived from the direction rather than from the edge, so the
  * round panel's radial answer picks the same symbol a rectangle would at the
  * same angle - and so there is one place that turns a direction into a mark. */
@@ -757,7 +765,7 @@ void panel_gesture_service(void)
         s_said_until = 0;
         s_handle.said = false;
         /* @lv-obj-del GS2 panel_gesture_service.arm: lv_obj_add_flag -> handle_patch */
-        handle_patch();
+        handle_left();
     }
 
     /* The handle. `gest_handle_visible()` and not "phase is DRAG": the mark
@@ -773,7 +781,7 @@ void panel_gesture_service(void)
     } else if (s_gone_until && now_ms() >= s_gone_until) {
         s_gone_until = 0;
         s_handle.shown = false;
-        handle_patch();
+        handle_left();
     }
 
     pan_service();

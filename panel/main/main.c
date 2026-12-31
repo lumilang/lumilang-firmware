@@ -361,12 +361,18 @@ static void patch_kept(const plug_entry_t *app, const char *state_json)
     render_result(app, lumilang_patch_view(state_json, &rep), &rep);
 }
 
-/* What a barred document gets instead of the glass: the panel's own words, and the tree it handed over freed. */
-static const char *BARRED_VIEW =
-    "{\"lumilang\":1,\"id\":\"barred\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
+/* The panel's own words where an app's document is not shown, `why` its state. */
+static const char *NOTICE_VIEW =
+    "{\"lumilang\":1,\"id\":\"notice\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
     "\"justify\":\"center\",\"align\":\"center\",\"padding\":4,\"children\":[{\"type\":\"label\","
     "\"width\":\"fill\",\"max-lines\":4,\"text-overflow\":\"wrap\",\"text-align\":\"center\","
-    "\"text\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}]}}";
+    "\"text\":\"{why}\"}]}}";
+
+static esp_err_t notice(const char *why)
+{
+    lumilang_report_t rep;
+    return lumilang_load_local(NOTICE_VIEW, why, &rep);
+}
 
 #if PANEL_SIM
 /* @req DEV-21. Instead of the set: nothing could be kept; the health line names the error as nvs_error. */
@@ -389,9 +395,8 @@ static bool admitted(const char *doc)
     uint64_t id = doc == plug_view_doc ? plug_doc_fingerprint(plug_view_waiting())
                 : doc && doc != plug_view_keep && doc != EMPTY_VIEW ? fnv1a64(doc) : 0;
     if (doc_guard_admit(id)) return true;
-    if (doc == plug_view_doc) plug_doc_free(plug_view_take());
-    lumilang_report_t rep;
-    lumilang_load_local(BARRED_VIEW, NULL, &rep);
+    if (doc == plug_view_doc) plug_doc_free(plug_view_take());   /* the tree it handed over */
+    notice("{\"why\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}");
     return false;
 }
 
@@ -433,6 +438,9 @@ static void render(const plug_entry_t *app, const char *state_json)
 {
     /* An update (OTA-14) or a screen the person opened (SEC-32) holds the glass; the app keeps its view till it is back. */
     if (lumilang_unloaded() || ui_settings_handed_off()) return;
+    /* One screen at a time: the app left gives its screen's memory back before the next is asked for. These words take its
+     * place, seen only if the next is refused, which puts them back up (DEV-9). @req DEV-72 */
+    if (s_glass_app && app != s_glass_app && notice("{\"why\":\"This screen could not be shown.\"}") == ESP_OK) s_glass_app = NULL;
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     if (doc == plug_view_keep && on_glass(app)) {
         patch_kept(app, state_json);

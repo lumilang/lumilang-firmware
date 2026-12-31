@@ -3774,7 +3774,8 @@ jobs:
                 'python3 panel/test/test_shell_layers.py' \
                 'python3 panel/test/test_system_screens.py' \
                 'python3 panel/test/test_confirm_pattern.py' \
-                'python3 panel/test/test_first_light.py'
+                'python3 panel/test/test_first_light.py' \
+                'python3 panel/test/test_screens_free_first.py'
               # SEC-29's surface reproducers run in the private register's CI against a pinned commit of this tree: findings are recorded in private first.
           # @req LAB-13 @req LAB-1 - SCROLL and SCROLLTO cut out of ctrl_channel.c: an offset held to the content, a row brought into view, an unknown id refused.
           - name: The control channel scrolls a records document to an offset or a row
