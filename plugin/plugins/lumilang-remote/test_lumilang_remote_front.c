@@ -101,6 +101,14 @@ int main(void)
     sent(false, "doc", DOC("bad"), "lumilang-remote", "a document the renderer refuses takes the front as any other");
     reported("\"t\":\"refused\",\"what\":\"doc\",\"why\":\"render\"", "and is reported refused, not built");
     hp_eq_str(hp_state_str("sys_title"), "This screen could not be shown", "and the panel's own screen says so");
+    hp_refuse_next_render();
+    sent(false, "doc", DOC("worse"), "lumilang-remote", "a second one is refused over that screen");
+    reported("\"t\":\"refused\",\"what\":\"doc\",\"why\":\"render\"", "and reported");
+    for (int round = 0; round < 5; round++) {
+        hp_advance_ms(1000);
+        hp_tick();
+    }
+    hp_eq_str(hp_state_str("sys_title"), "This screen could not be shown", "and the words stay");
     sent(false, "doc", DOC("good"), "lumilang-remote", "the next one is drawn");
     reported("\"t\":\"built\",\"id\":\"good\"", "and reported built");
     hp_eq_str(hp_doc(), DOC("good"), "and is on the glass");

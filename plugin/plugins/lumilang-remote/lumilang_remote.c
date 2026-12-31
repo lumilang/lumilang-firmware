@@ -881,6 +881,7 @@ static void refresh(void)
 /* After a render of a new document: say what was built, or revert. */
 static void report(void)
 {
+    if (!s_unreported) return;
     const char *counts = "";
     esp_err_t err = plug_render_result(&counts);
     s_unreported = false;
@@ -893,7 +894,10 @@ static void report(void)
         report_json(refusal);   /* the renderer put the last one back */
         s_server = s_id[0] && plug_view_on_glass();
         s_not_drawn = true;
-        if (!s_server) s_repaint = s_dirty = true;
+        if (!s_server) {
+            s_id[0] = '\0';   /* what is on the glass is no longer that document */
+            s_repaint = s_dirty = true;
+        }
         return;
     }
     s_not_drawn = false;
@@ -1452,7 +1456,7 @@ static void follow_refusal(bool link)
 
 static void tick(void)
 {
-    if (s_unreported) report();   /* a render since the last pass, before this pass's own takes its result's place */
+    report();   /* a render since the last pass, before this pass's own takes its result's place */
     bool link = cap_mqtt_connected();
     follow_refusal(link);
     const char *why = s_conn_why;
@@ -1474,9 +1478,7 @@ static void tick(void)
     if (changed) {
         refresh();
     }
-    if (s_unreported) {
-        report();
-    }
+    report();
     note_when_drawn();
     follow_revision();
     cam_tick();
