@@ -718,6 +718,7 @@ bool  ui_boot_up(void);
 void  ui_boot_service(void);
 void  ui_boot_end(void);
 bool  ui_boot_event(const char *verb);
+bool  ui_german(void);   /* the panel's language setting; false, so English, in an image without one */
 void  ui_wifi_show(void);
 bool  ui_wifi_text(const char *verb, const char *text);   /* the picker's name or password field: true when taken; a password restarts into the network */
 /* The join of a panel with no server (PROV-2): main.c's loop offers it once online, Settings while it is open. */

@@ -57,6 +57,7 @@ static void two_publishers(void)
 {
     /* Before any document, and without making the panel think its server added it. */
     fake_mqtt_deliver_retained(TOPIC("state/cluster"), "{\"load\":3,\"temp\":41,\"nodes\":[{\"id\":\"a\"}]}");
+    hp_advance_ms(5000);   /* until then the server's screen may be on its way (UI-210) */
     pass();
     holds("sys_title", "Waiting for approval", "a source is not the server's first message");
     send(TOPIC("doc"), PAGE);
