@@ -68,7 +68,8 @@ $(BUILD)/fw $(BUILD)/sim:
 $(BUILD)/backtest: $(FW_OBJ) $(SIM_OBJ)
 	$(CC) -o $@ $^ -lm
 
-backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants qspi-mutants dsi-cases
+backtest: $(BUILD)/backtest drive-mutants touch-mutants touch-frame-mutants draw-mutants epd-mutants expander-mutants layout-mutants listen-mutants display-id-mutants qspi-mutants dsi-cases
+	sh drive_cases.sh $(BUILD)/backtest
 	sh draw_cases.sh $(BUILD)/backtest
 	sh touch_cases.sh $(BUILD)/backtest
 	sh qspi_cases.sh $(BUILD)/backtest
@@ -112,6 +113,10 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 # HW-107: the touch test taps four marks and reports each hit with its coordinates; no part, no map, a controller this build cannot drive and a finger on the wrong place are results, never a pass.
 	SIM_XPT_CS=21 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"passed","cause":null,"cs":21,"hits":[{"id":"top-left","hit":true,"x":23,"y":24,"dx":-1,"dy":0,"misses":0,"raw_x":450,"raw_y":3744},{"id":"top-right","hit":true|"id":"bottom-right","hit":true,"x":215,"y":296,"dx":-1,"dy":0' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21'
 	SIM_XPT_CS=21 SIM_XPT_FIXED=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"failed","cause":null,"cs":21' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21'
+# HW-40: a touch chip on SPI pins of its own is read on them under any display bus; half a bus and an STMPE610 there are never tried.
+	SIM_XPT_CS=21 SIM_XPT_OWN=13,14,3 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"bus":"own","sck":13,"mosi":14,"miso":3,"cs":[21]|"t":"touch","bus":"spi","outcome":"passed","cause":null,"cs":21' 'lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=170 h=320 dw=8 pwr=15:1' 'lamp map sig=8,9,7,6,5,-1,-1 data=39,40,41,42,45,46,47,48 tsda=-1' 'touch spi cs=21 sck=13 mosi=14 miso=3'
+	SIM_XPT_CS=21 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"untestable","cause":"other"' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21 sck=13 mosi=14'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"untestable","cause":"no_driver"' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21 sck=13 mosi=14 miso=3 ctrl=STMPE610'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"untestable","cause":"no_answer","cs":-1,"hits":[]' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch spi cs=21'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"spi","outcome":"untestable","cause":"map_unready"|hal_drives=0' 'touch spi cs=21'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"t":"touch","bus":"i2c","outcome":"untestable","cause":"no_driver","cs":-1,"hits":[]' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=GSL3680'
@@ -119,15 +124,15 @@ backtest: $(BUILD)/backtest touch-mutants touch-frame-mutants draw-mutants epd-m
 	! $(BUILD)/backtest console t_display_s3_rail_hypothesis 'outcome":"passed' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17' >/dev/null
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'usage: touch spi' 'touch' 'touch uart'
 # HW-123: a scripted CST816 (reset, id at 0xA7, DisAutoSleep, polled frames). The id byte must agree with the variant named; no ACK is absent only where silence means absence; a clamped line is never absent.
-	SIM_CST816=b6 SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24|"ctrl":"CST816D","chip_id":182,"identified":true}|touch_i2c=reset=3;rx a7=b6;tx fe=01;rx a7=b6;rx 02 0100180018;' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816D rst=3'
-	SIM_CST816=b6 SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"passed"|"ctrl":"CST816S","chip_id":182,"identified":false}' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816S rst=3'
-	SIM_CST816=20 SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"ctrl":"CST816","chip_id":32,"identified":false}' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=3'
-	SIM_CST816=none $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"absent","cause":"no_ack","cs":-1,"hits":[],"reach":59,"corrected":null,"ctrl":"CST816","chip_id":-1,"identified":null}|touch_i2c=reset=3;rx a7 nack;' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=3'
+	SIM_CST816=b6 SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"passed","cause":null,"cs":-1,"hits":[{"id":"top-left","hit":true,"x":24,"y":24|"ctrl":"CST816D","chip_id":182,"identified":true|touch_i2c=reset=3;rx a7=b6;tx fe=01;rx a7=b6;rx 02 0100180018;' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816D rst=3'
+	SIM_CST816=b6 SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"passed"|"ctrl":"CST816S","chip_id":182,"identified":false' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816S rst=3'
+	SIM_CST816=20 SIM_TOUCH_MARK=1 $(BUILD)/backtest console t_display_s3_rail_hypothesis '"ctrl":"CST816","chip_id":32,"identified":false' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=3'
+	SIM_CST816=none $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"absent","cause":"no_ack","cs":-1,"hits":[],"reach":59,"corrected":null,"ctrl":"CST816","chip_id":-1,"identified":null|touch_i2c=reset=3;rx a7 nack;' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=3'
 	SIM_CST816=none $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"untestable","cause":"no_answer"|touch the screen once to wake the controller' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816'
 	! SIM_CST816=none $(BUILD)/backtest console t_display_s3_rail_hypothesis 'outcome":"absent' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816' >/dev/null
 	SIM_CST816=none $(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"untestable","cause":"no_answer"' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=3'
 	! SIM_CST816=none $(BUILD)/backtest console t_display_s3_rail_hypothesis 'outcome":"absent' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=3' >/dev/null
-	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"untestable","cause":"no_driver","cs":-1,"hits":[],"reach":59,"corrected":null,"ctrl":"GSL3680","chip_id":-1,"identified":null}|hal_drives=' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=GSL3680'
+	$(BUILD)/backtest console t_display_s3_rail_hypothesis '"outcome":"untestable","cause":"no_driver","cs":-1,"hits":[],"reach":59,"corrected":null,"ctrl":"GSL3680","chip_id":-1,"identified":null|hal_drives=' 'rail hold 15' 'lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=320' 'lamp map sig=10,11,12,46,4,5,-1' 'touch i2c sda=18 scl=17 ctrl=GSL3680'
 	$(BUILD)/backtest console t_display_s3_rail_hypothesis 'touch refused: GPIO 17 cannot be the reset|touch refused: GPIO 27 cannot be the reset' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=17' 'touch i2c sda=18 scl=17 ctrl=CST816 rst=27'
 	needle=$$(python3 -c 'import json; r = json.load(open("../vectors/primitives.json"))["hello"]["record"]; print(json.dumps(r, separators=(",", ":"))[1:-1])') && $(BUILD)/backtest console t_display_s3_rail_bus "$$needle" 'hello'
 	$(BUILD)/backtest console t_display_s3_rail_bus '"touch":"held","int":16,"int_edges":|"confirmed":{"0x15":"b5"}|int is one of them' 'rail hold 15' 'i2cscan 18 17 touch=1 int=16' 'i2cscan 18 17 touch=1 int=18'
@@ -190,6 +195,12 @@ touch-frame-mutants: $(BUILD)/backtest
 # HW-111: the draw cases fail on each planted slip in lamp.c (draw_mutants.tsv).
 draw-mutants: $(BUILD)/backtest
 	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/lamp.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=lamp.c TSV=draw_mutants.tsv CASES=draw_cases.sh LABEL=draw sh mutants.sh
+
+# HW-8: the drive cases fail on each planted slip in what sets, checks and gives back a pad's strength (drive_<file>_mutants.tsv).
+DRIVE_MUTANTS := $(addprefix drive-mutants-,display lamp pins handoff xpt2046 i2cscan)
+drive-mutants: $(DRIVE_MUTANTS)
+$(DRIVE_MUTANTS): drive-mutants-%: $(BUILD)/backtest
+	CC="$(CC)" FLAGS="$(FW_FLAGS)" OBJECTS="$(filter-out $(BUILD)/fw/$*.o,$(FW_OBJ)) $(SIM_OBJ)" MAIN=$(MAIN) BUILD=$(BUILD) SOURCE=$*.c TSV=drive_$*_mutants.tsv CASES=drive_cases.sh LABEL=drive_$* sh mutants.sh
 
 # HW-98: the e-paper cases fail on each planted slip in display.c (epd_mutants.tsv).
 epd-mutants: $(BUILD)/backtest

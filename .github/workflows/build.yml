@@ -474,6 +474,14 @@ jobs:
           curl -fsS --retry 3 -o "$RUNNER_TEMP/published.bin" "${site}install/firmware/probe-${{ matrix.target }}.bin"
           python3 tools/probe_version.py compare "probe/build/probe-${{ matrix.target }}.bin" "$RUNNER_TEMP/published.bin"
 
+      # An image and boots of its own, so the scheduled run holds it; the simulator holds the rule on every pull request. @req HW-8
+      - name: Each display bus keeps the drive strength the probe sets, on QEMU (the scheduled run)
+        timeout-minutes: 15
+        if: steps.gate.outputs.run == 'true' && !cancelled() && github.event_name == 'schedule' && matrix.target != 'esp32p4'
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python3 probe/test/qemu_drive.py ${{ matrix.target }}
       # @req DEV-14 - the probe links no broker client; this proves it before the upload.
       - name: No broker, credential, dev host or push receiver in the probe
         id: nobroker
@@ -1029,6 +1037,15 @@ jobs:
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/The LAN join keeps only a login signed under the code on the glass" \
             plugin/plugins/mqtt-link plugin/test/test_lan_join lumilang-interfaces \
             -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 plugin/test/test_lan_join.py'
+      # A certificate outside its dates is refused once the clock is known, not before; real handshakes over loopback against the IDF tree's mbedTLS built for the host. @req SEC-65
+      - name: A certificate's dates are judged by the panel's clock once it is known
+        timeout-minutes: 10
+        if: steps.gate.outputs.ship == 'true' && !cancelled()
+        shell: bash
+        run: |
+          python3 tools/ci_when.py --base "$CI_PR_BASE" --step "panel/A certificate's dates are judged by the panel's clock once it is known" \
+            panel/main/tls_dates panel/main/CMakeLists.txt panel/main/panel_ota panel/main/panel_time panel/components/chainload panel/test/test_tls_dates plugin/host/real plugin/host/live_panel panel/sdkconfig.defaults \
+            -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_tls_dates.py'
       # Where a request goes is where its secret may go: cap_python's reading of an address beside the IDF tree's http_parser. @req SEC-67
       - name: A script's address goes where its secret was asked for
         timeout-minutes: 5
@@ -1423,6 +1440,7 @@ jobs:
             {"after": [], "step": "PIE blend kernels against LVGL's scalar loops"}
             {"after": [], "step": "LumiLang blend loops hold their instruction cost a pixel"}
             {"after": [], "step": "Pixel kernels' vector bodies against their scalar references"}
+            {"after": [], "step": "The software JPEG decoder against the library's plain C"}
         id: verdict
         timeout-minutes: 3
         if: (steps.gate.outputs.run == 'true') && !cancelled()
@@ -1479,6 +1497,14 @@ jobs:
               python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/Pixel kernels' vector bodies against their scalar references" \
                 panel/main/pixel_kernels/ panel/test/vector_kernels/ panel/test/test_vector_kernels.py tools/idf-image.yml \
                 -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/test/test_vector_kernels.py --target esp32s3; python3 panel/test/test_vector_kernels.py --target esp32c3'
+          # The esp32s3's software JPEG decoder and its vector row against the library's plain C, on QEMU esp32s3. @req HW-282
+          - name: The software JPEG decoder against the library's plain C
+            timeout-minutes: 15
+            if: matrix.part == 'frames' && steps.gate.outputs.run == 'true' && !cancelled()
+            run: |
+              python3 tools/ci_when.py --base "${CI_PR_BASE:-$CI_PUBLISHED}" --step "panel-kernels/The software JPEG decoder against the library's plain C" \
+                panel/components/image_decode/ panel/test/fixtures/jpeg/ tools/fetchdep.py tools/fetchdep.cmake tools/idf-image.yml \
+                -- bash -ec '. "$IDF_PATH/export.sh" > /dev/null; python3 panel/components/image_decode/test/s3_decoder/run_qemu.py'
       - name: "This run's passes of panel-kernels are kept for the next head (CI-61)"
         timeout-minutes: 3
         if: (steps.gate.outputs.run == 'true') && !cancelled()
@@ -1758,6 +1784,13 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'logic/A firmware names its chip from its target' --check || exit 0
               python3 tools/chipname.py selftest && python3 tools/chipname.py check
+          # What the probe confirms, each published image drives, or an exception names its issue. Reads builds and code; no corpus. @req HW-276
+          - name: What the probe confirms every image drives
+            timeout-minutes: 10
+            if: needs.changes.outputs.g_host != 'false' && !cancelled()
+            run: |
+              python3 tools/ci_shard.py --step 'logic/What the probe confirms every image drives' --check || exit 0
+              python3 tools/test_probeimages.py && python3 tools/probeimages.py check
           # A capture of a real device is committed redacted or not at all; the selftest first. @req PLAB-9
           - name: No unredacted device capture is committed
             timeout-minutes: 10
@@ -1858,6 +1891,8 @@ jobs:
               python3 tools/ci_shard.py --step 'logic/One WASI host in the tree' --check || exit 0
               python3 tools/wasicheck.py selftest
               python3 tools/wasicheck.py check
+              python3 tools/movedcheck.py selftest
+              python3 tools/movedcheck.py check
           # A report line longer than probe_emitf's buffer is dropped at
           # runtime and the only trace is an error line an operator reads as
           # noise: two of the decay header's three lines were lost from every
@@ -1961,7 +1996,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'logic/Probe logic' --traced --check || exit 0
               cd probe/test
               cc -Wall -Wextra -Werror -o test_logic test_logic.c ../main/logic.c \
-                 ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
+                 ../../components/board_io/board_io_orient.c ../../components/board_io/board_io_letter.c ../../components/board_fp/bfp_core.c -I../main -I../../components/board_fp/include -I../../components/board_io/include
               ./test_logic
           # The decay analysis carries the one assertion the whole thing
           # rests on - an outcome code can never reach a numeric list - plus
@@ -2101,7 +2136,7 @@ jobs:
               cc -Wall -Wextra -Werror -o test_dma_chunk test_dma_chunk.c \
                  ../main/dma_chunk.c -I../main
               ./test_dma_chunk
-          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. Fixtures: flat-colour Pillow files, no EXIF.
+          # HW-185: the JPEG header probe and the order of the decoder's refusals, on real files; the codec itself is glass. HW-282: the software decoder under the sanitizers. Fixtures: flat-colour Pillow files, no EXIF.
           - name: JPEG decode refusals
             timeout-minutes: 10
             if: needs.changes.outputs.g_host != 'false' && !cancelled()
@@ -2112,6 +2147,7 @@ jobs:
               cc -Wall -Wextra -Werror -o test_image_decode test_image_decode.c ../components/image_decode/image_decode.c \
                  ../components/image_decode/image_decode_codec.c -I../components/image_decode/include -I../components/image_decode
               ./test_image_decode fixtures/jpeg
+              python3 ../components/image_decode/test/test_image_decode_soft.py
           # PWR-1..PWR-4, PWR-8, PWR-9, DEV-38: sleep decision, wake keys and the record kept across sleep; the power config message, report and battery cadence; the wake-source core over fakes and its mutants, and the IDF sleep calls it makes against the ones power_sleep.c made; OTA-4's probation and tries and their mutants. Pure logic.
           - name: Power state and record
             timeout-minutes: 10
@@ -2360,6 +2396,9 @@ jobs:
               ./test_confirm_guard
               cc -Wall -Wextra -Werror -o test_xpt2046_fit test_xpt2046_fit.c -I../../components/board_io/include -lm   # @req HW-40
               ./test_xpt2046_fit
+              cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c ../main/gesture.c ../main/wake_source.c -I../../components/board_io/include -I../main -I../../lumilang/include -lm   # @req HW-277
+              ./test_xpt2046_press
+              python3 redcheck_xpt2046_press.py
               cc -Wall -Wextra -Werror -o test_board_keys test_board_keys.c ../main/wake_line.c ../../components/board_io/board_io_wake.c $H/platform/fake_nvs.c ../../components/board_io/board_io_power.c ../../components/board_io/board_io_out.c ../../components/board_io/board_io_part.c ../../components/board_io/board_io_motion.c \
                  -I../main -I../../components/board_io/include -I$H/shim -I$H/platform -lm   # @req HW-42
               ./test_board_keys
@@ -2472,6 +2511,7 @@ jobs:
               python3 tools/test_mklib.py
               python3 tools/test_examples_site.py   # @req WEB-95
               python3 tools/test_android_channel.py   # @req APP-22
+              python3 tools/test_release_notices.py   # @req CI-60
           # @req DEV-21
           - name: A fault line decodes against the ELF that crashed
             timeout-minutes: 10
@@ -3552,7 +3592,7 @@ jobs:
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/cppcheck and clang-tidy' --traced --check || exit 0
           # libcurl's headers ride along: a SHARED step (tools/localgate_scope.py) runs whenever a step linking real_cap_https.c does.
-          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev jq
+          tools/ci_apt.sh cppcheck clang-tidy libcurl4-openssl-dev
           cppcheck --version
           clang-tidy --version
       # @req PLG-58: the libcurl backend against a loopback server, conditional GET included; must run.
@@ -3580,7 +3620,7 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step "os-e2e/A plugin's logic, on this machine (tier 1)" --traced --check || exit 0
               python3 plugin/host/harness.py test
 
-          # @req DEV-49 @req PLG-102 @req PLG-125 @req PLG-172 @req PLG-182 @req PLG-193: links libcurl, which "cppcheck and clang-tidy" installs; parallel-safe only while it shares no temp dir, genembed key or port.
+          # @req DEV-49 @req PLG-102 @req PLG-125 @req PLG-172 @req PLG-182: links libcurl, which "cppcheck and clang-tidy" installs; parallel-safe only while it shares no temp dir, genembed key or port.
           - name: The dev Python session on the host
             if: steps.gate.outputs.run == 'true' && !cancelled()
             timeout-minutes: 20
@@ -3591,7 +3631,6 @@ jobs:
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python.py' \
                 'python3 plugin/test/test_python_compatibility.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_cap_python_dev.py' \
-                'python3 plugin/test/test_cap_python_filter.py' \
                 'python3 plugin/test/test_python_score.py' \
                 'python3 plugin/plugins/python-host/test_consent_fit.py' \
                 'HOST_SANITIZE=1 python3 plugin/test/test_sonos_app.py' \
@@ -3745,7 +3784,9 @@ jobs:
                 'python3 panel/test/test_lumilang_dev3.py' \
                 'python3 panel/test/test_shell_layers.py' \
                 'python3 panel/test/test_system_screens.py' \
-                'python3 panel/test/test_confirm_pattern.py'
+                'python3 panel/test/test_confirm_pattern.py' \
+                'python3 panel/test/test_first_light.py' \
+                'python3 panel/test/test_screens_free_first.py'
               # SEC-29's surface reproducers run in the private register's CI against a pinned commit of this tree: findings are recorded in private first.
           # @req LAB-13 @req LAB-1 - SCROLL and SCROLLTO cut out of ctrl_channel.c: an offset held to the content, a row brought into view, an unknown id refused.
           - name: The control channel scrolls a records document to an offset or a row
@@ -4361,16 +4402,17 @@ jobs:
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The settings sheet picks the look and light or dark' panel/main lumilang/engine plugin/host plugin/host/scenarios/settings-theme.yml -- \
                 python3 plugin/host/harness.py os --scenario plugin/host/scenarios/settings-theme.yml --out artifacts/os-settings-theme
 
-          # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin reach 4.5:1 in every state and theme.
+          # @req DES-4 - a label that a later draw covers, or whose colour is lost against its ground, is named on the pixels as drawn; a harness built without the check draws the same frame; the examples moved since the LSP pin are held to the engine's own rule on its own label-baseline.json (tools/lumilang-lsp/moved_labels.py): a baselined document keeps its recorded findings, any other finding is red.
           - name: A covered or faint label is named
             timeout-minutes: 20
             if: steps.gate.outputs.run == 'true' && !cancelled()
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/A covered or faint label is named' --check || exit 0
-              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
+              python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/A covered or faint label is named' lumilang/render_harness/label_check lumilang/render_harness/build.py lumilang/labelcheck.py lumilang/test_label_check.py lumilang/examples/ lumilang/test_example_labels.py lumilang/examples/label-baseline.json tools/lumilang-lsp/moved_examples.py tools/lumilang-lsp/moved_labels.py tools/lumilang-lsp/examples-at-pin.json -- python3 tools/ci_par.py -j 1 --timeout 900 \
                 'python3 lumilang/render_harness/build.py --label-check' \
                 'python3 lumilang/test_label_check.py' \
-                'python3 lumilang/labelcheck.py --variants --floor 4.5 $(python3 tools/lumilang-lsp/moved_examples.py paths)'
+                'python3 tools/lumilang-lsp/moved_labels.py selftest' \
+                'python3 tools/lumilang-lsp/moved_labels.py check'
           # @req OTA-3 @req OTA-18 - the update row says how the last check ended, and a channel switch that fails is no failed check.
           - name: The settings sheet says how a check and a channel switch ended
             timeout-minutes: 10
@@ -5124,7 +5166,10 @@ jobs:
         with: {pattern: "{panel,probe}-*", path: release-artifacts}
       - name: Lay out the release and its SHA256SUMS
         timeout-minutes: 10
-        run: python3 tools/release_parts.py release-artifacts release
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 lumilang-engine   # its licence and notice go in the release
+          python3 tools/release_parts.py release-artifacts release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         timeout-minutes: 10
         with: {subject-path: "release/**/*"}

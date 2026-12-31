@@ -247,14 +247,6 @@
   "issue": 64,
   "detail": "centred off the glass on this board"
  },
- "ha_concepts-glass-home-800#gl_ct@rect320x240:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 3, want 0"
- },
- "ha_concepts-glass-home-800#gl_ct@rect480x320:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
  "ha_concepts-glass-home-800#gv_cap@round240:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
@@ -515,14 +507,6 @@
   "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
- "ha_concepts-material-home-800#mp_vol@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_concepts-material-home-800#mp_vol@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
  "ha_concepts-material-light-level#lva_lv@round240:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
@@ -583,21 +567,9 @@
   "issue": 64,
   "detail": "centred off the glass on this board"
  },
- "ha_concepts-material-media#pla_vol@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
  "ha_concepts-material-media#pla_vol@rect320x240:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
- },
- "ha_concepts-material-media#pla_vol@rect480x320:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_concepts-material-media#pla_vol@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#pla_vol@round240:D7": {
   "issue": 64,
@@ -607,10 +579,6 @@
   "issue": 64,
   "detail": "centred off the glass on this board"
  },
- "ha_concepts-material-media#plb_vol@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
  "ha_concepts-material-media#plb_vol@rect320x240:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
@@ -618,10 +586,6 @@
  "ha_concepts-material-media#plb_vol@rect480x320:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
- },
- "ha_concepts-material-media#plb_vol@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#plb_vol@round240:D7": {
   "issue": 64,
@@ -631,10 +595,6 @@
   "issue": 64,
   "detail": "centred off the glass on this board"
  },
- "ha_concepts-material-media#plc_vol@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
  "ha_concepts-material-media#plc_vol@rect320x240:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
@@ -642,10 +602,6 @@
  "ha_concepts-material-media#plc_vol@rect480x320:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
- },
- "ha_concepts-material-media#plc_vol@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "ha_concepts-material-media#plc_vol@round240:D7": {
   "issue": 64,
@@ -655,61 +611,13 @@
   "issue": 64,
   "detail": "centred off the glass on this board"
  },
- "ha_controls-de#blind.slider@docs:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
  "ha_controls-de#blind.slider@rect480x320:D7": {
   "issue": 65,
   "detail": "centred off the glass on this board"
  },
- "ha_controls-de#ceiling.slider@docs:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls-de#ceiling.slider@rect480x320:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls-de#floor.slider@docs:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls-de#floor.slider@rect480x320:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls#blind.slider@docs:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
  "ha_controls#blind.slider@rect480x320:D7": {
   "issue": 65,
   "detail": "centred off the glass on this board"
- },
- "ha_controls#ceiling.slider@docs:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls#ceiling.slider@rect480x320:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls#floor.slider@docs:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_controls#floor.slider@rect480x320:D2": {
-  "issue": 65,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
- },
- "ha_widgets_light#desk.slider@rect480x320:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
- "ha_widgets_light#desk.slider@round240:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
  },
  "kitchen_garden-de#beans@docs:D7": {
   "issue": 65,
@@ -1539,33 +1447,9 @@
   "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
- "touch_arbitration#blind@docs:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
- "touch_arbitration#blind@rect320x240:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
- "touch_arbitration#blind@rect480x320:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
- "touch_arbitration#blind@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
- "touch_arbitration#blind@round240:D2": {
-  "issue": 63,
-  "detail": "toward min, stopping on the last pixel: reached 1, want 0"
- },
  "touch_arbitration#blind@round466:D7": {
   "issue": 64,
   "detail": "an end lies off the glass on this board"
- },
- "touch_arbitration#hdrag@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 99, want 100"
  },
  "widget_drag_surfaces#level@docs:D2": {
   "issue": 63,
@@ -1591,21 +1475,9 @@
   "issue": 64,
   "detail": "an end lies off the glass on this board"
  },
- "widget_drag_surfaces#position:x@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.8764, want 100; the press also reached pad_y"
- },
  "widget_drag_surfaces#position:x@rect320x240:D7": {
   "issue": 64,
   "detail": "an end lies off the glass on this board"
- },
- "widget_drag_surfaces#position:x@rect480x320:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.9796, want 100; the press also reached pad_y"
- },
- "widget_drag_surfaces#position:x@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.7342, want 100; the press also reached pad_y"
  },
  "widget_drag_surfaces#position:x@round240:D7": {
   "issue": 64,
@@ -1614,22 +1486,6 @@
  "widget_drag_surfaces#position:x@round466:D7": {
   "issue": 64,
   "detail": "centred off the glass on this board"
- },
- "widget_drag_surfaces#position:y@docs:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.8764, want 100; the press also reached pad_x"
- },
- "widget_drag_surfaces#position:y@rect320x240:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.9899, want 100; the press also reached pad_x"
- },
- "widget_drag_surfaces#position:y@rect480x320:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.9796, want 100; the press also reached pad_x"
- },
- "widget_drag_surfaces#position:y@rect800x480:D2": {
-  "issue": 63,
-  "detail": "toward max, stopping on the last pixel: reached 98.7342, want 100; the press also reached pad_x"
  },
  "widget_drag_surfaces#position:y@round240:D7": {
   "issue": 64,

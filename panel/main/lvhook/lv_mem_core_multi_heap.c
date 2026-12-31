@@ -1,12 +1,11 @@
 /* @req CAP-1 @req HW-28 @req HW-55. LVGL's pool on ESP-IDF's multi_heap; lv_mem_monitor() must keep the built-in core's figures (raw block sizes). */
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "sdkconfig.h"
 #include "lvgl.h"
 #include "multi_heap.h"
-#ifdef LV_MEM_POOL_INCLUDE
-#include LV_MEM_POOL_INCLUDE
-#endif
+#include "pool_hook.h"
 
 #if LV_USE_STDLIB_MALLOC != LV_STDLIB_CUSTOM
 #error "this core replaces the built-in LVGL core: the lvhook cmake adds it only with CONFIG_LV_USE_CUSTOM_MALLOC"
@@ -17,20 +16,24 @@
 /* Heap poisoning (SEC-2's bench) builds and stays correct, but its canaries move the monitor's figures off benchmarks/pool-floor.json. */
 _Static_assert(CONFIG_PANEL_LVGL_POOL_SIZE % sizeof(uint32_t) == 0, "the pool is an array of words");
 
-static multi_heap_handle_t pool;
+#ifdef LV_MEM_POOL_BYTES
+#define POOL_BYTES LV_MEM_POOL_BYTES
+#else
+#define POOL_BYTES ((size_t) CONFIG_PANEL_LVGL_POOL_SIZE)
+#endif
+
+static multi_heap_handle_t pool;   /* the pool's first byte: multi_heap_register() answers its aligned start */
 static size_t used_bytes, most_used_bytes;   /* LVGL's cur_used and max_used: block sizes, headers excluded */
 
 void lv_mem_init(void)
 {
 #ifdef LV_MEM_POOL_ALLOC
-    void *memory = LV_MEM_POOL_ALLOC(CONFIG_PANEL_LVGL_POOL_SIZE);   /* first: LV_MEM_POOL_BYTES reads what this call decided */
-    size_t bytes = LV_MEM_POOL_BYTES;
+    void *memory = LV_MEM_POOL_ALLOC(CONFIG_PANEL_LVGL_POOL_SIZE);   /* first: POOL_BYTES reads what this call decided */
 #else
     static uint32_t work_mem_int[CONFIG_PANEL_LVGL_POOL_SIZE / sizeof(uint32_t)];   // namecheck: ok named as LVGL's: plugc's HW-28 gate reads it
     void *memory = work_mem_int;
-    size_t bytes = sizeof work_mem_int;
 #endif
-    pool = memory ? multi_heap_register(memory, bytes) : NULL;
+    pool = memory ? multi_heap_register(memory, POOL_BYTES) : NULL;
     LV_ASSERT_MALLOC(pool);
 }
 
@@ -64,6 +67,18 @@ void lv_free_core(void *block)   /* never NULL: lv_free() returns first */
 {
     count_used(multi_heap_get_allocated_size(pool, block), 0);
     multi_heap_free(pool, block);
+}
+
+void *panel_scratch_take(size_t bytes)
+{
+    void *block = lv_malloc_core(bytes);
+    return block ? block : malloc(bytes);
+}
+
+void panel_scratch_give(void *block)
+{
+    if ((uintptr_t) block - (uintptr_t) pool < POOL_BYTES) lv_free_core(block);
+    else free(block);
 }
 
 static bool count_block(void *block, size_t size, int used, void *user)

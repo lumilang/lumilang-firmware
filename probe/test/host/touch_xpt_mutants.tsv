@@ -1,4 +1,11 @@
 # name	sed edit on probe/main/xpt2046.c
 a tap after the fit is a hit wherever it lands	s#hits\[mark\].hit = touch_within(#hits[mark].hit = 1 || touch_within(#
 the tap's distance is not reported	s#hits\[mark\].dx = hits\[mark\].x - taps\[mark\].target_x;#hits[mark].dx = 0;#
-the mark's centre is not the fit's target	s#touch_mark_centre(corner, frame->width, frame->height, \&taps\[corner\].target_x, \&taps\[corner\].target_y);#touch_mark_centre(corner, frame->width, frame->height, \&taps[corner].target_y, \&taps[corner].target_y);#
+the mark's centre is not the fit's target	s#touch_mark_centre(corner, frame->width, frame->height, probe_panel_round(), \&tap->target_x, \&tap->target_y);#touch_mark_centre(corner, frame->width, frame->height, probe_panel_round(), \&tap->target_y, \&tap->target_y);#
+a slipped corner is never asked again	s@#define TAPS_AGAIN 2 @#define TAPS_AGAIN 0 @
+the corner asked again keeps its slipped tap	s#taps\[corner\] = tap;##
+a corner may be asked again twice	s#asked |= 1u << corner;##
+the fit's frame forgets the touch-only keys	s#probe_touch_flips(), probe_touch_mount(), 0)#(board_io_flip_t) {0}, probe_touch_mount(), 0)#
+the fit's frame forgets the mounting rotation	s#probe_touch_flips(), probe_touch_mount(), 0)#probe_touch_flips(), 0, 0)#
+a tap is taken from its first good sample	s#while (run < TAP_RUN \&\& xTask#while (run < 1 \&\& xTask#
+a press is judged by the level alone	s#xpt2046_touch_t touch = xpt2046_sample_press(\&s_press\[slot\], \&sample);#xpt2046_touch_t touch = xpt2046_at_rest(\&sample) ? XPT2046_UP : XPT2046_DOWN;#

@@ -17,5 +17,7 @@ void ota_screen_failed(const char *why);
 /* The UI task, in a boot that only receives (OTA-23), in place of the first app: the glass says an update is under way
  * from the start, and a failure or two minutes without progress end the boot with a restart into one with every app. */
 void ota_screen_receive_only(void);
+/* Whether an update has the glass. UI task. */
+bool ota_screen_up(void);
 /* The UI task, once per loop pass. */
 void ota_screen_service(void);

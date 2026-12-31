@@ -23,6 +23,7 @@
 
 typedef struct {
     int sda, scl, reset, address, chip_select;
+    bool own_bus;   /* `touch spi` with sck=, mosi= or miso= */
     char controller[16];
 } touch_job_t;
 
@@ -30,6 +31,7 @@ typedef struct {
 typedef struct {
     const char *controller;
     int chip_id, identified;
+    xpt_cal_t fit;   /* @req HW-280. a resistive glass's, all 0 for none: the setup line's tcal once the test passed */
 } part_evidence_t;
 
 static int s_reach_pixels;   /* read while the staged map is up; the report is made after it is down */
@@ -39,6 +41,15 @@ static struct {
 } s_corrected;
 
 static const char *const MARK_IDS[MARK_COUNT] = {"top-left", "top-right", "bottom-left", "bottom-right"};
+
+/* @req HW-280. A passed test's fit as the setup line's tcal value, else null. */
+static void fit_text(char *out, size_t size, const char *outcome, const xpt_cal_t *fit)
+{
+    snprintf(out, size, "null");
+    if (!strcmp(outcome, "passed") && xpt_cal_ok(fit)) {
+        snprintf(out, size, "\"%d,%d,%d,%d,%d\"", fit->x0, fit->x1, fit->y0, fit->y1, fit->swap);
+    }
+}
 
 static void report(const char *bus, bool absent, const char *cause, const probe_hit_t hits[MARK_COUNT], int chip_select,
                    const part_evidence_t *part)
@@ -62,14 +73,16 @@ static void report(const char *bus, bool absent, const char *cause, const probe_
         snprintf(corrected, sizeof corrected, "{\"tswap_xy\":%d,\"tmirror_x\":%d,\"tmirror_y\":%d}", s_corrected.flips.swap_xy,
                  s_corrected.flips.mirror_x, s_corrected.flips.mirror_y);
     }
+    char fit[40];
+    fit_text(fit, sizeof fit, outcome, &part->fit);
     char cause_json[32] = "null";
     if (cause) {
         snprintf(cause_json, sizeof cause_json, "\"%s\"", cause);
     }
     probe_emitf("{\"t\":\"touch\",\"bus\":\"%s\",\"outcome\":\"%s\",\"cause\":%s,\"cs\":%d,\"hits\":[%s],"
-                "\"reach\":%d,\"corrected\":%s,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s}", bus, outcome, cause_json, chip_select, list,
+                "\"reach\":%d,\"corrected\":%s,\"ctrl\":\"%s\",\"chip_id\":%d,\"identified\":%s,\"tcal\":%s}", bus, outcome, cause_json, chip_select, list,
                 s_reach_pixels, corrected,
-                part->controller, part->chip_id, part->identified < 0 ? "null" : part->identified ? "true" : "false");
+                part->controller, part->chip_id, part->identified < 0 ? "null" : part->identified ? "true" : "false", fit);
 }
 
 static bool i2c_word(void *target, const char *key, char *value)
@@ -119,7 +132,7 @@ int probe_touch_reach_pixels(void)
 static bool judge_tap(int mark, int x, int y, int misses, probe_hit_t *hit)
 {
     int width = probe_panel_width(), height = probe_panel_height(), centre_x, centre_y;
-    touch_mark_centre(mark, width, height, &centre_x, &centre_y);
+    touch_mark_centre(mark, width, height, probe_panel_round(), &centre_x, &centre_y);
     int offset_x = x - centre_x, offset_y = y - centre_y;
     bool within = touch_within(offset_x, offset_y, probe_touch_reach_pixels());
     *hit = (probe_hit_t) {.tapped = true, .hit = within, .x = x, .y = y, .dx = offset_x, .dy = offset_y, .raw_x = -1, .raw_y = -1,
@@ -149,7 +162,7 @@ static bool flips_fit(board_io_flip_t picture, board_io_flip_t delta, const prob
         }
         controller_point(picture, width, height, hits[mark].x, hits[mark].y, &x, &y);
         board_io_touch_read(picture, delta, 0, 0, width, height, &x, &y);
-        touch_mark_centre(mark, width, height, &centre_x, &centre_y);
+        touch_mark_centre(mark, width, height, probe_panel_round(), &centre_x, &centre_y);
         if (!touch_within(x - centre_x, y - centre_y, s_reach_pixels)) {
             return false;
         }
@@ -185,7 +198,7 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
     bool stopped = false;
     for (int mark = 0; mark < MARK_COUNT && !stopped; mark++) {
         probe_fill(0x0000);
-        probe_mark_corner(mark, 0x07E0);
+        probe_mark_aim(mark, 0x07E0);
         probe_emitf("{\"t\":\"note\",\"msg\":\"touch the GREEN square (%s) until it goes\"}", MARK_IDS[mark]);
         TickType_t started = xTaskGetTickCount();
         bool landed = false, silent = false;
@@ -213,11 +226,11 @@ static const char *tap_marks(probe_hit_t hits[MARK_COUNT])
     return stopped ? "stopped" : NULL;
 }
 
-/* An STMPE610 on the display's own SPI bus, opened through board_io and tapped as an I2C part is. */
+/* An STMPE610 on the display's SPI bus, opened through board_io and tapped as an I2C part is; on pins of its own it is not tried. */
 static const char *spi_marks(const touch_job_t *job, probe_hit_t hits[MARK_COUNT])
 {
-    bool carried = true;
-    probe_touch_open_t opened = probe_touch_open_spi(job->chip_select, &carried);
+    bool carried = !job->own_bus;
+    probe_touch_open_t opened = carried ? probe_touch_open_spi(job->chip_select, &carried) : PROBE_TOUCH_UNUSABLE;
     if (!carried) {
         return "no_driver";
     }
@@ -254,6 +267,7 @@ static bool spi_word(void *target, const char *key, char *value)
     } else if (!strcmp(key, "cs")) {
         job->chip_select = atoi(value);
     }
+    job->own_bus = job->own_bus || !strcmp(key, "sck") || !strcmp(key, "mosi") || !strcmp(key, "miso");
     return true;
 }
 
@@ -277,12 +291,12 @@ static bool touch_parsed(char *words, bool *spi, touch_job_t *job, char **rest)
         return false;
     }
     if (!pins) {
-        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
+        probe_emitf("{\"t\":\"err\",\"msg\":\"usage: touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [press=1] [ctrl=STMPE610] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN] - after lamp map\"}");
     }
     return pins;
 }
 
-/* `touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
+/* `touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [press=1] [ctrl=STMPE610]` or `touch i2c sda=G scl=G [ctrl=NAME]`: the staged map up, four marks, one record. */
 void probe_touch_command(char *words)
 {
     touch_job_t job = {.sda = -1, .scl = -1, .reset = -1, .chip_select = -1};
@@ -295,7 +309,6 @@ void probe_touch_command(char *words)
     s_reach_pixels = 0;
     s_corrected.found = false;
     int chip_select = -1;
-    bool fitted = false;
     bool absent = false;
     bool stmpe610 = spi && stmpe610_named(rest, &job);
     part_evidence_t part = {.controller = stmpe610 ? job.controller : spi ? "XPT2046" : job.controller, .chip_id = -1, .identified = -1};
@@ -305,14 +318,14 @@ void probe_touch_command(char *words)
             chip_select = job.chip_select;
             cause = spi_marks(&job, hits);
         } else if (spi) {
-            cause = probe_xpt2046_marks(rest, hits, &chip_select, &fitted);
+            cause = probe_xpt2046_marks(rest, hits, &chip_select, &part.fit);
         } else {
             cause = i2c_marks(&job, hits, &absent, &part);
         }
         s_reach_pixels = probe_touch_reach_pixels();
         probe_staged_down();
     }
-    for (int mark = 0; spi && !stmpe610 && !cause && !fitted && mark < MARK_COUNT; mark++) {
+    for (int mark = 0; spi && !stmpe610 && !cause && !xpt_cal_ok(&part.fit) && mark < MARK_COUNT; mark++) {
         hits[mark].hit = false;   /* taps no fit explains are not hits */
     }
     report(spi ? "spi" : "i2c", absent, cause, hits, chip_select, &part);

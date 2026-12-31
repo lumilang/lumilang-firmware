@@ -75,9 +75,13 @@ int panel_wifi_scan_take(panel_wifi_ap_t **rows)
     return (int) (sizeof(HEARD) / sizeof(HEARD[0]));
 }
 
+static bool s_no_radio, s_mac_unread;   /* the P4, which has no Wi-Fi of its own; an address the chip does not give */
 esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
 {
-    (void) type;
+    bool wifi = type == ESP_MAC_WIFI_STA || type == ESP_MAC_WIFI_SOFTAP;
+    if (s_mac_unread || (wifi && s_no_radio)) {
+        return s_mac_unread ? ESP_FAIL : ESP_ERR_NOT_SUPPORTED;   /* mac_addr.c leaves `mac` as it was */
+    }
     memset(mac, 0xAB, 6);
     return ESP_OK;
 }
@@ -115,7 +119,7 @@ static int s_confirm_lines;
 void panel_confirm_command(char *args) { (void) args; s_confirm_lines++; }
 void panel_ota_confirm(void) {}
 void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
-void panel_trial_guard_start(void) {}
+void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
 void panel_confirm_wake(void) {}
 void panel_confirm_restart(void) {}
@@ -823,6 +827,28 @@ static void test_remote_refused(void)
           "a whole line from MQTT replaces it, the old one kept");
 }
 
+/* @req SEC-24. A line for this board is taken and one for another refused, on a chip with Wi-Fi and on one without (the P4). */
+static void test_addressed(void)
+{
+    for (int no_radio = 0; no_radio < 2; no_radio++) {
+        s_no_radio = no_radio;
+        stored_dlc();
+        CHECK(strstr(door("setup " DLC " mac=AB:AB:AB:AB:AB:AB"), "\"stored\":true"), "a line addressed to this board is taken");
+        static const char *const OTHERS[] = {"setup " DLC " mac=AB:AB:AB:AB:AB:AC", "setup " DLC " mac=00:00:00:00:00:00"};
+        for (size_t at = 0; at < sizeof(OTHERS) / sizeof(OTHERS[0]); at++) {
+            stored_dlc();
+            s_config_stores = 0;
+            CHECK(strstr(door(OTHERS[at]), "wrong board") && s_config_stores == 0, "a line for another board, or for none, is refused");
+        }
+    }
+    stored_dlc();
+    s_config_stores = 0;
+    s_mac_unread = true;
+    CHECK(strstr(door("setup " DLC " mac=00:00:00:00:00:00"), "own address unread") && s_config_stores == 0,
+          "a board that cannot read its own address takes no addressed line");
+    s_mac_unread = s_no_radio = false;
+}
+
 static void test_pins(void)
 {
     stored_dlc();
@@ -1120,7 +1146,7 @@ static void test_digest_survives_new_field(void)
 static void test_field_classes(void)
 {
     static const char CONFIRM_KEYS[] = " id ctrl bus w h dw sig data bl_low swap_xy mirror_x mirror_y swap_bytes rot rotm rotby madctl "
-            "tsda tscl trst tctrl tirq tadr tcs tmiso tcal pxby dsicopy epd rgb rgbrst bb gap ispi keys dsi exp expa expbus expio explow expup "
+            "tsda tscl trst tctrl tirq tadr tcs tmiso tsck tmosi tcal pxby dsicopy epd rgb rgbrst bb gap ispi keys dsi exp expa expbus expio explow expup "
             "exhold pwr sdio blhz thz tswap_xy tmirror_x tmirror_y ";
     static const char FREE_KEYS[] = " bgr invert wmm hmm dmm pxa shape epdopt batt out wake part bsense chg colink light ";
     size_t listed = 0;
@@ -1150,6 +1176,15 @@ static void test_free_fields_start_no_trial(void)
     CHECK(strstr(door("setup bgr=0 invert=1 dmm=61 shape=rect"), "\"stored\":true") && !on_trial() && s_stored.diagonal_mm == 61,
           "colour order, inversion, size and shape: stored, no trial");
     CHECK(config_digest(&s_stored, after) && !strcmp(before, after), "and the digest of what was kept has not moved");
+    CHECK(strstr(door("setup invert=0"), "\"asks\":false"), "the answer says that the glass will not ask");
+    CHECK(strstr(door("setup mirror_x=1"), "\"asks\":true") && on_trial(), "and that it will, for a field that asks");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "its restart asks");
+    char again[SETUP_LINE_MAX + 8] = "setup ";
+    CHECK(panel_setup_line(&s_stored, again + 6, SETUP_LINE_MAX) > 0, "the line on trial");
+    s_restarts = 0;
+    CHECK(strstr(door(again), "\"asks\":true") && s_restarts == 0 && screen_confirm_boot() == CONFIRM_BOOT_REVERT,
+          "sent again it restarts nothing, and a crash after it still goes back");
+    trial_end();
     memset(&s_stored, 0, sizeof(s_stored));
     door("setup id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320 dw=16 sig=18,48,45,-1,-1,46,-1 "
          "data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4 swap_xy=1 mirror_y=1 tsda=38 tscl=39");   /* a line whose last word asks */
@@ -1399,6 +1434,43 @@ static void test_setup_xpt2046(void)
     CHECK(s_stored.touch_calibration[0] == -1 && s_stored.touch_calibration[4] == -1, "nor a fit: none was said");
 }
 
+/* @req HW-281: each pin of a touch bus is judged as any other pin, and none is the display's. */
+static void test_setup_touch_pins(void)
+{
+    memset(&s_stored, 0, sizeof(s_stored));
+    s_chip = SETUP_CHIP_S3;
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=39 tsck=30 tmosi=12"),
+                 "\"gpio\":30") && !s_stored.id[0], "a clock on an S3 flash pin is refused");
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=30 tsck=4 tmosi=12"),
+                 "\"gpio\":30") && !s_stored.id[0], "and its data line");
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=29 tmiso=39"),
+                 "\"gpio\":29") && !s_stored.id[0], "and a chip select, on the display's bus too");
+    CHECK(strstr(door("setup id=s3 ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,21 tctrl=XPT2046 tcs=33 tmiso=39 tsck=14 tmosi=13"),
+                 "none of them a display pin") && !s_stored.id[0], "the display's own clock is no second bus");
+    s_chip = SETUP_CHIP_NONE;
+}
+
+/* @req HW-281: a touch chip on SPI pins of its own, whole or refused, on any display bus. */
+static void test_setup_touch_bus(void)
+{
+    static const char *LINE = "setup id=glass ctrl=ILI9341V bus=spi w=240 h=320 sig=14,13,-1,15,2,-1,27 tctrl=XPT2046 tcs=33 tmiso=39 ";
+    char line[SETUP_LINE_MAX], back[SETUP_LINE_MAX];
+    memset(&s_stored, 0, sizeof(s_stored));
+    snprintf(line, sizeof(line), "%stsck=25 tmosi=32", LINE);
+    CHECK(strstr(door(line), "\"stored\":true") && s_stored.touch_sck == 25 && s_stored.touch_mosi == 32 && s_stored.touch_miso == 39,
+          "the touch chip's own bus is stored");
+    CHECK(panel_setup_line(&s_stored, back, sizeof(back)) > 0 && strstr(back, " tsck=25 tmosi=32"), "and said back");
+    CHECK(strstr(door("setup tmosi=26"), "\"stored\":true") && s_stored.touch_mosi == 26 && s_stored.touch_sck == 25, "one of its pins can be corrected alone");
+    CHECK(strstr(door("setup tmosi=-1"), "half a touch bus") && s_stored.touch_mosi == 26, "but not taken away alone");
+    memset(&s_stored, 0, sizeof(s_stored));
+    snprintf(line, sizeof(line), "%stsck=25", LINE);
+    CHECK(strstr(door(line), "half a touch bus") && !s_stored.id[0], "a clock with no data out is refused");
+    snprintf(line, sizeof(line), "%stmosi=32", LINE);
+    CHECK(strstr(door(line), "half a touch bus") && !s_stored.id[0], "and data out with no clock");
+    snprintf(line, sizeof(line), "%.*s", (int) strlen(LINE) - 1, LINE);
+    CHECK(strstr(door(line), "\"stored\":true") && s_stored.touch_sck == -1 && s_stored.touch_mosi == -1, "without the two the touch is on the display's bus");
+}
+
 /* @req HW-40: tcal=, as the probe's xpt2046 fit reports it. */
 static void test_setup_touch_fit(void)
 {
@@ -1505,7 +1577,7 @@ static void test_announce_lacks(void)
     CHECK(strstr(s_logged, "no size: the panel assumes 150 dpi"), "the first announce logs what is missing and what follows");
     const char *said = said_by(announce, &config);
     CHECK(strstr(said, "\"lacks\":[\"size\"]}"), "a stored line with no size lacks it");
-    CHECK(strstr(said, "\"caps\":[\"setup_batt\",\"setup_blhz\",\"setup_bsense\",\"setup_chg\",\"setup_colink\",\"setup_dsicopy\",\"setup_light\",\"setup_out\",\"setup_part\",\"setup_pxa\",\"setup_pxby\",\"setup_rotby_ppa\",\"setup_thz\",\"setup_tmirror_x\",\"setup_tmirror_y\",\"setup_tswap_xy\",\"setup_wake\"]"), "and the caps name every key a sender may drop");
+    CHECK(strstr(said, "\"caps\":[\"setup_batt\",\"setup_blhz\",\"setup_bsense\",\"setup_chg\",\"setup_colink\",\"setup_dsicopy\",\"setup_light\",\"setup_out\",\"setup_part\",\"setup_pxa\",\"setup_pxby\",\"setup_rotby_ppa\",\"setup_thz\",\"setup_tmirror_x\",\"setup_tmirror_y\",\"setup_tsck\",\"setup_tswap_xy\",\"setup_wake\"]"), "and the caps name every key a sender may drop");
     logged_by(announce, &config);
     CHECK(!strstr(s_logged, "no size"), "and the log does not say it again");
     config.width_mm = 100;
@@ -1618,9 +1690,12 @@ int main(void)
     test_setup_touch_clock();
     test_hello();
     test_setup_xpt2046();
+    test_setup_touch_bus();
+    test_setup_touch_pins();
     test_setup_touch_fit();
     test_remote();
     test_remote_refused();
+    test_addressed();
     test_pins();
     test_restore();
     test_preferences();

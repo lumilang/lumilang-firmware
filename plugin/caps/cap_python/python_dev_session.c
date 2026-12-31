@@ -281,6 +281,7 @@ typedef struct {
     /* the UI task's work */
     python_queue_t queue;   /* its literals PSRAM, taken at the first write, never freed while the UI task may read them @req PLG-120 */
     bool applying;          /* the UI task reads the queue in place: a new write or emit waits */
+    bool batch;             /* a lumilang.set call is mid-way: its keys wait for its end (released if they fill the queue) */
     char get_key[CAP_PYTHON_KEY_BYTES];
     cap_python_value_t get_value;
     bool get_pending, get_done, get_found;
@@ -771,13 +772,23 @@ void python_dev_task_failed(const char *text, bool alone)
 
 typedef struct { const char *key, *literal, *verb; const double *value; } queued_t;
 
-/* `item` into the queue while the UI task is not applying it (called holding the session's lock). */
+void python_dev_batch(bool open)
+{
+    python_dev_lock();
+    session.batch = open;
+    python_dev_unlock();
+}
+
+/* `item` into the queue while the UI task is not applying it (called holding the session's lock). A call of more keys than the queue
+ * holds lets go of its hold at the first full queue, and goes on in pieces as it always did. */
 static const char *write_put(const queued_t *item)
 {
     if (session.applying) return PYTHON_QUEUE_FULL;
     if (!session.queue.literals) session.queue.literals = python_dev_alloc(CAP_PYTHON_WRITES_MAX * PYTHON_LITERAL_ROOM);
     if (!session.queue.literals) return PYTHON_QUEUE_FULL;   /* no PSRAM block: the wait ends in its "did not take them" error */
-    return python_queue_write(&session.queue, item->key, item->literal);
+    const char *refused = python_queue_write(&session.queue, item->key, item->literal);
+    if (refused == PYTHON_QUEUE_FULL) session.batch = false;
+    return refused;
 }
 
 static const char *emit_put(const queued_t *item)
@@ -1553,7 +1564,7 @@ static void session_tick(void)
                 (unsigned) session.heap_least, (unsigned) session.heap_bytes, stack_least(session.worker), (unsigned) session.tick_longest_us);
         session.tick_longest_us = 0;
     }
-    bool applying = session.applying = session.queue.write_count || session.queue.emit_count;
+    bool applying = session.applying = !session.batch && (session.queue.write_count || session.queue.emit_count);
     bool get = session.get_pending && !session.get_done;
     char key[CAP_PYTHON_KEY_BYTES];
     memcpy(key, session.get_key, sizeof key);

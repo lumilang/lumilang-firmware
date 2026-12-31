@@ -386,7 +386,7 @@ dependencies:
   idf-part Bluetooth controller libraries:
     license: Apache-2.0
     source: https://github.com/espressif/esp-idf/tree/master/components/bt
-    why: the radio's Bluetooth controller, shipped by Espressif as binaries only, in images with the ble capability
+    why: the radio's Bluetooth controller, shipped by Espressif as binaries only; no published image links it
     advisories:
       CVE-2025-27840: &esp32_no_bluetooth {verdict: not-reached, version: "v6.1.1", checked: 2026-11-30,
         reason: "no published ESP32 image includes Bluetooth"}
@@ -502,15 +502,54 @@ dependencies:
     inside: lvgl/lvgl
     why: LVGL's default faces, compiled in by sdkconfig.defaults
     note: its LV_SYMBOL_* glyphs are FontAwesome Free (icons CC-BY-4.0, font OFL-1.1)
-  asset panel controller init tables:
-    files: [components/board_io/board_io_init.c, components/board_io/board_io_st7701.c]
+# `holds`: the start-up tables an entry answers for, by their C name, or a header by its file name where the values stand
+# inline. Every one in components/board_io is held by exactly one entry (tools/depinventory.py check); notices are in NOTICE.
+  asset start-up values of our own:
+    files: [components/board_io/board_io_init.c, components/board_io/board_io_expander_map.c, components/board_io/epd_colour.c,
+      components/board_io/include/epd_ssd1683.h, components/board_io/include/epd_it8951.h, components/board_io/include/epd_colour.h]
+    holds: [WAVESHARE_P4_7B, REVISION_1_2_STEPS, UC8159_ACEP, epd_ssd1683.h, epd_it8951.h, epd_colour.h]
+    license: LicenseRef-LumiLang
+    source: https://github.com/lumilang/lumilang-firmware/tree/main/components/board_io
+    why: values measured on a board or written from a datasheet or a maker's public description, each named beside its table
+  asset Tab5 init tables:
+    files: [components/board_io/board_io_init.c]
+    holds: [TAB5_ILI9881C, TAB5_ST7123]
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp/tree/f259a6abd5808019b1903a422092a4234ca95a51/bsp/m5stack_tab5/priv_include
-    version: esp-bsp f259a6a (M5Stack Tab5), Seeed reTerminal-D1001 BSP esp_lcd_jd9365_8, waveshare/esp32_s3_touch_lcd_4b 2.0.0
-    why: a board's own controller init where the driver's default does not fit its glass (HW-69, HW-90, HW-89)
-    note: command tables transcribed from Apache-2.0 BSPs, each source named beside its table; the Waveshare 7B's and the Guition 4848S040's are first-party or measured
+    version: f259a6abd5808019b1903a422092a4234ca95a51
+    why: the M5Stack Tab5's two panels, where the driver's default does not fit the glass (HW-69, HW-90)
+  asset reTerminal D1001 init table:
+    files: [components/board_io/board_io_init.c]
+    holds: [SEEED_RETERMINAL_D1001]
+    license: Apache-2.0
+    source: https://github.com/Seeed-Studio/reTerminal-D1001/tree/5074d3b2f45626b261298e305aaf792036febc5a/components/esp_lcd_jd9365_8
+    version: 5074d3b2f45626b261298e305aaf792036febc5a
+    why: the Seeed reTerminal D1001's JD9365 glass (HW-69)
+    note: the source file's SPDX line and the repository say Apache-2.0, the component's license.txt is an MIT template without a name
+  asset default RGB ST7701 init table:
+    files: [components/board_io/board_io_st7701.c]
+    holds: [BOARD_IO_ST7701_INIT]
+    license: BSD-2-Clause
+    source: https://github.com/moononournation/Arduino_GFX/blob/c2e39350ff09c3720702bd3f050cb581fa45a8e9/src/display/Arduino_RGB_Display.h
+    version: c2e39350ff09c3720702bd3f050cb581fa45a8e9
+    why: every RGB ST7701 board without a table of its own, the Guition 4848S040 first
+  asset Smart 86 Box init table:
+    files: [components/board_io/board_io_st7701.c]
+    holds: [SMART_86_BOX]
+    license: Apache-2.0
+    source: https://components.espressif.com/components/waveshare/esp32_s3_touch_lcd_4b
+    version: "2.0.0"
+    why: the Waveshare ESP32-S3-Touch-LCD-4B's ST7701 (HW-89)
+  asset SenseCAP Indicator init table:
+    files: [components/board_io/board_io_st7701.c]
+    holds: [SENSECAP_INDICATOR]
+    license: Apache-2.0
+    source: https://github.com/Seeed-Solution/SenseCAP_Indicator_ESP32
+    version: "77edb8d2"
+    why: the Seeed SenseCAP Indicator D1's ST7701 (HW-201)
   asset Waveshare P4-86 glass IDs and JD9365DA init table:
     files: [components/board_io/board_io_panel_id.c]
+    holds: [JD9365_PAGE_1, WAVESHARE_86_JD9365_WRITES, WAVESHARE_86_JD9365]
     license: Apache-2.0
     source: https://github.com/waveshareteam/waveshare_boards/tree/ea1460dd27fbe620810666b599d283141ce2b08b/boards/esp32_p4_wifi6_touch_lcd_4b
     version: waveshare/waveshare_boards 0.3.9 (ea1460dd)
@@ -518,13 +557,17 @@ dependencies:
     note: lcd_panel_probe.c's ID reads, setup_device.c's timing and jd9365_720_720_init.h's 210 writes, read out by a script; board_io_dsi_id.c's bounded read follows lcd_panel_probe.c in code of its own
   asset Waveshare P4-86 ST7703 init table:
     files: [components/board_io/board_io_panel_id.c]
-    license: MIT
+    holds: [WAVESHARE_86_ST7703]
+    license: Apache-2.0
     source: https://github.com/waveshareteam/Waveshare-ESP32-components/tree/9daffb7168b3c093a330da700988a22092294eef/display/lcd/esp_lcd_st7703
     version: waveshare/esp_lcd_st7703 2.0.0 (9daffb71)
     why: the ST7703 glass's 720x720 init (HW-90)
-    note: esp_lcd_st7703.c's vendor_specific_init_default, read out by a script; the component's manifest and license.txt say MIT
+    note: >-
+      esp_lcd_st7703.c's vendor_specific_init_default, read out by a script; the file's SPDX line and the repository say Apache-2.0, the component's
+      manifest says MIT and its license.txt is an MIT template without a name
   asset HX8357D init table:
     files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/hx8357d.sequence]
+    holds: [HX8357D]
     covers: [copied adafruit/Adafruit_HX8357_Library]
     version: "01709163bc"
     license: LicenseRef-BSD-unversioned
@@ -534,6 +577,7 @@ dependencies:
   asset SSD1963 and SSD1351 init tables:
     files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/ssd1963.sequence,
       components/board_io/test/golden/ssd1351.sequence]
+    holds: [SSD1963, SSD1351]
     covers: [copied Bodmer/TFT_eSPI]
     version: "16e3759504"
     license: BSD-2-Clause
@@ -543,15 +587,69 @@ dependencies:
       license.txt puts Bodmer's own code under FreeBSD; the SSD1963 800BD list says it was copied from Buy Display code,
       which names no licence; the lists are register values (read 2026-11-30)
   asset e-paper init tables of Seeed_GFX:
-    files: [components/board_io/epd_colour.c]
+    files: [components/board_io/epd_colour.c, components/board_io/include/epd_uc8179.h]
+    holds: [ED2208_SEEED, T133A01_SEEED, T133A01_SEEED_DATA, UC_GREY_LUTS, epd_uc8179.h]
     covers: [copied Seed-Studio/Seeed_GFX]
     version: "0dfdd713"
     license: MIT AND BSD-2-Clause
     source: https://github.com/Seeed-Studio/Seeed_GFX
-    why: the ED2208 and T133A01 colour e-paper init lists, byte for byte (HW-251)
+    why: the ED2208 and T133A01 colour e-paper init lists, byte for byte (HW-251), and the UC8179's four-grey values
     note: TFT_eSPI's licence, whose text is in NOTICE; the lists are register values (read 2026-12-21)
+  asset PhotoPainter init table:
+    files: [components/board_io/epd_colour.c]
+    holds: [PHOTOPAINTER, PHOTOPAINTER_POWERED]
+    license: MIT
+    source: https://github.com/waveshareteam/ESP32-S3-PhotoPainter/blob/a5e8f757ba0cafbb5586f07d3e83bda3184c0845/01_Example/xiaozhi-esp32/components/port_bsp/display_bsp.cpp
+    version: a5e8f757ba0cafbb5586f07d3e83bda3184c0845
+    why: the Waveshare PhotoPainter's 7.3 inch glass (HW-251)
+    note: the licence is that of the folder the file is in (01_Example/xiaozhi-esp32/LICENSE); the file has no header, the repository none at its top
+  asset Waveshare 7.3 inch F init table:
+    files: [components/board_io/epd_colour.c]
+    holds: [ACEP73_WAVESHARE]
+    license: MIT
+    source: https://github.com/waveshareteam/e-Paper/blob/d28b3c4c/Arduino/epd7in3f/epd7in3f.cpp
+    version: "d28b3c4c"
+    why: the 7.3 inch seven-colour module (HW-251)
+    note: the licence is in the file's header
+  asset Waveshare 13.3 inch E6 init table:
+    files: [components/board_io/epd_colour.c]
+    holds: [T133_WAVESHARE]
+    license: Apache-2.0
+    source: https://github.com/waveshareteam/ESP32-S3-ePaper-13.3E6
+    version: f8e9456bd1ca520f638786142fc17a74154f4e05
+    why: the ESP32-S3-ePaper-13.3E6's glass (HW-251)
+  asset JD79676 start values:
+    files: [components/board_io/include/epd_jd79676.h]
+    holds: [epd_jd79676.h]
+    license: MIT
+    source: https://github.com/Seeed-Studio/Seeed_GFX2
+    version: "003737e5"
+    why: the 2.13 inch four-colour e-paper of the Seeed EE05 (HW-228)
+  asset SSD2677 start values:
+    files: [components/board_io/include/epd_ssd2677.h]
+    holds: [epd_ssd2677.h]
+    license: MIT
+    source: https://github.com/Seeed-Projects/reterminal-sticky-playground-registry
+    version: "5f902482"
+    why: the Seeed reTerminal Sticky's e-paper, its waveform choice included (HW-205)
+  asset parallel e-paper waveforms:
+    files: [components/board_io/include/epd_waveform.h, components/board_io/epd_parallel.c]
+    holds: [EPD_WAVEFORM_GREY, EPD_WAVEFORM_COMPACT]
+    license: Apache-2.0
+    source: https://github.com/bitbank2/FastEPD
+    version: d0abaf078d79cfc560d1a6e550fcc17dc939a5cf
+    why: the grey matrices and the row timing of a raw parallel e-paper (HW-248)
+  asset BMI270 configuration:
+    fetched: components/board_io/deps/bmi270.json
+    files: [components/board_io/board_io_motion_i2c.c]
+    holds: [CONFIGURATION]
+    license: BSD-3-Clause
+    source: https://github.com/boschsensortec/BMI270_SensorAPI
+    version: 41129fcfe39c583ee5462d79195741945d51c1fe
+    why: the array a BMI270 must be given before it reports acceleration; the build takes it out of the fetched source (DEV-44)
   asset GC9107 init table:
     files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/gc9107.sequence]
+    holds: [GC9107]
     covers: [copied espressif/esp-iot-solution]
     version: "4962410c80"
     license: Apache-2.0
@@ -571,7 +669,7 @@ dependencies:
     files: [panel/test/fixtures/jpeg/*.jpg]
     license: LicenseRef-LumiLang
     source: https://github.com/OWNER/lumilang/tree/main/panel/test/fixtures/jpeg
-    why: flat-colour pictures written with Pillow; only baseline_420_40x24.jpg is compiled in, by a PANEL_JPEG_SELFTEST build (HW-185)
+    why: flat-colour pictures written with Pillow; only baseline_420_40x24.jpg is compiled in, by a PANEL_JPEG_SELFTEST build (HW-185); the viewer_* ones are read by the software decoder's tests (HW-282)
     ships: false
   asset probe fault pictures:
     files: [probe/faults/*.png]
@@ -598,6 +696,7 @@ dependencies:
     ships: false
 
 # --- pins: url+commit or url+sha256 in the file that states licence, source and why (REG-7, tools/fetchdep.py) ------
+  pin https://github.com/bitbank2/JPEGDEC.git: {match: {keyword: jpegdec}}
   pin https://github.com/MaJerle/lwjson.git:
     advisories:
       CVE-2026-29975:
@@ -684,6 +783,7 @@ dependencies:
   python scipy: {source: "https://pypi.org/project/scipy", license: BSD-3-Clause}
   python fonttools: {source: "https://pypi.org/project/fonttools", license: MIT, covers: [import fontTools]}
   python matplotlib: {source: "https://pypi.org/project/matplotlib", license: PSF-2.0}
+  python cryptography: {source: "https://pypi.org/project/cryptography", license: Apache-2.0 OR BSD-3-Clause}
   python shapely: {source: "https://pypi.org/project/shapely", license: BSD-3-Clause}
   python piper-tts: {source: "https://pypi.org/project/piper-tts", license: GPL-3.0-or-later, covers: [import piper]}
   python ai-edge-litert: {source: "https://pypi.org/project/ai-edge-litert", license: Apache-2.0}

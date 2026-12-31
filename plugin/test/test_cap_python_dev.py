@@ -24,6 +24,7 @@ import hashlib
 import http.server
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -447,6 +448,15 @@ def mutants_caught(out: Path, port: str) -> bool:
     return True
 
 
+def filters_are_jq() -> int:
+    """test_cap_python_filter.py, which needs jq: the CI image has it, and a machine without it says what did not run."""
+    if not shutil.which("jq") and not os.environ.get("CI"):
+        print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
+        return 0
+    plain = {name: value for name, value in os.environ.items() if name != "HOST_SANITIZE"}
+    return subprocess.run([sys.executable, str(Path(__file__).with_name("test_cap_python_filter.py"))], env=plain).returncode
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not line_bounds_agree() or not build_gate_holds():
@@ -467,7 +477,7 @@ def main() -> int:
             return 1
         if mutants and not cases and not mutants_caught(out, port):
             return 1
-    return 0
+    return 0 if cases else filters_are_jq()
 
 if __name__ == "__main__":
     sys.exit(main())

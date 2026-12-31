@@ -159,7 +159,7 @@ P4_PATHS = ("*esp32p4*", "panel/main/idf_component.yml", "panel/main/panel_displ
             "panel/sdkconfig.defaults", "panel/main/Kconfig.projbuild", "panel/sdkconfig.psram", "plugin/targets.json", "plugin/plugc.py",
             "plugin/store/store.json", *PIN_PATHS, *BUDGET_PATHS, *ENGINE_PATHS)   # store.json's shipped-p4 row is the P4 image's set
 # @req HW-23 - lvglcmp runs the e-paper host tests only when a change touches an e-paper driver or board.
-EPD_PATHS = ("panel/main/epd_*", "components/board_io/*epd*", "components/board_io/include/epd_*", "panel/test/test_epd_*", "panel/main/panel_display.c", "plugin/host/*")
+EPD_PATHS = ("panel/main/epd_*", "components/board_io/*epd*", "components/board_io/include/epd_*", "panel/test/test_epd_*", "panel/main/panel_display.c", "panel/main/main.c", "plugin/host/*")   # main.c: the first light and first screen the host board runs
 # A board file counts by what it states, never by its id: its chip (HW-29) or its panel technology (HW-23).
 DSI_CHIP, EPAPER_TECHNOLOGY = "ESP32-P4", "epaper"
 # @req HW-54 - the panel job builds a 4 MB class image (silicon family and flash size) only when a change touches what it reads.
@@ -171,7 +171,7 @@ FOUR_MB_PATHS = ("panel/main/idf_component.yml", "panel/main/panel_display.c", "
 # @req OTA-11 - the 4 MB classes chain-load: their table, the loader and its component change their image.
 CHAIN_PATHS = ("panel/partitions.chain-4mb.csv", "panel/components/chainload/*", "loader/*")
 ESP32C3_4MB_PATHS = ("panel/sdkconfig.esp32c3-4mb", "panel/main/board.h") + FOUR_MB_PATHS + CHAIN_PATHS
-ESP32S3_4MB_PATHS = ("panel/sdkconfig.esp32s3-4mb", "panel/sdkconfig.esp32s3-quad", "panel/sdkconfig.defaults.esp32s3", "panel/sdkconfig.psram") + FOUR_MB_PATHS + CHAIN_PATHS
+ESP32S3_4MB_PATHS = ("panel/sdkconfig.esp32s3-4mb", "panel/sdkconfig.esp32s3-quad", "panel/sdkconfig.defaults.esp32s3", "panel/sdkconfig.psram", "*xpt2046*") + FOUR_MB_PATHS + CHAIN_PATHS
 ESP32_4MB_PATHS = ("panel/sdkconfig.esp32-4mb", "panel/sdkconfig.defaults.esp32", "*xpt2046*") + FOUR_MB_PATHS + CHAIN_PATHS
 # @req HW-274 - on a pull request the experimental images build only when what sets them apart changes; a push to main builds them with
 # their class whenever it publishes.
@@ -340,7 +340,7 @@ TABLE = (
     ("tools/lumilangpack/", {"panel", "os_e2e", "lvglcmp"}),   # panel/main/screens/screenpack.py packs the screens through it
     ("tools/lvbase.py", {"os_e2e"}), ("tools/lumilang-lsp/fixtures/", {"os_e2e"}),   # lumilang/test_full_colour.py draws lvbase's band and the probe documents that name these
     ("tools/fleetboards.py", {"os_e2e"}),   # test_regress.py draws each case on every board through it
-    ("tools/lumilang-lsp/moved_examples.py", {"os_e2e"}), ("tools/lumilang-lsp/examples-at-pin.json", {"os_e2e"}),   # the examples the label check judges at 4.5:1
+    ("tools/lumilang-lsp/moved_examples.py", {"os_e2e"}), ("tools/lumilang-lsp/moved_labels.py", {"os_e2e"}), ("tools/lumilang-lsp/examples-at-pin.json", {"os_e2e"}),   # the examples the label check judges, by the engine's baseline
     ("tools/logic-reads.json", NONE),   # which logic host steps a change reaches (ci_when --traced); logic always runs
     ("tools/os-e2e-reads.json", {"os_e2e"}), ("tools/localgate_scope.py", {"os_e2e"}),   # which of its steps a change reaches          # lumilang/test_lazy.py splits documents through it
     ("tools/commitrule.py", NONE), ("tools/commitrule_exceptions.txt", NONE), (".githooks/commit-msg", NONE),   # the commit message rule (CI-23), checked in os-e2e-result
@@ -355,7 +355,7 @@ TABLE = (
     ("tools/ci_workflow.py", {"os_e2e", "panel", "lvglcmp"}),   # ci_when imports it to find a step by name
     ("tools/ci_kept.py", {"os_e2e", "panel", "lvglcmp"}),   # ci_when imports it for --kept; the OS park steps write its records
     ("tools/ci_trace.py", {"os_e2e", "panel", "lvglcmp"}),   # localgate_scope imports its SHARED steps
-    ("tools/wasicheck.py", {"os_e2e"}),
+    ("tools/wasicheck.py", {"os_e2e"}), ("tools/movedcheck.py", {"os_e2e"}),
     ("tools/package.json", {"os_e2e"}),
     ("tools/websim/", FIRMWARE), ("tools/wasmsim/", FIRMWARE), ("tools/lumilangdump/", FIRMWARE),
     ("tools/lumilanggen.py", FIRMWARE), ("tools/lumilanglog.py", FIRMWARE), ("tools/globalsdoc.py", {"os_e2e"}),
@@ -1364,7 +1364,7 @@ def check_both_abis(root=None):
 KERNEL_PARTS, COSTS_FLAG = ("frames", "costs"), "run_kernel_costs"
 CHIP_ONLY = {"build_p4": ("*esp32p4*",), "build_esp32c3_4mb": ("*esp32c3*",),
              "build_esp32s3_4mb": ("*esp32s3-4mb*", "*esp32s3-quad*"),
-             "build_esp32_4mb": ("*esp32-4mb*", "*sdkconfig.defaults.esp32", "*xpt2046*")}
+             "build_esp32_4mb": ("*esp32-4mb*", "*sdkconfig.defaults.esp32")}
 
 
 def one_target(out, paths):
@@ -2042,6 +2042,8 @@ def _selftest_check_reads(check):
     check("an e-paper board starts its host tests, another panel file does not (HW-23)",
           uploads(["panel/main/epd_uc8179.h"])["build_epd"] and jobs_for(["panel/main/epd_uc8179.h"])["lvglcmp"]
           and not uploads(["lumilang/engine/lumilang.c"])["build_epd"])
+    check("a change to the first light in main.c starts the e-paper host tests (#92: its second flush was skipped)",
+          uploads(["panel/main/main.c"])["build_epd"] and jobs_for(["panel/main/main.c"])["lvglcmp"])
     with tempfile.TemporaryDirectory() as root:
         (Path(root) / "boards").mkdir()
         for name, text in (("novel-epd", "mcu:\n  chip: ESP32-S3\npanel:\n  tech: epaper\n"),
@@ -2059,6 +2061,8 @@ def _selftest_check_reads(check):
         check(f"the {cls} class image builds for its own files and not for a shared panel file or a board file (HW-54)",
               uploads([own])["build_" + cls] and not uploads(["panel/main/ui_settings.c"])["build_" + cls]
               and not uploads(["boards/novel-tft.yml"])["build_" + cls])
+    check("the SPI touch reader builds the ESP32 and ESP32-S3 classes, which link it, and not the ESP32-C3's (HW-40)",
+          [uploads(["panel/main/panel_xpt2046.c"])["build_" + name] for name in ("esp32_4mb", "esp32s3_4mb", "esp32c3_4mb")] == [True, True, False])
     check("an LVGL patch builds every 4 MB class (HW-55)",
           all(uploads(["panel/main/patches/lvgl/0011-pool-bytes.patch"])["build_" + c] for c in ("esp32c3_4mb", "esp32s3_4mb", "esp32_4mb")))
     check("a loader change builds every chain class, the classic ESP32 one included (OTA-11)",

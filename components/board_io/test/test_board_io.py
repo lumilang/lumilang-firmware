@@ -15,7 +15,8 @@ refused. HW-67/87/88/89: the M5Stack Tab5's and the Smart 86 Box's files as NVS 
 PI4IOE5V6408 identity, the Tab5 revision table and the vendor init tables against digests. HW-97: each driver table
 row against its Kconfig switch, an object built with a switch off referencing none of that driver, and epd_panel.c's trace on fakes against golden/epd.trace.
 HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-215: the co-processor link's COBS codec, with a
-mutant per rule. HW-273: the esp-at modem's command lines and answer parsing, with a mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
+mutant per rule. HW-273: the esp-at modem's command lines and answer parsing, with a mutant per rule. HW-40: the SPI touch's own bus, with a
+mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
 import json
 import os
@@ -149,7 +150,7 @@ def check_switches(directory):
           "every board_io switch but the storage and parallel e-paper ones defaults to on")
     root = COMPONENT.parent.parent   # @req HW-40 @req HW-66: the SPI touch drivers are on in the probe and in the panel classes that name one, by flag and never by chip
     on = sorted(path.name for path in (root / "panel").glob("sdkconfig*") if "CONFIG_BOARD_IO_TOUCH_SPI=y" in path.read_text().splitlines())
-    check(on == ["sdkconfig.esp32-4mb"], f"the panel classes that turn the SPI touch drivers on are {on}, expected sdkconfig.esp32-4mb alone")
+    check(on == ["sdkconfig.defaults.esp32s3", "sdkconfig.esp32-4mb"], f"the SPI touch drivers are on in {on}, expected the ESP32-S3's images and sdkconfig.esp32-4mb")
     check("# CONFIG_BOARD_IO_TOUCH_SPI is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines(), "the panel leaves the SPI touch drivers off by default")
     check("# CONFIG_BOARD_IO_DRIVER_SSD1683_CASCADE is not set" in (root / "panel/sdkconfig.defaults").read_text().splitlines()
           and "BOARD_IO_DRIVER_SSD1683_CASCADE" in lcdgolden.switches_on("probe"),
@@ -831,6 +832,33 @@ def check_at_modem(directory):
         check(ran is not None and ran.returncode != 0, f"at modem mutant not caught: {what}")
 
 
+TOUCH_SPI_TEST = COMPONENT / "test" / "test_board_io_touch_spi.c"
+
+
+def touch_spi_run(directory, name, source, hosts=3):
+    """test_board_io_touch_spi.c over `source` on a chip with `hosts` SPI hosts, or None where it does not build."""
+    program = Path(directory) / name
+    built = subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DESP_PLATFORM", "-DCONFIG_BOARD_IO_TOUCH_SPI=1",
+                            f"-DSOC_SPI_PERIPH_NUM={hosts}", f"-I{ROOT / 'probe/test/host/idf'}", f"-I{COMPONENT / 'include'}",
+                            "-o", str(program), str(TOUCH_SPI_TEST), str(source)], capture_output=True, text=True)
+    return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else built
+
+
+def check_touch_spi(directory):
+    """HW-40: a touch chip's own SPI bus, on a chip with three SPI hosts and on one with two; each rule's mutant fails it."""
+    source = COMPONENT / "board_io_touch_spi.c"
+    for hosts in (3, 2):
+        run = touch_spi_run(directory, f"touch_spi_{hosts}", source, hosts)
+        check(run.returncode == 0, f"test_board_io_touch_spi, {hosts} hosts: {run.stdout.strip()} {run.stderr.strip()}")
+    for what, old, new in (("the device goes on the display's host", "(esp_lcd_spi_bus_handle_t) host, &io_config", "(esp_lcd_spi_bus_handle_t) SPI2_HOST, &io_config"),
+                           ("data in and out are swapped", ".mosi_io_num = own_bus->data_out, .miso_io_num = own_bus->data_in", ".mosi_io_num = own_bus->data_in, .miso_io_num = own_bus->data_out"),
+                           ("the bus takes a DMA channel", "&pins, SPI_DMA_DISABLED", "&pins, SPI_DMA_CH_AUTO"),
+                           ("a failure leaves the bus open", "        spi_bus_free(host);\n", ""),
+                           ("a failure frees the display's bus", "if (error != ESP_OK && config->own_bus) {", "if (error != ESP_OK) {")):
+        ran = touch_spi_run(directory, "mutant_touch_spi", mutated(directory, "board_io_touch_spi.c", old, new))
+        check(ran.returncode != 0 and "FAIL" in ran.stdout, f"touch spi mutant not caught: {what}: {ran.stderr[:200]}")
+
+
 DSI_TEST = COMPONENT / "test" / "test_board_io_dsi.c"
 # What board_io_dsi.c includes from ESP-IDF, each written as one include of dsi_stub/fake_dsi_idf.h.
 DSI_IDF_HEADERS = ["soc/soc_caps.h", "driver/ppa.h", "freertos/FreeRTOS.h", "freertos/semphr.h", "freertos/task.h"] + [
@@ -1334,6 +1362,7 @@ def main():
         check_ppa_recovery(directory)
         check_coprocessor(directory)
         check_at_modem(directory)
+        check_touch_spi(directory)
         check_dsi_copy(directory)
         check_new_board_files()
         check_new_board_refusals()

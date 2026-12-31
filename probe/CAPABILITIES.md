@@ -26,6 +26,7 @@ Tiers: `host sim` (probe host build, board_io on fakes), `page harness` (`tools/
 | INS-13 | One identify session per install: a run opens it once, a manual pick opens none that stay empty | WEB-34, WEB-35, WEB-28, WEB-98 | `tools/test_page_probefirst.js`; `tools/test_page_probing.js`; `tools/test_page_restart.js`; `tools/test_page_forget.js` | page harness | covered | |
 | INS-14 | The setup line reaches the panel whole, or the panel says it arrived cut short, and board_io rejects a bad one with a reason | HW-147, HW-157, HW-149 | `tools/test_page_line.js`; `components/board_io/test/test_board_io_line.py`; `tools/linecheck.py check` | page harness, host sim | covered | |
 | INS-15 | The setup line carries the touch keys a passed touch test established, for every controller the test reaches | HW-107, WEB-61 | `tools/test_page_touch.js` | page harness | partly | display-fleet#4502 |
+| INS-16 | A confirmed screen is shown again at the panel firmware's own drive and clock before anything is installed | HW-8 | `probe/test/host/drive_cases.sh`; `probe/test/qemu_drive.py` | host sim, QEMU | partly | lumilang-firmware#107 |
 
 ## Open items
 

@@ -341,7 +341,7 @@ typedef struct {
 static touch_edge_t  s_ring[TOUCH_RING];
 static uint8_t       s_ring_head, s_ring_tail;
 static int32_t       s_live_x, s_live_y;
-static bool          s_live_down;
+static bool          s_live_down, s_live_lost;
 static uint32_t      s_live_us;   /* when the live point last moved; @req UI-90 */
 
 /* The watermark line. One line, and only when something moved. @req UI-17 */
@@ -463,6 +463,48 @@ void panel_touch_counts(uint32_t *samples, uint32_t *errors)
     *errors = s_touch_errors;
 }
 
+#if PANEL_HAS_XPT2046
+/* @req HW-277: the press rule decides, and a light sample keeps the last point. */
+static bool resistive_down(uint16_t *x, uint16_t *y)
+{
+    xpt2046_touch_t touch = panel_xpt2046_touch();
+    if (touch == XPT2046_WEAK) {
+        *x = (uint16_t) s_live_x;
+        *y = (uint16_t) s_live_y;
+    }
+    return touch != XPT2046_UP;
+}
+#endif
+
+/* One sample under the latch: the poll gap, an edge into the ring, the live point. x and y are read only while down. */
+static void latch_sample(bool down, bool lost, const uint16_t *x, const uint16_t *y, uint32_t gap, uint32_t stamp)
+{
+    taskENTER_CRITICAL(&s_latch);
+    istat_hist_add(&s_poll_hist, gap);   /* @req UI-90 */
+    if (down != s_live_down) {
+        uint8_t next_head = (uint8_t) ((s_ring_head + 1) % TOUCH_RING);
+        if (next_head == s_ring_tail) {
+            s_edges_dropped++;      /* the ring is full: nobody read it */
+        } else {
+            s_ring[s_ring_head].x    = down ? x[0] : s_live_x;
+            s_ring[s_ring_head].y    = down ? y[0] : s_live_y;
+            s_ring[s_ring_head].down = down;
+            s_ring_head = next_head;
+            s_edges_queued++;
+        }
+    }
+    if (down) {
+        if (!s_live_down || x[0] != s_live_x || y[0] != s_live_y) {
+            s_live_us = stamp;
+        }
+        s_live_x = x[0];
+        s_live_y = y[0];
+    }
+    s_live_down = down;
+    s_live_lost = lost;
+    taskEXIT_CRITICAL(&s_latch);
+}
+
 static void touch_task(void *arg)
 {
     (void) arg;
@@ -482,7 +524,12 @@ static void touch_task(void *arg)
         board_io_i2c_note(s_touch_bus, read);   /* @req HW-48 */
         bool down = esp_lcd_touch_get_coordinates(s_touch, x, y, strength, &count, 1)
                     && count;
-        if (down) {
+#if PANEL_HAS_XPT2046
+        if (s_touch_resistive) {
+            down = resistive_down(x, y);
+        }
+#endif
+        if (down && count) {   /* a light sample may carry no point (HW-277) */
             note_raw(x[0], y[0], strength[0]);   /* @req HW-75 */
         }
 
@@ -491,29 +538,12 @@ static void touch_task(void *arg)
         note_worst(&s_worst_poll_gap, gap);
         last = t;
 
-        taskENTER_CRITICAL(&s_latch);
-        istat_hist_add(&s_poll_hist, gap);   /* @req UI-90 */
-        if (down != s_live_down) {
-            uint8_t next_head = (uint8_t) ((s_ring_head + 1) % TOUCH_RING);
-            if (next_head == s_ring_tail) {
-                s_edges_dropped++;      /* the ring is full: nobody read it */
-            } else {
-                s_ring[s_ring_head].x    = down ? x[0] : s_live_x;
-                s_ring[s_ring_head].y    = down ? y[0] : s_live_y;
-                s_ring[s_ring_head].down = down;
-                s_ring_head = next_head;
-                s_edges_queued++;
-            }
-        }
-        if (down) {
-            if (!s_live_down || x[0] != s_live_x || y[0] != s_live_y) {
-                s_live_us = stamp;
-            }
-            s_live_x = x[0];
-            s_live_y = y[0];
-        }
-        s_live_down = down;
-        taskEXIT_CRITICAL(&s_latch);
+        bool lost = false;
+#if PANEL_HAS_XPT2046
+        lost = s_touch_resistive && panel_xpt2046_lost();   /* @req HW-277 */
+#endif
+
+        latch_sample(down, lost, x, y, gap, stamp);
     }
 }
 
@@ -527,7 +557,7 @@ static bool touch_take(void)
     last_read = t;
 
     int32_t x, y;
-    bool    down, buffered;
+    bool    down, buffered, lost = false;
 
     if (gap) {
         istat_hist_add(&s_read_hist, gap);   /* @req UI-90; LVGL task */
@@ -544,6 +574,7 @@ static bool touch_take(void)
         x    = s_live_x;
         y    = s_live_y;
         down = s_live_down;
+        lost = s_live_lost;
     }
     sample = buffered ? 0 : s_live_us;
     taskEXIT_CRITICAL(&s_latch);
@@ -560,7 +591,17 @@ static bool touch_take(void)
     pixel_fix_touch(panel_rotation_frame(), &point_x, &point_y);   /* @req HW-95: LVGL's lines are not the glass's */
     x = point_x;
     y = point_y;
-    lumilang_input(x, y, down, lv_tick_get());   /* @req UI-113 */
+    uint32_t ms = lv_tick_get();
+    bool told = true;
+#if PANEL_HAS_XPT2046
+    static uint32_t told_ms;
+    told = !s_touch_resistive || xpt2046_told(down, lost, told_ms, &ms);   /* @req HW-277 */
+    told_ms = told ? ms : told_ms;
+#endif
+    (void) lost;
+    if (told) {
+        lumilang_input(x, y, down, ms);   /* @req UI-113 */
+    }
     return buffered;
 }
 

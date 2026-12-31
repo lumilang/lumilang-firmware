@@ -406,6 +406,30 @@ static void check_pins(board_io_line_t *line, board_io_pin_classify_t classify, 
     }
 }
 
+static bool pin_stated(const board_io_line_t *line, const char *key)
+{
+    const char *value = board_io_line_value(line, key);
+    return value && strtol(value, NULL, 0) >= 0;
+}
+
+/* @req HW-281. tsck and tmosi give the touch chip an SPI bus of its own, whole or refused: both, its data line and its chip select. */
+static void check_touch_bus(board_io_line_t *line)
+{
+    static const char *const KEYS[] = {"tsck", "tmosi", "tmiso", "tcs"};
+    if (!pin_stated(line, "tsck") && !pin_stated(line, "tmosi")) {
+        return;
+    }
+    for (size_t at = 0; at < sizeof KEYS / sizeof *KEYS; at++) {
+        bool said = false;   /* a key refused for its value is not also missing */
+        for (int entry = 0; entry < line->problem_count; entry++) {
+            said = said || (line->problem[entry].code == BOARD_IO_REJECT_SYNTAX && !strcmp(line->problem[entry].key, KEYS[at]));
+        }
+        if (!said && !pin_stated(line, KEYS[at])) {
+            add_problem(line, BOARD_IO_REJECT_MISSING, KEYS[at], strlen(KEYS[at]));
+        }
+    }
+}
+
 board_io_verdict_t board_io_line_parse(const char *text, board_io_pin_classify_t classify, void *context,
                                        board_io_line_t *line)
 {
@@ -424,6 +448,9 @@ board_io_verdict_t board_io_line_parse(const char *text, board_io_pin_classify_t
     const char *id = board_io_line_value(line, "id");
     if (!id || !id_ok(id)) {
         add_problem(line, BOARD_IO_REJECT_MISSING, "id", 2);
+    }
+    if (id && id[0]) {   /* a line without it changes only the fields it names */
+        check_touch_bus(line);
     }
     if (classify) {
         check_pins(line, classify, context);

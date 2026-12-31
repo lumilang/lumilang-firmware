@@ -14,8 +14,8 @@ E='","mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{},"rgb565":'
 # Each fill on the right map: its own colour named, one question each, nothing settled by the probe alone.
 one '' "${D}blue${R}blue${E}|${D}red${R}red${E}|${D}green${R}green${E}|${D}white${R}white${E}" 'draw blue hold=1000' 'draw red hold=1000' 'draw green hold=1000' 'draw white hold=1000'
 # The record keeps the drawn word and the flags it went out under (the byte swap only where a bus applies it).
-one '' '"rgb565":31,"bus":"i80","bgr":1,"invert":0,"swap_bytes":0,"swap_applied":0}' 'lamp map bgr=1' 'draw blue hold=1000'
-one '' '"rgb565":63488,"bus":"i80","bgr":0,"invert":0,"swap_bytes":1,"swap_applied":1}' 'lamp map swap_bytes=1' 'draw red hold=1000'
+one '' '"rgb565":31,"bus":"i80","bgr":1,"invert":0,"swap_bytes":0,"swap_applied":0' 'lamp map bgr=1' 'draw blue hold=1000'
+one '' '"rgb565":63488,"bus":"i80","bgr":0,"invert":0,"swap_bytes":1,"swap_applied":1' 'lamp map swap_bytes=1' 'draw red hold=1000'
 # The sim glass shows what each wrong flag would: the four colours the server derives from (SRV-80).
 one '' "${D}blue${R}red${E}|${D}red${R}blue${E}|${D}green${R}green${E}|${D}white${R}white${E}" 'lamp map bgr=1' 'draw blue hold=1000' 'draw red hold=1000' 'draw green hold=1000' 'draw white hold=1000'
 one '' "${D}blue${R}yellow${E}|${D}red${R}cyan${E}|${D}green${R}magenta${E}|${D}white${R}black${E}" 'lamp map invert=1' 'draw blue hold=1000' 'draw red hold=1000' 'draw green hold=1000' 'draw white hold=1000'
@@ -44,4 +44,11 @@ one draw.letter=turn_ccw '"answer":"turn_ccw"|"obs":{"image.shape":"turn_ccw"}' 
 one draw.letter=none '"answer":"none","mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{}' 'draw letter hold=1000'
 one draw.letter=unknown '"answer":"unknown","mm":-1,"failed":[],"hold_ms":1000,"shown":1,"obs":{}' 'draw letter hold=1000'
 one '' 'usage: draw bars|stripes|blue|red|green|white|corner|corners|letter' 'draw wave'
+# @req HW-107: on a round glass the corner squares are inside the circle (SIM_ROUND_GLASS ends the run otherwise).
+export SIM_ROUND_GLASS=240
+DISC='lamp map id=lilygo_t_display_s3 ctrl=ST7789 bus=i80 w=240 h=240 dw=8 pwr=15:1 shape=round'
+for pattern in corner corners; do
+    $B console $T '"drawn":true' "$DISC" "$MAP2" "draw $pattern hold=1000" >/dev/null || { echo "draw: $pattern on a round glass"; exit 1; }
+done
+unset SIM_ROUND_GLASS
 echo "draw cases: ok"

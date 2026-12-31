@@ -165,13 +165,15 @@ def whole_pin(value):
 
 
 def spi_touch(touch, panel_pins, family, on_spi):
-    """(dict, None) for an SPI touch controller sharing the panel's bus, else (None, why)."""
-    if touch.get("separate_spi_bus") or any(int_pin(touch.get(role)) not in (None, panel_pins.get(role)) for role in ("sck", "mosi")):
-        return None, "touch is on its own SPI bus"
+    """(dict, None) for an SPI touch controller on the panel's bus or, with sck and mosi, on its own (HW-40), else (None, why)."""
     if whole_pin(touch.get("cs")) is None:
         return None, "touch chip select is not stated"
     miso = int_pin(touch.get("miso"))
     out = {"controller": family if on_spi else "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
+    if touch.get("separate_spi_bus") or any(int_pin(touch.get(role)) not in (None, panel_pins.get(role)) for role in ("sck", "mosi")):
+        if any(whole_pin(touch.get(role)) is None for role in ("sck", "mosi", "miso")):
+            return None, "touch is on its own SPI bus, whose pins are not all stated"
+        out.update(sck=touch["sck"], mosi=touch["mosi"])
     if int_pin(touch.get("irq")) is not None:
         out["irq"] = touch["irq"]
     return out, None
@@ -627,7 +629,8 @@ def takes_psram_pins(entry):
 def pins_in_use(shown, data, touch):
     used = [(role, pin) for role, pin in shown.items() if pin >= 0] + [("data", pin) for pin in data or []]
     if touch:
-        used += [("touch " + role, touch[role]) for role in ("sda", "scl", "rst", "int", "cs") if role in touch]
+        used += [("touch " + role, touch[role]) for role in ("sda", "scl", "rst", "int", "cs", "sck", "mosi") if role in touch]
+        used += [("touch miso", touch["miso"])] if "sck" in touch else []   # else the panel's own MISO
     return used
 
 
@@ -1080,7 +1083,7 @@ def touch_lines(record):
     lines = ["", "touch:", f"  controller: {touch['controller']}", f"  bus: {touch['bus']}", "  unverified: true"]
     lines += ["  flipped: [" + ", ".join(record["touch_flipped"]) + "]"] if record.get("touch_flipped") else []   # @req HW-191
     lines += ["  pins:"]
-    return lines + [f"    {role}: {touch[role]}" for role in ("sda", "scl", "cs", "miso", "irq", "rst", "int") if role in touch]
+    return lines + [f"    {role}: {touch[role]}" for role in ("sda", "scl", "cs", "sck", "mosi", "miso", "irq", "rst", "int") if role in touch]
 
 
 def image_class_of(record):

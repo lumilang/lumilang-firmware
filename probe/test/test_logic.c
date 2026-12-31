@@ -10,8 +10,10 @@
 #include <stdbool.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "board_io_orient.h"
 #include "logic.h"
 #include "board_io_letter.h"
 
@@ -634,6 +636,20 @@ static void test_lamp_map_controller(void)
 }
 
 /* @req HW-86. What the probe does not take, and what it keeps out but names. */
+/* HW-107: shape=round is kept; any other shape, long or unknown, is kept out and never refuses the line */
+static void test_lamp_map_shape(void)
+{
+    static const char *const OTHER[] = {"rectangle", "rect", "square", "a.very.long.shape"};
+    for (size_t row = 0; row < sizeof OTHER / sizeof OTHER[0]; row++) {
+        lamp_map_t map;
+        lamp_map_clear(&map);
+        check(!lamp_map_word(&map, "shape", OTHER[row]) && !strcmp(map.ignored, "shape"), OTHER[row]);
+    }
+    lamp_map_t map;
+    lamp_map_clear(&map);
+    check(!lamp_map_word(&map, "shape", "round") && !map.ignored[0], "shape=round is taken");
+}
+
 static void test_lamp_map_refused(void)
 {
     static const char *const REFUSED[][2] = {
@@ -646,7 +662,7 @@ static void test_lamp_map_refused(void)
     for (size_t row = 0; row < sizeof REFUSED / sizeof REFUSED[0]; row++) {
         check(lamp_map_word(&map, REFUSED[row][0], REFUSED[row][1]) != NULL, REFUSED[row][1]);
     }
-    check(!lamp_map_word(&map, "tsda", "18") && !lamp_map_word(&map, "shape", "rect") && !strcmp(map.ignored, "tsda,shape"),
+    check(!lamp_map_word(&map, "tsda", "18") && !lamp_map_word(&map, "hue", "1") && !strcmp(map.ignored, "tsda,hue"),
           "lamp map: other keys are kept out and named");
     static const signed char WHOLE[8] = {1, 2, 3, 4, 5, 6, 7, 8}, HALF[8] = {1, 2, 3, -1, 5, 6, 7, 8};
     signed char none[16] = {0};
@@ -713,18 +729,26 @@ static void test_lamp_map_dsi(void)
 
 /* ---- HW-87: an XPT2046 on SPI ------------------------------------------- */
 
-/* @req HW-87. Pressure against the panel driver's rule; a line stuck at a rail is neither at rest nor pressed. */
+/* How a fresh part judges one sample seen twice: a light press needs the second. */
+static bool pressed_twice(const xpt2046_sample_t *sample)
+{
+    xpt2046_rule_t press = {0};
+    xpt2046_sample_press(&press, sample);
+    return xpt2046_sample_press(&press, sample) == XPT2046_DOWN;
+}
+
+/* @req HW-87 @req HW-277. The probe reads a press by the panel's rule; a line stuck at a rail is neither at rest nor pressed. */
 static void test_xpt2046_pressure(void)
 {
     const xpt2046_sample_t rest = {2, 4093, 0, 0}, pressed = {480, 3350, 2010, 1890};
     const xpt2046_sample_t stuck_low = {0, 0, 0, 0}, stuck_high = {4095, 4095, 4095, 4095};
     const xpt2046_sample_t below = {0, 3696, 2000, 2000}, at = {0, 3695, 2000, 2000}, rail = {480, 3350, 4080, 1890};
-    check(xpt2046_at_rest(&rest) && !xpt2046_pressed(&rest), "xpt2046: untouched reads at rest");
-    check(!xpt2046_at_rest(&pressed) && xpt2046_pressed(&pressed), "xpt2046: a press reads pressed");
-    check(!xpt2046_at_rest(&stuck_low) && !xpt2046_pressed(&stuck_low), "xpt2046: MISO stuck low is neither");
-    check(!xpt2046_at_rest(&stuck_high) && !xpt2046_pressed(&stuck_high), "xpt2046: MISO stuck high is neither");
-    check(xpt2046_at_rest(&below) && xpt2046_pressed(&at), "xpt2046: the threshold is Z1 + 4095 - Z2 >= 400");
-    check(!xpt2046_pressed(&rail), "xpt2046: X within 50 counts of a rail is not a press");
+    check(xpt2046_at_rest(&rest) && !pressed_twice(&rest), "xpt2046: untouched reads at rest");
+    check(!xpt2046_at_rest(&pressed) && pressed_twice(&pressed), "xpt2046: a press reads pressed");
+    check(!xpt2046_at_rest(&stuck_low) && !pressed_twice(&stuck_low), "xpt2046: MISO stuck low is neither");
+    check(!xpt2046_at_rest(&stuck_high) && !pressed_twice(&stuck_high), "xpt2046: MISO stuck high is neither");
+    check(xpt2046_at_rest(&below) && !xpt2046_at_rest(&at) && pressed_twice(&at), "xpt2046: a controller is at rest under Z1 + 4095 - Z2 = 400");
+    check(!pressed_twice(&rail), "xpt2046: X within 50 counts of a rail is not a press");
     check(pin_read_only(PL_CHIP_ESP32, 36) && pin_read_only(PL_CHIP_ESP32, 34) && !pin_read_only(PL_CHIP_ESP32, 33)
           && !pin_read_only(PL_CHIP_S3, 36) && pl_pin_reserved(PL_CHIP_ESP32, 0, 36),
           "xpt2046: ESP32 34-39 stay reserved for driving and are read-only for watching");
@@ -830,11 +854,191 @@ static void test_xpt2046_corner_fit(void)
     check(!xpt2046_corner_fit(&upright, narrow, &fit), "xpt2046: a span under 400 counts is refused");
 }
 
+/* @req HW-280. A press is its middle: the landing, the lift and a stray sample move nothing. */
+static void test_xpt2046_press_point(void)
+{
+    xpt2046_press_t press = {.count = 0};
+    int x = -1, y = -1;
+    check(!xpt2046_press_point(&press, &x, &y), "xpt2046 press: none is no point");
+    for (int sample = 0; sample < 100; sample++) {
+        bool edge = sample < 2, stray = sample == 9 || sample == 10;
+        xpt2046_press_add(&press, &(xpt2046_sample_t) {800, 3000, 2000 + sample % 3 - 1 + (edge ? 900 : 0) + (stray ? -1500 : 0), 1000 + (edge ? -400 : 0)});
+    }
+    check(press.count == XPT2046_PRESS_SAMPLES && xpt2046_press_point(&press, &x, &y) && abs(x - 2000) <= 1 && y == 1000,
+          "xpt2046 press: a long one is its first samples' median, whatever lands, lifts or strays");
+    press.count = 0;
+    xpt2046_press_add(&press, &(xpt2046_sample_t) {800, 3000, 700, 900});
+    check(xpt2046_press_point(&press, &x, &y) && x == 700 && y == 900, "xpt2046 press: one sample is its own point");
+}
+
+/* A person's taps on a glass: `aim` pixels of spread an axis, the glass `turned` (radians); deterministic. */
+static double spread_draw(unsigned *seed)
+{
+    double sum = 0;   /* twelve uniform draws: a normal one, near enough */
+    for (int draw = 0; draw < 12; draw++) {
+        *seed = *seed * 1664525u + 1013904223u;
+        sum += (*seed >> 8) / 16777216.0;
+    }
+    return sum - 6;
+}
+
+static void glass_read(int width, int height, double x, double y, double turned, int *raw_x, int *raw_y)
+{
+    double across = x - width / 2.0, down = y - height / 2.0;
+    double real_x = width / 2.0 + across - down * turned, real_y = height / 2.0 + down + across * turned;
+    *raw_x = (int) (369 + 3493 * real_x / (width - 1) + 0.5);
+    *raw_y = (int) (3820 - 3263 * real_y / (height - 1) + 0.5);
+}
+
+static void aimed_taps(const xpt2046_frame_t *frame, double aim, double turned, unsigned *seed, xpt2046_tap_t taps[4])
+{
+    for (int corner = 0; corner < 4; corner++) {
+        touch_mark_centre(corner, frame->width, frame->height, false, &taps[corner].target_x, &taps[corner].target_y);
+        glass_read(frame->width, frame->height, taps[corner].target_x + aim * spread_draw(seed), taps[corner].target_y + aim * spread_draw(seed), turned,
+                   &taps[corner].raw_x, &taps[corner].raw_y);
+    }
+}
+
+/* @req HW-280. The smallest key is 6.5 mm, so a tap may be read 3.25 mm off. With a finger's own spread at a point (1 mm an axis: Bi, Li, Zhai,
+ * CHI 2013) and a glass laid half a degree askew, 95 of 100 fits read every corner of the screen that well, on 2.4, 3.5 and 7 inches. */
+static void test_xpt2046_aim(void)
+{
+    static const struct { const char *name; int width, height; double density; } GLASS[] = {
+        {"2.4 in", 240, 320, 6.54}, {"3.5 in", 320, 480, 6.54}, {"7 in", 800, 480, 5.19},
+    };
+    for (int size = 0; size < 3; size++) {
+        xpt2046_frame_t frame = {GLASS[size].width, GLASS[size].height, false, false, false};
+        int limit = (int) (2.5 * GLASS[size].density), good = 0, fitted = 0, again = 0, off;
+        unsigned seed = 7;
+        for (int person = 0; person < 1000; person++) {
+            xpt2046_tap_t taps[4];
+            xpt_cal_t fit;
+            aimed_taps(&frame, GLASS[size].density, 0.0087, &seed, taps);
+            again += xpt2046_worst_tap(&frame, taps, limit, 0, &off) >= 0;
+            if (!xpt2046_corner_fit(&frame, taps, &fit)) {
+                continue;
+            }
+            fitted++;
+            double worst = 0;
+            for (int corner = 0; corner < 4; corner++) {
+                int x = corner & 1 ? frame.width - 5 : 4, y = corner & 2 ? frame.height - 5 : 4, raw_x, raw_y, read_x, read_y;
+                glass_read(frame.width, frame.height, x, y, 0.0087, &raw_x, &raw_y);
+                xpt2046_apply(&frame, &fit, raw_x, raw_y, &read_x, &read_y);
+                double square = (double) (read_x - x) * (read_x - x) + (double) (read_y - y) * (read_y - y);
+                worst = square > worst ? square : worst;
+            }
+            good += worst <= 3.25 * 3.25 * GLASS[size].density * GLASS[size].density;
+        }
+        checkf(fitted == 1000 && good >= 950 && again <= 50, "xpt2046 aim: %s: %d of 1000 fitted, %d within 3.25 mm at all four corners, %d asked again",
+               GLASS[size].name, fitted, good, again);
+    }
+}
+
+/* @req HW-280. The corner that slipped is the one asked again, whichever it is and however the picture is turned; an askew glass is no slip. */
+static void test_xpt2046_worst(void)
+{
+    int named = 0, off;
+    for (int shape = 0; shape < 8; shape++) {
+        xpt2046_frame_t frame = {320, 480, shape & 1, (shape & 2) != 0, (shape & 4) != 0};
+        for (int corner = 0; corner < 4; corner++) {
+            unsigned seed = 3;
+            xpt2046_tap_t taps[4];
+            aimed_taps(&frame, 0, 0, &seed, taps);
+            check(xpt2046_worst_tap(&frame, taps, 3, 0, &off) == -1, "xpt2046 worst: four clean taps name none");
+            taps[corner].raw_x += 400;
+            taps[corner].raw_y -= 300;
+            named += xpt2046_worst_tap(&frame, taps, 16, 0, &off) == corner;
+            check(xpt2046_worst_tap(&frame, taps, 16, 1u << corner, &off) != corner, "xpt2046 worst: a corner asked again is not named again");
+        }
+    }
+    checkf(named == 32, "xpt2046 worst: %d of 32 slipped corners named", named);
+    xpt2046_frame_t wide = {800, 480, false, false, false};
+    unsigned seed = 3;
+    xpt2046_tap_t taps[4];
+    aimed_taps(&wide, 0, 0.0175, &seed, taps);
+    checkf(xpt2046_worst_tap(&wide, taps, 13, 0, &off) == -1 && off >= 5, "xpt2046 worst: 7 in, one degree askew, %d px off, is within the limit", off);
+    taps[2].raw_x += 2600;   /* a slip so wide that no fit is made still names its corner */
+    taps[2].raw_y += 2600;
+    xpt_cal_t fit;
+    check(!xpt2046_corner_fit(&wide, taps, &fit) && xpt2046_worst_tap(&wide, taps, 13, 0, &off) == 2, "xpt2046 worst: a slip that refuses the fit is named");
+}
+
+/* One way a panel is wired, keyed, mounted, shown and its glass laid. */
+typedef struct {
+    board_io_flip_t wiring, keys;
+    int mount, shown, lies;
+} panel_way_t;
+
+enum { WAY_WIDTH = 240, WAY_HEIGHT = 320, WAY_POINTS = 6 };
+
+static void way_point(int point, int *x, int *y)
+{
+    touch_mark_centre(point, WAY_WIDTH, WAY_HEIGHT, false, x, y);
+    if (point > 3) {
+        *x = point == 4 ? 60 : 200;
+        *y = point == 4 ? 210 : 90;
+    }
+}
+
+static void way_raw(int lies, int x, int y, int *raw_x, int *raw_y)
+{
+    int across = x * 3400 / (WAY_WIDTH - 1), down = y * 3400 / (WAY_HEIGHT - 1);
+    across = lies & 1 ? 3700 - across : 300 + across;
+    down = lies & 2 ? 3700 - down : 300 + down;
+    *raw_x = lies & 4 ? down : across;
+    *raw_y = lies & 4 ? across : down;
+}
+
+static bool way_fit(const panel_way_t *way, xpt_cal_t *fit)
+{
+    board_io_flip_t drawn = board_io_touch_flip(way->wiring, way->keys, way->mount, 0);   /* the probe's touch_frame() */
+    xpt2046_frame_t frame = {WAY_WIDTH, WAY_HEIGHT, drawn.swap_xy, drawn.mirror_x, drawn.mirror_y};
+    xpt2046_tap_t taps[4];
+    for (int point = 0; point < 4; point++) {
+        way_point(point, &taps[point].target_x, &taps[point].target_y);
+        way_raw(way->lies, taps[point].target_x, taps[point].target_y, &taps[point].raw_x, &taps[point].raw_y);
+    }
+    return xpt2046_corner_fit(&frame, taps, fit);
+}
+
+/* How far, in pixels, the panel reads a press at `point` from it: panel_xpt2046_open()'s frame, xpt_apply, esp_lcd_touch's mirror and swap. */
+static int way_miss(const panel_way_t *way, const xpt_cal_t *fit, int point)
+{
+    int x, y, raw_x, raw_y;
+    way_point(point, &x, &y);
+    way_raw(way->lies, x, y, &raw_x, &raw_y);
+    bool across = board_io_touch_across(way->wiring.swap_xy != way->keys.swap_xy, way->mount);
+    uint16_t native_x, native_y;
+    xpt_apply(fit, across ? WAY_HEIGHT : WAY_WIDTH, across ? WAY_WIDTH : WAY_HEIGHT, (uint16_t) raw_x, (uint16_t) raw_y, &native_x, &native_y);
+    int read_x = native_x, read_y = native_y;
+    board_io_touch_read(way->wiring, way->keys, way->mount, way->shown, WAY_WIDTH, WAY_HEIGHT, &read_x, &read_y);
+    board_io_area_t lands = board_io_area_turned((board_io_area_t) {read_x, read_y, read_x, read_y}, way->shown, WAY_WIDTH, WAY_HEIGHT);
+    return abs(lands.x1 - x) + abs(lands.y1 - y);
+}
+
+/* @req HW-280 @req HW-191. The probe's fit, handed on as tcal, reads a press at the pixel under it on the panel, under every picture wiring, touch-only
+ * key setting, mounting and shown rotation and every way the glass can lie. */
+static void test_xpt2046_handed_on(void)
+{
+    int worst = 0, fitted = 0;
+    for (int bits = 0; bits < 8192; bits++) {
+        panel_way_t way = {{bits & 1, bits & 2, bits & 4}, {bits & 8, bits & 16, bits & 32}, (bits >> 6 & 3) * 90, (bits >> 8 & 3) * 90, bits >> 10};
+        xpt_cal_t fit;
+        fitted += way_fit(&way, &fit);
+        for (int point = 0; point < WAY_POINTS; point++) {
+            int miss = way_miss(&way, &fit, point);
+            worst = miss > worst ? miss : worst;
+        }
+    }
+    checkf(fitted == 8192 && worst <= 4, "xpt2046 handed on: %d of 8192 ways fitted, worst press %d px off", fitted, worst);
+}
+
 /* One CS's samples from a replay, and what the fixture expects of it. */
 typedef struct {
     int chip_select;
     char expected[16];
     xpt2046_tally_t tally;
+    xpt2046_rule_t press;
 } replay_entry_t;
 
 typedef struct {
@@ -875,7 +1079,8 @@ static void replay_line(replay_t *replay, const char *line)
     for (int index = 0; index < replay->count; index++) {
         if (replay->entries[index].chip_select == chip_select) {
             replay->samples++;
-            replay_count(&replay->entries[index].tally, phase, xpt2046_at_rest(&sample), xpt2046_pressed(&sample));
+            replay_count(&replay->entries[index].tally, phase, xpt2046_at_rest(&sample),
+                         xpt2046_sample_press(&replay->entries[index].press, &sample) != XPT2046_UP);
             if (index == 0) {   /* INT is read once a round, before the first CS */
                 replay_count(&replay->interrupt, phase, level == 1, level == 0);
             }
@@ -947,10 +1152,22 @@ static void test_letter_is_asymmetric(void)
 static void test_touch_reach(void)
 {
     int x, y;
-    touch_mark_centre(0, 480, 480, &x, &y);
+    touch_mark_centre(0, 480, 480, false, &x, &y);
     check(x == 24 && y == 24, "touch: the top-left mark's centre is 24, 24");
-    touch_mark_centre(3, 480, 480, &x, &y);
+    touch_mark_centre(3, 480, 480, false, &x, &y);
     check(x == 456 && y == 456, "touch: the bottom-right mark's centre is 24 px in from each edge");
+    /* HW-107: on a round glass every mark lies wholly inside the circle, and one mark's centre is out of its neighbour's reach */
+    static const int ROUND[] = {240, 360, 412, 466, 720, 800};
+    for (size_t size = 0; size < sizeof ROUND / sizeof ROUND[0]; size++) {
+        int side = ROUND[size], inside = 1;
+        for (int corner = 0; corner < 4; corner++) {
+            touch_mark_centre(corner, side, side, true, &x, &y);
+            long across = labs(2L * x - side) + 2 * TOUCH_SQUARE_HALF, down = labs(2L * y - side) + 2 * TOUCH_SQUARE_HALF;
+            inside = inside && across * across + down * down <= (long) side * side;
+        }
+        check(inside, "touch: round, the whole square is inside the circle");
+        check(side - 2 * (TOUCH_SQUARE_HALF + touch_mark_inset(side, side, true)) > touch_reach(side, side, 0, 0), "touch: round, neighbouring marks are out of reach of each other");
+    }
     check(touch_reach(480, 480, 0, 0) == 59, "touch: no size is 150 dpi, 24 + 35 px");
     check(touch_reach(480, 480, 71, 0) == 24 + 40, "touch: the width in millimetres wins: 6.7 px a mm, 6 mm");
     check(touch_reach(480, 480, 0, 102) == 24 + 40, "touch: the diagonal over 102 mm: 6.65 px a mm");
@@ -1085,6 +1302,102 @@ static void test_letter_inside_round(void)
     }
 }
 
+/* @req HW-8 */
+static void test_picture_clock(void)
+{
+    pl_at_t at = PL_AT_SLOW;
+    check(pl_at_parse("gentle", &at) && at == PL_AT_GENTLE && pl_at_parse("slow", &at) && at == PL_AT_SLOW
+          && pl_at_parse("firmware", &at) && at == PL_AT_FIRMWARE && !strcmp(pl_at_name(at), "firmware"), "the three settings by name");
+    check(!pl_at_parse("", &at) && !pl_at_parse("strong", &at) && at == PL_AT_FIRMWARE, "any other word is none, and changes nothing");
+    static const struct { pl_at_t at; int firmware_hz, frame_clocks, expected; } ROWS[] = {
+        {PL_AT_GENTLE, 40000000, 0, 10000000}, {PL_AT_SLOW, 40000000, 0, 5000000},  {PL_AT_FIRMWARE, 40000000, 0, 40000000},
+        {PL_AT_GENTLE, 2000000, 0, 2000000},   {PL_AT_SLOW, 2000000, 0, 2000000},   {PL_AT_FIRMWARE, 2000000, 0, 2000000},
+        /* RGB: 800x480 (487200 clocks a frame) slows to 30 frames a second, 480x272 to half, and 1024x600 (855360) not at all */
+        {PL_AT_GENTLE, 20000000, 487200, 16000000},  {PL_AT_SLOW, 20000000, 487200, 14616000},  {PL_AT_FIRMWARE, 20000000, 487200, 20000000},
+        {PL_AT_GENTLE, 9000000, 151525, 9000000},    {PL_AT_SLOW, 9000000, 151525, 8000000},
+        {PL_AT_GENTLE, 21000000, 855360, 16000000},  {PL_AT_SLOW, 21000000, 855360, 16000000},
+    };
+    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
+        int clock = pl_picture_clock_hz(ROWS[row].at, ROWS[row].firmware_hz, ROWS[row].frame_clocks);
+        checkf(clock == ROWS[row].expected, "clock row %d: %d, not %d", (int) row, clock, ROWS[row].expected);
+    }
+}
+
+/* @req HW-8. The band as the bus sends it, a pixel's high byte first and then its low byte first: every line changes at every clock. */
+static void test_band_lines(void)
+{
+    static const int LINES[] = {1, 4, 8, 16};
+    for (int run = 0; run < 16; run++) {
+        int lines = LINES[run % 4], kept = 0;
+        bool opposed = run & 4, low_first = run & 8;
+        unsigned last = 0, every = (1u << lines) - 1;
+        for (int column = 0; column < 8; column++) {
+            unsigned pixel = pl_band_pixel(lines, opposed, column);
+            pixel = low_first ? (pixel >> 8 | pixel << 8) & 0xFFFF : pixel;
+            for (int shift = 16 - lines; shift >= 0; shift -= lines) {
+                unsigned word = pixel >> shift & every;
+                kept += (column || shift < 16 - lines) && (word ^ last) != every;
+                last = word;
+            }
+        }
+        checkf(!kept, "%d lines, opposed %d, low byte first %d: a line keeps its level at %d clocks", lines, opposed, low_first, kept);
+    }
+    pl_rgb_timing_t timing = {.h_res = 800, .v_res = 480, .hsync_pulse_width = 48, .hsync_back_porch = 40, .hsync_front_porch = 40,
+                              .vsync_pulse_width = 1, .vsync_back_porch = 31, .vsync_front_porch = 13};
+    check(pl_rgb_frame_clocks(&timing) == 487200, "an RGB frame's clocks count its blanking");
+}
+
+static const char *const YES[][2] = {{"stripes", "ok"}, {"blue", "blue"}, {"red", "red"}, {"green", "green"}, {"white", "white"}};
+
+static pl_confirmed_t confirmed_on(const lamp_map_t *map, pl_at_t at)
+{
+    pl_confirmed_t confirmed;
+    memset(&confirmed, 0, sizeof confirmed);
+    for (int picture = 0; picture < 5; picture++) {
+        checkf(!pl_confirmed(&confirmed, map), "confirmed after %d of the five pictures", picture);
+        pl_confirm_note(&confirmed, map, at, YES[picture][0], YES[picture][1]);
+    }
+    check(pl_confirmed(&confirmed, map), "all five as drawn confirm the screen");
+    return confirmed;
+}
+
+/* @req HW-8. Every key a repair may change keeps the yes; every key that says what is driven, and how, takes it away. */
+static void test_confirmation(void)
+{
+    lamp_map_t map, other;
+    lamp_map_clear(&map);
+    lamp_map_word(&map, "ctrl", "ST7789");
+    lamp_map_word(&map, "bus", "spi");
+    lamp_map_word(&map, "sig", "1,2,-1,3,4,5,6");
+    pl_confirmed_t confirmed = confirmed_on(&map, PL_AT_GENTLE);
+    confirmed_on(&map, PL_AT_SLOW);
+    static const char *const KEYS[][2] = {{"bgr", "1"}, {"invert", "1"}, {"swap_bytes", "1"}, {"swap_xy", "1"}, {"mirror_x", "1"}, {"mirror_y", "1"},
+                                          {"gap", "35,0"}, {"tswap_xy", "1"}, {"tmirror_x", "1"}, {"tmirror_y", "1"}, {"wmm", "50"}, {"dmm", "60"},
+                                          {"tsda", "8"},   /* a key the probe ignores, listed */
+                                          /* and from here on, the wiring */
+                                          {"ctrl", "ILI9341"}, {"bus", "i80"}, {"sig", "1,2,-1,3,4,5,7"}, {"data", "9"}, {"dw", "8"}, {"w", "320"}, {"h", "320"},
+                                          {"pwr", "15:1"}, {"bl_low", "1"}, {"ispi", "9,10,11"}, {"rgb", "15000000,48,40,40,1,31,13,8"}, {"exp", "TCA9554"},
+                                          {"borrow", "1"}, {"id", "another"}};
+    for (int key = 0; key < (int) (sizeof KEYS / sizeof KEYS[0]); key++) {
+        memcpy(&other, &map, sizeof other);
+        const char *why = lamp_map_word(&other, KEYS[key][0], KEYS[key][1]);
+        checkf(!why, "%s was not taken: %s", KEYS[key][0], why);
+        checkf(pl_confirmed(&confirmed, &other) == (key <= 12), "%s %s the yes", KEYS[key][0], key <= 12 ? "lost" : "kept");
+    }
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", NULL);
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "letter", "none");
+    pl_confirm_note(&confirmed, &map, PL_AT_FIRMWARE, "stripes", "garbled");
+    check(pl_confirmed(&confirmed, &map), "no answer, another picture and a picture at the panel's settings leave the yes");
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "unknown");
+    check(!pl_confirmed(&confirmed, &map), "an answer that is not the colour takes it back");
+    pl_confirm_note(&confirmed, &map, PL_AT_GENTLE, "red", "red");
+    check(pl_confirmed(&confirmed, &map), "and the right one gives it again");
+    pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "blue");
+    check(!pl_confirmed(&confirmed, &map) && confirmed.at == PL_AT_GENTLE, "a wrong answer at slow takes it back as well");
+    pl_confirm_note(&confirmed, &map, PL_AT_SLOW, "red", "red");
+    check(pl_confirmed(&confirmed, &map) && confirmed.at == PL_AT_SLOW, "a right one at slow counts with the gentle ones, and slow is remembered");
+}
+
 int main(void)
 {
     printf("probe logic tests\n");
@@ -1096,6 +1409,7 @@ int main(void)
     test_join_ints();
     test_lamp_map();
     test_lamp_map_refused();
+    test_lamp_map_shape();
     test_lamp_map_expander();
     test_lamp_map_dsi();
     test_lamp_map_controller();
@@ -1118,11 +1432,18 @@ int main(void)
     test_xpt2046_pressure();
     test_xpt2046_verdict();
     test_xpt2046_corner_fit();
+    test_xpt2046_press_point();
+    test_xpt2046_aim();
+    test_xpt2046_worst();
+    test_xpt2046_handed_on();
     test_xpt2046_replay();
     test_touch_reach();
     test_letter_is_asymmetric();
     test_letter_inside_round();
     test_ramps();
+    test_picture_clock();
+    test_band_lines();
+    test_confirmation();
     if (fails) {
         printf("%d FAILED\n", fails);
         return 1;

@@ -641,7 +641,7 @@ static void fetch_job(void *arg)
         const char *why = cap_https_why();
         snprintf(job->note, sizeof(job->note), "%s%s%.52s",
                  trouble(status), why[0] ? " - " : "", why);
-        ESP_LOGW(TAG, "%s [%s] (%s)", job->note, esp_err_to_name(status), url);
+        ESP_LOGW(TAG, "%s [%s] (<Redact>%s</Redact>)", job->note, esp_err_to_name(status), url);
         /* A failed fetch is not "the old list, plus a warning": without this,
          * FAILED publishes alongside whatever nsets/sets[] the last good
          * parse() left, and event()'s follow.N bounds check would still

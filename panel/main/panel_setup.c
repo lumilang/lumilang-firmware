@@ -401,7 +401,7 @@ static void setup_defaults(panel_config_t *c)
     memset(c, 0, sizeof(*c));
     strlcpy(c->controller, "unknown", sizeof(c->controller));
     c->bus = PANEL_BUS_I80;
-    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = -1;
+    c->touch_sda = c->touch_scl = c->touch_rst = c->touch_int = c->touch_cs = c->touch_miso = c->touch_sck = c->touch_mosi = -1;
     c->expander_low = BOARD_IO_EXPANDER_LOW_DEFAULT;   /* @req HW-67: resets active low unless explow= says */
     for (size_t field_index = 0; field_index < NFIELDS; field_index++) {
         const setup_field_t *field = &FIELDS[field_index];
@@ -779,6 +779,19 @@ static bool rgb_refused(const panel_config_t *c)
  * there is somebody to tell: a configuration failing them would be stored,
  * rejected at the next boot and left unconfigured. `nsig` is -1 when
  * the line left sig as stored. */
+/* @req HW-281. A touch chip's own SPI bus is four pins or none, and opening it on a pin the display is sent on would stop the picture. */
+static bool touch_bus_refused(const panel_config_t *c)
+{
+    if (c->touch_sck < 0 && c->touch_mosi < 0) {
+        return false;
+    }
+    bool refused = c->touch_sck < 0 || c->touch_mosi < 0 || c->touch_miso < 0 || c->touch_cs < 0;
+    for (int signal = 0; signal < 8; signal++) {
+        refused |= c->sig[signal] >= 0 && (c->sig[signal] == c->touch_sck || c->sig[signal] == c->touch_mosi);
+    }
+    return refused;
+}
+
 /* What a line names beyond its pin map that the next boot could not use: an expander with no bus,
  * a tri-colour choice with no variant, a DSI panel with no timing or link. */
 static bool parts_refused(const panel_config_t *c)
@@ -786,6 +799,11 @@ static bool parts_refused(const panel_config_t *c)
     if (c->expander[0] && (c->expander_bus[0] < 0 || c->expander_bus[1] < 0)) {   /* @req HW-67 */
         emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an io expander with no bus\","
              "\"note\":\"exp= names the chip; expbus=sda,scl says where it is.\"}");
+        return true;
+    }
+    if (touch_bus_refused(c)) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"half a touch bus\","
+             "\"note\":\"tsck=, tmosi=, tmiso= and tcs= come together, none of them a display pin.\"}");
         return true;
     }
     board_io_expander_hold_t charge[BOARD_IO_HOLD_MAX];
@@ -849,6 +867,10 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     out[count++] = config->touch_scl;
     out[count++] = config->touch_rst;
     out[count++] = config->touch_int;
+    out[count++] = config->touch_sck;
+    out[count++] = config->touch_mosi;
+    out[count++] = config->touch_miso;
+    out[count++] = config->touch_cs;
     out[count++] = config->expander_bus[0];   /* @req HW-67 */
     out[count++] = config->expander_bus[1];
     for (int line = 0; line < 7; line++) out[count++] = config->coprocessor_pins[line];   /* @req HW-88 */
@@ -871,7 +893,7 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (42 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
+#define PINS_MAX (46 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 4)   /* the outputs' pins: three of the LED, one a relay; the cell's two and the light sensor's two */
 
 /* @req HW-132 @req DEV-69. The ADC and power pins of the cell and of the light sensor appended at `count`: they may share a rail, so
  * only the reserved and strap scan reads them. */
@@ -1004,7 +1026,7 @@ static bool setup_wifi(const char *args, char *ssid, char *pass, bool *have)
     return false;
 }
 
-/* The success answer: what changed, the pass only as pass=***, and whether it took effect now or after a restart. */
+/* The success answer: what changed, the pass only as pass=***, whether the glass asks (@req HW-73), and whether it took effect now or after a restart. */
 static void setup_said(const panel_config_t *config, const char *changed, const char *ssid, bool pass, bool live)
 {
     char word[3 * 32 + 3] = "null";
@@ -1014,9 +1036,9 @@ static void setup_said(const panel_config_t *config, const char *changed, const 
         strlcat(word, "\"", sizeof(word));
     }
     emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"panel\":\"%dx%d\","
-         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
+         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"asks\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
          config ? config->width : 0, config ? config->height : 0, changed, ssid ? (*changed ? " ssid" : "ssid") : "",
-         pass ? " pass=***" : "", word, live ? "live" : "restart",
+         pass ? " pass=***" : "", word, panel_nvs_byte_get("setuprvt", "pend", 0) ? "true" : "false", live ? "live" : "restart",
          live ? "saved and applied; the parts it names are attached now." : "saved. Restarting into it.");
     ESP_LOGI(TAG, "stored%s%s - %s", config ? " a configuration" : "", ssid ? " and Wi-Fi" : "", live ? "applied live" : "restarting");
 }
@@ -1165,15 +1187,19 @@ static bool setup_commit(panel_config_t *config, int field_count, const char *ar
     return setup_store(field_count > 0 ? config : NULL, args, changed, live);
 }
 
-/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. */
+/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. The factory address is what the page's ROM loader
+ * reads, and every chip has it: the P4 has no Wi-Fi station address. */
 static bool addressed_here(const char *args)
 {
     char *mac = arg(args, "mac");
     if (!mac) {
         return true;
     }
-    uint8_t mine[6] = {0};
-    esp_read_mac(mine, ESP_MAC_WIFI_STA);
+    uint8_t mine[6];
+    if (esp_read_mac(mine, ESP_MAC_EFUSE_FACTORY) != ESP_OK) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"own address unread\"}");
+        return false;
+    }
     char mine_text[18];
     snprintf(mine_text, sizeof(mine_text), "%02X:%02X:%02X:%02X:%02X:%02X",
              mine[0], mine[1], mine[2], mine[3], mine[4], mine[5]);
@@ -1638,7 +1664,7 @@ static void cmd_follow(char *args)
          "now and installs whatever this manifest names, "
          "signed and on probation like any other image.\"}",
          url, app ? app->version : "?");
-    ESP_LOGI(TAG, "following %s", url);
+    ESP_LOGI(TAG, "following <Redact>%s</Redact>", url);
 }
 
 static void cmd_id(char *args)

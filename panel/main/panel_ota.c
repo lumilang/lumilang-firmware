@@ -51,6 +51,7 @@
 #include "power_sleep.h"
 #include "screen_confirm.h"   /* panel_nvs_text_get/set */
 #include "store_url.h"
+#include "tls_dates.h"
 #ifdef ESP_PLATFORM
 #include "chainload.h"   /* chain_kept_floor(): the one read of NVS ota/floor, the loader's too */
 #include "plug_verify.h"
@@ -703,19 +704,19 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
     const esp_app_desc_t *me = esp_app_get_description();
     s_why = "nothing published for this panel";
     if (manifest->app && !store_app_ok(manifest->app, me ? me->project_name : NULL)) {
-        ESP_LOGW(TAG, "%s publishes '%s' and this device runs "
+        ESP_LOGW(TAG, "<Redact>%s</Redact> publishes '%s' and this device runs "
                       "'%s' - not installing it. Following a "
                       "channel does not mean becoming a different "
                       "application.",
                  url, manifest->app, me ? me->project_name : "?");
     } else if (!manifest->offered) {
         /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
-        ESP_LOGW(TAG, "%s: no image published for '%s' (it offers '%s')", url, PANEL_OTA_TARGET ? PANEL_OTA_TARGET : "?",
+        ESP_LOGW(TAG, "<Redact>%s</Redact>: no image published for '%s' (it offers '%s')", url, PANEL_OTA_TARGET ? PANEL_OTA_TARGET : "?",
                  manifest->target ? manifest->target : "?");
         s_why = "no firmware for this chip here";
     } else if (!store_table_ok(manifest->table, manifest->target, running_table())) {
         /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
-        ESP_LOGW(TAG, "%s names no image for this board's flash layout - not installing", url);
+        ESP_LOGW(TAG, "<Redact>%s</Redact> names no image for this board's flash layout - not installing", url);
         if (!running_table()) s_why = "needs one update over USB first";   /* a chain board is on its own table: USB writes the same one */
     } else if (manifest->version && manifest->url) {
         const char *pick = store_pick_url(panel_ota_key(), manifest->image_count, manifest->digests, manifest->urls,
@@ -726,7 +727,7 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
             return true;
         }
         const char *key = panel_ota_key();
-        ESP_LOGW(TAG, "%s names no image signed by this panel's key %s "
+        ESP_LOGW(TAG, "<Redact>%s</Redact> names no image signed by this panel's key %s "
                       "- not installing", url, key ? key : "(unsigned image)");
     }
     return false;
@@ -811,7 +812,7 @@ static manifest_t fetch_manifest(const char *url, const char *condition, char *e
 {
     esp_http_client_config_t cfg = {
         .url = url,
-        .crt_bundle_attach = esp_crt_bundle_attach,
+        .crt_bundle_attach = tls_dates_undated,   /* @req SEC-65: the image is signed; a wrong clock never keeps one out */
         .timeout_ms = 10000,
         .event_handler = etag_seen,
         .user_data = etag,
@@ -957,7 +958,7 @@ static const char *chain_download(const char *version, const char *bin)
  * into the new firmware or an untouched board; the reason it stopped otherwise. */
 static const char *download(const char *version, const char *bin)
 {
-    ESP_LOGI(TAG, "%s -> %s from %s", panel_ota_running_version(), version, bin);
+    ESP_LOGI(TAG, "%s -> %s from <Redact>%s</Redact>", panel_ota_running_version(), version, bin);
     const char *gated = install_gate(version);
     if (gated) return gated;
     if (panel_chain_table()) return chain_download(version, bin);
@@ -965,7 +966,7 @@ static const char *download(const char *version, const char *bin)
     bool answered = !PANEL_OTA_RECEIVE;   /* without OTA-23 every failed begin is said and nothing more */
     esp_http_client_config_t http = {
         .url = bin,
-        .crt_bundle_attach = esp_crt_bundle_attach,
+        .crt_bundle_attach = tls_dates_undated,   /* @req SEC-65: the image is signed; a wrong clock never keeps one out */
         .timeout_ms = 20000,
         .keep_alive_enable = true,
 #if PANEL_OTA_RECEIVE

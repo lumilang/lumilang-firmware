@@ -65,11 +65,7 @@ def main():
     console.until(lambda output: b'"free":' in output.split(b"> observe")[-1], 120)
     seen = console.out.split(b"> observe")[-1]
     check("GPIO 0 is observed with its caution, not reserved", b'{"t":"observe","pin":0,"state":"' in seen and b'"caution":"BOOT strap' in seen)
-    console.p.kill()
-    if failures:
-        print(console.out.decode(errors="replace")[-3000:])
-    print(f"{len(failures)} failure(s)")
-    return 1 if failures else 0
+    return qemu_fp.verdict(console, failures)
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ int main(void)
     hp_tick();                            /* a health publish */
     char *said = hp_uncapture();
     host_log_level = ESP_LOG_WARN;
-    hp_check(said && strstr(said, "broker from keep, account android-1"),
+    hp_check(said && strstr(said, "broker from keep, account <Redact>android-1</Redact>"),
              "the capture saw mqtt-link's own log lines");
     hp_check(said && !strstr(said, "s3cret"),
              "and nothing mqtt-link printed carries the secret (BIZ-4)");

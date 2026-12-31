@@ -37,7 +37,11 @@ Observe reads a pin under the internal pull-up and pull-down, plus the ADC where
 held_high, held_low, analog, reserved or busy. Drive (`probe_drive_checked`) latches the level, enables the output at
 the weakest strength (about 5 mA), and waits up to 8 ms for the pad to follow. A pad arriving after 0.5 ms is reported
 as slow; one that never arrives is released and never driven again this run. Reserved pins and
-a measured driver are refused, a strap is not; nothing retries harder.
+a measured driver are refused, a strap is not; nothing retries harder. The strength is set before the output is enabled, and a
+released pin gets its reset strength back; so does every pin before `boot panel` restarts, because the setting outlives that reset.
+
+The read-back finds a short and a strong driver. An output of 100 to 300 ohm stops between the levels and can read as either, so a pass is not
+proof that nothing drives the pin.
 
 WHY: winning a contest is the one outcome that damages hardware. HW-8, HW-79.
 
@@ -88,7 +92,7 @@ WHY: the person is the only instrument for light. HW-86, HW-108, HW-76, HW-25.
 
 ### 0.7 Display draw test
 
-`draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms]` brings the staged map up and draws one picture in 20-row strips: four RGBW
+`draw bars|stripes|blue|red|green|white|corner|corners|letter [hold=ms] [at=...]` (`at` in 0.7.1) brings the staged map up and draws one picture in 20-row strips: four RGBW
 bars (kept for a service that still orders them), colour ramps (`stripes`, WEB-106), a pure blue, red, green or white fill, or 48 px
 white squares on black. One question follows, every list ending in "I do not know" and then the escape every question gets; `corners` adds a
 millimetre question; `letter` (HW-163) draws one white F, 10 units of a thirteenth of the short side tall, centred on black inside the inscribed circle, and asks which of seven turns and mirrors of it the glass shows (`image.shape`; hello carries `"letter":true`). The next question waits two frames (at least 250 ms) after a draw. A controller with no driver (every e-paper)
@@ -102,7 +106,7 @@ and B in white at the black end with a 0 above it, all inside the inscribed circ
 the page's preview is the same picture: an inverted glass starts the ramps white, a red/blue swap shows the R ramp blue, a mirror shows
 the labels mirrored, and a stuck or swapped data line breaks a ramp into steps or bands. It offers ok, garbled, dark, again and unknown;
 which data line is at fault is no longer named (the sixteen bit-stripes did that, and nothing read it). Each ask line stays under the
-640-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight
+704-byte buffer (`probe/test/ask_size.py`). `again` is a request, not an answer (HW-100): the picture is drawn and asked afresh, eight
 pictures in all, then the answer is null. The `draw` record carries `shown` and `obs`, the facts the answer settles, named for the
 service; a name the answer leaves open is absent:
 
@@ -128,7 +132,8 @@ on the rising edge; on MISO when the map states one, else on SDA (released befor
 controller whose datasheet makes SDA bidirectional. i80 reads D0-D7 with RD after a dummy read. A row that documents SWRESET
 gets 0x01 and 5 ms first. RDDID 0x04 and RDID4 0xD3 are both read; the id may sit behind one dummy byte. One line:
 `{"t":"tid","tech":"display_id","map","controller","fired","path":"miso|sda|rd|none","found","result":"confirm|reject|no_read","read":{"04","d3"},"why","ms"}`.
-`reject` needs an id naming another family; all 0x00 or 0xFF, or bytes no row names, is `no_read`, never a rejection.
+`reject` needs an id naming another family; all 0x00 or 0xFF, or bytes no row names, is `no_read`, never a rejection. A `no_read`
+with `why` "contention" clocked nothing: a pin of the map failed the pin test (0.2), and a `contention` line before it names the pin.
 RGB, QSPI, e-paper (0x04 is a UC8179's power-on), ILI9488 (its SDO does not release) and ILI9342 (no sourced row) are not read.
 
 | family | read | id | SDA read | source |
@@ -143,21 +148,69 @@ The rows live in `display.c` with their citations; `backtest idrows` fails on on
 WHY: pin twins measure alike; an id read on a candidate's pins confirms or rejects it before the owner judges a picture.
 HW-112, DEC-171.
 
+### 0.7.1 Two strengths: gentle until the yes, then the panel firmware's
+
+`draw <picture> at=gentle|slow|firmware` (gentle when unsaid). `lamp white=1` is gentle; the touch test runs at the setting the
+colours were confirmed at.
+
+| `at` | drive | SPI, QSPI, i80 clock | RGB clock | when |
+|---|---|---|---|---|
+| `gentle` | 5 mA | at most 10 MHz | at most 16 MHz | every picture before the person confirmed the screen |
+| `slow` | 5 mA | at most 5 MHz | 8 MHz, or what 30 frames a second need | the same picture again when `gentle` was broken up |
+| `firmware` | each pad's reset strength | 40, 40, 20 MHz | the map's `rgb=` | after the confirmation, on pins that just passed the read-back |
+
+5 mA is the datasheets' nominal figure, and so are the numbers in `driving`: the ESP32's flash-supply pads (GPIO 6-11, 16, 17) give about half
+of it. RGB has no memory of its own to hold a picture, so `slow` keeps 30 frames a second (800x480: 14.6 MHz; 1024x600 stays at 16 MHz); a
+controller's rated minimum clock may lie above either setting, which is unproven, so a dark or torn RGB picture at `slow` counts for nothing.
+An e-paper keeps its vendor's clock where that is lower. The panel firmware's clocks are `board_io_flush_cost.h`'s, its strengths
+`board_io_pad.h`'s, so both sides change together.
+
+I2C is apart from the pictures: every probe use (the search, a chip's identity, the expander's and the touch part's bus) pulls low at 10 mA, also
+after the confirmation. A line keeps that strength until a picture or a pin test sets its own, or `boot panel` puts it back. Unproven on hardware.
+
+- Before a peripheral gets the bus pins, each output of the map is driven low and high through the pin test (0.2), chip select first
+  and high, the clock and then the reset last. A pin that fails is in `failed`, the map is released and not drawn. A pin the chip
+  reserves cannot be tested: it is in the `driving` line's `untested`, and the map is never drawn at `firmware`. The second select of a colour
+  e-paper with two controllers is one of the outputs; a touch part's reset or select gets the same test and is let go after its test.
+- A panel with no chip select hears every clock edge, so the test of its clock is whole bytes and the clock stays low until the bus has it.
+- Confirmed means `stripes` ok and `blue`, `red`, `green`, `white` each answered with their own colour, at `gentle` or `slow` in any mix, this
+  boot, on the same pins, controller, size and timing. A colour flag may change in between; a wrong answer takes that picture back.
+- `at=firmware` without it, on an RGB map with no `rgb=`, or on an e-paper (its three refreshes a session cannot carry the confirmation)
+  answers a `refused` line and a record with `drawn` "none"; no pin moves. A pin that moves by itself while the probe lets go of it is
+  another chip's output: `refused` names it, and `drawn` is "failed".
+- A refused `at=firmware` is no failure of the board: the service then asks the letter and the corners at `gentle` and reports the board as
+  found, not confirmed at full speed.
+- The letter and the corners then carry the second look, so no question is added: at `firmware` they also offer `garbled` ("The
+  picture is broken up"), which settles `image.garbled`, and the letter has a band of fine stripes under it that switches every data line at every clock (on an 18-bit SPI controller nearly so).
+- `garbled` at `firmware` after a yes at `gentle` is a drive or clock finding, never a wrong board: the service keeps both records.
+- Dark or `garbled` at `gentle` and at `slow` rules no board out either: the 5 mA may be the reason. It is reported undecided, with both settings.
+
+Each bring-up prints what the pads hold, read back from the chip:
+`{"t":"driving","map","at","bus","pclk_hz","pads":{"5":[..],"20":[..]},"untested":[..]}` (mA). The `draw` record repeats `at` and `pclk_hz`.
+It carries a record name the page and the service already know: a name they do not (their lists: lumilang-installer `tools/evidence.js`,
+private-server `probelines.ts`) reads as another firmware's, and a page in the field then holds back everything after it.
+
+WHY: 5 mA makes a wrong map survivable, and proves nothing about 40 MHz at full strength. HW-8.
+
 ### 0.8 Touch tests
 
 `i2cscan ... touch=1` asks for a finger (60 s) and counts INT edges for 500 ms. `findint [1-60 s]` watches pulled-up
 inputs under a held finger and names pins that moved. `touchrst` pulses a reset with a GT911 INT strap (INT low
 selects 0x5D, high 0x14; 10 ms before the rise, 200 ms after), then scans. `xpt2046` reads pressure, X and Y at rest,
-held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps. FT and CST parts
+held and released (verdict present, silent, not_pressed, not_released) and may fit four corner taps, each on the cross in its square. What counts as pressed is
+`xpt2046_press.h`'s, the panel's own rule (HW-277). The two-minute
+measurement on a real panel is the touch line the install page used plus `press=1` (`touch spi cs=G ... press=1`): hands off for 8 s,
+then a light and a normal press on each corner and in the middle, 5 s each after 3 s to read. Save the lines and read them with
+`panel/test/test_xpt2046_press LOG`, which says how light each press was, whether the rule takes it and which figures would. FT and CST parts
 are labelled by address only.
 
 Identification is by the board file's declared part, never by a read in 0x20-0x27 or 0x38-0x3F (0.5): GT911 by `touchrst`
 and its id register reading `911`, FT (0x38) and CST (0x15; id bytes unseen on a board) by address, XPT2046 by `xpt2046`.
 The bus and pins are the declared touch pins or the ones the server orders.
 
-`touch spi cs=G[,G] [int=G,...] [ctrl=STMPE610]` and `touch i2c sda=G scl=G [ctrl=NAME]` (HW-107) are the necessary test: the staged map up, the four corner
+`touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] [ctrl=STMPE610]` and `touch i2c sda=G scl=G [ctrl=NAME]` (HW-107) are the necessary test: the staged map up, the four corner
 squares one at a time (20 s each), one `{"t":"touch","bus","outcome","cause","cs","hits":[{"id","hit","x","y","raw_x","raw_y"}]}` line. SPI with `ctrl=STMPE610` opens that part through board_io's esp_lcd driver (every chip the probe builds for) and taps as I2C does; otherwise it uses the
-XPT2046 that answers at rest on the display's own bus and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain); I2C opens any family board_io names (GT911, GT1151, CST816, CST328, CHSC6x, FT5x06, AXS15231B, TT21100, ST7123) through `board_io_touch_open_kind`, the code the panel runs, and says `no_driver` for a controller it has no I2C reader for (an unnamed part, XPT2046 and STMPE610, which are SPI). A GT911 is opened at the scan's `addr` (else 0x5D) and, when silent there, at the other of 0x14/0x5D with no reset and no INT; the record's `chip_id` is 911 and `identified` true when its product id reads `911`. A hit is a tap within the mark's reach: at most the
+XPT2046 that answers at rest on the display's own bus, or with `sck= mosi= miso=` on those three pins under any display bus, and maps its counts through the fit of the four taps (`xpt2046_apply`, the panel's own chain), made in the panel's frame (the map's flips, touch-only keys and `rotm`); a corner over 2.5 mm off what the four share is asked again first (`{"t":"xpt2046","phase":"again"}`, at most two), and a passed line carries the fit as `"tcal"`, the setup line's value (HW-280); I2C opens any family board_io names (GT911, GT1151, CST816, CST328, CHSC6x, FT5x06, AXS15231B, TT21100, ST7123) through `board_io_touch_open_kind`, the code the panel runs, and says `no_driver` for a controller it has no I2C reader for (an unnamed part, XPT2046 and STMPE610, which are SPI). A GT911 is opened at the scan's `addr` (else 0x5D) and, when silent there, at the other of 0x14/0x5D with no reset and no INT; the record's `chip_id` is 911 and `identified` true when its product id reads `911`. A hit is a tap within the mark's reach: at most the
 square's half (24 px) plus 6 mm from its centre, the millimetres from the map's `wmm`, else `dmm` over the frame's diagonal, else 150 dpi; a tap
 elsewhere is a miss, drawn as a `{"t":"tap","id","hit","x","y","w","h","dx","dy"}` line, and the square stays until a hit or its 20 s are out. Each `hits` entry
 gives the last tap's `dx`, `dy` (the tap less the mark's centre) and the `misses` before it, the line the `reach` in px. An XPT2046 is judged by the same distance after its
@@ -172,7 +225,7 @@ WHY: a finger changes only a real touch signal. HW-85, HW-87, HW-4, HW-73.
 ### 0.9 RGB discovery
 
 An RGB map (`bus=rgb`) is driven only after `rgb.go` (once per boot, 120 s; a timeout is a no). It is refused on any die
-but the S3, with a reserved pin, with no resolution, or with less PSRAM than width x height x 2. Timing comes from the
+but the S3 and P4, with a reserved pin, with no resolution, or with less PSRAM than width x height x 2. Timing comes from the
 map's `rgb=` or a per-resolution seed (else 55 Hz, clamped 4-20 MHz), one frame buffer. An ST7701 gets its three-wire init first.
 
 WHY: about 20 pins at a pixel clock is the largest commitment the probe makes. HW-31, HW-8.
@@ -213,7 +266,7 @@ WHY: a pin that cuts the board's own power resets it. HW-84, DEC-142.
 
 ### 0.13 Console, hello and records
 
-`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot.
+`hello` answers `{"t":"hello","fwk":"probe","fw":<version>,"build":<16 hex of the ELF hash>}` only on request, not at boot. `"touch_own_bus":true` says it takes `sck=`, `mosi=` and `miso=` in `touch spi`; a page or service sends those words only to a probe that says so.
 Lines end at LF (CR ignored), at most 95 characters, from UART0 and, where the chip has it, USB-Serial-JTAG. A reply
 over 1023 bytes becomes an `err` line. A question is an `ask` line; an answer may be `@seq value`; `!sync` repeats state
 and is never an answer. Boot prints silicon, efuse and an I2C sweep, then `state` (about 1.5 s after reset). The
@@ -1301,8 +1354,8 @@ remain are the ones with no instrument on the other side.
   long as nobody looks. So look: at this drive strength 5 mA developed across
   whatever is holding the line does not reach a logic high, which means the
   pad's own input path answers "is something else driving this?" without a
-  second instrument. A short reads low. `probe_drive_checked()` is the only
-  way a pin gets driven.
+  second instrument. A short reads low. `probe_drive_checked()` is how a pin
+  is first driven, a picture's bus pins included, before a peripheral has them.
 - **Give it time before accusing it.** A colour line at the end of a long
   flex, a gate with a snubber, an input behind a series resistor — all of them
   are slower than a read taken microseconds later, and a single sample would
@@ -1314,6 +1367,9 @@ remain are the ones with no instrument on the other side.
 - **Never answer a contest by driving harder.** Winning it is the one outcome
   here that could actually damage something. A pin that fails the check is
   released and struck off for the rest of the run.
+- **Full strength only after the person's yes.** `draw ... at=firmware` runs
+  the panel firmware's drive and clock, and is refused until the ramps and the
+  four colours were answered right on the same wiring this boot (0.7.1).
 - **A pull is not a drive, and neither is the other.** 73 µA through the
   chip's own 45 kΩ cannot contend with anything; 5 mA out of a push-pull
   driver can. Three orders of magnitude decide which one needs the operator's

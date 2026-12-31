@@ -23,7 +23,6 @@ from pathlib import Path
 import suite
 
 HEIGHT = {"text": 48, "rich": 64}
-LUMILANG_ROWS = 64   # LUMILANG_EACH_LIMIT_MAX: a longer list is cut, so its figures are a limit, not a cost
 GAP = 2
 SCREEN_HEIGHT = 320
 FRAMES = 14
@@ -138,8 +137,6 @@ def main():
                     if (arm, kind) not in SCREENS:
                         continue
                     row = {"kind": kind, "rows": rows, "arm": arm}
-                    if arm == "lumilang" and rows > LUMILANG_ROWS:
-                        row["note"] = f"cut to {LUMILANG_ROWS} rows"
                     row.update(build_figures(options.bindir, arm, kind, rows, scratch))
                     if "failed" not in row:
                         row.update(fling_figures(options.bindir, arm, kind, rows, options.speed, scratch))

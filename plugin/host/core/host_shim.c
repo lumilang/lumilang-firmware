@@ -426,3 +426,10 @@ void host_error_check_failed(esp_err_t rc, const char *expr,
             expr, esp_err_to_name(rc), file, line);
     abort();
 }
+
+/* panel/main/tls_dates.c: the bundle's attach with no date judged; this tier's own attach (fake_ota.c) verifies nothing either. */
+esp_err_t tls_dates_undated(void *config)
+{
+    (void) config;
+    return ESP_OK;
+}
