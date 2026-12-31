@@ -2,12 +2,15 @@
 """A panel an update rolled back boots and runs, and says which image it left behind, on QEMU esp32s3 (OTA-22).
 
     python3 panel/test/qemu_rollback_event.py [--work DIR] [--no-build] [--minutes N]
+    python3 panel/test/qemu_rollback_event.py --display [--work DIR] [--no-build]
 
 The signed bench of qemu_ota_https.py (throwaway key A, the NIC, no PSRAM) delivers its connection through the default event loop,
 as a board's Wi-Fi handler does. An image signed by key A is installed over the air on top of a running one and killed before it
 is confirmed; the bootloader aborts it on the next reset, so otadata names its slot invalid. Every boot after that must run `--minutes`
 (10) with no panic, the watch started, `up/health` carrying `rolled_back` with the left-behind version, and the same again after a power
 cycle. A build that looks the slot up in the event handler panics on every boot, the `sys_evt` stack canary among them, which the run prints (a later panic can be the first one's damage).
+`--display` installs an update that works but whose display does not start (WDOG display 1): it runs, reaches its origin, and after its
+first minute the image before it is back; with a display that starts, the same update is kept.
 Full lab only (a NIC). Exit 0 when every check passed.
 
 @req OTA-22 @req OTA-4
@@ -61,9 +64,42 @@ def clean(board, version, left_behind, minutes, whom):
           f"{whom}: still answering and still reporting rolled_back at the end")
 
 
+def display_decides(flash, running, update):
+    """The same update twice: not kept without its display, kept with it."""
+    Origin.offer = running
+    board = Board(flash, psram=False)
+    check(board.running(300) == running[1], "a fresh flash boots r1")
+    board.send("WDOG display 1")
+    board.drain(3)
+    Origin.offer = update
+    check(bench.installed(board, update[1]), "r2 booted and started its watch without its display")
+    check(any("running on without it" in line for line in board.log), "...which it says")
+    back = board.wait(RUNNING, 600)
+    check(back is not None and running[1] in back, f"r1 is back by itself ({back})")
+    check(health(board).get("rolled_back") == update[1], "...and says which image it left behind")
+    board.send("WDOG display 0")
+    board.drain(3)
+    board.stop()
+    return board
+
+
+def display_starts(flash, running, update):
+    Origin.offer = update
+    board = Board(flash, psram=False)
+    check(board.running(300) == running[1] and bench.installed(board, update[1]), "with its display, r2 is installed")
+    board.drain(100)
+    board.stop()
+    kept_log = board.log
+    board = Board(flash, psram=False)
+    check(board.running(300) == update[1], "...and kept: a power cycle boots it again")
+    board.log = kept_log + board.log
+    return board
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--minutes", type=int, default=10, help="how long each clean boot must run")
+    parser.add_argument("--display", action="store_true", help="whether an update is kept with and without its display")
     parser.add_argument("--no-build", action="store_true", help="reuse the signed build the set directory holds")
     parser.add_argument("--work", default="/tmp/qemu_ota_https", help="the directory qemu_ota_https.py keeps its keys and signed build in")
     args = parser.parse_args()
@@ -71,12 +107,19 @@ def main():
     server = bench.serve(work, Origin)
     board = None
     try:
+        if args.display:   # the bench clears PANEL_*: this build keeps the WDOG display line
+            plain = bench.bench_environment
+            bench.bench_environment = lambda: {**plain(), "PANEL_CRASH_TEST": "1"}
         keys = bench.signed_build(work, not args.no_build)
         stem = (work / "signed.bin").read_bytes()[bench.plugc.VERSION_FIELD].split(b"\0")[0].decode().rsplit(".", 1)[0]
         Origin.key = keys["a"].read_text()
         running = stamped(work / "signed.bin", work / "app-r1.bin", f"{stem}.r1", RUNNING_NUMBER, keys["a"])
         update = stamped(work / "signed.bin", work / "app-r2.bin", f"{stem}.r2", RUNNING_NUMBER + 1, keys["a"])
         flash = bench.flash_image(work, running[0], SIGNED_BUILD)
+        if args.display:
+            board = display_decides(flash, running, update)
+            board = display_starts(bench.flash_image(work, running[0], SIGNED_BUILD), running, update)
+            return 1 if bench.fails else 0
         print("1. r1 installs r2 over the air; r2 is killed unconfirmed, so the bootloader aborts it", flush=True)
         Origin.offer = update
         board = Board(flash, psram=False)
