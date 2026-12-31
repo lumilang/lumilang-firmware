@@ -686,6 +686,12 @@ static confirm_boot_t boot_trial(void)
     return screen_confirm_boot();
 }
 
+/* A sleeper decides on its image at the end of a wake; one whose display did not start, as any other panel does. */
+static bool wake_decides(void)
+{
+    return power_confirm_deferred() && !panel_display_dark();
+}
+
 /* Each pass of the loop, once it has drawn: what went up settles, a handover is kept (a sleeper confirms for itself), and a stable run clears the crash count. @req OTA-20 @req OTA-21 */
 static void image_step(void)
 {
@@ -858,7 +864,7 @@ static void lvgl_task(void *arg)
         }
 #endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-        if (settled || (power_confirm_deferred() && !panel_display_dark())) {
+        if (settled || wake_decides()) {
             continue;
         }
         settled = probation_step((uint32_t) ((esp_timer_get_time() - loop_start_us) / 1000));
@@ -973,6 +979,24 @@ static void bench_display_none(const panel_config_t *config)
 }
 #endif
 
+/* Counted by panel_display_boot(): without memory for the task, the start that leaves the display out has more. */
+static void display_task_start(void)
+{
+    /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
+     * its realised window from inside LVGL's own scroll-event dispatch - a
+     * live drag, not just the deterministic render --scroll path - which is
+     * deeper on this task's stack than a render ever was. Measured on the
+     * QEMU C3 target: 8192 overflowed within the first live scroll of a
+     * document with one virtualised list, taking the panel down in a reboot
+     * loop; 12288 held through repeated drags to both ends of the same
+     * list. */
+    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0) != pdPASS) {
+        ESP_LOGE(TAG, "no memory for the display task: the largest free block is %u bytes",
+                 (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (!panel_display_dark()) crash_report_restart("no memory for the display task");
+    }
+}
+
 void app_main(void)
 {
     /* Before anything else allocates, in a build that asked for it. Compiles
@@ -1085,19 +1109,7 @@ void app_main(void)
     panel_lumip_start();   /* @req HW-37 @req HW-39 */
     panel_confirm_start();   /* @req HW-73: the board-settings test, on this task's timers */
 
-    /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
-     * its realised window from inside LVGL's own scroll-event dispatch - a
-     * live drag, not just the deterministic render --scroll path - which is
-     * deeper on this task's stack than a render ever was. Measured on the
-     * QEMU C3 target: 8192 overflowed within the first live scroll of a
-     * document with one virtualised list, taking the panel down in a reboot
-     * loop; 12288 held through repeated drags to both ends of the same
-     * list. */
-    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0) != pdPASS) {
-        ESP_LOGE(TAG, "no memory for the display task: the largest free block is %u bytes",
-                 (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        if (!panel_display_dark()) crash_report_restart("no memory for the display task");   /* counted (panel_display_boot) */
-    }
+    display_task_start();
 
 #if !PANEL_SIM
     /* After the UI, so the first connection callback has something to draw on. Absent on the bench: the QEMU
