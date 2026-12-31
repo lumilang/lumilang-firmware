@@ -1794,11 +1794,11 @@
    "lines": 42,
    "words": 349
   },
-  "plugin/host/platform/fake_wifi.c::4e6ecbb59c": {
+  "plugin/host/platform/fake_wifi.c::88d3b3ad08": {
    "file": "plugin/host/platform/fake_wifi.c",
    "line": 1,
-   "lines": 52,
-   "words": 421
+   "lines": 51,
+   "words": 415
   },
   "plugin/host/platform/platform.h::34fa1723d2": {
    "file": "plugin/host/platform/platform.h",
@@ -1955,12 +1955,6 @@
    "line": 37,
    "lines": 12,
    "words": 106
-  },
-  "plugin/host/shim/esp_event.h::f4889a064a": {
-   "file": "plugin/host/shim/esp_event.h",
-   "line": 2,
-   "lines": 16,
-   "words": 126
   },
   "plugin/host/shim/esp_https_ota.h::4124d09c3f": {
    "file": "plugin/host/shim/esp_https_ota.h",

@@ -9,10 +9,8 @@
  * IP_EVENT can be compared with == : they are addresses of string constants,
  * not enum values, and panel_wifi.c's dispatch depends on that identity.
  *
- * On a device the default loop owns a task and calls handlers on it. The
- * double keeps that shape - handlers run on a task, not inside the call that
- * posted the event - because a handler may wait, and one invoked
- * inline from the poster would delay whoever posted instead.
+ * As on a device, handlers run on the default loop's own task, never inside
+ * the call that posted the event.
  */
 #include "esp_err.h"
 

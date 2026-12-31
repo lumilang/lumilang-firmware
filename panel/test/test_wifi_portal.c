@@ -182,6 +182,13 @@ static void no_radio(void)
     CHECK(fake_wifi_connect_count() == 0 && !panel_wifi_is_connected(), "a join is tried on it", "a radio that does not start");
 }
 
+static void around_the_page(void)
+{
+    unsaved();
+    joins_again();
+    no_radio();
+}
+
 int main(int count, char **arguments)
 {
     if (count > 1 && !strcmp(arguments[1], "page")) {   /* for test_wifi_portal_link.js */
@@ -277,10 +284,7 @@ int main(int count, char **arguments)
     portal_up();
     fake_httpd_request("/", HTTP_GET, NULL);
     CHECK(strstr(fake_httpd_reply(), "<meta charset=utf-8>"), "the form does not say it sends UTF-8", "the page");
-    unsaved();
-    joins_again();
-    no_radio();
-
+    around_the_page();
     printf(s_failures ? "wifi portal: %d FAILED\n" : "wifi portal: ok\n", s_failures);
     return s_failures != 0;
 }
