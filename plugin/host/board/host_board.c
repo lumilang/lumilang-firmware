@@ -293,6 +293,14 @@ esp_err_t panel_display_start(const panel_config_t *c)
     return ESP_OK;
 }
 
+/* The harness's display cannot fail once it is made, so its panel without one still draws. @req OTA-4 */
+void panel_display_none(const panel_config_t *c)
+{
+    if (!s_disp) {
+        bring_up(c->width, c->height);
+    }
+}
+
 /* Only under HOST_EPD=1; otherwise the display class comes from
  * LUMILANG_THEME_DISPLAY (lumilang_theme.c), not from the port. */
 bool panel_display_is_epd(void)
