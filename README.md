@@ -84,4 +84,4 @@ board, and a server such as **Home Assistant** sends it there together with the 
 
 Pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Report a security problem as [SECURITY.md](https://github.com/lumilang/.github/blob/main/SECURITY.md) says.
 
-AGPL-3.0-only, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists third-party inputs. The licence does not grant the LumiLang name or logo.
+AGPL-3.0-only, see [LICENSE](LICENSE). [NOTICE](NOTICE) lists third-party inputs, [docs/licences.md](docs/licences.md) which image and board uses which licence. The licence does not grant the LumiLang name or logo.

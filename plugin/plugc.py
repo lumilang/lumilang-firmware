@@ -98,7 +98,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "lumilangpack"))
 import fetchdep                                              # noqa: E402
+import packdocument                                          # noqa: E402
 
 
 def cmake_text(d, pid):
@@ -2583,6 +2585,9 @@ def embedded_bytes(d):
             if f.exists():
                 total += f.stat().st_size + terminator
                 names.append(name)
+    for name in packdocument.named(text):
+        total += len(packdocument.packed(d / name))   # every chip's screens: an upper bound where some are left out
+        names.append(name)
     return total, names
 
 

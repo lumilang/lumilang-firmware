@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import clock_faces_render_binary  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
-HALO = ROOT / "plugin" / "plugins" / "clock-faces" / "halo.lumi.json"
+HALO = ROOT / "plugin" / "host" / "render" / "docs" / "halo.lumi.json"
 
 STATE0 = '{"time":"10:20","note":"","lost":0,"ss":0,"mm_n":20,"hh_n":10,"h12m":620}'
 STATE1 = '{"time":"10:20","note":"","lost":0,"ss":30,"mm_n":20,"hh_n":10,"h12m":620}'

@@ -52,7 +52,7 @@ images:
   # is the pool, and every app in the set costs launcher tiles and a `plug`
   # entry whether or not it is open.
   - name: everything
-    set: [launcher, plugin-manager, calculator, samsung-tv, clock-face]
+    set: [launcher, plugin-manager, calculator, samsung-tv, clock-faces]
     version: 0.1.0
     boots: true
 

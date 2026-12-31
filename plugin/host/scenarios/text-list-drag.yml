@@ -21,7 +21,7 @@ time:
 
 images:
   - name: text
-    set: [launcher, plugin-manager, calculator, clock-face]
+    set: [launcher, plugin-manager, calculator, clock-faces]
     version: 0.1.0
     boots: true
 

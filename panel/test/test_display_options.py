@@ -31,7 +31,7 @@ import firmware_headers  # noqa: E402  (harness puts tools/ on the path)
 TEST = ROOT / "panel" / "test"
 MAIN = ROOT / "panel" / "main"
 SOURCE = MAIN / "display_options.c"
-CARRIER = "clock-face"   # any app: the renderer draws the --doc given in place of its view
+CARRIER = "clock-faces"   # any app: the renderer draws the --doc given in place of its view
 BUSES = {"spi": 1, "rgb": 3, "dsi": 4}
 UNTAKEN = ("unknown_types", "ignored_props", "truncated", "image_placeholders")   # @@LUMILANG counts that must be 0
 MUTANTS = (

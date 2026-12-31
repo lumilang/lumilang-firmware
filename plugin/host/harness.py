@@ -68,6 +68,8 @@ sys.path.insert(0, str(ROOT / "plugin"))
 sys.path.insert(0, str(ROOT / "lumilang"))
 sys.path.insert(0, str(ROOT / "tools"))
 from labcpu import cpu_quota  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools" / "lumilangpack"))
+import packdocument                                         # noqa: E402
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(ROOT / "panel" / "main" / "patches"))
 import fetchdep                                             # noqa: E402
@@ -926,9 +928,22 @@ def component_parts(d: Path, broker=True):
     return (
         [d / s for s in cmake_field(text, SRCS_RE)] + extra,
         [d / i for i in cmake_field(text, INC_RE)],
-        [d / e for e in cmake_field(text, EMBED_RE)],
+        [d / e for e in cmake_field(text, EMBED_RE)] + packed_documents(d, text),
         defs,
     )
+
+
+def packed_documents(d: Path, text):
+    """The bundles of a component's plug_documents() calls, whichever chip each is for."""
+    out = BUILD / "packed" / d.name
+    out.mkdir(parents=True, exist_ok=True)
+    made = []
+    for name in packdocument.named(text):
+        bundle, data = out / name, packdocument.packed(d / name)
+        if not bundle.exists() or bundle.read_bytes() != data:
+            bundle.write_bytes(data)
+        made.append(bundle)
+    return made
 
 
 def embed_stub(files, out: Path):
@@ -950,7 +965,7 @@ def embed_stub(files, out: Path):
             f'    ".global {sym}_start\\n"',
             f'    "{sym}_start:\\n"',
             f'    ".incbin \\"{f}\\"\\n"',
-            '    ".byte 0\\n"',              # EMBED_TXTFILES terminates
+            *([] if f.is_relative_to(BUILD / "packed") else ['    ".byte 0\\n"']),   # EMBED_TXTFILES terminates, plug_documents() does not
             f'    ".global {sym}_end\\n"',
             f'    "{sym}_end:\\n"',
         ]

@@ -72,7 +72,7 @@ def check_harness_counts_skips():
 # sharper version of the claim: the exit code carries no information about
 # whether the reply was success, failure, or nothing at all.
 def check_espsim_send_exit_code_ignores_reply():
-    boot = _espsim("run clock-face")
+    boot = _espsim("run clock-faces")
     if boot.returncode != 0:
         _check("espsim send: exit code ignores reply outcome (#3.2)", False,
                lambda: f"boot failed: {boot.stdout[-1000:]}\n{boot.stderr[-500:]}")
