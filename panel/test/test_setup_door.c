@@ -115,7 +115,7 @@ static int s_confirm_lines;
 void panel_confirm_command(char *args) { (void) args; s_confirm_lines++; }
 void panel_ota_confirm(void) {}
 void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
-void panel_trial_guard_start(void) {}
+void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
 void panel_confirm_wake(void) {}
 void panel_confirm_restart(void) {}

@@ -56,7 +56,7 @@ static bool fetch_url(const chain_order_t *order, char *why, size_t why_size)
     if (!store_fw_url_ok(order->url, why, why_size)) {
         return false;
     }
-    say("fetching %s", order->url);
+    say("fetching <Redact>%s</Redact>", order->url);
     return chain_fetch_url(s_app, order, progress, why, why_size);
 }
 
@@ -151,7 +151,7 @@ static void serve(chain_order_t *order, bool have, bool online)
         if (!online) {
             online = network_up(60);
         }
-        say("order %u: %s %s", attempt + 1, order->src == CHAIN_SRC_URL ? order->url : "broker topic", order->version);
+        say("order %u: <Redact>%s</Redact> %s", attempt + 1, order->src == CHAIN_SRC_URL ? order->url : "broker topic", order->version);
         chain_order_t done = *order;
         if (carry_out(order, why, sizeof(why))) {
             finish(&done, order, why);

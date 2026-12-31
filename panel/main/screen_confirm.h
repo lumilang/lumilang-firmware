@@ -9,6 +9,7 @@
 #include "panel.h"
 
 #define CONFIRM_SECONDS 30
+#define CONFIRM_FIRST_SECONDS 60   /* while no setup was ever confirmed on this panel: its owner meets the test for the first time */
 #define CONFIRM_NO_DEADLINE INT64_MAX   /* @req HW-134 an e-paper trial waits for the answer, its refresh is slow and the cable may be loose */
 #define CONFIRM_DIGIT_TRIES 3
 #define CONFIRM_MISSES 3         /* touches outside the target shown before a test fails */
@@ -123,6 +124,7 @@ typedef struct {
     int step;                     /* how many corners were touched */
     int misses;
     int64_t deadline_ms;
+    uint8_t seconds;              /* the time this test gives: screen_confirm_window() when it began */
     char digits[3];
     int wrong_digits;
     int elapsed_ms;               /* from asking to the verdict; 0 when unknown (a restart) */
@@ -138,6 +140,8 @@ typedef struct {
     int fit[5];                   /* what the four taps fitted, tcal's numbers, once kept */
 } confirm_ask_t;
 
+/* CONFIRM_FIRST_SECONDS until a setup has been kept on this panel, CONFIRM_SECONDS from then on. */
+int screen_confirm_window(void);
 /* `shuffle` picks the order the corners are shown in: one at a time, so a mirrored or swapped touch lands outside the
  * one shown and is a miss, where four targets at once would each be found by some corner. */
 void confirm_ask_begin(confirm_ask_t *ask, confirm_input_t input, int64_t now_ms, const char *digits, uint32_t shuffle);

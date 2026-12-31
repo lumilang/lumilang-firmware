@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """up/announce, up/device and up/health off the emulator, then a setup line
 over MQTT end to end: refused unapproved, refused for Wi-Fi, a strap and a
-flash pin; stored and confirmed; reverted by a second boot and after 30 s with nobody at
+flash pin; stored and confirmed; reverted by a second boot and by the countdown with nobody at
 the glass, the broker only told afterwards (HW-195); `setup restore` and dn/setup/restore.
 
 Full lab only (a NIC, the lab's own broker identity, the operator credential):
@@ -161,7 +161,7 @@ def boots_revert(b):
 
 
 def timer_revert(b):
-    # Nobody at the glass for 30 s: reverted, whatever the broker does.
+    # Nobody at the glass until the countdown ends: reverted, whatever the broker does.
     off = espsim.log_size()
     mark = b.send("setup/line", b"w=150")
     check('"stored":true' in setup_answer(b, mark, "stored"), "w=150 stored over MQTT")
@@ -173,7 +173,7 @@ def timer_revert(b):
     while not got and time.time() - t0 < 120:   # pumped, so the broker keeps this session
         b.pump(5)
         got = espsim.wait_for(r'"state":"reverted".*"reason":"timeout"', off, 0.1)
-    check(bool(got), f"30 s with nobody at the glass: reverted ({time.time() - t0:.0f} s after boot)")
+    check(bool(got), f"the countdown out with nobody at the glass: reverted ({time.time() - t0:.0f} s after boot)")
     off = espsim.log_size()
     booted(off)
     check('"panel":"200x240"' in door("id"), "back on w=200")

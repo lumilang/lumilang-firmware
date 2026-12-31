@@ -38,7 +38,7 @@ cap_tls_conn_t *cap_tls_connect(const char *host, int port, int timeout_ms)
         return NULL;
     }
     if (esp_tls_conn_new_sync(host, (int) strlen(host), port, &cfg, tls) != 1) {
-        ESP_LOGW(TAG, "handshake with %s:%d failed", host, port);
+        ESP_LOGW(TAG, "handshake with <Redact>%s</Redact>:%d failed", host, port);
         esp_tls_conn_destroy(tls);
         return NULL;
     }

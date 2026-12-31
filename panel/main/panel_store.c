@@ -74,7 +74,7 @@ esp_err_t panel_store_follow(const char *url, char *why, size_t whyn)
         return err;
     }
     /* Not fetching here: the watch's own pass checks now, so there is one install path. */
-    ESP_LOGI(TAG, "now following %s - the next check installs whatever it "
+    ESP_LOGI(TAG, "now following <Redact>%s</Redact> - the next check installs whatever it "
                   "names", url);
     panel_ota_channel_changed();
     return ESP_OK;

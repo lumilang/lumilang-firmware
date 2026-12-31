@@ -425,6 +425,7 @@ void ui_settings_show(void)
     if (!s_up) {
         /* DEV-9: a refused load leaves no layer up, so the app stays on the glass. */
         ESP_LOGE(TAG, "the settings sheet did not render (%s)", esp_err_to_name(result));
+        if (result == LUMILANG_ERR_NO_MEM) panel_no_room();   /* @req DEV-72 */
         return;
     }
     printf("@@SETTINGS {\"open\":true}\n");

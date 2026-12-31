@@ -15,6 +15,8 @@
 #define XPT2046_CONTACT_HELD 18     /* ...held up to this */
 #define XPT2046_RAIL 50             /* X or Y this close to either end is an open plate, not a finger */
 #define XPT2046_WEAK_MOST 8         /* samples a press outlives while none is good: a stuck level never holds it */
+#define XPT2046_LIFT_SAMPLES 5      /* samples with nothing there before a press ends, 50 ms at the panel's 10 ms: a sliding finger
+                                     * that loses contact for up to 40 ms (Android's least gap between two taps) stays one drag */
 
 typedef enum {
     XPT2046_UP = 0,
@@ -25,7 +27,7 @@ typedef enum {
 /* All zeros to begin. level and spread are z at rest and its mean deviation, times 16. */
 typedef struct {
     int32_t level, spread;
-    uint8_t rested, agreeing, weak;
+    uint8_t rested, agreeing, weak, gone;
     bool down;
 } xpt2046_rule_t;
 
@@ -69,6 +71,18 @@ static inline int xpt2046_level(int z1, int z2)
     return z1 + 4095 - z2;
 }
 
+/* What the pointer is told of a sample: nothing while nothing is there, and a release dated as of the second such sample rather
+ * than the last (10 ms a sample), or the wait would read as a finger that stopped and a flick would be lost. `told_ms` is when
+ * it was last told anything. */
+static inline bool xpt2046_told(bool down, bool lost, uint32_t told_ms, uint32_t *ms)
+{
+    uint32_t waited = (XPT2046_LIFT_SAMPLES - 2) * 10;
+    if (!down && *ms - told_ms > waited) {
+        *ms -= waited;
+    }
+    return !down || !lost;
+}
+
 /* One sample, 12-bit counts. A strong one is a press at once; a light one when the next agrees. */
 static inline xpt2046_touch_t xpt2046_press(xpt2046_rule_t *press, int z, int x, int y)
 {
@@ -78,18 +92,21 @@ static inline xpt2046_touch_t xpt2046_press(xpt2046_rule_t *press, int z, int x,
     bool good = strong || (glass && z >= floor && xpt2046_contact_within(z, x, y, XPT2046_CONTACT_MOST));
     if (good) {
         press->agreeing += press->agreeing < 2;
-        press->weak = 0;
+        press->weak = press->gone = 0;
         press->down = press->down || strong || press->agreeing == 2;
         return press->down ? XPT2046_DOWN : XPT2046_UP;
     }
     press->agreeing = 0;
-    if (press->down && press->weak < XPT2046_WEAK_MOST
-        && (press->weak == 0 || (glass && z * 4 >= floor * 3 && xpt2046_contact_within(z, x, y, XPT2046_CONTACT_HELD)))) {
-        press->weak++;   /* one bad sample never ends a press */
-        return XPT2046_WEAK;
+    if (press->down && press->weak < XPT2046_WEAK_MOST) {
+        bool held = glass && z * 4 >= floor * 3 && xpt2046_contact_within(z, x, y, XPT2046_CONTACT_HELD);
+        press->gone = held ? 0 : (uint8_t) (press->gone + 1);
+        if (press->gone < XPT2046_LIFT_SAMPLES) {
+            press->weak++;   /* a few lost samples never end a press */
+            return XPT2046_WEAK;
+        }
     }
     press->down = false;
-    press->weak = 0;
+    press->weak = press->gone = 0;
     xpt2046_rest(press, z);
     return XPT2046_UP;
 }
