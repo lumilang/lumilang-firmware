@@ -106,7 +106,7 @@ static esp_err_t create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_
 static esp_err_t create_from_sequence(board_io_panel_kind_t kind, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     const board_io_sequence_t *sequence = board_io_sequence(kind);
-    dcs_panel_config_t config = {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->commands, .init_count = sequence->count};
+    dcs_panel_config_t config = {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->steps, .init_size = sequence->size};
     return dcs_panel_new(args->io, &config, out);
 }
 #endif

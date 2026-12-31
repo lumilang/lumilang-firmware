@@ -99,11 +99,11 @@ static int look_up_ids(void)
     while (fgets(id, sizeof id, stdin)) {
         id[strcspn(id, "\n")] = '\0';
         const board_io_revisions_t *revisions = board_io_revisions(id);
-        int steps = 0;
-        const st7701_op_t *sequence = board_io_st7701_sequence(id, &steps);
+        size_t size = 0;
+        const uint8_t *sequence = board_io_st7701_sequence(id, &size);
         printf("%s\t", revisions ? revisions->board : "-");
         print_overrides(id);
-        printf("\t%s\n", sequence != BOARD_IO_ST7701_INIT ? "own" : "default");
+        printf("\t%s\n", sequence != board_io_st7701_sequence(NULL, &size) ? "own" : "default");
     }
     return 0;
 }
