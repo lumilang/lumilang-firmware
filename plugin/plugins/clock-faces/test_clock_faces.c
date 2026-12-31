@@ -5,7 +5,7 @@
  * @req UI-24
  * @req UI-25
  *
- * What the clock composes, what a tap or a stroke does, what is kept, and what it says when it has no time.
+ * What the clock composes and keeps, what a tap or a stroke does, and what it says with no time.
  *
  *     python3 plugin/host/harness.py test clock-faces
  *

@@ -12,7 +12,6 @@
 #include "cap_keep.h"
 #include "cap_time.h"
 #include "plug.h"
-#include "sdkconfig.h"
 
 /* The packed screens, the ones CMakeLists.txt gives this chip. */
 #define SCREEN(name, file) \
@@ -20,18 +19,18 @@
     extern const char name##_end[] asm("_binary_" file "_lumi_json_end")
 SCREEN(landscape, "landscape");
 SCREEN(drums, "drums");
-#if CONFIG_SPIRAM || !defined ESP_PLATFORM
-SCREEN(plaza, "plaza");
-#else
+#ifdef SMALL_PLAZA
 SCREEN(plaza, "plaza_small");
-#endif
-#if CONFIG_IDF_TARGET_ESP32S3 || !defined ESP_PLATFORM
-#define PAPER 1
-SCREEN(paper, "paper");
 #else
+SCREEN(plaza, "plaza");
+#endif
+#ifdef NO_PAPER
 #define PAPER 0
 #define paper_start NULL
 #define paper_end NULL
+#else
+#define PAPER 1
+SCREEN(paper, "paper");
 #endif
 
 /* The order a tap walks. */
@@ -108,7 +107,7 @@ static esp_err_t init(void)
     char kept[4] = "";
     cap_time_sync();   /* idempotent; what asks on a board whose link is not Wi-Fi */
     s_face = LANDSCAPE;
-    if (cap_keep_get(CAP_KEEP_ID, KEEP_FACE, kept, sizeof kept) == ESP_OK && kept[0] > '0' && kept[0] < '0' + FACES && !kept[1])
+    if (!on_paper() && cap_keep_get(CAP_KEEP_ID, KEEP_FACE, kept, sizeof kept) == ESP_OK && kept[0] > '0' && kept[0] < '0' + FACES && !kept[1])
         s_face = kept[0] - '0';
     reset();
     return ESP_OK;
@@ -123,40 +122,56 @@ static void keep_face(void)
 
 static int two(const char *digits) { return (digits[0] - '0') * 10 + digits[1] - '0'; }
 
-/* What every document reads. `hm`, the minutes since midnight, is the figures and the light. `ss` is -1 where no seconds
- * are drawn, so the string, and with it the glass, moves once a minute there. The figures and the date come of one
- * strftime: no two of them can straddle a second.
- * @req UI-24 - the digits are the capability's answer. @req UI-25 - so is which kind of no-time this is. */
-static void build(void)
+typedef struct {
+    int minutes, seconds, day;
+    const char *weekday, *month, *note;
+} shown_t;
+
+static bool german(void)
 {
     const char *tag = plug_language ? plug_language() : NULL;
-    int german = tag && !strncmp(tag, "de", 2);
-    char now[32];   /* HHMMSS, the weekday's number, day, month's number, the weekday, the month */
-    const char *note = "", *weekday = "", *month = "";
-    int lost = 0, seconds = -1, minutes = 0, day = 0;
+    return tag && !strncmp(tag, "de", 2);
+}
 
-    if (cap_time_format(now, sizeof now, "%H%M%S%w%d%m%a%B") > 14) {
-        minutes = two(now) * 60 + two(now + 2);
-        if (!on_paper()) seconds = two(now + 4);
-        day = two(now + 7);
-        month = german ? GERMAN_MONTHS[two(now + 9) - 1] : now + 14;
-        weekday = german ? GERMAN_DAYS[now[6] - '0'] : now + 11;
-        if (minutes != s_minute) s_rise = s_minute < 0 || s_face != PLAZA || on_paper() ? RISEN : 0;
-        s_minute = minutes;
+/* The time and the date of one strftime into `text`: no two of them can straddle a second. False with no time.
+ * @req UI-24 - the digits are the capability's answer. */
+static bool read_time(shown_t *now, char *text, size_t room)
+{
+    /* HHMMSS, the weekday's number, day, month's number, the weekday, the month */
+    if (cap_time_format(text, room, "%H%M%S%w%d%m%a%B") <= 14) return false;
+    now->minutes = two(text) * 60 + two(text + 2);
+    if (!on_paper()) now->seconds = two(text + 4);
+    now->day = two(text + 7);
+    now->month = german() ? GERMAN_MONTHS[two(text + 9) - 1] : text + 14;
+    now->weekday = german() ? GERMAN_DAYS[text[6] - '0'] : text + 11;
+    return true;
+}
+
+/* What every document reads. `hm`, the minutes since midnight, is the figures and the light. `ss` is -1 where no seconds
+ * are drawn, so the string, and with it the glass, moves once a minute there.
+ * @req UI-25 - which kind of no-time this is, is the capability's answer too. */
+static void build(void)
+{
+    char text[32], date[13] = "";
+    shown_t now = { .seconds = -1, .weekday = "", .month = "", .note = "" };
+    int lost = 0;
+    if (read_time(&now, text, sizeof text)) {
+        if (now.minutes != s_minute) s_rise = s_minute < 0 || s_face != PLAZA ? RISEN : 0;
+        s_minute = now.minutes;
+        snprintf(date, sizeof date, "%d%s", now.day, german() ? "." : "");
     } else {
         bool waiting = cap_time_state() == CAP_TIME_WAITING;
         lost = waiting ? 1 : 2;
-        note = (waiting ? WAITING : UNASKED)[german];
+        now.note = (waiting ? WAITING : UNASKED)[german()];
         s_minute = -1;
         s_rise = RISEN;
     }
-    char date[13] = "";
-    if (day) snprintf(date, sizeof date, "%d%s", day, german ? "." : "");
+    int shorter = !strncmp(now.month, "Mär", 4) ? 4 : 3;   /* its umlaut is two bytes */
     snprintf(s_state, sizeof s_state,
              "{\"hm\":%d,\"ss\":%d,\"rise\":%d.%02d,\"wd\":\"%.3s\",\"d\":%d,\"day\":\"%s\",\"mon\":\"%s\",\"short\":\"%.*s\","
              "\"note\":\"%s\",\"lost\":%d}",
-             minutes, seconds, RISE[s_rise] / 100, RISE[s_rise] % 100, weekday, day, date, month,
-             month[0] == 'M' && month[1] == '\xc3' ? 4 : 3, month, note, lost);   /* the a-umlaut of "Mär" is two bytes */
+             now.minutes, now.seconds, RISE[s_rise] / 100, RISE[s_rise] % 100, now.weekday, now.day, date, now.month,
+             shorter, now.month, now.note, lost);
 }
 
 static void draw(void)
