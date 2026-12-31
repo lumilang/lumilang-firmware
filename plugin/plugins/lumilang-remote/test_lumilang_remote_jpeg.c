@@ -98,8 +98,14 @@ static void serve(const char *etag)
     fake_https_etag(etag);
 }
 
-static void too_long(void)
+static void no_jpeg(void)
 {
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 500);
+    fake_https_etag("\"d\"");
+    fetch_round(70000);
+    hp_eq_int(s_puts, 1, "a body that is no JPEG is not put");
+    s_slot++;
     fake_https_reset();
     fake_https_reply_of_size("/api/lumilang/camera/", 300000);
     fetch_round(70000);
@@ -156,13 +162,7 @@ int main(void)
     hp_check(fake_mqtt_publish_count() > publishes && strstr(last(), "\"why\":\"jpeg\""), "and is reported (%s)", last());
     s_slot++;
 
-    fake_https_reset();
-    fake_https_reply_of_size("/api/lumilang/camera/", 500);
-    fake_https_etag("\"d\"");
-    fetch_round(70000);
-    hp_eq_int(s_puts, 1, "a body that is no JPEG is not put");
-    s_slot++;
-    too_long();
+    no_jpeg();
 
     /* One frame's room: the one on the glass is written in place, and dropped when the decoder fails in it. */
     s_glass_bytes = 12 + 96 * 64 * 2;
