@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include "control_lapse.h"
+#include "panel.h"
 #include "pass_gauge.h"
 #include "crash_report.h"
 #include "esp_log.h"
