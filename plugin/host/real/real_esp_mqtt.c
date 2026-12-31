@@ -33,6 +33,8 @@ struct esp_mqtt_client {
     char *uri, *username, *client_id, *password, *will_topic, *will_message;
     int will_length, will_qos, will_retain, keepalive_seconds, buffer_size;
     long long reconnect_us;
+    bool manual;                    /* the caller ends the wait with esp_mqtt_client_reconnect() */
+    volatile bool redial;
     bool keeps_session, gone, accepted;
     int socket_id, waiting;         /* `waiting`: QoS 1 messages without their PUBACK */
     uint16_t next_id;
@@ -69,6 +71,7 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *co
     client->will_retain = config->session.last_will.retain;
     client->keepalive_seconds = config->session.keepalive ? config->session.keepalive : 120;
     client->keeps_session = config->session.disable_clean_session;
+    client->manual = config->network.disable_auto_reconnect;
     client->reconnect_us = config->network.reconnect_timeout_ms ? config->network.reconnect_timeout_ms * 1000LL : RECONNECT_US;
     client->buffer_size = config->buffer.size ? config->buffer.size : 1024;
     return client;
@@ -423,9 +426,11 @@ static void client_task(void *argument)
         client->waiting = 0;
         esp_mqtt_error_codes_t none = {0};
         tell(client, &(esp_mqtt_event_t) {.event_id = MQTT_EVENT_DISCONNECTED, .error_handle = &none});
-        for (int64_t until = esp_timer_get_time() + client->reconnect_us; !client->gone && esp_timer_get_time() < until;) {
+        for (int64_t until = esp_timer_get_time() + client->reconnect_us;
+             !client->gone && (client->manual ? !client->redial : esp_timer_get_time() < until);) {
             vTaskDelay(STEP_TICKS);
         }
+        client->redial = false;
     }
     char *const owned[] = {client->uri, client->username, client->client_id, client->password, client->will_topic, client->will_message, client->common_name};
     for (size_t index = 0; index < sizeof owned / sizeof owned[0]; index++) free(owned[index]);
@@ -466,6 +471,13 @@ bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure)
 }
 
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client) { (void) client; return ESP_OK; }
+
+esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client)
+{
+    if (!client->manual) return ESP_FAIL;
+    client->redial = true;
+    return ESP_OK;
+}
 int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client) { return client->waiting; }
 
 static int topic_send(esp_mqtt_client_handle_t client, uint8_t kind, const char *topic, int qos)

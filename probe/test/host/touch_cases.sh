@@ -155,4 +155,13 @@ reach 'SIM_TOUCH_OFFSET=100,0' "$SQUARE" '"outcome":"failed"|"corrected":null'
 # @req HW-107: a line from the host while a mark waits ends the run, on a resistive panel too; without one the same run passes
 reach 'SIM_TYPED_AT_MS=100' "$MAP" '"outcome":"untestable","cause":"stopped"'
 reach_refused 'SIM_TYPED_AT_MS=100' "$MAP" '"outcome":"passed"'
+# @req HW-107: a round glass (shape=round) has its marks inside the circle: SIM_ROUND_GLASS ends the run at a square with a corner outside it. The four
+# marks still tell the axes and mirrors apart: a part wired each other way round is corrected as on a rectangle.
+DISC="lamp map id=lcd ctrl=ST7789 bus=spi w=240 h=240 shape=round dmm=46"
+SIM_ROUND_GLASS=240 SIM_TOUCH_PART=FT5x06 reach '' "$DISC" '"outcome":"passed"|"id":"top-left","hit":true,"x":60,"y":60|"id":"bottom-right","hit":true,"x":180,"y":180'
+for wiring in 1,0,0 0,1,0 0,0,1 1,1,0 1,0,1 0,1,1 1,1,1; do
+    SIM_ROUND_GLASS=240 reach "SIM_TOUCH_WIRING=$wiring,240,240" "$DISC" '"outcome":"passed"|"corrected":{"tswap_xy"'
+done
+env SIM_ROUND_GLASS=240 SIM_XPT_CS=21 SIM_TOUCH_MARK=1 $B console $T '"outcome":"passed"|"id":"top-left","hit":true' "rail hold $RAIL" "$DISC" "$SIG" 'touch spi cs=21' >/dev/null \
+    || { echo "touch: the resistive marks on a round glass"; exit 1; }
 spi 'SIM_XPT_CS=21 SIM_TYPED_AT_MS=100' '"bus":"spi","outcome":"untestable","cause":"stopped","cs":21' cs=21
