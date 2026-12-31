@@ -41,14 +41,6 @@ esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client, esp_mq
     s_context = context;
     return ESP_OK;
 }
-esp_err_t esp_mqtt_client_unregister_event(esp_mqtt_client_handle_t client, esp_mqtt_event_id_t event, esp_event_handler_t handler)
-{
-    (void) client;
-    (void) event;
-    (void) handler;
-    s_handler = NULL;
-    return ESP_OK;
-}
 esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client) { (void) client; s_starts++; return s_refuse_start ? ESP_FAIL : ESP_OK; }
 esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client) { (void) client; if (s_refuse_reconnect) return ESP_FAIL; s_reconnects++; return ESP_OK; }
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client) { (void) client; s_destroys++; return ESP_OK; }
@@ -362,15 +354,10 @@ static void check_slow(void)
     int cuts = s_cuts;
     comes("123456789", 0, 4, 9, DOWN, false);
     s_time += 10;
-    work();
+    comes("123456789", 4, 1, 9, DOWN, false);
     CHECK(s_cuts == cuts);
     s_time++;
-    work();
-    CHECK(s_cuts == cuts + 1);
-    comes("123456789", 4, 5, 9, DOWN, false);
-    work();
-    s_time += 20;
-    work();
+    comes("123456789", 5, 1, 9, DOWN, false);
     CHECK(s_cuts == cuts + 1);
     s_did[0] = '\0';
     esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_SUBSCRIBE_FAILED};
@@ -397,10 +384,17 @@ static void check_close(void)
     int destroys = s_destroys;
     wire_close();
     wire_close();
-    CHECK(!s_handler && !wire_say(0, "input", "x"));
+    CHECK(!wire_say(0, "input", "x"));
     work();
     CHECK(s_destroys == destroys && wire_state() != WIRE_CLOSED && !opens(&LOGIN));
     s_dialing = false;
+    int cuts = s_cuts;
+    s_topic[0] = '\0';
+    in();                                          /* the dial ends well after all: nothing is subscribed, and nothing holds the client */
+    CHECK(s_cuts == cuts + 1 && !s_topic[0]);
+    comes("123456789", 4, 1, 9, DOWN, false);
+    CHECK(s_cuts == cuts + 2);
+    event(MQTT_EVENT_DISCONNECTED, 0);
     work();
     CHECK(s_destroys == destroys + 1 && wire_state() == WIRE_CLOSED && told("down over "));
     wire_step(77);
