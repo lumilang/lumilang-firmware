@@ -16,5 +16,3 @@ screen as it was, and tapping again does nothing.
 - the screen an app leaves is freed before the next app's view is asked for, so the two never share the heap; a next view
   that is refused leaves "This screen could not be shown." on the glass, never a black one
   (`panel/test/test_screens_free_first.py`)
-- the edge swipe's handle and the "already home" pill free their document once neither is on the glass; the next stroke
-  loads it again

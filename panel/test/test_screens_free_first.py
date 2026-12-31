@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build and run test_screens_free_first.c on the records build: what is not on the glass holds no memory.
+"""Build and run test_screens_free_first.c on the records build: an app left frees its screen before the next.
 
     python3 panel/test/test_screens_free_first.py
 
 panel_gesture.c is compiled whole. main.c is not (it starts the panel): the part that puts a view on the glass, from
 EMPTY_VIEW to the end of render(), is cut out of it into main_glass.inc, so the test runs the code a panel runs.
 
-@req DEV-72 @req UI-3
+@req DEV-72
 """
 
 import sys

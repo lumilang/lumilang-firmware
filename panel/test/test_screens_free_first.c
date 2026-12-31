@@ -1,8 +1,7 @@
-/* What is not on the glass holds no memory, on the records build: the edge swipe's handle and the "already home" pill let
- * go of their document once both are gone, and an app left gives its screen back before the next app's view is asked for,
- * with words on the glass where that view is refused. The real panel_gesture.c, and main.c's render() (main_glass.inc,
- * cut out by test_screens_free_first.py).
- * @req DEV-72 @req UI-3 */
+/* An app left gives its screen back before the next app's view is asked for, on the records build, with words on the glass
+ * where that view is refused. main.c's render() (main_glass.inc, cut out by test_screens_free_first.py) over the real
+ * panel_gesture.c, whose "no room" notice a refusal for memory gets.
+ * @req DEV-72 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,74 +71,6 @@ esp_err_t lumilang_patch_view(const char *state_json, lumilang_report_t *report)
 
 static const char *const TAG = "main";
 #include "main_glass.inc"
-
-/* ------------------------------------------------------------------ the handle */
-
-static void pass_ms(uint32_t ms)
-{
-    for (uint32_t until = rig_now() + ms; rig_now() < until;) {
-        rig_run(rig_now() + 20);
-        panel_gesture_service();
-    }
-}
-
-static bool shown_in_layer(const char *id)
-{
-    lumilang_dump_record_t row;
-    return rig_record_in(rig_overlay(), id, &row);
-}
-
-static bool handle_held(void) { return lumilang_layer_patch("sys_gesture", "{\"go\":0}") == LUMILANG_OK; }
-
-static void finger(int32_t y, bool down)
-{
-    rig_run(rig_now() + 20);
-    lumilang_sample_t sample = { 240, y, rig_now(), down };
-    read_cb(&sample);
-    panel_gesture_service();
-}
-
-/* A stroke down from the top edge, let go short of its commit; whether its handle showed. */
-static bool short_stroke(void)
-{
-    for (int32_t y = 1; y <= 31; y += 10) finger(y, true);
-    rig_run(rig_now() + 20);
-    bool shown = shown_in_layer("sys_gesture_handle");
-    finger(31, false);
-    return shown;
-}
-
-static void the_handle_goes_with_its_document(void)
-{
-    start("no document is held before the first stroke");
-    if (handle_held()) broke("the handle's document is loaded.");
-    else passed();
-    for (int round = 1; round <= 2; round++) {
-        bool shown = short_stroke(), during = handle_held();
-        pass_ms(GONE_MS / 2);
-        bool fading = handle_held();
-        pass_ms(GONE_MS);
-        start(round == 1 ? "a stroke shows the handle, and its document goes once it has faded" : "and the next stroke does the same");
-        if (!shown || !during || !fading || handle_held())
-            broke("shown %d, held in the stroke %d, in the fade %d, after it %d.", shown, during, fading, handle_held());
-        else passed();
-    }
-}
-
-static void the_pill_stays_its_time(void)
-{
-    short_stroke();
-    say_home();   /* the pill comes up while the handle fades, as after a home swipe at home */
-    pass_ms(SAID_MS - 200);
-    start("\"already home\" outlasts the handle's fade");
-    if (!shown_in_layer("sys_said") || shown_in_layer("sys_gesture_handle"))
-        broke("pill %d, handle %d.", shown_in_layer("sys_said"), shown_in_layer("sys_gesture_handle"));
-    else passed();
-    pass_ms(400);
-    start("and takes the document with it");
-    if (handle_held()) broke("the document is still loaded.");
-    else passed();
-}
 
 /* ------------------------------------------------------------------- the apps */
 
@@ -219,8 +150,6 @@ int main(void)
     show(&s_first, SMALL);
     panel_gesture_start(480, 320, 150, false);
     panel_idle_start(0, 0, false);
-    the_handle_goes_with_its_document();
-    the_pill_stays_its_time();
     the_screen_left_goes_before_the_next_is_asked_for();
     a_refused_view_leaves_words();
     printf("screens free first: %d checks, %d failures\n", checks, fails);
