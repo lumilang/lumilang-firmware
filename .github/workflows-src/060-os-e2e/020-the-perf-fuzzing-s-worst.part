@@ -31,13 +31,14 @@
             'python3 tools/enginecheck.py selftest' \
             'python3 tools/enginecheck.py check'
       # @req CI-12 - what parallel steps build alike, compiled here once, not by each at once: the tier-2 renders
-      # (clock-faces for test_layout, test_arc, test_line and render_test_util's callers) and first-run's
+      # (clock-face for test_layout, test_arc and test_line, clock-faces for render_test_util's callers) and first-run's
       # images, which the update, hand-build and first-run scenarios share. @req CI-24
       - name: The tier-2 renders and OS images the parallel steps share are built
         timeout-minutes: 20
         if: steps.gate.outputs.run == 'true' && !cancelled()
         run: |
           python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The tier-2 renders and OS images the parallel steps share are built' --traced --check || exit 0
+          python3 plugin/host/harness.py render clock-face --no-tree
           python3 plugin/host/harness.py render clock-faces --no-tree
           python3 plugin/host/harness.py os --scenario plugin/host/scenarios/first-run.yml --build-only
       # @req CI-19 - before the parallel block, so its two records steps compile only their drivers; ci_shard.py pins all three to one shard.

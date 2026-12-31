@@ -18,9 +18,15 @@
       #   calculator      four functions, composed native: no image carries
       #                   WAMR (DEC-437), so it is linked in, as it was
       #                   before calculator-wasm took its place 2026-09-12.
-      #   clock-faces     the same, and it is what a wall panel is for: the
-      #                   time in figures, on a dial or dimmed for the night,
-      #                   and the two sentences for no time (UI-25).
+      #   clock-faces     the same, and it is what a wall panel is for. It
+      #                   replaced clock-face here: same one capability
+      #                   (`time`), same two sentences for the two kinds of
+      #                   no-time (UI-25), four faces a tap apart instead of
+      #                   two static labels. Costed as a swap rather than an
+      #                   addition - the delta is in the pull request that
+      #                   made it and in research/neon-watchface.md.
+      #                   clock-face is still in the tree and still in the
+      #                   store; it is in no composed set.
       #   mqtt-link       DEV-13. The way a board on a wall is reached: the
       #                   control channel over the fleet broker, and a health
       #                   line a minute. Composed into the shipped set because

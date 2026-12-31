@@ -930,7 +930,7 @@ checks:
   - step: "os-e2e/The tier-2 renders and OS images the parallel steps share are built"
     catches: a tier-2 render or a shared scenario image that no longer compiles, once, before parallel steps compile it into one tree at once
     evidence: "none yet, review by 2027-01-15"
-    cost_s: 75  # 40 for clock-faces; first-run's two images moved here from the parallel steps that each compiled them
+    cost_s: 75  # 40 for clock-face; clock-faces and first-run's two images moved here from the parallel steps that each compiled them
     tier: gate
     owner: renderer owner
     reviewed: 2026-10-22
