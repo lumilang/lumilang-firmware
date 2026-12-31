@@ -56,7 +56,7 @@
   },
   ".github/workflows/build.yml::5c010c9faa": {
    "file": ".github/workflows/build.yml",
-   "line": 4997,
+   "line": 4996,
    "lines": 9,
    "words": 106
   },
@@ -92,7 +92,7 @@
   },
   ".github/workflows/build.yml::beba5bf6ae": {
    "file": ".github/workflows/build.yml",
-   "line": 4876,
+   "line": 4875,
    "lines": 41,
    "words": 426
   },
@@ -104,7 +104,7 @@
   },
   ".github/workflows/build.yml::e511b6a636": {
    "file": ".github/workflows/build.yml",
-   "line": 3625,
+   "line": 3624,
    "lines": 14,
    "words": 133
   },
@@ -1670,43 +1670,43 @@
   },
   "plugin/host/harness.py::026648b26e": {
    "file": "plugin/host/harness.py",
-   "line": 986,
+   "line": 1001,
    "lines": 16,
    "words": 133
   },
   "plugin/host/harness.py::729f2daea4": {
    "file": "plugin/host/harness.py",
-   "line": 803,
+   "line": 805,
    "lines": 10,
    "words": 115
   },
   "plugin/host/harness.py::945e809fcd": {
    "file": "plugin/host/harness.py",
-   "line": 334,
+   "line": 336,
    "lines": 9,
    "words": 109
   },
   "plugin/host/harness.py::d526ca3b35": {
    "file": "plugin/host/harness.py",
-   "line": 878,
+   "line": 880,
    "lines": 17,
    "words": 188
   },
   "plugin/host/harness.py::e4718b84f1": {
    "file": "plugin/host/harness.py",
-   "line": 1790,
+   "line": 1805,
    "lines": 16,
    "words": 200
   },
   "plugin/host/harness.py::f3091573d2": {
    "file": "plugin/host/harness.py",
-   "line": 1772,
+   "line": 1787,
    "lines": 15,
    "words": 172
   },
   "plugin/host/harness.py::f4a17cadca": {
    "file": "plugin/host/harness.py",
-   "line": 2208,
+   "line": 2223,
    "lines": 9,
    "words": 112
   },
@@ -2006,55 +2006,55 @@
   },
   "plugin/plugc.py::117e35ebe0": {
    "file": "plugin/plugc.py",
-   "line": 834,
+   "line": 836,
    "lines": 27,
    "words": 297
   },
   "plugin/plugc.py::11bb31c6a5": {
    "file": "plugin/plugc.py",
-   "line": 1649,
+   "line": 1651,
    "lines": 28,
    "words": 270
   },
   "plugin/plugc.py::25ff61bfda": {
    "file": "plugin/plugc.py",
-   "line": 3156,
+   "line": 3161,
    "lines": 15,
    "words": 154
   },
   "plugin/plugc.py::69178bf0ab": {
    "file": "plugin/plugc.py",
-   "line": 2483,
+   "line": 2485,
    "lines": 24,
    "words": 262
   },
   "plugin/plugc.py::8e2b1511b8": {
    "file": "plugin/plugc.py",
-   "line": 2853,
+   "line": 2858,
    "lines": 12,
    "words": 101
   },
   "plugin/plugc.py::92ea01378d": {
    "file": "plugin/plugc.py",
-   "line": 721,
+   "line": 723,
    "lines": 26,
    "words": 257
   },
   "plugin/plugc.py::c21ead90c1": {
    "file": "plugin/plugc.py",
-   "line": 2909,
+   "line": 2914,
    "lines": 23,
    "words": 194
   },
   "plugin/plugc.py::d48ae6163f": {
    "file": "plugin/plugc.py",
-   "line": 2111,
+   "line": 2113,
    "lines": 26,
    "words": 234
   },
   "plugin/plugc.py::f291682a5a": {
    "file": "plugin/plugc.py",
-   "line": 1493,
+   "line": 1495,
    "lines": 26,
    "words": 323
   },
@@ -2099,12 +2099,6 @@
    "line": 1,
    "lines": 29,
    "words": 271
-  },
-  "plugin/plugins/clock-faces/test_clock_faces.c::8e395a2c19": {
-   "file": "plugin/plugins/clock-faces/test_clock_faces.c",
-   "line": 1,
-   "lines": 14,
-   "words": 108
   },
   "plugin/plugins/dlna-renderer/dlna_renderer.c::f6978aeb25": {
    "file": "plugin/plugins/dlna-renderer/dlna_renderer.c",

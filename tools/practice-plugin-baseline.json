@@ -13,6 +13,30 @@
     "issue": 2997
    }
   },
+  "plugin/plugins/clock-faces/drums.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/landscape.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/plaza.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
+  "plugin/plugins/clock-faces/plaza_small.lumi.json": {
+   "lumilangcheck:while": {
+    "count": 1,
+    "issue": 2997
+   }
+  },
   "plugin/plugins/scarf-hare/scarf-hare.lumi.json": {
    "lumilangcheck:while": {
     "count": 1,
