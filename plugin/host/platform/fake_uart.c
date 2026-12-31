@@ -22,20 +22,9 @@
  *   accept  uart_driver_install()                   -> ESP_OK, recorded
  *   accept  uart_set_select_notif_callback()        -> called at every feed
  *
- * The semaphore refusal is the interesting one and it is a statement about
- * this harness rather than about FreeRTOS. panel_setup_wait() blocks the boot
- * for ever waiting for a configuration to arrive on the console.
- * When it is called from a *task*, something else can still run and give the
- * semaphore, so the wait yields in slices and re-checks. When it is called
- * from the thread driving the harness - which is where app_main() runs -
- * nothing can run while it is inside the call, so nothing can arrive, and the
- * only true answer is to move the clock to the end of the timeout and report
- * that nothing came. Pretending otherwise would make a boot that waits for a
- * person look like a boot that got one.
- *
- * That wait costs no wall time at all, because the clock is
- * the harness's. That is the whole reason a boot through the "this board has
- * no stored configuration" path ends here and waits for ever on a bench.
+ * xSemaphoreTake() from a task yields in slices, so another can still give it. From the thread driving the harness, where
+ * app_main() runs, nothing else can run meanwhile: the clock moves to the end of the timeout and nothing came, at no wall
+ * time, so a boot that waits for a person never looks like one that got one.
  *
  * What this cannot see: baud rates, framing errors, a buffer overrun, the
  * ring the driver keeps, and the fact that on a real board this UART is also
