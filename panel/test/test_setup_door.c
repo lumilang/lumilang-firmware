@@ -87,7 +87,8 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
     memset(mac, 0xAB, 6);
     return ESP_OK;
 }
-void esp_restart(void) {}
+static int s_restarts;
+void esp_restart(void) { s_restarts++; }
 static int s_restarts;
 void panel_restart_planned(void) { s_restarts++; }
 
@@ -1690,7 +1691,13 @@ static void pass_seconds(int seconds)
         pass_ms(1000);
     }
 }
-static void pass_two_seconds(void *unused) { (void) unused; pass_seconds(2); }
+static void pass_two_seconds(void *unused)
+{
+    (void) unused;
+    for (int step = 0; step < 9; step++) {   /* a timer fires once a step */
+        pass_ms(CONSOLE_RETRY_US / 1000);
+    }
+}
 
 static void type(void *text)
 {
@@ -1723,6 +1730,20 @@ static void test_console_on_demand(void)
     CHECK(!strstr(said_by(type, "hello\n"), "fwk") && !s_console_task, "no room for the task: nothing is answered yet");
     const char *said = said_by(pass_two_seconds, NULL);
     CHECK(strstr(said, "\"fwk\":\"panel\""), "the line waited in the driver and is answered once there is room");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
+
+    host_task_refuse(100);
+    type("hello\n");
+    CHECK(strstr(said_by(pass_two_seconds, NULL), "out of memory"), "two seconds without room: the line is refused, not left silent");
+    CHECK(strstr(said_by(type, "id\n"), "out of memory"), "the next one at once");
+    int restarts = s_restarts;
+    type("restar\nrestarted\nno restart\n");
+    CHECK(s_restarts == restarts, "only the whole word restarts");
+    type("rest");
+    type("art\r\n");
+    CHECK(s_restarts == restarts + 1, "restart works on a full panel, typed in pieces");
+    host_task_refuse(0);
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "with room again the next line starts the task");
     pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
 }
 

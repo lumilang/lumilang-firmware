@@ -1872,6 +1872,7 @@ typedef struct {
 #define CONSOLE_IDLE_MS  60000    /* a page or a person between two lines */
 #define CONSOLE_FIRST_MS 1000     /* a start that brought no byte: the look at boot */
 #define CONSOLE_RETRY_US 250000   /* no room for the task: the bytes wait in the driver's ring */
+#define CONSOLE_TRIES    8        /* then each line is refused, and only `restart` works */
 static console_t s_console[CONSOLES];
 static size_t s_consoles;
 static portMUX_TYPE s_console_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -1973,9 +1974,33 @@ static void setup_task(void *lines)
     vTaskDelete(NULL);
 }
 
+/* A panel that stays full still answers: no allocation, and nothing of the line kept but how much of `restart` it matches. */
+static void console_full(void)
+{
+    static const char word[] = "restart";
+    static uint8_t matched;
+    for (size_t index = 0; index < s_consoles; index++) {
+        for (uint8_t byte; s_console[index].read(&byte, 1) == 1;) {
+            if (byte == '\n') {
+                if (matched == sizeof word - 1) {
+                    esp_restart();   /* not the planned one: its flash writes may ask for memory */
+                }
+                if (matched) {
+                    fputs("{\"t\":\"err\",\"msg\":\"out of memory\",\"note\":\"only restart works\"}\n", stdout);
+                    fflush(stdout);
+                }
+                matched = 0;
+            } else if (byte != '\r') {
+                matched = matched < sizeof word && byte == word[matched] ? matched + 1 : (int) sizeof word;
+            }
+        }
+    }
+}
+
 /* On the esp_timer task: no download, server or drawing holds it. */
 static void console_start(void *unused)
 {
+    static uint8_t tries;
     (void) unused;
     if (s_console_task) {
         return;
@@ -1983,9 +2008,15 @@ static void console_start(void *unused)
     console_line_t *lines = calloc(s_consoles, sizeof(*lines));
     if (!lines || xTaskCreate(setup_task, "panel_setup", CONSOLE_STACK, lines, 4, &s_console_task) != pdPASS) {
         free(lines);
-        esp_timer_start_once(s_console_wake, CONSOLE_RETRY_US);
+        if (tries == CONSOLE_TRIES) {
+            console_full();
+        } else {
+            tries++;
+            esp_timer_start_once(s_console_wake, CONSOLE_RETRY_US);
+        }
         return;
     }
+    tries = 0;
     if (plug_stack_watch) {   /* weak: a host test links this file without the plug runtime */
         plug_stack_watch("setup", s_console_task, CONSOLE_STACK);
     }
