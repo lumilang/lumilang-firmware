@@ -704,35 +704,45 @@ static uint32_t tick_ms(void)
     return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
-/* @req HW-15. One budget for all draw buffers unless the target states its own (HW-32, HW-184): the old LVGL pool's
+/* @req HW-15. One budget for all draw buffers with PSRAM unless the target states its own (HW-184): the old LVGL pool's
  * size (98,304 B). Lines and count are derived from it, before the bus is built,
  * and every consumer reads these two functions - never a literal. */
-#define NO_PSRAM_DRAW_BUFFER_BYTES 24576   /* @req HW-32: every image built without PSRAM, in two buffers */
-#if !defined(PANEL_DRAW_BUFFER_BYTES) && CONFIG_SPIRAM
+#ifndef PANEL_DRAW_BUFFER_BYTES
 #define PANEL_DRAW_BUFFER_BYTES 98304
-#elif !defined(PANEL_DRAW_BUFFER_BYTES)
-#define PANEL_DRAW_BUFFER_BYTES NO_PSRAM_DRAW_BUFFER_BYTES
-#define PANEL_DRAW_BUFFERS 2
 #endif
-#define DRAW_BUFFER_BYTES PANEL_DRAW_BUFFER_BYTES
+#define NO_PSRAM_DRAW_BUFFER_BYTES 24576   /* @req HW-32: a board without PSRAM, or whose PSRAM did not start; two buffers */
+
+/* The heap has the PSRAM, if any, before app_main, so every reader gets one answer. */
+static bool psram_found(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+}
+
+static int draw_buffer_budget(void)
+{
+    return psram_found() ? PANEL_DRAW_BUFFER_BYTES : NO_PSRAM_DRAW_BUFFER_BYTES;
+}
 
 /* Two buffers when each is at least a tenth of the screen tall, else one that
  * takes the whole budget (a wide panel's two halves would be too thin); a target may state the count. @req HW-184 */
 static int draw_buffer_count(const panel_config_t *c, int span)
 {
+    if (!psram_found()) {
+        return 2;
+    }
 #ifdef PANEL_DRAW_BUFFERS
     _Static_assert(PANEL_DRAW_BUFFERS == 1 || PANEL_DRAW_BUFFERS == 2, "alloc_lcd_buffers() makes one or two");
     (void) c, (void) span;
     return PANEL_DRAW_BUFFERS;
 #else
-    int two = DRAW_BUFFER_BYTES / (2 * span * DRAW_BYTES_PER_PIXEL);
+    int two = PANEL_DRAW_BUFFER_BYTES / (2 * span * DRAW_BYTES_PER_PIXEL);
     return two * 10 >= c->height ? 2 : 1;
 #endif
 }
 
 static int draw_buffer_lines(const panel_config_t *c, int span)
 {
-    int n = DRAW_BUFFER_BYTES / (draw_buffer_count(c, span) * span * DRAW_BYTES_PER_PIXEL);
+    int n = draw_buffer_budget() / (draw_buffer_count(c, span) * span * DRAW_BYTES_PER_PIXEL);
     /* A buffer is a whole number of PSRAM_DMA_ALIGN spans, so the PSRAM
      * fallback still cuts clean; round down until it is. */
     while (n > 1 && ((size_t) n * span * DRAW_BYTES_PER_PIXEL) % PSRAM_DMA_ALIGN) {
@@ -1013,9 +1023,9 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                                              MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)
                    : NULL;
     if (i1 && (count == 1 || i2)) {
-        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal",
+        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal, PSRAM %s",
                  count, lines, (unsigned) bytes,
-                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), psram_found() ? "found" : "not found");
         lv_display_set_buffers(s_lv_disp, i1, i2, bytes,
                                LV_DISPLAY_RENDER_MODE_PARTIAL);
         note_buffers(count, lines, i1);
