@@ -78,6 +78,12 @@ bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure)
     return false;
 }
 
+void guest_socket_cut(esp_mqtt_client_handle_t client, bool secure)
+{
+    (void) client;
+    (void) secure;
+}
+
 void fake_join_browse_takes(int milliseconds)
 {
     s_browse_ms = milliseconds;

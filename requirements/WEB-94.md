@@ -17,6 +17,8 @@ before the run and not remembered after it.
 
 ## note
 
+Withdrawn 2026-12-31, in favour of WEB-16: every setup installs the release firmware. A development image can restart a panel, is unreviewed and lets its developer's broker update it and read its log, which no person setting up a board should be led into. What it asked for is kept below as it was.
+
 The dev write after the pass remains only for a probe whose panel this visit did not write, the second write of DEC-145's path.
 
 WEB-96 adds the Development consent and the channel name to the flash; switching the key later still needs USB.
