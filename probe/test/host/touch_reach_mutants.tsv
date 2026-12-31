@@ -4,4 +4,4 @@ the square's half is not in the reach	s#return TOUCH_SQUARE_HALF + touch_pixels#
 the width's millimetres are ignored	s#if (width_millimetres > 0)#if (0)#
 the diagonal's millimetres are ignored	s#else if (diagonal_millimetres > 0)#else if (0)#
 the tolerance is a third of its size	s#touch_pixels(10 \* TOUCH_TOLERANCE_MILLIMETRES#touch_pixels(10 * TOUCH_TOLERANCE_MILLIMETRES / 3#
-a right-hand mark's centre is the frame's edge	s#width - TOUCH_SQUARE_HALF#width#
+a right-hand mark's centre is the frame's edge	s#width - in : in#width : in#
