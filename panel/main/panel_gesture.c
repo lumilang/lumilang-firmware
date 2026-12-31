@@ -86,6 +86,7 @@ static uint32_t s_gone_until;
 
 /* The escapes switched off and the panel gone dark mid-stroke take the handle off at once, above its definition. */
 static void handle_kill(void);
+static void said_ends(void);
 
 static uint32_t now_ms(void)
 {
@@ -179,10 +180,7 @@ static void read_cb(lumilang_sample_t *sample)
     /* Asked on the press sample in a strip alone: the records' walk is per press, not per pointer read. */
     bool excl = false;
     bool press_edge = pressed && !s_g.down;
-    if (press_edge && s_handle.said == PANEL_SAY_OPENING) {
-        s_handle.said = PANEL_SAY_NOTHING;
-        s_said_until = 1;   /* the service takes the pill off */
-    }
+    if (press_edge && panel_gesture_saying() == PANEL_SAY_OPENING) said_ends();
     if (press_edge && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
         /* @lv-obj-del TA1 claims_back,excluded_at: lv_obj_has_flag lv_obj_hit_test -> lumilang_claims_at */
         excl = lumilang_claims_at(x, y) & LUMILANG_CLAIM_STRIP;   /* @req UI-4: a drag or `touch-action: none` claimed it back */
@@ -457,6 +455,12 @@ void panel_gesture_say(panel_say_t what, uint32_t ms)
 }
 
 panel_say_t panel_gesture_saying(void) { return s_handle.said; }
+
+static void said_ends(void)
+{
+    s_handle.said = PANEL_SAY_NOTHING;
+    s_said_until = 1;   /* the service takes the pill off */
+}
 
 static void say_home(void)
 {
