@@ -7541,6 +7541,7 @@
    "plugin/plugins/clock-face/test_clock_face.c",
    "plugin/plugins/clock-faces/+",
    "plugin/plugins/clock-faces/CMakeLists.txt",
+   "plugin/plugins/clock-faces/classical.lumi.json",
    "plugin/plugins/clock-faces/clock_faces.c",
    "plugin/plugins/clock-faces/dial.lumi.json",
    "plugin/plugins/clock-faces/plugin.json",

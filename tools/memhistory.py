@@ -56,7 +56,7 @@ DOCS = {
     "audio_mixer": ["lumilang/examples/audio_mixer/audio_mixer.lumi.json"],
     "thermostat": ["lumilang/examples/thermostat/thermostat.lumi.json"],
     "clock_face": ["lumilang/examples/clock-face/clock-face.lumi.json"],
-    "clock_classical": ["plugin/host/render/docs/classical.lumi.json"],
+    "clock_classical": ["plugin/plugins/clock-faces/classical.lumi.json"],
     "energy_house": ["lumilang/examples/energy_house/energy_house.lumi.json"],
     "heatpump_house": ["lumilang/examples/heatpump_house/heatpump_house.lumi.json"],
     "room_iso": ["lumilang/examples/room_iso/room_iso.lumi.json"],
