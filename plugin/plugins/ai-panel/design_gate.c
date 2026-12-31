@@ -115,7 +115,7 @@ static bool text_good(const luminode_doc_t *design, uint16_t handle, unsigned va
 {
     int word = luminode_vocab(design, handle);
     unsigned place = value % SHOWN, length;
-    if (place == KIND) return word != LUMIVV_PASSWORD && word != LUMIVV_PIN;
+    if (place == KIND && (word == LUMIVV_PASSWORD || word == LUMIVV_PIN || (luminode_meta(design, handle) & LUMINODE_F_ESCAPED))) return false;
     if (place == TYPE) return word && memchr(KINDS, word, sizeof KINDS);
     const char *text = luminode_program(design, handle), *span = text ? text : luminode_span(design, handle, &length);
     char *plain = NULL;
@@ -157,6 +157,7 @@ bool design_gate(const luminode_doc_t *design)
         while (handle >= levels[depth].end) depth--;
         unsigned value = levels[depth].value, place = value % SHOWN;
         int type = luminode_type(design, handle);
+        if (type == LUMIN_OBJECT && (place == NAMED || place == SET) && levels[depth].array) value = place = ANY;   /* in a list no name is the design's choice */
         if (!levels[depth].array) {
             const char *name = luminode_key_span(design, handle, &length);
             if ((luminode_meta(design, handle) & LUMINODE_F_KEY_ESC) || (place == GLOBALS && !begins(name, "g.time.")) ||

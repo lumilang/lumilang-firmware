@@ -197,8 +197,9 @@ bool session_send(session_t *session, uint32_t expiry, const char *kind, const c
 {
     enum { PLAIN = 1 + SESSION_PART_UP };
     size_t left = strlen(payload);
-    uint8_t *plain = session->live && !session->sending && !session->spent_up ? malloc(PLAIN + HEAD + PLAIN + TAG) : NULL, *part = plain + PLAIN;
+    uint8_t *plain = session->live && !session->sending && !session->spent_up ? malloc(PLAIN + HEAD + PLAIN + TAG) : NULL;
     if (!plain) return false;
+    uint8_t *part = plain + PLAIN;
     size_t filled = 1 + (size_t) snprintf((char *) plain + 1, SESSION_PART_UP, "%lu.%.16s.", (unsigned long) expiry, kind);
     uint8_t flags = 1;
     bool good = filled - 1 + left <= SESSION_MESSAGE_UP;
