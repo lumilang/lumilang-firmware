@@ -23,23 +23,27 @@
 #define DOCUMENT_MAX    65536u   /* python-host's bound: a script and the scene it draws */
 #define LOG_ROOM        1024u
 /* The view state, written by redraw() and sized from this very string. */
-#define STATE_FORMAT    "{\"on\":%d,\"address\":\"%s\",\"code\":\"%s\",\"shown\":\"%s\"}"
+#define STATE_FORMAT    "{\"on\":%d,\"apps\":%d,\"address\":\"%s\",\"code\":\"%s\",\"shown\":\"%s\"}"
 
 /* Linked where the image carries the python capability; NULL elsewhere. */
 __attribute__((weak)) size_t cap_python_log(char *out, size_t room);
 __attribute__((weak)) const char *cap_python_report(void);
 
-extern const char view_start[] asm("_binary_local_edit_lumi_json_start");
+/* Shown when the screen local_edit has no room to inflate: what is on can still be turned off. */
+static const char BARE_VIEW[] =
+    "{\"lumilang\":1,\"id\":\"local_edit\",\"root\":{\"type\":\"button\",\"id\":\"local_toggle\",\"width\":\"fill\",\"height\":\"fill\","
+    "\"text\":\"Local editing: {on == 0 ? 'turn on' : 'turn off'}\",\"on\":{\"tap\":{\"emit\":\"local.toggle\"}}}}";
 
-static bool s_on;                          /* the server answers: kept as `on` */
+static bool s_on;                          /* turned on: kept as `on`, so it is served again after a restart */
+static bool s_failed;                      /* turned on, but the server did not start: no address, no code */
 static char s_code[CODE_DIGITS + 1];
 static unsigned s_misses;
 static int64_t s_rest_until;               /* esp_timer microseconds; the API answers nothing before it */
 static char s_shown[CAP_PLUGINS_ID_LEN];   /* what show opened: kept as `shown`, reopened at boot */
 static char s_address[16];
 /* STATE_FORMAT with the longest address, code and id it can carry: every conversion gives back its own two
- * characters, and %d prints one. */
-static char s_state[sizeof STATE_FORMAT - 4 * 2 + 1
+ * characters, and each %d prints one. */
+static char s_state[sizeof STATE_FORMAT - 5 * 2 + 2 + 1   /* the gap in the code */
                     + (sizeof s_address - 1) + (sizeof s_code - 1) + (sizeof s_shown - 1)];
 static bool s_painted;                     /* the view's state is drawn; cleared to draw it again */
 static bool s_own_view = true;             /* the page is this plugin's own, not a lent document (plug.h own_view) */
@@ -193,7 +197,7 @@ static void link_up(void *unused)
 
 static void serve(bool on)
 {
-    local_edit_serve(on);
+    s_failed = !local_edit_serve(on);
     if (on) plug_submit(link_up, NULL);
 }
 
@@ -218,29 +222,43 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
-    if (s_lent) {
-        plug_doc_reader_t *reader = plug_view_read_begin();   /* parsed where it lies, in mapped flash */
-        plug_doc_read(reader, (const char *) s_lent, s_lent_bytes);
-        return plug_view_read(reader);
+    char *own = s_lent ? NULL : plug_builtin("local_edit");
+    if (!s_lent) {
+        s_painted = false;
+        if (!own) return BARE_VIEW;
     }
-    s_painted = false;
-    return view_start;
+    plug_doc_reader_t *reader = plug_view_read_begin();   /* a stored document is parsed where it lies, in mapped flash */
+    plug_doc_read(reader, own ? own : (const char *) s_lent, own ? strlen(own) : s_lent_bytes);
+    free(own);
+    return plug_view_read(reader);
 }
 
 static void redraw(void)
 {
     s_painted = true;
     local_edit_address(s_address, sizeof s_address);
-    snprintf(s_state, sizeof s_state, STATE_FORMAT, s_on,
-             s_address[0] ? s_address : "no network yet", s_code, s_shown);
+    int shown = !s_on ? 0 : s_failed ? 3 : s_address[0] ? 1 : 2;   /* off, ready, no network, did not start */
+    char code[sizeof s_code + 1] = "";
+    if (shown == 1) snprintf(code, sizeof code, "%.3s %s", s_code, s_code + 3);   /* two groups; the page drops the gap */
+    snprintf(s_state, sizeof s_state, STATE_FORMAT, shown, cap_python_log != NULL, s_address, code, s_shown);
     plug_refresh(s_state);
-    plug_every(s_on && !s_address[0] ? 1000 : 0);   /* turned on without an address yet: look again each second */
+}
+
+/* The network came, went or gave another address since the last drawing: the glass names only one that answers. */
+static bool address_moved(void)
+{
+    char address[sizeof s_address];
+    local_edit_address(address, sizeof address);
+    return strcmp(address, s_address) != 0;
 }
 
 static void event(const char *verb)
 {
     if (!s_lent && !strcmp(verb, "local.toggle")) {
         set_on(!s_on);
+        redraw();
+    } else if (!s_lent && !strcmp(verb, "local.again") && s_on) {
+        serve(true);
         redraw();
     }
 }
@@ -249,7 +267,7 @@ static void tick(void)
 {
     take_ask();
     resume(true);
-    if (!s_lent && (!__atomic_load_n(&s_painted, __ATOMIC_ACQUIRE) || (s_on && !s_address[0]))) redraw();
+    if (!s_lent && (!__atomic_load_n(&s_painted, __ATOMIC_ACQUIRE) || (s_on && address_moved()))) redraw();
 }
 
 static void stop(void) {}
@@ -270,7 +288,7 @@ static esp_err_t reload(const uint8_t *bytes, size_t length)
 }
 
 /* Install of a lent document changes the view to the lender's: not this plugin's own. */
-static const char *const hand_verbs[] = { "local.toggle", NULL };
+static const char *const hand_verbs[] = { "local.toggle", "local.again", NULL };
 
 const plug_api_t local_edit_api = {
     .hand_verbs = hand_verbs, .own_view = &s_own_view,
