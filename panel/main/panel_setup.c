@@ -1026,7 +1026,7 @@ static bool setup_wifi(const char *args, char *ssid, char *pass, bool *have)
     return false;
 }
 
-/* The success answer: what changed, the pass only as pass=***, and whether it took effect now or after a restart. */
+/* The success answer: what changed, the pass only as pass=***, whether the glass asks (@req HW-73), and whether it took effect now or after a restart. */
 static void setup_said(const panel_config_t *config, const char *changed, const char *ssid, bool pass, bool live)
 {
     char word[3 * 32 + 3] = "null";
@@ -1036,9 +1036,9 @@ static void setup_said(const panel_config_t *config, const char *changed, const 
         strlcat(word, "\"", sizeof(word));
     }
     emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"panel\":\"%dx%d\","
-         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
+         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"asks\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
          config ? config->width : 0, config ? config->height : 0, changed, ssid ? (*changed ? " ssid" : "ssid") : "",
-         pass ? " pass=***" : "", word, live ? "live" : "restart",
+         pass ? " pass=***" : "", word, panel_nvs_byte_get("setuprvt", "pend", 0) ? "true" : "false", live ? "live" : "restart",
          live ? "saved and applied; the parts it names are attached now." : "saved. Restarting into it.");
     ESP_LOGI(TAG, "stored%s%s - %s", config ? " a configuration" : "", ssid ? " and Wi-Fi" : "", live ? "applied live" : "restarting");
 }
@@ -1187,15 +1187,19 @@ static bool setup_commit(panel_config_t *config, int field_count, const char *ar
     return setup_store(field_count > 0 ? config : NULL, args, changed, live);
 }
 
-/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. */
+/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. The factory address is what the page's ROM loader
+ * reads, and every chip has it: the P4 has no Wi-Fi station address. */
 static bool addressed_here(const char *args)
 {
     char *mac = arg(args, "mac");
     if (!mac) {
         return true;
     }
-    uint8_t mine[6] = {0};
-    esp_read_mac(mine, ESP_MAC_WIFI_STA);
+    uint8_t mine[6];
+    if (esp_read_mac(mine, ESP_MAC_EFUSE_FACTORY) != ESP_OK) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"own address unread\"}");
+        return false;
+    }
     char mine_text[18];
     snprintf(mine_text, sizeof(mine_text), "%02X:%02X:%02X:%02X:%02X:%02X",
              mine[0], mine[1], mine[2], mine[3], mine[4], mine[5]);

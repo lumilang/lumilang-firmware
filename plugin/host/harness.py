@@ -80,6 +80,7 @@ import plugc                                                # noqa: E402
 
 PANEL_MAIN = ROOT / "panel" / "main"
 ENGINE = ROOT / "lumilang" / "engine"     # the LumiLang engine's sources (sources.cmake lists them)
+WEB = ROOT / "lumilang-engine" / "web"      # its browser build: the tier-2 driver, the 2x faces and the WASI host live there
 LUMILANG_INCLUDE = ROOT / "lumilang" / "include"
 PORT_HOST = ROOT / "lumilang" / "ports" / "host"   # the engine's host port (FMT-12): every host build links it
 PORT_HOST_SRC = PORT_HOST / "lumilang_port_host.c"
@@ -1662,7 +1663,7 @@ def build_render(a):
     core = ("lumilang.c", "lumilang_dump.c", "luminode.c", "luminode_merge.c", "generated/lumilang_words.c", "generated/lumilang_value.c")
     srcs = srcs + list(map(ENGINE.joinpath, core)) + view_sources() + [
                    ENGINE / "lumibundle.c", PORT_HOST / "lumibundle_host.c",
-                   HOST / "render" / "host_render.c",
+                   WEB / "driver" / "host_render.c",
                    HOST / "render" / "png_write.c"] + theme_sources() + more_srcs + dump_srcs
     srcs = list(dict.fromkeys(srcs))   # the same file twice is a link error
     # BOARD_IO's headers: epd_frame.h takes the four-colour codes from the controller's own header.
@@ -1885,8 +1886,7 @@ MONO_FLAGS = ["-DLUMILANG_MONO_ALL=1"]
 
 
 def hidpi_sources():
-    hidpi = HOST / "render" / "hidpi"
-    return sorted((hidpi / "fonts").glob("*_2x.c"))
+    return sorted((WEB / "driver" / "hidpi" / "fonts").glob("*_2x.c"))
 
 
 def density_parts(twice):

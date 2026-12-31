@@ -75,9 +75,13 @@ int panel_wifi_scan_take(panel_wifi_ap_t **rows)
     return (int) (sizeof(HEARD) / sizeof(HEARD[0]));
 }
 
+static bool s_no_radio, s_mac_unread;   /* the P4, which has no Wi-Fi of its own; an address the chip does not give */
 esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
 {
-    (void) type;
+    bool wifi = type == ESP_MAC_WIFI_STA || type == ESP_MAC_WIFI_SOFTAP;
+    if (s_mac_unread || (wifi && s_no_radio)) {
+        return s_mac_unread ? ESP_FAIL : ESP_ERR_NOT_SUPPORTED;   /* mac_addr.c leaves `mac` as it was */
+    }
     memset(mac, 0xAB, 6);
     return ESP_OK;
 }
@@ -823,6 +827,28 @@ static void test_remote_refused(void)
           "a whole line from MQTT replaces it, the old one kept");
 }
 
+/* @req SEC-24. A line for this board is taken and one for another refused, on a chip with Wi-Fi and on one without (the P4). */
+static void test_addressed(void)
+{
+    for (int no_radio = 0; no_radio < 2; no_radio++) {
+        s_no_radio = no_radio;
+        stored_dlc();
+        CHECK(strstr(door("setup " DLC " mac=AB:AB:AB:AB:AB:AB"), "\"stored\":true"), "a line addressed to this board is taken");
+        static const char *const OTHERS[] = {"setup " DLC " mac=AB:AB:AB:AB:AB:AC", "setup " DLC " mac=00:00:00:00:00:00"};
+        for (size_t at = 0; at < sizeof(OTHERS) / sizeof(OTHERS[0]); at++) {
+            stored_dlc();
+            s_config_stores = 0;
+            CHECK(strstr(door(OTHERS[at]), "wrong board") && s_config_stores == 0, "a line for another board, or for none, is refused");
+        }
+    }
+    stored_dlc();
+    s_config_stores = 0;
+    s_mac_unread = true;
+    CHECK(strstr(door("setup " DLC " mac=00:00:00:00:00:00"), "own address unread") && s_config_stores == 0,
+          "a board that cannot read its own address takes no addressed line");
+    s_mac_unread = s_no_radio = false;
+}
+
 static void test_pins(void)
 {
     stored_dlc();
@@ -1150,6 +1176,15 @@ static void test_free_fields_start_no_trial(void)
     CHECK(strstr(door("setup bgr=0 invert=1 dmm=61 shape=rect"), "\"stored\":true") && !on_trial() && s_stored.diagonal_mm == 61,
           "colour order, inversion, size and shape: stored, no trial");
     CHECK(config_digest(&s_stored, after) && !strcmp(before, after), "and the digest of what was kept has not moved");
+    CHECK(strstr(door("setup invert=0"), "\"asks\":false"), "the answer says that the glass will not ask");
+    CHECK(strstr(door("setup mirror_x=1"), "\"asks\":true") && on_trial(), "and that it will, for a field that asks");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "its restart asks");
+    char again[SETUP_LINE_MAX + 8] = "setup ";
+    CHECK(panel_setup_line(&s_stored, again + 6, SETUP_LINE_MAX) > 0, "the line on trial");
+    s_restarts = 0;
+    CHECK(strstr(door(again), "\"asks\":true") && s_restarts == 0 && screen_confirm_boot() == CONFIRM_BOOT_REVERT,
+          "sent again it restarts nothing, and a crash after it still goes back");
+    trial_end();
     memset(&s_stored, 0, sizeof(s_stored));
     door("setup id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320 dw=16 sig=18,48,45,-1,-1,46,-1 "
          "data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4 swap_xy=1 mirror_y=1 tsda=38 tscl=39");   /* a line whose last word asks */
@@ -1660,6 +1695,7 @@ int main(void)
     test_setup_touch_fit();
     test_remote();
     test_remote_refused();
+    test_addressed();
     test_pins();
     test_restore();
     test_preferences();
