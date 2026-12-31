@@ -546,14 +546,14 @@ async function owner() {
   const is = (got, want, what) => check(got === want, `${what} (${got || "nothing"}; want ${want})`);
   is(press(w.rel, 25, 75, 0, 0, 12), "cover.set=60", "a relative drag still moving at the hold time is the drag's: no hold");
   is(press(w.abs, 25, 75, 0, 0, 12), "cover.set=75", "an absolute drag still moving at the hold time is the drag's: no hold");
-  is(press(w.rel, 75, 25, 0, 0), "cover.set=11", "a fast relative drag reports its set alone");
-  is(press(w.rel, 25, 75, 0, 700), "cover.set=61", "a drag held still past the hold time stays the drag's: no hold");
+  is(press(w.rel, 75, 25, 0, 0), "cover.set=10", "a fast relative drag reports its set alone");
+  is(press(w.rel, 25, 75, 0, 700), "cover.set=60", "a drag held still past the hold time stays the drag's: no hold");
   is(press(w.abs, 25, 75, 0, 700), "cover.set=75", "an absolute drag held still past the hold time reports its set alone");
   is(press(w.abs, 25, 25, 900, 0), "cover.toggle", "a hold on an absolute drag is the hold alone: no below-slop set");
   is(press(w.abs, 40, 40, 0, 0), "cover.set=40", "and the tap after it sets the slider again");
   is(press(w.rel, 25, 25, 900, 0), "cover.toggle", "a hold on a relative drag is the hold alone");
   is(press(w.rel, 25, 75, 600, 0), "cover.toggle", "a hold that fired below the slop keeps the press: the travel after it reports nothing");
-  is(press(w.rel, 75, 25, 0, 0), "cover.set=12", "and moved nothing: the next drag starts from the same value");
+  is(press(w.rel, 75, 25, 0, 0), "cover.set=10", "and moved nothing: the next drag starts from the same value");
   is(press(w.plain, 25, 25, 900, 0), "plain.set=25", "a slider with no hold still takes a slow tap where it landed");
   is(press(w.both, 50, 50, 600, 0), "both.hold", "a hold on a node with tap and hold is not also its tap");
   is(press(w.both, 50, 50, 0, 0), "both.tap", "the tap after a hold is a tap");
@@ -572,9 +572,9 @@ const crop = (px, b) => {
 };
 
 async function arcFollows(ease) {
-  /* A 100 px track over 0-100: the finger's pixel is the value. */
+  /* A 101 px track over 0-100, 100 px from its first pixel to its last: the finger's pixel is the value. */
   const d = doc({ type: "col", padding: 10, gap: 10, children: [
-    { type: "box", id: "trk", width: 100, height: 30, padding: 0, drag: { slop: 0, x: { set: "v", min: 0, max: 100 } } },
+    { type: "box", id: "trk", width: 101, height: 30, padding: 0, drag: { slop: 0, x: { set: "v", min: 0, max: 100 } } },
     { type: "arc", id: "ring", width: 120, height: 120, value: { $: "v", min: 0, max: 100, ...ease } }] });
   const ref = await panel(d);
   const drawn = new Map();
