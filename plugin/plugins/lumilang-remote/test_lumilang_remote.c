@@ -554,19 +554,20 @@ static void camera_pace(void)
     fake_https_reset();             /* the fake holds eight rules */
 }
 
-/* `turns` fetches, each a second at the server; the one that never answers takes the client's 4 s. */
+/* `turns` fetches, each a second at the server; the one that never answers takes the most a client
+ * waits, 12 s over https and a probe of 2.5 s. */
 static void slow_turns(int turns)
 {
     while (turns--) {
         hp_tick();
         const char *asked = fake_https_last_url();
-        hp_advance_ms(asked && strstr(asked, "/dead") ? 4000 : 1000);
+        hp_advance_ms(asked && strstr(asked, "/dead") ? 14500 : 1000);
         hp_settle(100);
         hp_tick();
     }
 }
 
-/* Twelve slow cameras on one screen: each has its turn, well inside the 30 s Home Assistant lets a picture stand, also
+/* Twelve slow cameras on one screen: each has its turn inside the 30 s Home Assistant lets a picture stand, also
  * beside one that never answers; and one whose entry finds no memory is asked for once there is some. @req PLG-192 */
 static void camera_many(void)
 {
@@ -587,10 +588,12 @@ static void camera_many(void)
     snprintf(s_many_src[4], sizeof s_many_src[4], "http://192.168.1.20/dead");
     memset(s_longest_ms, 0, sizeof s_longest_ms);
     slow_turns(200);
-    int64_t longest = 0;
+    int64_t longest = 0, now = esp_timer_get_time() / 1000;
+    for (size_t i = 0; i < MANY; i++)   /* one that is never answered again counts too */
+        if (now - s_answer_ms[i] > s_longest_ms[i]) s_longest_ms[i] = now - s_answer_ms[i];
     for (size_t i = 0; i < MANY; i++)
         if (i != 4 && s_longest_ms[i] > longest) longest = s_longest_ms[i];
-    hp_check(longest > 0 && longest < 25000, "no picture waits for its next answer as long as it may stand (%d ms)", (int) longest);
+    hp_check(longest > 0 && longest < 30000, "no picture waits for its next answer as long as it may stand (%d ms)", (int) longest);
 
     s_slot = 300;   /* another screen */
     memset(s_answer_ms, 0, sizeof s_answer_ms);
