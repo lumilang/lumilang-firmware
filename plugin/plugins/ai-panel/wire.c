@@ -14,7 +14,7 @@
 #include "mqtt_link_tls.h"
 #include "plug.h"
 
-enum { STACK = 6144,   /* the emulator: 3,872 of it used, a handshake below an RSA-4096 authority included */
+enum { STACK = 6144,   /* the emulator: at most 4,096 of it used (S3), dials that fail and an RSA-4096 authority included */
        BUFFER = 1024, DIAL_MS = 10000, KEEPALIVE = 60, RECONNECT_FIRST = 2, RECONNECT_MAX = 120, TOPIC = 4 + 32 + 3 + 1,
        MESSAGE_S = 10, ROOM = SESSION_PART_DOWN + 1024 };   /* what is held beside the largest message, with each item's own bytes */
 
