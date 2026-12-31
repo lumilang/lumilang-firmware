@@ -1,10 +1,6 @@
-/* @req SEC-65
- * The receive buffer of a TLS connection follows the size of the message. ESP-IDF's dynamic buffer (mbedtls/port/dynamic) is as large as the
- * record it was made for, while mbedTLS joins a handshake message that comes in several records, and reads the record after a warning, in that
- * same buffer. Every byte of a connection comes through receive() below. While a record's header is read nothing points into the buffer but the
- * context itself (ssl_msg.c, ssl_get_next_record()), so there, and only there, it may move to a larger one. Goes with the ESP-IDF release that
- * does the same.
- */
+/* @req SEC-65. ESP-IDF's dynamic buffer holds the record it was made for, while mbedTLS joins a message of several records in it. receive()
+ * sees every byte. Only while a record's header is read does nothing but the context point into the buffer, so it moves only there. Goes with
+ * an ESP-IDF that has rx_reassembly_content_len(). */
 #include <string.h>
 
 #include "esp_log.h"

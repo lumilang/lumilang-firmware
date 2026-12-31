@@ -376,7 +376,7 @@ endif()
 # @req DEV-21. crash_report.c records a fault from inside IDF's panic handler; PANEL_CRASH_TEST adds the CRASH verb, never for a shipped image.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,-u,__wrap_esp_panic_handler")
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_x509_crt_verify_restartable" "-Wl,--wrap=mbedtls_x509_crt_verify_with_ca_cb")   # @req SEC-65: tls_dates.c
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_ssl_set_bio")   # tls_receive.c
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_ssl_set_bio" "-Wl,-u,__wrap_mbedtls_ssl_set_bio")   # tls_receive.c
 idf_component_get_property(mbedtls_folder mbedtls COMPONENT_DIR)
 set_source_files_properties(tls_receive.c PROPERTIES INCLUDE_DIRECTORIES "${mbedtls_folder}/port/dynamic;${mbedtls_folder}/mbedtls/library")
 if(DEFINED ENV{PANEL_CRASH_TEST})
