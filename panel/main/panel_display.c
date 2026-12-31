@@ -707,8 +707,12 @@ static uint32_t tick_ms(void)
 /* @req HW-15. One budget for all draw buffers unless the target states its own (HW-32, HW-184): the old LVGL pool's
  * size (98,304 B). Lines and count are derived from it, before the bus is built,
  * and every consumer reads these two functions - never a literal. */
-#ifndef PANEL_DRAW_BUFFER_BYTES          /* @req HW-32: a no-PSRAM board's target states its own */
+#define NO_PSRAM_DRAW_BUFFER_BYTES 24576   /* @req HW-32: every image built without PSRAM, in two buffers */
+#if !defined(PANEL_DRAW_BUFFER_BYTES) && CONFIG_SPIRAM
 #define PANEL_DRAW_BUFFER_BYTES 98304
+#elif !defined(PANEL_DRAW_BUFFER_BYTES)
+#define PANEL_DRAW_BUFFER_BYTES NO_PSRAM_DRAW_BUFFER_BYTES
+#define PANEL_DRAW_BUFFERS 2
 #endif
 #define DRAW_BUFFER_BYTES PANEL_DRAW_BUFFER_BYTES
 
