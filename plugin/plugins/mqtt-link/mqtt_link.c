@@ -807,7 +807,7 @@ static int sub_qos(void)
 }
 
 /* `leaf`'s topic under the namespace the client uses; false when it does not fit. */
-static bool down_topic(char topic[MQTT_LINK_TOPIC_MAX], const char *leaf)
+static __attribute__((noinline)) bool down_topic(char topic[MQTT_LINK_TOPIC_MAX], const char *leaf)
 {
     return snprintf(topic, MQTT_LINK_TOPIC_MAX, DOWN_TOPIC, s_ns, leaf) < MQTT_LINK_TOPIC_MAX;
 }
@@ -830,7 +830,7 @@ static void subscribe_all(void)
 }
 
 /* The link task told to (un)subscribe `leaf`, under the namespace the client uses. @req DEV-35 */
-static void hand_over_leaf(handoff_kind_t kind, const char *leaf, int qos)
+static __attribute__((noinline)) void hand_over_leaf(handoff_kind_t kind, const char *leaf, int qos)
 {
     char topic[MQTT_LINK_TOPIC_MAX];
     if (down_topic(topic, leaf)) {
