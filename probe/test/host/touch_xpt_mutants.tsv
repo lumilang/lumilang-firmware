@@ -1,7 +1,7 @@
 # name	sed edit on probe/main/xpt2046.c
 a tap after the fit is a hit wherever it lands	s#hits\[mark\].hit = touch_within(#hits[mark].hit = 1 || touch_within(#
 the tap's distance is not reported	s#hits\[mark\].dx = hits\[mark\].x - taps\[mark\].target_x;#hits[mark].dx = 0;#
-the mark's centre is not the fit's target	s#touch_mark_centre(corner, frame->width, frame->height, \&tap->target_x, \&tap->target_y);#touch_mark_centre(corner, frame->width, frame->height, \&tap->target_y, \&tap->target_y);#
+the mark's centre is not the fit's target	s#touch_mark_centre(corner, frame->width, frame->height, probe_panel_round(), \&tap->target_x, \&tap->target_y);#touch_mark_centre(corner, frame->width, frame->height, probe_panel_round(), \&tap->target_y, \&tap->target_y);#
 a slipped corner is never asked again	s@#define TAPS_AGAIN 2 @#define TAPS_AGAIN 0 @
 the corner asked again keeps its slipped tap	s#taps\[corner\] = tap;##
 a corner may be asked again twice	s#asked |= 1u << corner;##
