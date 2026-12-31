@@ -548,7 +548,7 @@ static void busy_for_ever(void)
     cap_mqtt_join_step("look", NULL);
     ticks(4);
     fake_mqtt_refuse(3);
-    ticks(4 * 110);
+    ticks(4 * 100);
     at(CAP_MQTT_JOIN_CONNECTING, "a lost session is waited out");
     ticks(4 * 15);
     at(CAP_MQTT_JOIN_UNREACHABLE, "then the screen says that the server does not answer");
