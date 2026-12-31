@@ -28,8 +28,9 @@
 typedef enum { OTA_PROBATION_WAIT, OTA_PROBATION_CONFIRM, OTA_PROBATION_ROLL_BACK } ota_probation_t;
 
 /* After loop_ms of the UI loop: confirm once the followed origin answered, a broker session was accepted this boot
- * (whatever the store says, OTA-20) or there is nothing to reach either with; roll back at the deadline, else wait. */
-ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen);
+ * (whatever the store says, OTA-20) or there is nothing to reach either with; roll back at the deadline, or after the minimum
+ * when the display did not start; else wait. */
+ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen, bool screen_shown);
 
 /* The try count once `version` starts another install, from what NVS held (`tried`, `count`). A try is counted once its
  * image is whole and about to boot: a download that never finished changed nothing and costs none (OTA-23). */

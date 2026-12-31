@@ -3,19 +3,21 @@
 queries alone never start the agent-control period and the panel is not restarted in plain operation past 5 minutes;
 control then silence restarts it at the period with the cause recorded, further control extends it, a query does not,
 FOLLOW RELEASE ends it; a display loop that is blocked or spinning is reset in seconds with the cause "ui stalled";
-a document is settled by finished passes of the display loop, not by time alone (SEC-22).
+a document is settled by finished passes of the display loop, not by time alone (SEC-22);
+a panel whose display does not start tries it over three starts, then runs on without it (OTA-4).
 
 Full or tiny lab, one QEMU at a time, about 10 minutes:
 
     PANEL_CRASH_TEST=1 python3 panel/test/qemu_watchdog.py [--no-build] [--quick]
 
-`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall|settle` runs one group. QEMU delivers no timer-group
+`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall|settle|display` runs one group. QEMU delivers no timer-group
 watchdog interrupt (esp32c3 and esp32s3), so the stall cases end through the expiry's own IDF path (`WDOG fire`) and the
 hardware reset is only proved on glass.
 
 @req DEV-27
 @req DEV-41
 @req SEC-22
+@req OTA-4
 """
 import argparse
 import json
@@ -200,11 +202,31 @@ def settle_case():
     check(pass_age_ms() is not None, "...and the panel answers without it")
 
 
+def display_case(fault, what, seconds):
+    """The bench's display does `fault` at its next starts (main.c's bench_display_start()): three tries, then none."""
+    espsim.send(f"WDOG display {fault}")
+    time.sleep(1)
+    off = espsim.log_size()
+    espsim.send("restart")
+    check(espsim.wait_for(r"@@READY", off, 4 * seconds + 120.0) is not None, f"a panel whose display {what} runs on without it")
+    log = espsim.log_since(off)
+    check(len(re.findall(RESET, log)) == 4, f"...after three tries ({len(re.findall(RESET, log))} starts, want 4)")
+    check("running on without it" in log and "Guru" not in log, "...and says so")
+    time.sleep(3)
+    check(pass_age_ms() is not None and health_pass() is not None, "...its loop passes and it answers")
+    espsim.send("WDOG display 0")
+    time.sleep(1)
+    off = espsim.log_size()
+    espsim.send("restart")
+    check(espsim.wait_for(r"QEMU RGB panel up", off, 60.0) is not None, "the next restart tries the display again")
+    settle(off)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--quick", action="store_true", help="skip the 5-minute plain-operation wait")
-    parser.add_argument("--only", choices=("plain", "lapse", "stall", "settle"), help="one group of cases")
+    parser.add_argument("--only", choices=("plain", "lapse", "stall", "settle", "display"), help="one group of cases")
     args = parser.parse_args()
     if not args.no_build:
         subprocess.run([*ESPSIM, "build", "launcher", "mqtt-link"], check=True)
@@ -220,6 +242,9 @@ def main():
         stall_case("spin")
     if args.only in (None, "settle"):
         settle_case()
+    if args.only in (None, "display"):
+        display_case(1, "does not start", 0)
+        display_case(2, "never answers", 60)
     subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"qemu_watchdog: {len(fails)} failed")
     return 1 if fails else 0

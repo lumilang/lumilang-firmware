@@ -1,14 +1,54 @@
-/* @req HW-1
+/* @req HW-1 @req OTA-4
  *
  * The one road from boot to a board's pins. It is a table of steps so a host
  * test can watch each one: with no board known, the display and the
  * coprocessor steps must not run, whatever else does.
  */
+#include "crash_report.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 
 #include "panel.h"
+#include "panel_wdog.h"
 
 static const char *TAG = "boot";
+
+#define DISPLAY_TRIES 3
+#define TRIES_MAGIC 0x54525953u   /* "TRYS": the count survived a reset, not power-on noise */
+static RTC_NOINIT_ATTR struct { uint32_t magic, count; } s_tries;   /* starts in a row that finished no display pass */
+static bool s_dark;
+
+bool panel_display_dark(void) { return s_dark; }
+
+void panel_display_boot(esp_err_t (*start)(const panel_config_t *config), void (*dark)(const panel_config_t *config),
+                        const panel_config_t *config)
+{
+    esp_reset_reason_t why = esp_reset_reason();
+    if (s_tries.magic != TRIES_MAGIC || !(reset_was_fault(why) || why == ESP_RST_SW)) {
+        s_tries.magic = TRIES_MAGIC;
+        s_tries.count = 0;
+    }
+    panel_boot_guard_start();
+    bool tried = ++s_tries.count <= DISPLAY_TRIES;
+    esp_err_t err = tried ? start(config) : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        return;
+    }
+    ESP_LOGE(TAG, "the display did not start (%s)", esp_err_to_name(err));
+    /* A setting this image cannot drive fails the same way each time, and a restart takes an unconfirmed image back. */
+    if (tried && err != ESP_ERR_NOT_SUPPORTED && !panel_ota_unconfirmed()) {
+        crash_report_restart("the display did not start");
+    }
+    ESP_LOGE(TAG, "running on without it: the network, updates and this console work");
+    s_dark = true;
+    dark(config);
+}
+
+void panel_boot_done(void)
+{
+    s_tries.count = 0;
+    panel_boot_guard_stop();
+}
 
 bool panel_boot_board(const panel_boot_steps_t *steps, panel_config_t *config)
 {
@@ -21,10 +61,7 @@ bool panel_boot_board(const panel_boot_steps_t *steps, panel_config_t *config)
     if (steps->outputs) {
         steps->outputs(config);
     }
-    if (steps->display(config) != ESP_OK) {
-        ESP_LOGE(TAG, "the panel did not come up - nothing else here is useful without it");
-        return false;
-    }
+    panel_display_boot(steps->display, steps->dark, config);
     steps->coprocessor(config);
     return true;
 }

@@ -23,7 +23,6 @@ typedef struct {
 } guard_rec_t;
 
 static RTC_NOINIT_ATTR guard_rec_t s_rec;
-extern uint32_t panel_lv_assert_restarted;   /* lv_assert_hook.c: the last restart was an LVGL assert's */
 
 static bool watchdog(esp_reset_reason_t why)
 {
@@ -47,8 +46,7 @@ void doc_guard_boot(void)
 {
     esp_reset_reason_t why = esp_reset_reason();
     if (s_rec.magic != GUARD_MAGIC || why == ESP_RST_POWERON) s_rec = (guard_rec_t) { .magic = GUARD_MAGIC };
-    bool fault = reset_was_fault(why) || (why == ESP_RST_SW && panel_lv_assert_restarted == GUARD_MAGIC);   /* or an LVGL assert's restart */
-    if (s_rec.armed && fault) {
+    if (s_rec.armed && reset_was_fault(why)) {
         /* Strikes are the document's, whatever else went up since: the home screen comes first on every boot. */
         blame(s_rec.armed_id);
         if (++s_rec.strikes >= DOC_GUARD_STRIKES) {
@@ -59,7 +57,6 @@ void doc_guard_boot(void)
     }
     if (s_rec.scripting && watchdog(why)) doc_guard_script_stalled();   /* a native call that held a lock past the watchdog */
     s_rec.armed = s_rec.scripting = 0;
-    panel_lv_assert_restarted = 0;
 }
 
 bool doc_guard_admit(uint64_t id)

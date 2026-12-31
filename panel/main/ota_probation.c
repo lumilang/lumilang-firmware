@@ -6,9 +6,10 @@
 
 #include "crash_report.h"
 
-ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen)
+ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen, bool screen_shown)
 {
     if (loop_ms < OTA_PROBATION_MINIMUM_MS) return OTA_PROBATION_WAIT;
+    if (!screen_shown) return OTA_PROBATION_ROLL_BACK;
     if (!has_credentials || origin_answered || broker_seen) return OTA_PROBATION_CONFIRM;
     return loop_ms >= OTA_PROBATION_DEADLINE_MS ? OTA_PROBATION_ROLL_BACK : OTA_PROBATION_WAIT;
 }

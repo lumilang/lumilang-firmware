@@ -413,15 +413,26 @@ typedef struct {
     esp_err_t (*display)(const panel_config_t *config);
     bool      (*coprocessor)(const panel_config_t *config);
     void      (*outputs)(const panel_config_t *config);   /* @req DEV-42: optional; each output in its boot state before the display */
+    void      (*dark)(const panel_config_t *config);      /* a display that draws nothing, when `display` failed */
 } panel_boot_steps_t;
 /* The only road to a board's pins: false, with display and coprocessor untouched, when no board is known. */
 bool panel_boot_board(const panel_boot_steps_t *steps, panel_config_t *config);
+/* @req OTA-4. Starts the display. One that fails is tried again over three starts; then, on an image not yet confirmed, or
+ * where the setting names what this image cannot drive, the panel runs on with `dark`, so it stays reachable and updatable. */
+void panel_display_boot(esp_err_t (*start)(const panel_config_t *config), void (*dark)(const panel_config_t *config),
+                        const panel_config_t *config);
+/* True when this start runs without its display: an unconfirmed image is not kept then. */
+bool panel_display_dark(void);
+/* The display loop finished its first pass: this start counts as whole. */
+void panel_boot_done(void);
 /* @req HW-88. Calls `link` with the seven stated SDIO pins; with any unstated it calls nothing and returns false with `why` set. */
 bool panel_coprocessor_bring_up(const panel_config_t *config, bool (*link)(const int pins[7]), const char **why);
 
 /* Brings the panel up and binds it to LVGL. After this, LVGL owns the screen
  * and everything else in this app talks to LVGL rather than to esp_lcd. */
 esp_err_t panel_display_start(const panel_config_t *c);
+/* LVGL with a display of the panel's size and no buffer, so it lays out and draws nothing; after panel_display_start() failed. */
+void      panel_display_none(const panel_config_t *c);
 void      panel_display_backlight(bool on);
 void      panel_display_light(bool lit);   /* @req HW-176: the light for presence on/off; a flagged board's controller is blanked too */
 /* @req HW-180. The light shown while on, 1-100; whether this board dims at all (the bench says so when built to). */

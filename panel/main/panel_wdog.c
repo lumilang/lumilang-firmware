@@ -34,12 +34,13 @@ static uint32_t now_ms(void)
 }
 
 #ifdef PANEL_CRASH_TEST
-/* Test builds only: WDOG hang|spin|state|lapse <ms>|fire; fire runs the expiry's IDF path, as QEMU delivers no timer interrupt. */
+/* Test builds only: WDOG hang|spin|state|lapse <ms>|display <0|1|2>|fire; fire runs the expiry's IDF path, as QEMU delivers no timer interrupt. */
 #include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "screen_confirm.h"
 bool cap_control_register(const char *prefix, bool (*fn)(const char *line)) __attribute__((weak));
 static volatile bool s_hang, s_spin;
 void task_wdt_timeout_abort(bool current_core);
@@ -57,6 +58,8 @@ static bool wdog_verb(const char *line)
         s_spin = true;
     } else if (!strncmp(how, "lapse ", 6)) {
         s_lapse_ms = (uint32_t) strtoul(how + 6, NULL, 10);
+    } else if (!strncmp(how, "display ", 8)) {
+        panel_nvs_byte_set("crash", "display", (uint8_t) atoi(how + 8));   /* main.c's bench_display_start() */
     } else if (!strcmp(how, "state")) {
         printf("@@WDOG {\"taken\":%s,\"since_ms\":%u,\"lapse_ms\":%u,\"pass_age_ms\":%u}\n", s_control.taken ? "true" : "false",
                (unsigned) (now_ms() - s_control.last_ms), (unsigned) s_lapse_ms, (unsigned) (now_ms() - s_pass_ms));
@@ -96,6 +99,36 @@ static esp_err_t watchdog_configure(void)
         .trigger_panic = true,
     };
     return esp_task_wdt_status(NULL) == ESP_ERR_INVALID_STATE ? esp_task_wdt_init(&config) : esp_task_wdt_reconfigure(&config);
+}
+
+#if PANEL_SIM
+#define BOOT_GUARD_SECONDS 60   /* the bench's: a QEMU run sees it without five minutes */
+#else
+#define BOOT_GUARD_SECONDS (5 * 60)
+#endif
+static esp_timer_handle_t s_boot_guard;
+
+static void boot_overdue(void *unused)
+{
+    (void) unused;
+    crash_report_restart("the start did not finish");
+}
+
+void panel_boot_guard_start(void)
+{
+    const esp_timer_create_args_t timer = {.callback = boot_overdue, .name = "boot"};
+    if (esp_timer_create(&timer, &s_boot_guard) == ESP_OK) {
+        esp_timer_start_once(s_boot_guard, BOOT_GUARD_SECONDS * 1000000ULL);
+    }
+}
+
+void panel_boot_guard_stop(void)
+{
+    if (s_boot_guard) {
+        esp_timer_stop(s_boot_guard);
+        esp_timer_delete(s_boot_guard);
+        s_boot_guard = NULL;
+    }
 }
 
 static esp_timer_handle_t s_guard;
@@ -206,6 +239,8 @@ const char *panel_wdog_cause(void)
 #else  /* !ESP_PLATFORM: the host tier has no task watchdog. */
 
 void panel_wdog_start(void) {}
+void panel_boot_guard_start(void) {}
+void panel_boot_guard_stop(void) {}
 void panel_trial_guard_start(int asked_seconds) { (void) asked_seconds; }
 void panel_trial_guard_stop(void) {}
 void panel_wdog_tick(void) {}
