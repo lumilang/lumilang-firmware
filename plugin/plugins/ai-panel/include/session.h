@@ -1,0 +1,62 @@
+#pragma once
+/* @req SEC-45. The panel's half of a session with the AI service: lumilang-interfaces/mcp-panel/CONTRACT.md, section 3. The exchange is
+ * Noise_KK_25519_AESGCM_SHA256 of the Noise Protocol Framework, revision 34, with the panel as its initiator; names in capitals in
+ * session.c are that text's. Pure: the caller moves the bytes, tells the time and holds the lasting keys. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "mqtt_link_pair.h"
+
+#define SESSION_KEY 32
+#define SESSION_PART_UP 1024      /* values.json: part_up_max */
+#define SESSION_PART_DOWN 4096    /* part_down_max */
+#define SESSION_HANDSHAKE 256     /* handshake_message_max */
+#define SESSION_KIND 17
+#define SESSION_HELLO 128         /* room for a hello */
+
+typedef struct {
+    uint8_t link[SESSION_KEY];          /* the panel's own, secret */
+    uint8_t mcp_public[SESSION_KEY];
+    const char *prologue;               /* `lumilang-mcp-3`, service, panel id, pairing id */
+} session_ends_t;
+
+typedef struct {
+    bool opening, live;
+    uint8_t once[SESSION_KEY], chain[SESSION_KEY], hash[SESSION_KEY];   /* while opening */
+    uint8_t up[SESSION_KEY], down[SESSION_KEY];                         /* while live */
+    uint64_t next_up, next_down;
+    uint8_t *text;                      /* room for `max` and one part more */
+    size_t max, length;                 /* the largest message taken; what is gathered of the one that comes */
+    bool gathering;
+    uint32_t number;                    /* of that one */
+} session_t;
+
+typedef struct {
+    uint32_t number;
+    char kind[SESSION_KIND];
+    const char *payload;                /* in the session's text, with a NUL behind it, until the next part is taken */
+    size_t length;
+} session_message_t;
+
+typedef enum { SESSION_DROPPED, SESSION_LIVE, SESSION_REFUSED } session_welcome_t;
+
+/* False: no memory. */
+bool session_begin(session_t *session, size_t max);
+/* Wipes everything, also what an exchange or a session holds. */
+void session_end(session_t *session);
+
+/* A new hello into `out` (SESSION_HELLO); 0: it could not. The session that is live stays so. */
+size_t session_hello(session_t *session, const session_ends_t *ends, pair_random_t random_fill, const char *payload, uint8_t *out);
+/* A welcome, its two first bytes too. SESSION_LIVE: the new session took the place of the old one, whose open questions end. SESSION_REFUSED:
+ * `payload` says why, and nothing else changed. `payload` has SESSION_HANDSHAKE bytes. */
+session_welcome_t session_welcome(session_t *session, const session_ends_t *ends, const uint8_t *message, size_t length, char *payload);
+/* What session_welcome() reads one with, for the published vectors, whose payloads are no JSON: the payload's length and the keys, or -1. */
+int session_welcome_open(const session_t *session, const session_ends_t *ends, const uint8_t *message, size_t length, char *payload,
+                         uint8_t up[SESSION_KEY], uint8_t down[SESSION_KEY]);
+
+/* A part that came; true when it was the last of a good message. */
+bool session_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message);
+/* Sends a message in as many parts as it takes, each handed to `send`; false: no live session, or a part could not leave. */
+bool session_send(session_t *session, uint32_t expiry, const char *kind, const char *payload,
+                  bool (*send)(void *context, const uint8_t *part, size_t length), void *context);
