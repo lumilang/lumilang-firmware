@@ -80,7 +80,10 @@ def check_wire(program):
 
 def in_use(program, *lines):
     """Which record a start after `lines` brings up: "old", "new", "none", or what else came out; and the items the flash holds."""
-    got = ran(program, *lines, "start 1", "items", "open MADEUP 00112244")
+    return shown_by(ran(program, *lines, "start 1", "items", "open MADEUP 00112244"))
+
+
+def shown_by(got):
     while got and not got[0].endswith(" items"):
         got.pop(0)
     shown = {"old": wire(OLD), "new": wire(NEW, 1), "none": ["no table"]}
@@ -89,7 +92,7 @@ def in_use(program, *lines):
 
 def check_cut(program):
     """The power goes before every single write of a transfer over an old table, of the first transfer, and of clear."""
-    faults, seen = [], set()
+    faults = []
     old, new = says(OLD), says(NEW)
     kept, whole = in_use(program, *old)[1], in_use(program, *new)[1]
     for case, before, during, allowed in (("over an old table", old, new, {"old": kept, "new": whole}), ("the first", [], new, {"none": "0 items", "new": whole}),
@@ -97,13 +100,13 @@ def check_cut(program):
         results = []
         for write in range(200):
             lines = [*before, f"cut {write}", *during]
-            state, items = in_use(program, *lines)
+            got = ran(program, *lines, "start 1", "items", "open MADEUP 00112244")
+            state, items = shown_by(list(got))
             if allowed.get(state) != items:
                 faults.append(f"{case}, power gone before write {write}: {state} in use, {items}")
             results.append(state)
-            if "power gone" not in ran(program, *lines):
+            if "power gone" not in got:
                 break
-        seen.add(case)
         if len(set(results)) != 2 or results != sorted(results, key=results.index):
             faults.append(f"{case}: the states are {results}, expected one change")
         if write < 2:
@@ -174,17 +177,17 @@ def check(program):
     return check_wire(program) + check_cut(program) + check_kept(program) + check_records(program) + check_crash(program)
 
 
-# name, source, what is broken
+# name, the check that sees it, source, what is broken
 MUTANTS = [
-    ("the slot switched before it is checked", "board_io_init_driver", "slot_good(spare, (int) count,", "use_slot(spare) == ESP_OK && slot_good(spare, (int) count,"),
-    ("written over the record in use", "board_io_init_driver", "return slot_in_use() == 0 ? 1 : 0;", "return 0;"),
-    ("no checksum", "board_io_init_driver", " && got == sum;", " && (got == sum || count);"),
-    ("steps not checked", "board_io_init_driver", "    return at == size;", "    return true;"),
-    ("a broken-off transfer left lying", "board_io_init_driver", "    empty(spare_slot());   /* what a transfer cut short left */\n", ""),
-    ("no second chance after a crash", "board_io_init_driver", "s_skipped = crashed_on_it();", "s_skipped = false;"),
-    ("a dropped pause", "dcs_panel", "        pause_ms(step.pause_ms);\n", ""),
-    ("no QSPI frame", "dcs_panel", "command = panel->quad ? (int) (0x02u << 24 | (unsigned) command << 8) : command;\n", ""),
-    ("pixels on the command opcode", "dcs_panel", "0x32u << 24", "0x02u << 24"),
+    ("the slot switched before it is checked", check_kept, "board_io_init_driver", "slot_good(spare, (int) count,", "use_slot(spare) == ESP_OK && slot_good(spare, (int) count,"),
+    ("written over the record in use", check_cut, "board_io_init_driver", "return slot_in_use() == 0 ? 1 : 0;", "return 0;"),
+    ("no checksum", check_kept, "board_io_init_driver", " && got == sum;", " && (got == sum || count);"),
+    ("steps not checked", check_records, "board_io_init_driver", "    return at == size;", "    return true;"),
+    ("a broken-off transfer left lying", check_kept, "board_io_init_driver", "    empty(spare_slot());   /* what a transfer cut short left */\n", ""),
+    ("no second chance after a crash", check_crash, "board_io_init_driver", "s_skipped = crashed_on_it();", "s_skipped = crashed_on_it() && false;"),
+    ("a dropped pause", check_wire, "dcs_panel", "        pause_ms(step.pause_ms);\n", ""),
+    ("no QSPI frame", check_wire, "dcs_panel", "command = panel->quad ? (int) (0x02u << 24 | (unsigned) command << 8) : command;\n", ""),
+    ("pixels on the command opcode", check_wire, "dcs_panel", "0x32u << 24", "0x02u << 24"),
 ]
 
 
@@ -210,14 +213,14 @@ def check_tool(directory):
 def run_all():
     with tempfile.TemporaryDirectory() as directory:
         faults = check(build(directory)) + check_tool(directory)
-        for name, source, old, new in MUTANTS:
+        for name, seen_by, source, old, new in MUTANTS:
             text = (COMPONENT / f"{source}.c").read_text()
             if text.count(old) != 1:
                 faults.append(f"mutant {name}: its target is not there exactly once")
                 continue
             copy = Path(directory) / f"{source}.c"
             copy.write_text(text.replace(old, new))
-            if not check(build(directory, "mutant", **{source: copy})):
+            if not seen_by(build(directory, "mutant", **{source: copy})):
                 faults.append(f"mutant {name} is not caught")
     return faults
 
