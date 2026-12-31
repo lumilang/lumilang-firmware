@@ -179,6 +179,10 @@ static void read_cb(lumilang_sample_t *sample)
     /* Asked on the press sample in a strip alone: the records' walk is per press, not per pointer read. */
     bool excl = false;
     bool press_edge = pressed && !s_g.down;
+    if (press_edge && s_handle.said == PANEL_SAY_OPENING) {
+        s_handle.said = PANEL_SAY_NOTHING;
+        s_said_until = 1;   /* the service takes the pill off */
+    }
     if (press_edge && gest_edge_at(&s_g, x, y) != GEST_EDGE_NONE) {
         /* @lv-obj-del TA1 claims_back,excluded_at: lv_obj_has_flag lv_obj_hit_test -> lumilang_claims_at */
         excl = lumilang_claims_at(x, y) & LUMILANG_CLAIM_STRIP;   /* @req UI-4: a drag or `touch-action: none` claimed it back */
@@ -315,7 +319,8 @@ int panel_gesture_inset(void)
 typedef struct {
     int32_t centre_x, centre_y, width, height, fill;
     const char *mark;   /* a literal: compared by address */
-    bool up, go, said, shown;
+    bool up, go, shown;
+    uint8_t said;       /* panel_say_t */
 } handle_state_t;
 static handle_state_t s_handle = { .mark = "" }, s_drawn;
 static bool s_handle_loaded, s_handle_refused;   /* refused: tried again by the next stroke, not by every sample */
@@ -354,7 +359,8 @@ static void handle_patch(void)
 /* Off now, with no transition, the pill too: the escapes switched off, or the panel dark under a stroke never released. */
 static void handle_kill(void)
 {
-    s_handle.up = s_handle.said = s_handle.shown = s_handle_loaded = s_handle_refused = false;
+    s_handle.said = PANEL_SAY_NOTHING;
+    s_handle.up = s_handle.shown = s_handle_loaded = s_handle_refused = false;
     s_said_until = s_gone_until = 0;
     /* @lv-obj-del GS2 handle_kill.arm: lv_obj_add_flag -> lumilang_layer_close */
     lumilang_layer_close(HANDLE_LAYER);
@@ -438,16 +444,24 @@ static void handle_show(void)
  * the whole of the answer - a person who gets no response concludes the panel
  * missed the gesture and does it again, harder. Centred, not under the finger
  * (TOUCH.md rule 4: feedback under the point of contact is invisible). */
-static void say_home(void)
+/* The pill in the gesture layer, over whatever is on the glass. */
+void panel_gesture_say(panel_say_t what, uint32_t ms)
 {
-    if (panel_display_is_epd()) return;   /* @req UI-101: the pill and its going cost two refreshes to say nothing */
-    s_handle.said = true;
+    s_handle.said = what;
     /* @lv-obj-del GS2 say_home.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_style_border_width lv_obj_set_style_pad_all lv_obj_set_size -> handle_patch */
     /* @lv-obj-del GS2 say_home.arm: lv_obj_set_style_bg_color lv_obj_set_style_bg_opa lv_obj_set_user_data -> handle_patch */
     /* @lv-obj-del GS2 say_home.arm: lv_obj_center lv_obj_set_style_text_color -> handle_patch */
     /* @lv-obj-del GS2 say_home.arm: lv_obj_get_child lv_obj_set_style_radius lv_obj_align lv_obj_move_foreground -> handle_patch */
     handle_patch();
-    s_said_until = now_ms() + SAID_MS;
+    s_said_until = now_ms() + ms;
+}
+
+panel_say_t panel_gesture_saying(void) { return s_handle.said; }
+
+static void say_home(void)
+{
+    if (panel_display_is_epd()) return;   /* @req UI-101: the pill and its going cost two refreshes to say nothing */
+    panel_gesture_say(PANEL_SAY_HOME, SAID_MS);
 }
 
 /* ------------------------------------------------------------------- act --- */
@@ -755,7 +769,7 @@ void panel_gesture_service(void)
 
     if (s_said_until && now_ms() >= s_said_until) {
         s_said_until = 0;
-        s_handle.said = false;
+        s_handle.said = PANEL_SAY_NOTHING;
         /* @lv-obj-del GS2 panel_gesture_service.arm: lv_obj_add_flag -> handle_patch */
         handle_patch();
     }

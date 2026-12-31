@@ -420,7 +420,7 @@ static void no_room_over(lv_timer_t *timer)
     no_room_end();
 }
 
-void panel_no_room(void)
+static void panel_no_room(void)
 {
     if (s_no_room_said || lumilang_unloaded() || panel_confirm_showing()) return;   /* a trial's picture stays (HW-73) */
     s_no_room_said = true;

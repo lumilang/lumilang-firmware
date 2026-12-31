@@ -145,7 +145,7 @@
         "children": [
           {
             "type": "label",
-            "text": "already home"
+            "text": "{said == 1 ? 'already home' : said == 2 ? 'opening Settings' : 'not enough memory for Settings'}"
           }
         ]
       }

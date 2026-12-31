@@ -58,6 +58,12 @@ void panel_gesture_start(int w, int h, int dpi, bool round);
  * holding. The filter decides; this acts. */
 void panel_gesture_service(void);
 
+/* The pill over whatever is on the glass, for `ms`; its layer is up since the first gesture, so it needs next to no memory.
+ * A press ends PANEL_SAY_OPENING, and with it what waits. LVGL task. @req DEV-72 */
+typedef enum { PANEL_SAY_NOTHING, PANEL_SAY_HOME, PANEL_SAY_OPENING, PANEL_SAY_NO_ROOM } panel_say_t;
+void panel_gesture_say(panel_say_t what, uint32_t ms);
+panel_say_t panel_gesture_saying(void);
+
 /* Off while a screen the core owns is up — the Wi-Fi provisioning screen and
  * the server join. Those are not a plugin's screen to go back from, and
  * `home` on a board that has not been provisioned yet has nowhere to go. */
