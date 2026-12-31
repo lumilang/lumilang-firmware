@@ -37,6 +37,7 @@ static struct {
     bool closes;          /* Connection: close */
     bool cut;             /* the body ends early */
     bool halts;           /* the connection ends after one header */
+    bool wordless;        /* a status line without a reason phrase, which the client's parser tells nobody */
     size_t announced;     /* a Content-Length with no body behind it */
     bool deaf;            /* takes a request, answers nothing */
     int64_t deaf_us;
@@ -89,7 +90,7 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
     }
     esp_http_client_event_t event = { .event_id = HTTP_EVENT_ON_HEADER, .user_data = client->user_data, .header_key = "ETag", .header_value = "\"e\"" };
     esp_http_client_event_t status = { .event_id = HTTP_EVENT_ON_STATUS_CODE, .user_data = client->user_data };
-    client->events(&status);
+    if (!s_server.wordless) client->events(&status);
     if (s_server.halts) {
         s_server.halts = false;
         return ESP_FAIL;
@@ -150,7 +151,7 @@ static void serve(int status, const char *body)
 {
     s_server.status = status;
     s_server.body = body;
-    s_server.closes = s_server.cut = s_server.deaf = s_server.halts = s_enough = false;
+    s_server.closes = s_server.cut = s_server.deaf = s_server.halts = s_server.wordless = s_enough = false;
     s_server.announced = 0;
 }
 
@@ -213,6 +214,10 @@ static void it_ended(void)
     s_server.halts = true;
     requests = s_server.requests;
     ok(get(ONE, NULL, NULL) != ESP_OK && !s_kept && s_server.requests == requests + 1, "a request whose answer began is not sent twice");
+    ok(get(ONE, LAN, NULL) == ESP_OK && s_kept, "another one");
+    s_server.wordless = s_server.cut = true;
+    requests = s_server.requests;
+    ok(get(ONE, NULL, NULL) != ESP_OK && !s_kept && s_server.requests == requests + 1, "nor one whose status line has no words");
 }
 
 static void not_kept(void)

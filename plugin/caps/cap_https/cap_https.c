@@ -193,7 +193,8 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt)
         d->got_tls = true;
     }
 #ifdef CAP_HTTPS_KEEPS
-    if (evt->event_id == HTTP_EVENT_ON_STATUS_CODE && d) {
+    /* hazard: the parser tells no status line without a reason phrase ("200 "), so a header counts too */
+    if (d && (evt->event_id == HTTP_EVENT_ON_STATUS_CODE || evt->event_id == HTTP_EVENT_ON_HEADER)) {
         d->answered = true;
     }
 #endif
@@ -945,7 +946,7 @@ static esp_err_t kept_get(const char *url, cap_https_meta_t *meta, cap_https_sin
     diag_t diagnostics = {.meta = meta, .keep = link->origin[0], .reused = reused, .piece = link->piece};
     int64_t began = esp_timer_get_time();
     esp_err_t err = link_get(link, url, address, meta, sink, ctx, &diagnostics);
-    if (err != ESP_OK && reused && !diagnostics.answered && link->client && since(began) < CAP_HTTPS_STALE_MS) {
+    if (err != ESP_OK && reused && !diagnostics.answered && !meta->status && link->client && since(began) < CAP_HTTPS_STALE_MS) {
         ESP_LOGI(TAG, "net again ms=%u", since(began));
         esp_http_client_cleanup(link->client);   /* with what its parser holds of a status line */
         link->client = NULL;
