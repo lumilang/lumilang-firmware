@@ -21,7 +21,7 @@ FACT_KINDS = ("idf-part", "toolchain", "asset")
 PUBLIC_VERDICTS = ("fixed", "not-reached")   # anything else is an open weakness, which the public tree never holds
 # Every key a rule or the renderer reads: an unjudged verdict can only hide under another, so another is refused.
 SECTION_KEYS = ("schema", "dependencies", "groups")
-ENTRY_KEYS = ("advisories", "commit", "covers", "fetched", "files", "inside", "kept", "license", "match", "note",
+ENTRY_KEYS = ("advisories", "commit", "covers", "fetched", "files", "holds", "inside", "kept", "license", "match", "note",
               "patches", "pin", "ships", "source", "upstream", "version", "via", "why")
 GROUP_KEYS = ("license", "names", "source", "why")
 VERDICT_KEYS = ("checked", "reason", "verdict", "version")
