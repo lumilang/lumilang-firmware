@@ -723,38 +723,28 @@ static bool german(void)
     return tag && !strncmp(tag, "de", 2);
 }
 
-/* The panel's date, from the clock the check used; "unknown" when the panel has no answered clock. */
-static void date_today(char day[11])
-{
-    if (cap_time_format(day, 11, "%Y-%m-%d") == 0 || !day[0]) snprintf(day, 11, "unknown");
-}
-
-/* The refusal is by the certificate's dates. */
-static bool date_refusal(const char *why)
-{
-    return strstr(why, "expired") || strstr(why, "not valid yet");
-}
-
-/* A refusal for the certificate, in the panel's language; a date refusal's title says which and reason_line() puts the panel's date in
+/* A refusal for the certificate, in the panel's language; a date refusal's title says which and write_setup() puts the panel's date in
  * front. Only a change the person may have made names Forget. @req SEC-65 @req SEC-40 */
-static bool certificate_words(const char *why, setup_words_t *out)
+enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED };
+static const char *const certificate_words[][2][2] = {   /* title and detail, in English and in German */
+    [EXPIRED] = {{"Certificate expired", "If that is right, check the server's certificate."},
+                 {"Zertifikat abgelaufen", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
+    [NOT_YET] = {{"Certificate not valid yet", "If that is right, check the server's certificate."},
+                 {"Zertifikat noch nicht gültig", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
+    [CHANGED] = {{"Certificate changed", "If you changed it, forget this server in Settings."},
+                 {"Zertifikat geändert", "Selbst geändert? Vergiss den Server in den Einstellungen."}},
+    [NOT_PROVED] = {{"Server could not be proved", "Check the network: someone may be interfering."},
+                    {"Server nicht bestätigt", "Prüfe das Netzwerk: jemand könnte stören."}},
+};
+
+/* The row of what refused the certificate, by the reason mqtt-link gives; -1 where it is no certificate, or one the glass cannot forget. */
+static int certificate_row(void)
 {
-    enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED };
-    static const char *const words[][2][2] = {   /* title and detail, in English and in German */
-        [EXPIRED] = {{"Certificate expired", "If that is right, check the server's certificate."},
-                     {"Zertifikat abgelaufen", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
-        [NOT_YET] = {{"Certificate not valid yet", "If that is right, check the server's certificate."},
-                     {"Zertifikat noch nicht gültig", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
-        [CHANGED] = {{"Certificate changed", "If you changed it, forget this server in Settings."},
-                     {"Zertifikat geändert", "Selbst geändert? Vergiss den Server in den Einstellungen."}},
-        [NOT_PROVED] = {{"Server could not be proved", "Check the network: someone may be interfering."},
-                        {"Server nicht bestätigt", "Prüfe das Netzwerk: jemand könnte stören."}},
-    };
-    if (!why || !strstr(why, "certificate")) return false;
-    int row = strstr(why, "expired") ? EXPIRED : strstr(why, "not valid yet") ? NOT_YET : strstr(why, "changed") ? CHANGED : NOT_PROVED;
-    const char *const *said = words[row][german()];
-    *out = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
-    return true;
+    static const char said[][8] = {[EXPIRED] = "expired", [NOT_YET] = "yet", [CHANGED] = "changed"};
+    int row = 0;
+    if (s_conn != CAP_MQTT_REFUSED || !s_conn_why || !strstr(s_conn_why, "certificate") || !cap_mqtt_forgettable()) return -1;
+    while (row < NOT_PROVED && !strstr(s_conn_why, said[row])) row++;
+    return row;
 }
 
 /* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
@@ -789,43 +779,34 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
         }
         return (setup_words_t){"mdi:check-network-outline", "Nothing to show yet",
                                "Connected. In Home Assistant, open Displays and give this panel a screen."};
-    case CAP_MQTT_REFUSED: {
-        setup_words_t own;
-        if (cap_mqtt_forgettable() && certificate_words(s_conn_why, &own)) return own;
+    case CAP_MQTT_REFUSED:
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
                                passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
                                : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
                                                         : "In Home Assistant, open Displays and reinstall this panel."};
-    }
     default:
         return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
                                "Restart the panel to try again."};
     }
 }
 
-/* What stands before the words' own line: the refusal or failure, capitalised; for a certificate's dates the panel's date, the one the
+/* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
  * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
-static void reason_line(char *line, size_t size)
-{
-    setup_words_t own;
-    line[0] = '\0';
-    if (!s_conn_why || !s_conn_why[0]) return;
-    if (!(s_conn == CAP_MQTT_REFUSED && cap_mqtt_forgettable() && certificate_words(s_conn_why, &own))) {
-        cap_control_json_safe(line, size, s_conn_why);
-        if (line[0] >= 'a' && line[0] <= 'z') line[0] = (char) (line[0] - 'a' + 'A');
-    } else if (date_refusal(s_conn_why)) {
-        char day[11];
-        date_today(day);
-        snprintf(line, size, german() ? "Datum des Panels: %s" : "Panel's date: %s", day);
-    }
-}
-
 static void write_setup(plug_doc_writer_t *w)
 {
-    setup_words_t words = setup_words(s_conn);
-    char why[48];
-    reason_line(why, sizeof why);
+    setup_words_t words;
+    char why[48] = "";
+    int row = certificate_row();
+    if (row >= 0) {
+        const char *const *said = certificate_words[row][german()];
+        words = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
+        if (row <= NOT_YET) cap_time_format(why, sizeof why, german() ? "Datum des Panels: %Y-%m-%d" : "Panel's date: %Y-%m-%d");
+    } else {
+        words = setup_words(s_conn);
+        if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
+        if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
+    }
     plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",
                     words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,
                     why[0] || words.detail[0], s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open());

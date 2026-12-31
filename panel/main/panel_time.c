@@ -250,14 +250,13 @@ bool panel_time_answered(void)
  * cannot make the panel flood the pool. The answer, if any, is judged at the next handshake. */
 #define NTP_REASK_SECONDS 300u
 
-void panel_time_ask_again(void)
+bool panel_time_ask_again(void)
 {
     static uint32_t s_reasked;
     uint32_t now = uptime_seconds();
-    if (!s_asked || (s_reasked && now - s_reasked < NTP_REASK_SECONDS)) return;
+    if (!s_asked || (s_reasked && now - s_reasked < NTP_REASK_SECONDS)) return false;
     s_reasked = now;
-    if (esp_sntp_enabled()) esp_sntp_restart();
-    ESP_LOGI(TAG, "asking NTP again");
+    return esp_sntp_restart();   /* false where no client runs */
 }
 
 panel_time_source_t panel_time_source(void)

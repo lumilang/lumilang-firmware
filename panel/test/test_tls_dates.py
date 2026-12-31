@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A certificate's dates are judged by the panel's clock once it is known, and not before (SEC-65), on the host.
 
-Builds ESP-IDF's mbedTLS as panel/sdkconfig.defaults sets it, links panel/main/tls_dates.c with the bundle's attach wrapped as the image
+Builds ESP-IDF's mbedTLS as panel/sdkconfig.defaults sets it, links panel/main/tls_dates.c with the chain verification wrapped as the image
 links it, makes a throwaway authority and three server certificates (inside their dates, expired, not yet valid), serves each with
 `openssl s_server` on loopback, and runs test_tls_dates.c's real handshakes with the panel's clock answering what each case says.
 
@@ -112,7 +112,7 @@ def main():
         authority_and_certificates(folder)
         binary = folder / "test_tls_dates"
         sources = [HERE / "test_tls_dates.c", real / "real_tls.c"] + ([] if args.before else [ROOT / "panel" / "main" / "tls_dates.c"])
-        flags = ["-DBEFORE"] if args.before else ["-Wl,--wrap=esp_crt_bundle_attach", "-Wl,--wrap=mbedtls_x509_crt_verify_restartable"]
+        flags = ["-DBEFORE"] if args.before else ["-Wl,--wrap=mbedtls_x509_crt_verify_restartable"]
         built = subprocess.run(
             [test_plug_verify.harness.CC, "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-o", str(binary), *flags,
              f"-I{real}", f"-I{ROOT / 'plugin' / 'host' / 'shim'}", f"-I{ROOT / 'panel' / 'main'}",

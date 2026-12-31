@@ -60,8 +60,8 @@ panel_time_state_t panel_time_state(void);
 /* True once NTP or the server has answered in this boot; false for a time the chip held or a clock kept over a software restart. @req SEC-65 */
 bool panel_time_answered(void);
 
-/* Ask NTP again, at most once in five minutes (a refused certificate's dates may be the clock's fault). Cheap when nothing is due. */
-void panel_time_ask_again(void);
+/* Ask NTP again, at most once in five minutes (a refused certificate's dates may be the clock's fault). Cheap when nothing is due. True when asked. */
+bool panel_time_ask_again(void);
 
 /* Has anything asked? The `asked` half of the tri-state, for cap_time. */
 bool panel_time_asked(void);

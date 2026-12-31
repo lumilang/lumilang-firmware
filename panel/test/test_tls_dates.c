@@ -2,7 +2,7 @@
  *
  * A certificate's dates against the panel's clock, with ESP-IDF's mbedTLS built as the image builds it, a real handshake over
  * loopback with a server that holds one of three certificates (panel/test/test_tls_dates.py makes them and starts it), and the
- * file panel/main/tls_dates.c linked as the image links it (the bundle's attach wrapped). The clock is the one thing here that is
+ * file panel/main/tls_dates.c linked as the image links it (mbedTLS's chain verification wrapped). The clock is the one thing here that is
  * not the panel's: panel_time_now() answers what each case says.
  *
  *     test_tls_dates VALID_PORT EXPIRED_PORT FUTURE_PORT FOREIGN_PORT NOW STALE AHEAD   (the clocks in seconds since 1970)
@@ -69,9 +69,10 @@ panel_time_source_t panel_time_source(void)
 
 static int s_asked_again;   /* how many times a refusal by the dates asked for the time again */
 
-void panel_time_ask_again(void)
+bool panel_time_ask_again(void)
 {
     s_asked_again++;
+    return true;
 }
 
 panel_time_state_t panel_time_state(void)

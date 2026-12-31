@@ -9,10 +9,9 @@
 /* The clock when it is one to judge dates by: answered by NTP or the server, and not before PANEL_TIME_FLOOR. */
 bool tls_dates_clock_known(time_t *now);
 
-/* Every esp_crt_bundle_attach of the image goes here (the linker's --wrap, panel/main/CMakeLists.txt): the bundle's attach, then
- * its verify hook with the dates judged as above. A connection that replaces the hook after it (a pinned certificate, a guest's
- * first exchange) judges no date: the pin or the exchange is what it trusts. */
-esp_err_t __wrap_esp_crt_bundle_attach(void *config);
+/* Every chain mbedTLS verifies goes through tls_dates.c (the linker's --wrap, panel/main/CMakeLists.txt). The dates are judged where the
+ * bundle's own hook or none is set; a connection with a hook of its own (a pinned certificate, a guest's first exchange) judges no date:
+ * the pin or the exchange is what it trusts. */
 
 /* Which date flag (MBEDTLS_X509_BADCERT_EXPIRED or _FUTURE) the last handshake's verdict held, 0 if none: esp-tls does not hand
  * it on through the MQTT client, and the screen says which of the two. Read and cleared by whoever reports the refusal (a weak reference
