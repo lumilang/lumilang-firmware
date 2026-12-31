@@ -1217,7 +1217,7 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
     }
 #endif
     if (!d->refused) {
-        if (d->status == 304 && c && !c->changed) plug_image_unchanged(d->slot);   /* a link that changed meanwhile has not answered */
+        if (d->status == 304 && !d->len && c && !c->changed) plug_image_unchanged(d->slot);   /* a link that changed meanwhile has not answered */
         return;
     }
     if (c) c->due_ms = soonest + CAMERA_NO_ROOM_MS;
