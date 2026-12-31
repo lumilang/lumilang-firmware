@@ -398,6 +398,10 @@ $CC -pthread -o "$OUT/test_cap_control_replies" test_cap_control_replies.c ../ca
     -I../caps/cap_control/include -I../host/shim
 run test_cap_control_replies
 
+# SEC-43, SEC-44, SEC-45, SEC-71: what a panel without Home Assistant checks itself, on the cases the service runs too.
+echo "== test_ai_panel"
+python3 test_ai_panel.py
+
 [ "$MODE" = cc ] && exit 0
 
 # PLG-102: the python capability's real interpreter (MicroPython's embed port, fetched) against a fake renderer.

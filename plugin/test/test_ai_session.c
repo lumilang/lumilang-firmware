@@ -73,7 +73,7 @@ static void ask_exchange(char what)
     uint8_t out[SESSION_HELLO], message[400] = {3, 2};
     ends_read(&ends, prologue);
     payload[unhex(word(), (uint8_t *) payload)] = '\0';
-    CHECK(session_begin(&session, 100));
+    session = (session_t) {.max = 100};
     size_t length = session_hello(&session, &ends, given_random, payload, out);
     if (what == 'h') {
         hex(out + 2, length - 2);
@@ -105,7 +105,7 @@ static void ask_parts(void)
     session_message_t message;
     uint8_t key[SESSION_KEY], *part = malloc(100000);
     unhex(word(), key);
-    CHECK(session_begin(&session, (size_t) atol(word())));
+    session = (session_t) {.max = (size_t) atol(word())};
     memcpy(session.down, key, sizeof key);
     session.live = true;
     for (int left = atoi(word()); left; left--) {
@@ -171,7 +171,7 @@ static void check_send_ends(const char *payload)
 {
     session_t panel;
     for (int again = 0; again < 2; again++) {
-        CHECK(session_begin(&panel, 100));
+        panel = (session_t) {.max = 100};
         panel.live = true;
         panel.next_up = 9;
         link_t link = {.other = &panel, .broken = again};
@@ -186,7 +186,8 @@ static void check_send(void)
 {
     session_t panel, service;
     static char payload[9000];
-    CHECK(session_begin(&panel, 100) && session_begin(&service, 8192));
+    panel = (session_t) {.max = 100};
+    service = (session_t) {.max = 8192};
     link_t link = {.other = &service};
     CHECK(!session_send(&panel, NOW + 60, "input", "a", deliver, &link) && !link.parts);   /* no session */
     panel.live = service.live = true;
@@ -221,7 +222,7 @@ static void check_send(void)
     CHECK(!session_send(&panel, NOW + 60, "input", payload, deliver, &link) && link.parts == 1 && panel.spent_up);   /* no number for its second part */
     session_end(&panel);
     session_end(&service);
-    static const session_t NONE;
+    const session_t NONE = {.max = 100};
     CHECK(!memcmp(&panel, &NONE, sizeof panel));
 }
 
@@ -236,7 +237,7 @@ static void check_old_session(void)
     char hello[200];
     hello[unhex(word(), (uint8_t *) hello)] = '\0';
     size_t length = 2 + unhex(word(), good + 2), refusal_length = 2 + unhex(word(), refusal + 2);
-    CHECK(session_begin(&session, 100));
+    session = (session_t) {.max = 100};
     CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED);   /* nothing was asked */
     CHECK(!session_hello(&session, &ends, no_random, hello, out) && !session.opening.ready);
     CHECK(session_hello(&session, &ends, given_random, hello, out) && session_welcome(&session, &ends, good, length, payload) == SESSION_LIVE);

@@ -3,7 +3,8 @@
 
 Builds test_ai_panel.c with the plugin's design check and its record of a right that ends, under ASan+UBSan, and gives it the shared cases of
 lumilang-interfaces/vectors/mcp-design.json, which the service reads too. Compares the lists in design_gate.c with mcp-panel/values.json.
-Then runs session.c, linked with the ESP-IDF tree's PSA crypto (test_plug_verify.py's crypto_library(), IDF_PATH), on vectors/mcp-panel.json.
+Then runs session.c, linked with the ESP-IDF tree's PSA crypto (test_plug_verify.py's crypto_library(), IDF_PATH), on vectors/mcp-panel.json,
+and link.c on vectors/mcp-session.json (test_ai_link.py).
 
     python3 plugin/test/test_ai_panel.py [--interfaces DIRECTORY]
 """
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT / "panel" / "test"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import fetchdep  # noqa: E402
+import test_ai_link  # noqa: E402
 import test_plug_verify  # noqa: E402  - crypto_library()
 
 PLUGIN = ROOT / "plugin" / "plugins" / "ai-panel"
@@ -87,7 +89,12 @@ def session_check(interfaces, scratch):
     given = ran.stdout.splitlines()
     wrong = [shows for (shows, _, out), line in zip(asked, given) if line.strip() != out]
     print(f"test_ai_session: {len(asked)} vectors, wrong: {wrong or 'none'}")
-    return ran.returncode or bool(wrong) or len(given) != len(asked)
+    if ran.returncode or wrong or len(given) != len(asked):
+        return 1
+    binary = scratch / "test_ai_link"
+    subprocess.run([*COMPILE, "-o", str(binary), f"-I{LINK / 'include'}", *includes, str(HERE / "test_ai_link.c"), str(PLUGIN / "link.c"), str(PLUGIN / "session.c"),
+                    str(LINK / "mqtt_link_pair.c"), str(LINK / "mqtt_link_mac.c"), str(library)], check=True)
+    return test_ai_link.check(interfaces, binary)
 
 
 def main():

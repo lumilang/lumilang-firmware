@@ -65,19 +65,21 @@ static void mix_own(session_state_t *state, const uint8_t secret[SESSION_KEY], u
     mix_hash(state, public, SESSION_KEY);
 }
 
-bool session_begin(session_t *session, size_t max)
+void session_done(session_t *session)
 {
-    *session = (session_t) {.max = max, .text = malloc(max + SESSION_PART_DOWN + 2)};
-    return session->text != NULL;
+    if (session->text) join_wipe(session->text, session->length);
+    free(session->text);
+    session->text = NULL;
+    session->length = 0;
+    session->gathering = false;
 }
 
 void session_end(session_t *session)
 {
-    if (session->text) {
-        join_wipe(session->text, session->max + SESSION_PART_DOWN + 2);
-        free(session->text);
-    }
+    session_done(session);
+    size_t max = session->max;
     join_wipe(session, sizeof *session);
+    session->max = max;
 }
 
 size_t session_hello(session_t *session, const session_ends_t *ends, session_random_t random_fill, const char *payload, uint8_t *out)
@@ -156,15 +158,19 @@ static size_t head_read(const char *text, unsigned long *expiry, char kind[SESSI
     return letters && *at == '.' ? (size_t) (at + 1 - text) : 0;
 }
 
-bool session_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message)
+static bool part_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message)
 {
     static const uint8_t START[] = {3, 3, 0, 0, 0, 0};   /* no number needs more than its last four bytes */
     if (!session->live || length < HEAD + 1 + TAG || length > HEAD + 1 + SESSION_PART_DOWN + TAG || memcmp(part, START, sizeof START)) return false;
     uint32_t n = (uint32_t) part[6] << 24 | (uint32_t) part[7] << 16 | (uint32_t) part[8] << 8 | part[9];
     if (session->spent_down || n < session->next_down) return false;
-    if (!session->gathering) session->length = 0;
-    uint8_t *piece = session->text + session->length;   /* behind what is gathered, where a false one spoils nothing */
-    int made = crypt(false, session->down, part, NULL, part + HEAD, length - HEAD, piece, SESSION_PART_DOWN + 1);
+    if (!session->gathering) session_done(session);
+    size_t opened = length - HEAD - TAG;   /* its flags too, whose byte becomes the NUL's */
+    uint8_t *text = realloc(session->text, session->length + opened + 1);
+    if (!text) return false;
+    session->text = text;
+    uint8_t *piece = text + session->length;   /* behind what is gathered, where a false one spoils nothing */
+    int made = crypt(false, session->down, part, NULL, part + HEAD, length - HEAD, piece, opened);
     if (made < 1) return false;
     bool follows = session->gathering && n == session->next_down;
     session->next_down = n + 1;
@@ -185,11 +191,24 @@ bool session_take(session_t *session, const uint8_t *part, size_t length, uint32
     size_t head = head_read((const char *) session->text, &expiry, message->kind);
     if (!head) return false;
     session->gathering = !(flags & 2);
+    session->expiry = expiry;
     if (session->gathering || expiry + TOLERANCE < now || expiry > (unsigned long) now + EXPIRY_ROOM + TOLERANCE) return false;
     message->number = session->number;
     message->payload = (const char *) session->text + head;
     message->length = session->length - head;
     return true;
+}
+
+bool session_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message)
+{
+    bool whole = part_take(session, part, length, now, message);
+    if (!whole) session_tick(session, now);
+    return whole;
+}
+
+void session_tick(session_t *session, uint32_t now)
+{
+    if (!session->gathering || session->expiry + TOLERANCE < now) session_done(session);
 }
 
 bool session_send(session_t *session, uint32_t expiry, const char *kind, const char *payload,

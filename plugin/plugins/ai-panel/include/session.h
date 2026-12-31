@@ -40,10 +40,11 @@ typedef struct {
     uint8_t up[SESSION_KEY], down[SESSION_KEY];     /* while live */
     uint32_t next_up, next_down;
     bool spent_up, spent_down;          /* the last number is used: nothing more goes this way */
-    uint8_t *text;                      /* room for `max` and one part more */
+    uint8_t *text;                      /* what is gathered, or the last message; NULL while nothing comes */
     size_t max, length;                 /* the largest message taken; what is gathered of the one that comes */
     bool gathering;
     uint32_t number;                    /* of that one */
+    unsigned long expiry;
 } session_t;
 
 typedef struct {
@@ -55,9 +56,7 @@ typedef struct {
 
 typedef enum { SESSION_DROPPED, SESSION_LIVE, SESSION_REFUSED } session_welcome_t;
 
-/* False: no memory. */
-bool session_begin(session_t *session, size_t max);
-/* Wipes everything, also what an exchange or a session holds. */
+/* A session begins as zeros and `max`. Wipes everything but that, also what an exchange or a session holds. */
 void session_end(session_t *session);
 
 /* A new hello into `out` (SESSION_HELLO); 0: it could not. The session that is live stays so. */
@@ -69,8 +68,13 @@ session_welcome_t session_welcome(session_t *session, const session_ends_t *ends
 int session_welcome_open(const session_t *session, const session_ends_t *ends, const uint8_t *message, size_t length, char *payload,
                          uint8_t up[SESSION_KEY], uint8_t down[SESSION_KEY]);
 
-/* A part that came; true when it was the last of a good message. The message lies where the next part is decrypted, also a forged one: what is
- * kept beyond the next call, a design that waits for a press above all, is copied BEFORE it is judged, and the copy is judged and drawn. */
+/* The message last taken was dealt with: its memory goes. */
+void session_done(session_t *session);
+/* Throws half a message away when its expiry passed, and memory nothing is gathered in. */
+void session_tick(session_t *session, uint32_t now);
+/* A part that came; true when it was the last of a good message. The message lies in memory
+ * the next call gives back, also for a forged part: what is kept beyond it, a design that waits for a press above all, is a tree of its own,
+ * and that very tree is judged and drawn. False without memory, as for a part that got lost. */
 bool session_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message);
 /* Sends a message in as many parts as it takes, each handed to `send`; false: no live session, a message too large, or a part
  * could not leave. One task alone calls the functions of a session: two at once would use one number twice, which breaks AES-GCM. */
