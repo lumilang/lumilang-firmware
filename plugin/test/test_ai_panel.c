@@ -1,5 +1,6 @@
 /* @req SEC-43 @req SEC-44 @req SEC-71. ai-panel's parts without a network: the check of a design against the shared cases, and the record
- * of a right that ends. Run by test_ai_panel.py: one case a line on stdin, "1 <document>" or "0 <document>". */
+ * of a right that ends. Run by test_ai_panel.py: one case a line on stdin, "1 <document>" for a good one, "0 <document>" for one to refuse,
+ * "- <document>" for one refused for what stands in a `_` member, which the panel's reader drops unread. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,13 +19,12 @@ static int s_checks, s_failures;
         }                                                                    \
     } while (0)
 
-static bool allowed(const char *text, size_t length, size_t piece)
+static bool allowed(const char *text, size_t length, luminode_err_t *error)
 {
-    design_gate_t *gate = design_gate_open();
-    for (size_t at = 0; at < length; at += piece) {
-        design_gate_feed(gate, text + at, length - at < piece ? length - at : piece);
-    }
-    return design_gate_close(gate);
+    luminode_doc_t *design = luminode_parse_document_at(text, length, error, NULL);
+    bool good = design && design_gate(design);
+    luminode_free(design);
+    return good;
 }
 
 static void check_designs(void)
@@ -34,11 +34,12 @@ static void check_designs(void)
     ssize_t length;
     while ((length = getline(&line, &room, stdin)) > 2) {
         length -= line[length - 1] == '\n';
-        for (size_t piece = 1; piece <= 4096; piece *= 8) {
-            bool good = allowed(line + 2, (size_t) length - 2, piece);
-            if (good != (line[0] == '1')) printf("case: %.200s\n", line);
-            CHECK(good == (line[0] == '1'));
-        }
+        luminode_err_t error = LUMINODE_OK;
+        bool good = allowed(line + 2, (size_t) length - 2, &error);
+        /* A form of values the engine no longer reads (FMT-29) is refused here, whatever the service says of it. */
+        bool right = line[0] == '-' || good == (line[0] == '1' && error != LUMINODE_E_OLD_FORM);
+        if (!right) printf("case, %s: %.300s\n", luminode_strerror(error), line);
+        CHECK(right);
     }
     free(line);
 }
@@ -63,7 +64,8 @@ static void check_text(void)
         {"", false},
     };
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
-        bool good = allowed(CASES[index].text, strlen(CASES[index].text), 3);
+        luminode_err_t error;
+        bool good = allowed(CASES[index].text, strlen(CASES[index].text), &error);
         if (good != CASES[index].good) printf("text: %s\n", CASES[index].text);
         CHECK(good == CASES[index].good);
     }

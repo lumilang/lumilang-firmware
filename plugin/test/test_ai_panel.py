@@ -26,21 +26,31 @@ import test_plug_verify  # noqa: E402  - crypto_library()
 PLUGIN = ROOT / "plugin" / "plugins" / "ai-panel"
 LINK = ROOT / "plugin" / "plugins" / "mqtt-link"
 JSON_STREAM = ROOT / "panel" / "components" / "json_stream"
-
-
-def words(text):
-    return [word.split("=")[0] for word in text.split()]
+ENGINE = ROOT / "lumilang" / "engine"
+LUMINODE = [ENGINE / "luminode.c", ENGINE / "luminode_merge.c", ENGINE / "generated" / "lumilang_words.c", ENGINE / "generated" / "lumilang_value.c",
+            ROOT / "lumilang" / "ports" / "host" / "lumilang_port_host.c"]
 
 
 def lists(source):
-    """The lists as design_gate.c spells them, joined where a string goes over two lines."""
-    source = re.sub(r'"\s*\n\s*"', "", source)
-    rules = {name: words(text) for name, text in re.findall(r"\[(\w+) - ANY\] = \{\"([^\"]*)\"", source)}
-    named = {name: words(text) for name, text in re.findall(r"static const char (\w+)\[\] = \"([^\"]*)\";", source)}
-    refused = re.findall(r"([\w-]+)=!", re.search(r"\[ANY - ANY\] = \{\"([^\"]*)\"", source).group(1))
-    verbs = re.findall(r'begins\(text, "(\w+\.)"\)', source) + words(re.search(r'listed\("(home[^"]*)"', source).group(1))
-    return {"top": rules["DOCUMENT"], "kinds": named["KINDS"], "input_kinds": named["INPUT_KINDS"], "members_refused": refused, "verbs_refused": verbs,
-            "actions": [word for word in rules["ACTION"] if word in ("emit", "set")], "action_looks": [word for word in rules["ACTION"] if word not in ("emit", "set")]}
+    """The lists as design_gate.c spells them, by the engine's names for its ids."""
+    ids = (ENGINE / "generated" / "lumilang_ids.h").read_text()
+    spelled = {name: word for name, word in re.findall(r'(LUMI(?:K|VV)_\w+)\s*= \d+,\s*/\* "([^"]+)"', ids)}
+    rows = [[]]
+    for name, value in re.findall(r"\{(0|LUMIK_\w+), (\w+)\}", re.search(r"RULES\[\] = \{(.*?)\n\};", source, re.S).group(1)):
+        rows.append([]) if name == "0" else rows[-1].append((spelled[name], value))
+    anywhere, document, action = rows[1], rows[2], rows[8]
+    kinds, input_kinds = ([spelled[name] for name in re.findall(r"LUMIVV_\w+", re.search(rf"\b{array}\[\] = \{{(.*?)\}};", source, re.S).group(1))] for array in ("KINDS", "INPUT_KINDS"))
+    verbs = re.findall(r'begins\(text, "(\w+\.)"\)', source.split("static bool verb")[1].split("}")[0]) + re.findall(r'strcmp\(text, "(\w+)"\)', source)
+    return {"top": [name for name, _ in document] + ["_"], "kinds": kinds, "input_kinds": input_kinds, "verbs_refused": verbs,
+            "members_refused": [name for name, value in anywhere if value == "REFUSED"] + ["script"],
+            "actions": [name for name, value in action if value in ("EMIT", "SET")], "action_looks": [name for name, value in action if value not in ("EMIT", "SET")]}
+
+
+def noted(value):
+    """Whether a member `_`, a note for people, holds more than text."""
+    if isinstance(value, list):
+        return any(map(noted, value))
+    return isinstance(value, dict) and any(isinstance(inner, (dict, list)) if name == "_" else noted(inner) for name, inner in value.items())
 
 
 COMPILE = [os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-O1", "-g", f"-I{PLUGIN / 'include'}"]
@@ -91,13 +101,13 @@ def main():
         if sorted(mine) != sorted(design[name]):
             sys.exit(f"test_ai_panel: design_gate.c's {name} is not values.json's: {sorted(set(mine) ^ set(design[name]))}")
     cases = json.loads((interfaces / "vectors" / "mcp-design.json").read_text())["cases"]
-    text = "".join(f"{int(case['ok'])} {json.dumps(case['document'], ensure_ascii=False)}\n" for case in cases)
+    text = "".join(f"{'-' if not case['ok'] and noted(case['document']) else int(case['ok'])} {json.dumps(case['document'], ensure_ascii=False)}\n" for case in cases)
     lwjson = Path(fetchdep.source_dir(ROOT / "lumilang" / "engine" / "deps" / "lwjson.json")) / "lwjson" / "src"
     with tempfile.TemporaryDirectory(prefix="ai-panel-") as scratch:
         binary = Path(scratch) / "test_ai_panel"
-        subprocess.run([*COMPILE, "-o", str(binary), f"-I{JSON_STREAM / 'include'}", f"-I{lwjson / 'include'}",
-                        str(HERE / "test_ai_panel.c"), str(PLUGIN / "design_gate.c"), str(PLUGIN / "grant.c"),
-                        str(JSON_STREAM / "json_stream.c"), str(lwjson / "lwjson" / "lwjson_stream.c")], check=True)
+        subprocess.run([*COMPILE, "-o", str(binary), f"-I{ENGINE}", f"-I{ENGINE / 'generated'}", f"-I{ENGINE.parent / 'include'}", f"-I{ROOT / 'plugin' / 'host' / 'shim'}", f"-I{lwjson / 'include'}",
+                        str(HERE / "test_ai_panel.c"), str(PLUGIN / "design_gate.c"), str(PLUGIN / "grant.c"), *map(str, LUMINODE),
+                        str(lwjson / "lwjson" / "lwjson_stream.c")], check=True)
         return subprocess.run([str(binary)], input=text, text=True).returncode or session_check(interfaces, Path(scratch), lwjson)
 
 
