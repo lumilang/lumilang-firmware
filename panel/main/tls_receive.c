@@ -1,6 +1,7 @@
 /* @req SEC-65. ESP-IDF's dynamic buffer holds the record it was made for, while mbedTLS joins a message of several records in it. receive()
  * sees every byte. Only while a record's header is read does nothing but the context point into the buffer, so it moves only there. Goes with
  * an ESP-IDF that has rx_reassembly_content_len(). */
+#include <stddef.h>
 #include <string.h>
 
 #include "esp_log.h"
@@ -9,6 +10,14 @@
 #include "mbedtls/platform_util.h"
 
 static const char TAG[] = "tls.receive";
+
+/* in_ctr, in_hdr, in_len, in_iv, in_msg, one after the other, and with connection ids in_cid too */
+#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
+enum { POINTERS = 6 };
+#else
+enum { POINTERS = 5 };
+#endif
+_Static_assert(offsetof(mbedtls_ssl_context, in_msg) - offsetof(mbedtls_ssl_context, in_ctr) == (POINTERS - 1) * sizeof(char *), "the pointers into the buffer");
 
 enum { RECORD = 5 };   /* type, version, length */
 /* No more than a single record of the largest size takes: a server gets no larger buffer than it could before. mbedTLS's own limit too. */
@@ -32,28 +41,18 @@ static bool grows(mbedtls_ssl_context *ssl, size_t needed)
 {
     struct esp_mbedtls_ssl_buf *old = buffer_of(ssl), *larger;
     if (needed <= old->len) return true;
-    if (needed > LARGEST) {
-        ESP_LOGW(TAG, "a message of the server is too large");
-        return false;
-    }
     if (ssl->in_hsfraglen) {   /* the rest of a message whose length is known: once, not for each record */
         size_t whole = MBEDTLS_SSL_HEADER_LEN + ssl->in_hslen + RECORD + MBEDTLS_SSL_PAYLOAD_OVERHEAD;
-        if (whole > LARGEST) whole = LARGEST;
-        if (whole > needed) needed = whole;
+        if (whole > needed && needed <= LARGEST) needed = whole < LARGEST ? whole : LARGEST;
     }
-    if (!(larger = mbedtls_calloc(1, sizeof *larger + needed))) {
-        ESP_LOGW(TAG, "no memory for a message of the server: %u bytes", (unsigned) needed);
+    if (needed > LARGEST || !(larger = mbedtls_calloc(1, sizeof *larger + needed))) {
+        ESP_LOGW(TAG, "too large, or no memory: %u", (unsigned) needed);
         return false;
     }
     memcpy(larger, old, sizeof *old + old->len);
     larger->len = needed;
     unsigned char *from = old->buf, *to = larger->buf;
-    unsigned char **const inside[] = {&ssl->in_ctr, &ssl->in_hdr, &ssl->in_len, &ssl->in_iv, &ssl->in_msg,
-#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-                                      &ssl->in_cid,
-#endif
-    };
-    for (size_t at = 0; at < sizeof inside / sizeof *inside; at++) *inside[at] = to + (*inside[at] - from);
+    for (unsigned char **inside = &ssl->in_ctr; inside <= &ssl->in_msg; inside++) *inside = to + (*inside - from);
     ssl->in_buf = to;
     mbedtls_platform_zeroize(old, sizeof *old + old->len);
     mbedtls_free(old);
@@ -91,7 +90,7 @@ void __wrap_mbedtls_ssl_set_bio(mbedtls_ssl_context *ssl, void *context, mbedtls
     bool socket = receive == SOCKET.receive && send == SOCKET.send;
     if (!socket && !s_other.receive) s_other = (bytes_t) {send, receive};
     if (timed || (!socket && (receive != s_other.receive || send != s_other.send))) {
-        ESP_LOGE(TAG, "a connection with functions of its own");
+        ESP_LOGE(TAG, "functions of its own");
         __real_mbedtls_ssl_set_bio(ssl, NULL, NULL, NULL, NULL);
         return;
     }
