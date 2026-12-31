@@ -1883,6 +1883,13 @@ static portMUX_TYPE s_console_lock = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t s_console_task;      /* NULL while nobody types: the next byte starts it */
 static esp_timer_handle_t s_console_wake;
 
+/* From static text: a full panel says it too. */
+static void line_not_run(void)
+{
+    fputs("{\"t\":\"err\",\"msg\":\"not run: out of memory or the line's start was lost\",\"note\":\"restart works\"}\n", stdout);
+    fflush(stdout);
+}
+
 static void console_feed(console_t *console, console_line_t *line, uint8_t byte)
 {
     if (byte == '\r') {
@@ -1892,7 +1899,7 @@ static void console_feed(console_t *console, console_line_t *line, uint8_t byte)
         line->line[line->length] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
         xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
         if (console->matched) {
-            emit("{\"t\":\"err\",\"msg\":\"start of the line lost, nothing was run\"}");
+            line_not_run();
         } else if (line->too_long) {
             line_refused();
         } else {
@@ -1998,8 +2005,7 @@ static void console_full(void)
                     panel_restart_now();
                 }
                 if (*matched) {
-                    fputs("{\"t\":\"err\",\"msg\":\"out of memory\",\"note\":\"only restart works\"}\n", stdout);
-                    fflush(stdout);
+                    line_not_run();
                 }
                 *matched = 0;
             } else if (byte != '\r') {

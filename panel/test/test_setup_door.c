@@ -1744,12 +1744,12 @@ static void test_console_on_demand(void)
     type("no ");
     host_task_refuse(0);
     said = said_by(type, "hello\n");
-    CHECK(strstr(said, "start of the line lost") && !strstr(said, "fwk"), "room comes back within a line: its rest is not run as a line");
+    CHECK(strstr(said, "start was lost") && !strstr(said, "fwk"), "room comes back within a line: its rest is not run as a line");
     CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "the next line is answered by the task");
     type("wifi ");
     pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
     said = said_by(type, "hello\n");
-    CHECK(strstr(said, "start of the line lost") && !strstr(said, "fwk"), "nor the rest of a line left for over a minute");
+    CHECK(strstr(said, "start was lost") && !strstr(said, "fwk"), "nor the rest of a line left for over a minute");
     CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "and the line after it is");
     pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
 }
