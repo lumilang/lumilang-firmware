@@ -6,6 +6,7 @@
  * semaphore over the baton.
  *
  * @mirrors components/esp_driver_uart/include/driver/uart.h
+ * @mirrors components/esp_driver_uart/include/driver/uart_select.h
  * @mirrors components/esp_hw_support/include/esp_chip_info.h
  * @mirrors components/freertos/FreeRTOS-Kernel/include/freertos/semphr.h
  *   refuse  uart_read_bytes() with nothing to read  -> blocks, giving the
