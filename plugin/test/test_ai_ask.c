@@ -17,6 +17,7 @@ static struct {
     bool busy, no_memory, no_storage, page;
     const ask_design_t *glass;             /* NULL: the home screen */
     int documents, asking, undone, changed, pages, answers;
+    bool told;                           /* the last change was in storage */
     const char *why;                     /* of the last answer */
     uint32_t number;                     /* and the request it is for */
     uint32_t requests;
@@ -41,7 +42,7 @@ static void drop_design(void *context, ask_design_t *design)
 static void answer(void *context, const ask_design_t *who, const char *why) { (void) context, s.why = why ? why : "shown", s.number = who->number, s.answers++; }
 static void asking(void *context, const ask_design_t *who) { (void) context, (void) who, s.asking++; }
 static void undone(void *context, const ask_design_t *who) { (void) context, (void) who, s.undone++; }
-static void changed(void *context) { (void) context, s.changed++; }
+static void changed(void *context, bool stored) { (void) context, s.changed++, s.told = stored; }
 static bool store(void *context, const grant_t *approval, const char *agent)
 {
     (void) context;
@@ -201,12 +202,20 @@ static void check_ends(void)   /* approval-4, approval-5, off-1 */
     CHECK(on_glass(2) && !s.page);
     approve();
     s.no_storage = true;
-    CHECK(!ask_end_approval(&s.ask, &s.now, A) && on_glass(0) && s.stored.until);        /* ended here, and not said to be stored */
+    CHECK(!ask_end_approval(&s.ask, &s.now, A) && on_glass(0) && s.stored.until && !s.told);        /* ended here, and not said to be stored */
     SAYS(sends(A, 3), "asked");
     ask_session_over(&s.ask);
-    CHECK(!ask_end_approval(&s.ask, &s.now, A));
+    int changes = s.changed;
+    CHECK(!ask_end_approval(&s.ask, &s.now, A) && s.changed == changes);
     s.no_storage = false;
-    CHECK(ask_end_approval(&s.ask, &s.now, A) && !s.stored.until);
+    CHECK(ask_end_approval(&s.ask, &s.now, A) && !s.stored.until && s.told && s.changed == changes + 1);
+    approve();
+    s.no_storage = true;
+    ask_end(&s.ask, &s.now);
+    CHECK(!s.told);
+    s.no_storage = false;
+    later(1);                                        /* or by itself, and the service hears of it then */
+    CHECK(s.told && !s.stored.until);
     approve();
     s.busy = true;
     SAYS(sends(A, 3), "asked");
@@ -323,6 +332,81 @@ static void check_rests(void)
     SAYS(sends(A, 6), "shown");
 }
 
+static bool store_plain(void *context, const grant_t *grant) { return (void) context, (void) grant, true; }
+
+/* What the review of this file found, each once. */
+static void check_corners(void)
+{
+    begin();                                         /* `clear` does not buy an AI a new page and new time */
+    sends(A, 1);
+    ask_clear(&s.ask, &s.now, A);
+    SAYS(sends(A, 1), "busy");
+    approve();                                       /* what waits does not come after an Undo */
+    s.busy = true;
+    sends(A, 3);
+    ask_undo(&s.ask, &s.now);
+    SAYS(s.why, "busy");
+    s.busy = false;
+    later(1);
+    CHECK(on_glass(1));
+    approve();                                       /* storage fails for one second: the page keeps its end */
+    s.busy = true;
+    sends(A, 3);
+    s.now.clock.running_s += 3600;
+    s.no_storage = true;
+    s.busy = false;
+    ask_tick(&s.ask, &s.now);
+    CHECK(s.page && !ask_state(&s.ask, &s.now, A) && !ask_input(&s.ask, &s.now));
+    s.no_storage = false;
+    later(1);
+    s.no_storage = true;
+    s.now.clock.running_s += 3600;
+    ask_tick(&s.ask, &s.now);
+    CHECK(!s.page);
+    approve();                                       /* while the approval does not count, nothing drawn under it lives */
+    s.now.ms += 5000;
+    CHECK(ask_input(&s.ask, &s.now) && ask_state(&s.ask, &s.now, A));
+    s.now.clock.now = 0;
+    CHECK(!ask_input(&s.ask, &s.now) && !ask_state(&s.ask, &s.now, A) && !s.ask.shown->still);
+    approve();                                       /* an approved one that turns into a question rests like one */
+    sends(B, 5);
+    CHECK(press(ASK_NOT_NOW, 0));
+    s.busy = true;
+    sends(A, 3);
+    s.now.clock.now = 0;
+    s.busy = false;
+    later(1);
+    CHECK(!s.page);
+    SAYS(s.why, "busy");
+    begin();
+    sends(A, 1);
+    CHECK(!ask_press(&s.ask, &s.now, ASK_NOT_NOW, 0, s.now.ms) && s.page);
+    s.now.ms += 3000;
+    CHECK(!ask_press(&s.ask, &s.now, ASK_ALWAYS, 1, s.now.ms + 1));   /* began later than now */
+    CHECK(!ask_press(&s.ask, &s.now, ASK_SHOW, 0, s.now.ms + 1));
+    approve();                                       /* a new approval does not bring what the old one drew back to life */
+    sends(A, 3);
+    s.now.clock.now = s.ask.approval.until;
+    later(1);
+    s.access.until = s.now.clock.now + DAY;
+    sends(A, 4);
+    CHECK(press(ASK_ALWAYS, 1));
+    ask_undo(&s.ask, &s.now);
+    s.now.ms += 5000;
+    CHECK(on_glass(3) && !ask_state(&s.ask, &s.now, A) && !ask_input(&s.ask, &s.now));
+    approve();
+    sends(B, 5);
+    CHECK(press(ASK_SHOW, 0));
+    s.now.clock.now = s.ask.approval.until;
+    later(1);
+    s.access.until = s.now.clock.now + DAY;
+    strcpy(s.ask.agent, A);
+    CHECK(grant_give(&s.ask.approval, s.now.clock, 3600, NULL, store_plain, NULL));
+    ask_undo(&s.ask, &s.now);
+    s.now.ms += 5000;
+    CHECK(on_glass(2) && !ask_state(&s.ask, &s.now, A));
+}
+
 static void check_undo(void)   /* design-3, design-4 */
 {
     begin();
@@ -363,10 +447,12 @@ static void check_orders(unsigned seed)
     begin();
     s.access.until = NOW + 5 * DAY;
     int lost = 0;
+    uint32_t lost_clock = NOW;
     uint32_t end = 0;
     for (int step = 0; step < 400; step++) {
         const char *agent = rand() % 2 ? A : B;
         bool allowed = false, asked = s.ask.waits;
+        const ask_design_t *question = s.page ? s.ask.waits : NULL;
         const ask_design_t *glass = s.glass, *held = s.ask.before;
         bool may = s.ask.approval.until && s.now.clock.now < s.ask.approval.until;
         char holder[ASK_AGENT];
@@ -374,21 +460,35 @@ static void check_orders(unsigned seed)
         s.busy = rand() % 4 == 0;
         s.no_memory = rand() % 20 == 0;
         s.no_storage = rand() % 20 == 0;
-        switch (rand() % 14) {
+        if (rand() % 10 == 0) s.now.access = !s.now.access;
+        if (rand() % 20 == 0) lost_clock = s.now.clock.now, s.now.clock.now = 0;
+        else if (!s.now.clock.now) s.now.clock.now = lost_clock;
+        bool ends = false;
+        switch (rand() % 15) {
         case 0: case 1: case 2: case 3: sends(agent, 1 + rand() % 6); break;
         case 4: allowed = press(ASK_SHOW, 0); break;
         case 5: allowed = press(ASK_ALWAYS, 1 + 2 * (rand() % 2)); break;
         case 6: press(ASK_NOT_NOW, 0); break;
         case 7: ask_undo(&s.ask, &s.now); break;
-        case 8: ask_end_approval(&s.ask, &s.now, agent); break;
+        case 8: ends = !strcmp(agent, holder), ask_end_approval(&s.ask, &s.now, agent); break;
         case 9: ask_clear(&s.ask, &s.now, agent); break;
         case 10: ask_session_over(&s.ask), lost += asked; break;
         case 11: later(rand() % 3 ? 70 : DAY / 3); break;
         case 12: rand() % 4 ? ask_welcome(&s.ask) : ask_over(&s.ask, &s.now); break;
-        case 13: ask_end(&s.ask, &s.now); break;
+        case 13: ends = true, ask_end(&s.ask, &s.now); break;
+        case 14:                                     /* the power goes: what is stored is what there is */
+            lost += asked;
+            free(s.ask.waits), free(s.ask.shown), free(s.ask.before);
+            s.documents = 0, s.glass = NULL, s.page = false;
+            s.ask = (ask_t) {.calls = &CALLS, .access = &s.access};
+            s.ask.approval = (grant_t) {.until = s.stored.until, .latest = s.stored.latest, .hours = s.stored.hours};
+            strcpy(s.ask.agent, s.stored_agent);
+            end = s.ask.approval.until;
+            held = NULL;
+            break;
         }
         /* Something new on the glass: the person pressed for it, or its AI had an approval. */
-        if (s.glass && s.glass != glass && s.glass != held) CHECK(allowed || (may && !strcmp(holder, s.glass->agent)));
+        if (s.glass && s.glass != glass && s.glass != held) CHECK((allowed && s.glass == question) || (may && !strcmp(holder, s.glass->agent)));
         if (s.ask.approval.until && s.ask.approval.until != end) CHECK(allowed);
         end = s.ask.approval.until;
         CHECK(s.ask.approval.until <= s.access.until);
@@ -396,6 +496,8 @@ static void check_orders(unsigned seed)
         CHECK(s.documents == !!s.ask.waits + !!s.ask.shown + !!s.ask.before);
         CHECK(s.glass == s.ask.shown);
         CHECK(s.answers + lost + !!s.ask.waits == (int) s.requests);
+        if (ends) CHECK(!(s.ask.shown && s.ask.shown->approved && !s.ask.shown->still) && !(s.ask.before && s.ask.before->approved && !s.ask.before->still));
+        if (!s.now.access || s.page || !s.ask.shown || s.ask.shown->still) CHECK(!ask_input(&s.ask, &s.now) && !ask_state(&s.ask, &s.now, agent));
         if (s.ask.shown && s.ask.shown->approved && !s.ask.approval.until) CHECK(s.ask.shown->still);
     }
 }
@@ -409,6 +511,7 @@ int main(void)
     check_waiting();
     check_rests();
     check_undo();
+    check_corners();
     for (unsigned seed = 1; seed <= 2000 && !s_failures; seed++) check_orders(seed);
     begin();
     printf("test_ai_ask: %d checks, %d failures\n", s_checks, s_failures);

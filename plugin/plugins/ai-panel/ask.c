@@ -65,14 +65,15 @@ static void ended(ask_t *ask, const ask_now_t *now, bool goes)
     if (ask->before) ask->before->still |= ask->before->approved;
     if (goes && ask->before && ask->before->approved) drop(ask, &ask->before);
     if (goes && ask->shown && ask->shown->approved) back(ask, now);
-    ask->calls->changed(ask->context);
+    ask->calls->changed(ask->context, !ask->approval.unsaved);
 }
 
 static bool approved(ask_t *ask, const ask_now_t *now, const char *agent)
 {
-    bool ran = ask->approval.until;
+    bool ran = ask->approval.until, unsaved = ask->approval.unsaved;
     grant_state_t state = grant_step(&ask->approval, now->clock, store, ask);
     if (ran && state == GRANT_ENDED) ended(ask, now, false);
+    if (unsaved && !ask->approval.unsaved) ask->calls->changed(ask->context, true);
     return state == GRANT_LIVE && !strcmp(ask->agent, agent);
 }
 
@@ -93,13 +94,23 @@ static void show(ask_t *ask, const ask_now_t *now)
     ask->calls->answer(ask->context, design, NULL);
 }
 
+/* The person has said no lately: neither a question nor, after its own Undo, a design under the approval. */
+static bool quiet(const ask_t *ask, const ask_now_t *now, bool approved)
+{
+    return rests(approved ? &ask->own : &ask->questions, now) || (!approved && ask->questions.row >= IN_A_ROW);
+}
+
 /* Draws it, or asks, as soon as the glass is free; whether it needs a question is judged at that moment. */
 static void goes_on(ask_t *ask, const ask_now_t *now)
 {
     if (!ask->waits) return;
-    bool was = ask->waits->approved;
-    ask->waits->approved = approved(ask, now, ask->waits->agent);
-    if (was && !ask->waits->approved) ask->timed = false;   /* it becomes a question, whose time starts when it shows */
+    if (ask->waits->approved && !approved(ask, now, ask->waits->agent)) {
+        if (quiet(ask, now, false)) {
+            leaves(ask, "busy");
+            return;
+        }
+        ask->waits->approved = ask->timed = false;   /* it becomes a question, whose time starts when it shows */
+    }
     if (ask->timed && now->clock.running_s >= ask->due) {
         if (!ask->waits->approved) rest(&ask->questions, now);
         leaves(ask, "timed_out");
@@ -118,10 +129,9 @@ static void goes_on(ask_t *ask, const ask_now_t *now)
 void ask_screen(ask_t *ask, const ask_now_t *now, ask_design_t *design)
 {
     design->approved = approved(ask, now, design->agent);
-    const ask_rest_t *pause = design->approved ? &ask->own : &ask->questions;
     bool same = of(ask->shown, design->agent) && !ask->shown->still && !memcmp(ask->shown->hash, design->hash, sizeof design->hash);
     bool other = ask->waits && !of(ask->waits, design->agent);
-    const char *why = !now->access ? "failed" : same ? NULL : other || rests(pause, now) || (!design->approved && ask->questions.row >= IN_A_ROW) ? "busy" : "";
+    const char *why = !now->access ? "failed" : same ? NULL : other || quiet(ask, now, design->approved) ? "busy" : "";
     if (!why || *why) {
         ask->calls->answer(ask->context, design, why);
         drop(ask, &design);
@@ -138,14 +148,15 @@ void ask_screen(ask_t *ask, const ask_now_t *now, ask_design_t *design)
 
 bool ask_press(ask_t *ask, const ask_now_t *now, ask_press_t press, uint8_t days, uint32_t began_ms)
 {
-    if (!ask->page || !now->access || (int32_t) (began_ms - ask->page_ms) < DEAF_MS) return false;
+    int32_t held = (int32_t) (now->ms - began_ms);
+    if (!ask->page || !now->access || held < 0 || (int32_t) (began_ms - ask->page_ms) < DEAF_MS) return false;
     if (press == ASK_NOT_NOW) {
         rest(&ask->questions, now);
         leaves(ask, "declined");
         return true;
     }
     if (press == ASK_ALWAYS) {
-        if ((days != 1 && days != 3 && days != 7) || now->ms - began_ms < HOLD_MS) return false;
+        if ((days != 1 && days != 3 && days != 7) || held < HOLD_MS) return false;
         char agent[ASK_AGENT];
         strcpy(agent, ask->agent);
         strcpy(ask->agent, ask->waits->agent);
@@ -162,23 +173,30 @@ bool ask_press(ask_t *ask, const ask_now_t *now, ask_press_t press, uint8_t days
     return true;
 }
 
+/* Whether what is shown is alive: not still, and what was drawn under the approval only while that counts. */
+static bool alive(ask_t *ask, const ask_now_t *now)
+{
+    bool live = approved(ask, now, ask->shown ? ask->shown->agent : "");
+    return now->access && ask->shown && !ask->shown->still && (live || !ask->shown->approved);
+}
+
 bool ask_state(ask_t *ask, const ask_now_t *now, const char *agent)
 {
-    approved(ask, now, agent);
-    return now->access && !ask->waits && of(ask->shown, agent) && !ask->shown->still;
+    return alive(ask, now) && !ask->waits && of(ask->shown, agent);
 }
 
 const ask_design_t *ask_input(ask_t *ask, const ask_now_t *now)
 {
-    approved(ask, now, "");
-    bool sent = now->access && ask->shown && !ask->shown->still && !ask->page && now->ms - ask->shown_ms >= DEAF_MS;
-    return sent ? ask->shown : NULL;
+    return alive(ask, now) && !ask->page && now->ms - ask->shown_ms >= DEAF_MS ? ask->shown : NULL;
 }
 
 bool ask_clear(ask_t *ask, const ask_now_t *now, const char *agent)
 {
     bool some = of(ask->shown, agent) || of(ask->before, agent) || of(ask->waits, agent);
-    if (of(ask->waits, agent)) leaves(ask, "declined");
+    if (of(ask->waits, agent)) {
+        if (ask->page) rest(&ask->questions, now);   /* else an AI gets a new page, with new time, as often as it likes */
+        leaves(ask, "declined");
+    }
     if (of(ask->before, agent)) drop(ask, &ask->before);
     if (of(ask->shown, agent)) back(ask, now);
     return some;
@@ -190,6 +208,7 @@ static bool end(ask_t *ask, const ask_now_t *now)
     if (!ran && !ask->approval.unsaved) return true;
     bool stored = grant_end(&ask->approval, store, ask);
     if (ran) ended(ask, now, true);
+    else if (stored) ask->calls->changed(ask->context, true);
     return stored;
 }
 
@@ -210,6 +229,7 @@ void ask_undo(ask_t *ask, const ask_now_t *now)
     if (!ask->shown) return;
     if (ask->shown->approved) rest(&ask->own, now);
     rest(&ask->questions, now);
+    if (!ask->page) leaves(ask, "busy");
     ask->calls->undone(ask->context, ask->shown);
     back(ask, now);
 }
