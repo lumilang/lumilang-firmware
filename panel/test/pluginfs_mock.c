@@ -4,13 +4,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Counts one erase or write: 0 to do it, 1 to do its first half and fail, -1 to fail. */
+static int fault(pluginfs_mock_t *m) {
+    m->op_count++;
+    if (m->fail_after <= 0 || m->op_count < (uint32_t)m->fail_after) {
+        return 0;
+    }
+    return m->tear && m->op_count == (uint32_t)m->fail_after ? 1 : -1;
+}
+
 static int mock_erase(void *ctx, uint32_t block, uint32_t count) {
     pluginfs_mock_t *m = (pluginfs_mock_t *)ctx;
-    m->op_count++;
-    if (m->fail_after > 0 && m->op_count >= (uint32_t)m->fail_after) {
-        return -1;
+    int failed = fault(m);
+    if (failed > 0) {
+        memset(m->storage + (size_t)block * PLUGINFS_BLOCK_SIZE, 0xFF, PLUGINFS_BLOCK_SIZE / 2);
+        m->erased[block] = false;
     }
-    if ((uint64_t)block + count > m->total_blocks) {
+    if (failed || (uint64_t)block + count > m->total_blocks) {
         return -1;
     }
     memset(m->storage + (size_t)block * PLUGINFS_BLOCK_SIZE, 0xFF, (size_t)count * PLUGINFS_BLOCK_SIZE);
@@ -20,10 +30,20 @@ static int mock_erase(void *ctx, uint32_t block, uint32_t count) {
     return 0;
 }
 
+/* As NOR flash does: a write only clears bits, so bytes written twice without an erase come out wrong. */
+static void program(uint8_t *at, const void *data, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        at[i] &= ((const uint8_t *)data)[i];
+    }
+}
+
 static int mock_write(void *ctx, uint32_t block, uint32_t byte_offset, const void *data, size_t len) {
     pluginfs_mock_t *m = (pluginfs_mock_t *)ctx;
-    m->op_count++;
-    if (m->fail_after > 0 && m->op_count >= (uint32_t)m->fail_after) {
+    int failed = fault(m);
+    if (failed > 0) {
+        program(m->storage + (size_t)block * PLUGINFS_BLOCK_SIZE + byte_offset, data, (len + 1) / 2);
+    }
+    if (failed) {
         return -1;
     }
     if (len == 0) {
@@ -44,7 +64,7 @@ static int mock_write(void *ctx, uint32_t block, uint32_t byte_offset, const voi
             return -1;
         }
     }
-    memcpy(m->storage + abs_start, data, len);
+    program(m->storage + abs_start, data, len);
     if (byte_offset == 0 && first_block < PLUGINFS_TABLE_PAGES) {
         m->table_header_writes++; /* one per table_commit() - see pluginfs_mock.h */
     }
@@ -87,6 +107,7 @@ void pluginfs_mock_reset(pluginfs_mock_t *m) {
     }
     m->op_count = 0;
     m->fail_after = -1;
+    m->tear = false;
     m->table_header_writes = 0;
 }
 
@@ -133,8 +154,9 @@ static void mock_digest_update(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], const v
     memcpy(state + sizeof(lanes), &pos, sizeof(pos));
 }
 
-static void mock_digest_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
+static bool mock_digest_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
     memcpy(out, state, PLUGINFS_SHA256_LEN);
+    return true;
 }
 
 const pluginfs_digest_ops_t pluginfs_mock_digest = {

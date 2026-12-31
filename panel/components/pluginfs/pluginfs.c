@@ -1,24 +1,13 @@
 /* @req PLG-43
  *
- * See include/pluginfs.h for what this is and why it exists instead of a
- * filesystem. This file is the allocator: block bookkeeping, the ping-pong
- * table region, the streaming write session, and the batched-defrag plan -
- * everything the header documents at length.
+ * The allocator behind include/pluginfs.h: block bookkeeping, the ping-pong table, the write session, compaction.
  *
- * Internal shape worth stating once: `table_commit()` is the one function
- * that ever mutates `fs->entries`/`fs->entry_count`/the bitmap, and it only
- * does so *after* the flash write it represents has actually landed - on
- * any failure `fs` is left exactly as it was before the call. Every
- * mutating public entry point is built by proposing a new entries array in
- * a local copy and handing it to `table_commit()`, never by mutating
- * `fs->entries` ahead of the write that is supposed to make that mutation
- * durable. That is what makes "a crash between two commits leaves fs
- * exactly at the first commit" true by construction rather than by care
- * taken at every call site.
+ * Hazard: `table_commit()` alone changes `fs->entries`, `fs->entry_count` and the bitmap, and only after its flash
+ * write has landed. A caller hands it a changed local copy and never edits `fs->entries` first, so a crash between two
+ * commits leaves the store exactly at the first. The one exception is mount, which cleans the rows it has just loaded.
  */
 #include "pluginfs.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 /* ---- CRC32 (poly 0xEDB88320, the standard/zlib one), bit-by-bit - the
@@ -50,11 +39,6 @@ struct table_header {
     uint32_t entry_count;
     uint32_t crc32;
 };
-
-/* Forward-declared: defined near pluginfs_remove()/pluginfs_write_abort()
- * (its two original callers), used earlier in this file by
- * pluginfs_write_begin_set()'s rollback path (@req PLG-47). */
-static pluginfs_err_t commit_without_index(pluginfs_t *fs, uint32_t idx);
 
 static uint32_t reserve_blocks_of(const pluginfs_t *fs) {
     return (fs->data_block_count * fs->reserve_pct) / 100u;
@@ -146,11 +130,40 @@ static bool read_table_page(const pluginfs_backend_t *dev, uint32_t page,
     return crc32_compute(entries_out, entries_len) == hdr_out->crc32;
 }
 
-static void digest_oneshot(const pluginfs_digest_ops_t *ops, const void *data, size_t len, uint8_t out[PLUGINFS_SHA256_LEN]) {
+/* A compaction and verify work through this many bytes of stack at a time and take no heap, so any
+ * task may call them and the size of a file does not matter. */
+#define COPY_CHUNK 256u
+
+static uint32_t chunk_of(uint32_t remaining, uint32_t most) {
+    return remaining < most ? remaining : most;
+}
+
+/* The digest of a file whose first `moved` blocks lie at `new_start` and the others still at `start`. */
+static pluginfs_err_t digest_blocks(const pluginfs_t *fs, const struct plugstore_entry *e, uint32_t moved,
+                                    uint32_t new_start, uint8_t out[PLUGINFS_SHA256_LEN]) {
     uint8_t state[PLUGINFS_DIGEST_STATE_LEN];
-    ops->init(state);
-    ops->update(state, data, len);
-    ops->final(state, out);
+    uint8_t chunk[COPY_CHUNK];
+    bool read_ok = true;
+    fs->digest->init(state);
+    for (uint32_t offset = 0; read_ok && offset < e->length; offset += COPY_CHUNK) {
+        uint32_t size = chunk_of(e->length - offset, COPY_CHUNK);
+        uint32_t start = offset < moved * PLUGINFS_BLOCK_SIZE ? new_start : e->start_block;
+        read_ok = fs->dev->read(fs->dev->ctx, start, offset, chunk, size) == 0;
+        fs->digest->update(state, chunk, size);
+    }
+    return fs->digest->final(state, out) && read_ok ? PLUGINFS_OK : PLUGINFS_ERR_IO;
+}
+
+/* PLUGINFS_OK when the file, split as digest_blocks() says, is whole; PLUGINFS_ERR_CORRUPT when it is
+ * not, and PLUGINFS_ERR_IO when that could not be found out. */
+static pluginfs_err_t check_blocks(const pluginfs_t *fs, const struct plugstore_entry *e, uint32_t moved,
+                                   uint32_t new_start) {
+    uint8_t actual[PLUGINFS_SHA256_LEN];
+    pluginfs_err_t err = digest_blocks(fs, e, moved, new_start, actual);
+    if (err == PLUGINFS_OK && memcmp(actual, e->sha256, PLUGINFS_SHA256_LEN) != 0) {
+        return PLUGINFS_ERR_CORRUPT;
+    }
+    return err;
 }
 
 /* Mount-time sanity gate: the CRC only proves the page was not randomly
@@ -175,65 +188,34 @@ static bool entry_should_keep(const struct plugstore_entry *e, uint32_t data_sta
     return true;
 }
 
-/* ---- Batched defrag: plan / execute / finalize. See the file header,
- * "Defrag: one batched plan, two table writes". Shared between
- * pluginfs_defragment() (which computes a fresh plan) and pluginfs_mount()
- * (which resumes a plan a prior crash left committed but not finalized) -
- * both call defrag_execute_copies() then defrag_finalize() the same way.
- * ---- */
+/* ---- Batched defrag, see include/pluginfs.h: defrag_once() plans, finish_relocation() copies and finalizes. ---- */
 
-/* Fills `order` with the indices of every entry whose flags match
- * `flag_mask`, ascending by `start_block` (insertion sort - at most
- * PLUGINFS_MAX_ENTRIES items, not worth a better algorithm). Returns the
- * count. Shared by compute_defrag_plan() (OCCUPIED entries, in the
- * proposed/target array) and defrag_execute_copies() (PENDING_RELOCATION
- * entries, in the live array) - both need the same "process in ascending
- * current-position order" shape, just different flags and arrays. */
-static uint32_t collect_sorted_by_start(const struct plugstore_entry *entries, uint32_t count,
-                                         uint8_t flag_mask, uint32_t *order) {
-    uint32_t n = 0;
+/* Fills `order` with the index of every entry, ascending by `start_block`: the order a compaction
+ * plans and copies in. */
+static void sort_by_start(const struct plugstore_entry *entries, uint32_t count, uint8_t *order) {
     for (uint32_t i = 0; i < count; i++) {
-        if (entries[i].flags & flag_mask) {
-            order[n++] = i;
+        uint32_t at = i;
+        for (; at > 0 && entries[order[at - 1]].start_block > entries[i].start_block; at--) {
+            order[at] = order[at - 1];
         }
+        order[at] = (uint8_t)i;
     }
-    for (uint32_t a = 0; a < n; a++) {
-        for (uint32_t b = a + 1; b < n; b++) {
-            if (entries[order[b]].start_block < entries[order[a]].start_block) {
-                uint32_t t = order[a];
-                order[a] = order[b];
-                order[b] = t;
-            }
-        }
-    }
-    return n;
 }
 
 static bool pinned(const pluginfs_t *fs, const char *plugin_id) {
     return fs->halt_entry_fn != NULL && !fs->halt_entry_fn(fs->halt_entry_ctx, plugin_id);
 }
 
-/* @req PLG-47 - the packing loop below now treats an entry
- * fs->halt_entry_fn refuses to move as a fixed obstacle rather than
- * silently moving it anyway. Ascending start_block order (collect_sorted_by_
- * start()'s own contract) is what keeps this correct with no lookahead: at
- * the moment this loop reaches entry E, `cursor` already reflects every
- * decision made for entries before it (compacted or left fixed), and
- * because every entry's original span starts at or after the end of every
- * earlier entry's original span (they do not overlap), `cursor` can never
- * have advanced past E's own original start_block - the same disjointness
- * argument the file header states for the all-movable case, now proven
- * entry-by-entry as each one is classified instead of assumed for the whole
- * plan up front. A fixed entry contributes to the rest of the plan by
- * pushing `cursor` past its own (unchanged) end, exactly as if a movable
- * entry had been placed there instead - so later entries still pack as
- * tightly as an obstacle allows, never overlapping one. */
-static void compute_defrag_plan(pluginfs_t *fs, struct plugstore_entry *proposed, bool *any_move) {
-    uint32_t order[PLUGINFS_MAX_ENTRIES];
-    uint32_t n = collect_sorted_by_start(proposed, fs->entry_count, PLUGINFS_FLAG_OCCUPIED, order);
+/* @req PLG-47
+ * Packs the entries toward the front in ascending start_block order. One that may not move is an obstacle: `cursor`
+ * jumps past its end and the later ones pack behind it. Spans do not overlap and `cursor` never passes the start of the
+ * entry it reaches, so a planned place is always lower than the old one and free of every entry not moved yet. */
+static void compute_defrag_plan(pluginfs_t *fs, uint32_t whole, struct plugstore_entry *proposed, bool *any_move) {
+    uint8_t order[PLUGINFS_MAX_ENTRIES];
+    sort_by_start(proposed, fs->entry_count, order);
     uint32_t cursor = fs->data_start_block;
     *any_move = false;
-    for (uint32_t k = 0; k < n; k++) {
+    for (uint32_t k = 0; k < fs->entry_count; k++) {
         uint32_t idx = order[k];
         struct plugstore_entry *e = &proposed[idx];
         uint32_t original_start = e->start_block;
@@ -246,7 +228,7 @@ static void compute_defrag_plan(pluginfs_t *fs, struct plugstore_entry *proposed
             continue;
         }
 
-        bool can_move = !pinned(fs, e->plugin_id);
+        bool can_move = (whole & (1u << idx)) != 0 && !pinned(fs, e->plugin_id);
         if (!can_move) {
             uint32_t obstacle_end = original_start + e->block_count;
             if (obstacle_end > cursor) {
@@ -262,111 +244,112 @@ static void compute_defrag_plan(pluginfs_t *fs, struct plugstore_entry *proposed
     }
 }
 
-/* Streams `length` bytes at `block` through `scratch` (one
- * PLUGINFS_BLOCK_SIZE at a time - never the whole file in RAM at once,
- * matching write_chunk()'s own discipline), feeding every block into
- * `digest`. If `dst_block` is non-NULL each block read is also written
- * there before being hashed (a copy-and-verify pass); if NULL, the block is
- * only read and hashed (a verify-only pass, for the resume check below).
- * Returns false on any backend I/O failure. */
-static bool stream_copy_and_digest(pluginfs_t *fs, uint32_t src_block, const uint32_t *dst_block,
-                                    uint32_t length, uint8_t scratch[PLUGINFS_BLOCK_SIZE],
-                                    uint8_t out_digest[PLUGINFS_SHA256_LEN]) {
-    uint8_t state[PLUGINFS_DIGEST_STATE_LEN];
-    fs->digest->init(state);
-    uint32_t remaining = length;
-    uint32_t sb = src_block;
-    uint32_t db = dst_block != NULL ? *dst_block : 0;
-    while (remaining > 0) {
-        uint32_t chunk = remaining < PLUGINFS_BLOCK_SIZE ? remaining : PLUGINFS_BLOCK_SIZE;
-        if (fs->dev->read(fs->dev->ctx, sb, 0, scratch, chunk) != 0) {
-            return false;
-        }
-        if (dst_block != NULL) {
-            /* Erased just-in-time, one block immediately before the write
-             * it is for - never the whole destination range up front.
-             * Source and destination can overlap: a defrag relocation
-             * whose shift is smaller than the entry's own length (a large
-             * file moving a short distance) has its destination's tail
-             * inside its own source's range. Bulk-erasing the whole
-             * destination range before copying - the natural-looking
-             * alternative, and what this function did until this was
-             * caught by a real test failure - can erase a source block
-             * this same loop has not read yet. Per-block, read-then-erase-
-             * then-write is safe here because destination never moves past
-             * its own source (the caller only ever shifts an entry toward
-             * lower block numbers): any source block a later iteration
-             * still needs was written as a destination, if at all, only in
-             * an *earlier* iteration - by the time this block's own read
-             * above ran, nothing later could have touched it yet. */
-            if (fs->dev->erase(fs->dev->ctx, db, 1) != 0) {
-                return false;
-            }
-            if (fs->dev->write(fs->dev->ctx, db, 0, scratch, chunk) != 0) {
-                return false;
-            }
-        }
-        fs->digest->update(state, scratch, chunk);
-        remaining -= chunk;
-        sb++;
-        db++;
-    }
-    fs->digest->final(state, out_digest);
-    return true;
-}
+/* The end of a table page holds one byte per block of the partition, erased with the page and outside its
+ * CRC: 0 once the file block that starts there has been copied to its planned place. */
+#define COPIED_MARKS (PLUGINFS_BLOCK_SIZE - PLUGINFS_MAX_BLOCKS)
+_Static_assert(sizeof(struct table_header) + PLUGINFS_MAX_ENTRIES * sizeof(struct plugstore_entry) <= COPIED_MARKS,
+               "the copied marks overlap the table");
 
-/* Step d: no table write here, for any file - see the file header. `resuming`
- * is true only for the two genuine crash-recovery callers
- * (resolve_pending_relocation() at mount, pluginfs_defragment()'s own
- * any-pending branch) - a fresh plan's destination blocks were never
- * touched, so the "already done?" check would only ever waste a full
- * read+hash there and is skipped. */
-static pluginfs_err_t defrag_execute_copies(pluginfs_t *fs, bool resuming) {
-    uint32_t order[PLUGINFS_MAX_ENTRIES];
-    uint32_t n = collect_sorted_by_start(fs->entries, fs->entry_count, PLUGINFS_FLAG_PENDING_RELOCATION, order);
-    uint8_t scratch[PLUGINFS_BLOCK_SIZE];
-    for (uint32_t k = 0; k < n; k++) {
-        uint32_t idx = order[k];
-        const struct plugstore_entry *e = &fs->entries[idx];
-
-        if (resuming) {
-            /* Did this entry's copy already complete before a prior crash?
-             * Stream-hash what's already at new_start_block and compare
-             * against the entry's existing, known-good sha256 - no
-             * recompute of what it should be. */
-            uint8_t actual[PLUGINFS_SHA256_LEN];
-            if (stream_copy_and_digest(fs, e->new_start_block, NULL, e->length, scratch, actual) &&
-                memcmp(actual, e->sha256, PLUGINFS_SHA256_LEN) == 0) {
-                continue; /* already done */
-            }
-        }
-
-        /* No bulk erase here - stream_copy_and_digest() erases each
-         * destination block just-in-time; see its own comment for why. */
-        uint8_t actual[PLUGINFS_SHA256_LEN];
-        uint32_t dst = e->new_start_block;
-        if (!stream_copy_and_digest(fs, e->start_block, &dst, e->length, scratch, actual)) {
+/* How many blocks of a planned move are already at the new place. PLUGINFS_ERR_CORRUPT: the file is at
+ * neither place, nor split between them. */
+static pluginfs_err_t find_moved_blocks(const pluginfs_t *fs, const struct plugstore_entry *e, uint32_t *out_moved) {
+    uint32_t count = blocks_needed(e->length);
+    uint32_t moved = 0;
+    for (; moved < count; moved++) {
+        uint8_t mark;
+        if (fs->dev->read(fs->dev->ctx, fs->table_active_page, COPIED_MARKS + e->start_block + moved, &mark, 1) != 0) {
             return PLUGINFS_ERR_IO;
         }
-        if (memcmp(actual, e->sha256, PLUGINFS_SHA256_LEN) != 0) {
-            return PLUGINFS_ERR_CORRUPT;
+        if (mark != 0) {
+            break;
+        }
+    }
+    *out_moved = moved;
+    pluginfs_err_t err = check_blocks(fs, e, moved, e->new_start_block);
+    /* Without marks, or with one that does not read back, the digest tells the split. */
+    for (uint32_t split = count + 1u; err == PLUGINFS_ERR_CORRUPT && split-- > 0;) {
+        *out_moved = split;
+        err = check_blocks(fs, e, split, e->new_start_block);
+    }
+    return err;
+}
+
+/* Each block is erased just before it is written, and marked right after: the new place is always lower,
+ * so a block's old place is not written before the block itself is copied, also where the two overlap. */
+static pluginfs_err_t copy_blocks(const pluginfs_t *fs, const struct plugstore_entry *e, uint32_t moved) {
+    static const uint8_t COPIED = 0;
+    const pluginfs_backend_t *dev = fs->dev;
+    uint8_t chunk[COPY_CHUNK];
+    for (uint32_t offset = moved * PLUGINFS_BLOCK_SIZE; offset < e->length;) {
+        uint32_t block = offset / PLUGINFS_BLOCK_SIZE;
+        uint32_t size = chunk_of(e->length - offset, COPY_CHUNK);
+        if ((offset % PLUGINFS_BLOCK_SIZE == 0 && dev->erase(dev->ctx, e->new_start_block + block, 1) != 0) ||
+            dev->read(dev->ctx, e->start_block, offset, chunk, size) != 0 ||
+            dev->write(dev->ctx, e->new_start_block, offset, chunk, size) != 0) {
+            return PLUGINFS_ERR_IO;
+        }
+        offset += size;
+        if ((offset % PLUGINFS_BLOCK_SIZE == 0 || offset == e->length) &&
+            dev->write(dev->ctx, fs->table_active_page, COPIED_MARKS + e->start_block + block, &COPIED, 1) != 0) {
+            return PLUGINFS_ERR_IO;
         }
     }
     return PLUGINFS_OK;
 }
 
-/* Step e: the second and last table write of a defrag pass. */
-static pluginfs_err_t defrag_finalize(pluginfs_t *fs) {
+/* Step e: the second and last table write of a defrag pass. A row in `lost` is dropped. */
+static __attribute__((noinline)) pluginfs_err_t defrag_finalize(pluginfs_t *fs, uint32_t lost) {
     struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
-    memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
+    uint32_t count = 0;
     for (uint32_t i = 0; i < fs->entry_count; i++) {
-        if (proposed[i].flags & PLUGINFS_FLAG_PENDING_RELOCATION) {
-            proposed[i].start_block = proposed[i].new_start_block;
-            proposed[i].flags &= ~PLUGINFS_FLAG_PENDING_RELOCATION;
-            proposed[i].new_start_block = 0;
+        if (lost & (1u << i)) {
+            continue;
+        }
+        struct plugstore_entry *e = &proposed[count++];
+        *e = fs->entries[i];
+        if (e->flags & PLUGINFS_FLAG_PENDING_RELOCATION) {
+            e->start_block = e->new_start_block;
+            e->flags &= ~PLUGINFS_FLAG_PENDING_RELOCATION;
+            e->new_start_block = 0;
         }
     }
-    return table_commit(fs, proposed, fs->entry_count);
+    return table_commit(fs, proposed, count);
+}
+
+/* Steps d and e for whatever is still planned, from wherever it stopped; a fresh plan is the case where
+ * nothing is moved yet. A file whose bytes are at neither place is given up alone: keeping it would hold
+ * up every later change of the store. On a flash or digest failure the plan stays, for the next try.
+ * `changed`: the rows in RAM are to be stored even when nothing is planned. */
+static pluginfs_err_t finish_relocation(pluginfs_t *fs, bool changed) {
+    uint8_t order[PLUGINFS_MAX_ENTRIES];
+    sort_by_start(fs->entries, fs->entry_count, order);
+    uint32_t lost = 0;
+    for (uint32_t k = 0; k < fs->entry_count; k++) {
+        const struct plugstore_entry *e = &fs->entries[order[k]];
+        if (!(e->flags & PLUGINFS_FLAG_PENDING_RELOCATION)) {
+            continue;
+        }
+        changed = true;
+        uint32_t moved;
+        pluginfs_err_t err = find_moved_blocks(fs, e, &moved);
+        if (err == PLUGINFS_ERR_CORRUPT) {
+            lost |= 1u << order[k];
+            continue;
+        }
+        if (err == PLUGINFS_OK) {
+            err = copy_blocks(fs, e, moved);
+        }
+        if (err != PLUGINFS_OK) {
+            return err;
+        }
+    }
+    return changed ? defrag_finalize(fs, lost) : PLUGINFS_OK;
+}
+
+/* The gate of every call that changes the store: no session open, and no half-done compaction left,
+ * whose planned places the occupancy bitmap does not show. */
+static pluginfs_err_t ready_to_change(pluginfs_t *fs) {
+    return fs->busy ? PLUGINFS_ERR_BUSY : finish_relocation(fs, false);
 }
 
 pluginfs_err_t pluginfs_format(const pluginfs_backend_t *dev, uint32_t total_blocks) {
@@ -383,44 +366,37 @@ pluginfs_err_t pluginfs_format(const pluginfs_backend_t *dev, uint32_t total_blo
     return PLUGINFS_OK;
 }
 
-/* Reads both table pages and picks the valid one with the higher seq;
- * -1 if neither page's CRC checks out. */
-static int select_active_page(const pluginfs_backend_t *dev,
-                                struct table_header hdr_out[PLUGINFS_TABLE_PAGES],
-                                struct plugstore_entry ent_out[PLUGINFS_TABLE_PAGES][PLUGINFS_MAX_ENTRIES]) {
+/* Reads the valid table page with the higher seq into `fs`; false when neither page is valid. */
+static bool load_table(pluginfs_t *fs) {
+    struct table_header hdr[PLUGINFS_TABLE_PAGES];
     bool valid[PLUGINFS_TABLE_PAGES];
+    uint32_t page = 0;
     for (uint32_t p = 0; p < PLUGINFS_TABLE_PAGES; p++) {
-        valid[p] = read_table_page(dev, p, &hdr_out[p], ent_out[p]);
+        valid[p] = read_table_page(fs->dev, p, &hdr[p], fs->entries);
+        page = valid[p] && (!valid[page] || hdr[p].seq > hdr[page].seq) ? p : page;
     }
-    int chosen = -1;
-    for (uint32_t p = 0; p < PLUGINFS_TABLE_PAGES; p++) {
-        if (valid[p] && (chosen < 0 || hdr_out[p].seq > hdr_out[(uint32_t)chosen].seq)) {
-            chosen = (int)p;
-        }
+    if (!valid[page] || !read_table_page(fs->dev, page, &hdr[page], fs->entries)) {
+        return false;
     }
-    return chosen;
+    fs->table_active_page = page;
+    fs->table_seq = hdr[page].seq;
+    fs->entry_count = hdr[page].entry_count;
+    return true;
 }
 
 /* The mount-time sanity + reclaim pass (see include/pluginfs.h, "The table
  * region"): drops any dirty entry, any entry failing the bounds/zero-count
  * check, and both sides of an overlapping pair; neutralizes an implausible
- * pending-relocation target on an otherwise-valid entry. Fills
- * `kept_arr`/`*kept_count` and returns true iff anything was dropped or
- * neutralized relative to `raw` (i.e. a table commit is needed to persist
- * the cleanup). */
-static bool sanity_filter_entries(const struct plugstore_entry *raw, uint32_t raw_count,
-                                   uint32_t data_start_block, uint32_t total_blocks,
-                                   struct plugstore_entry *kept_arr, uint32_t *kept_count) {
+ * pending-relocation target on an otherwise-valid entry. Works on the loaded
+ * rows in place; true when they changed. */
+static bool reclaim_entries(pluginfs_t *fs) {
+    struct plugstore_entry *rows = fs->entries;
+    uint32_t count = fs->entry_count;
     bool keep[PLUGINFS_MAX_ENTRIES];
-    for (uint32_t i = 0; i < raw_count; i++) {
-        keep[i] = entry_should_keep(&raw[i], data_start_block, total_blocks);
-    }
-    for (uint32_t i = 0; i < raw_count; i++) {
-        if (!keep[i]) {
-            continue;
-        }
-        for (uint32_t j = i + 1; j < raw_count; j++) {
-            if (keep[j] && ranges_overlap(raw[i].start_block, raw[i].block_count, raw[j].start_block, raw[j].block_count)) {
+    for (uint32_t i = 0; i < count; i++) {
+        keep[i] = entry_should_keep(&rows[i], fs->data_start_block, fs->total_blocks);
+        for (uint32_t j = 0; j < i; j++) {
+            if (keep[i] && keep[j] && ranges_overlap(rows[i].start_block, rows[i].block_count, rows[j].start_block, rows[j].block_count)) {
                 keep[i] = false;
                 keep[j] = false;
             }
@@ -428,49 +404,26 @@ static bool sanity_filter_entries(const struct plugstore_entry *raw, uint32_t ra
     }
 
     bool changed = false;
-    *kept_count = 0;
-    for (uint32_t i = 0; i < raw_count; i++) {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < count; i++) {
         if (!keep[i]) {
             changed = true; /* dropped: dirty, or failed a sanity check */
             continue;
         }
-        struct plugstore_entry e = raw[i];
-        if ((e.flags & PLUGINFS_FLAG_PENDING_RELOCATION) &&
-            (e.new_start_block < data_start_block || (uint32_t)e.new_start_block + e.block_count > total_blocks)) {
-            /* An implausible relocation target - neutralize just the plan
-             * for this one entry. start_block (already validated above)
-             * stays authoritative and valid either way. */
-            e.flags &= ~PLUGINFS_FLAG_PENDING_RELOCATION;
-            e.new_start_block = 0;
+        struct plugstore_entry *e = &rows[kept++];
+        memmove(e, &rows[i], sizeof(*e));
+        if ((e->flags & PLUGINFS_FLAG_PENDING_RELOCATION) &&
+            (e->new_start_block < fs->data_start_block || e->new_start_block > e->start_block)) {
+            /* An implausible relocation target (a plan only ever moves a file down) - neutralize just the
+             * plan for this one entry. start_block (already validated above) stays authoritative. */
+            e->flags &= ~PLUGINFS_FLAG_PENDING_RELOCATION;
+            e->new_start_block = 0;
             changed = true;
         }
-        kept_arr[(*kept_count)++] = e;
     }
+    fs->entry_count = kept;
+    rebuild_bitmap(fs);
     return changed;
-}
-
-/* If a defrag plan was left committed but not finalized by a prior crash
- * (any entry still PENDING_RELOCATION), resume and finalize it - the same
- * recovery pluginfs_defragment() runs when called again after such a
- * crash. */
-static bool any_pending_relocation(const pluginfs_t *fs) {
-    for (uint32_t i = 0; i < fs->entry_count; i++) {
-        if (fs->entries[i].flags & PLUGINFS_FLAG_PENDING_RELOCATION) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static pluginfs_err_t resolve_pending_relocation(pluginfs_t *fs) {
-    if (!any_pending_relocation(fs)) {
-        return PLUGINFS_OK;
-    }
-    pluginfs_err_t err = defrag_execute_copies(fs, true); /* genuine resume - see defrag_execute_copies()'s own comment */
-    if (err != PLUGINFS_OK) {
-        return err;
-    }
-    return defrag_finalize(fs);
 }
 
 /* "Call halt if given, else fall back to the documented stub." See
@@ -501,35 +454,13 @@ pluginfs_err_t pluginfs_mount(pluginfs_t *fs, const pluginfs_backend_t *dev,
     fs->data_block_count = total_blocks - PLUGINFS_TABLE_PAGES;
     fs->reserve_pct = reserve_pct;
 
-    struct table_header hdr[PLUGINFS_TABLE_PAGES];
-    struct plugstore_entry ent[PLUGINFS_TABLE_PAGES][PLUGINFS_MAX_ENTRIES];
-    int chosen = select_active_page(dev, hdr, ent);
-    if (chosen < 0) {
+    if (!load_table(fs)) {
         return PLUGINFS_ERR_TABLE_CORRUPT;
     }
-    fs->table_active_page = (uint32_t)chosen;
-    fs->table_seq = hdr[chosen].seq;
-    uint32_t raw_count = hdr[chosen].entry_count;
-    struct plugstore_entry raw[PLUGINFS_MAX_ENTRIES];
-    memcpy(raw, ent[chosen], (size_t)raw_count * sizeof(struct plugstore_entry));
-
-    struct plugstore_entry kept_arr[PLUGINFS_MAX_ENTRIES];
-    uint32_t kept_count = 0;
-    bool changed = sanity_filter_entries(raw, raw_count, fs->data_start_block, total_blocks, kept_arr, &kept_count);
-
-    pluginfs_err_t err;
-    if (changed) {
-        err = table_commit(fs, kept_arr, kept_count);
-        if (err != PLUGINFS_OK) {
-            return err;
-        }
-    } else {
-        fs->entry_count = raw_count;
-        memcpy(fs->entries, raw, (size_t)raw_count * sizeof(struct plugstore_entry));
-        rebuild_bitmap(fs);
-    }
-
-    return resolve_pending_relocation(fs);
+    /* One commit for both, after the moves: a table write in between would drop the copied marks. A failure
+     * leaves the plan for the next change or the next mount; the other files are usable meanwhile. */
+    (void)finish_relocation(fs, reclaim_entries(fs));
+    return PLUGINFS_OK;
 }
 
 /* @req PLG-47 */
@@ -546,7 +477,8 @@ static int find_index(const pluginfs_t *fs, const char *plugin_id) {
         return -1;
     }
     for (uint32_t i = 0; i < fs->entry_count; i++) {
-        if ((fs->entries[i].flags & PLUGINFS_FLAG_OCCUPIED) &&
+        /* A planned move that could not finish has its bytes in two places: not there until it has. */
+        if ((fs->entries[i].flags & (PLUGINFS_FLAG_OCCUPIED | PLUGINFS_FLAG_PENDING_RELOCATION)) == PLUGINFS_FLAG_OCCUPIED &&
             strncmp(fs->entries[i].plugin_id, plugin_id, PLUGINFS_PLUGIN_ID_LEN) == 0) {
             return (int)i;
         }
@@ -660,6 +592,15 @@ static bool valid_string_field(const char *s, size_t max_len) {
     return strnlen(s, max_len) < max_len;
 }
 
+/* Steps a to c. Its own frame, so its copy of the table is off the stack before the copies start. */
+static __attribute__((noinline)) pluginfs_err_t commit_defrag_plan(pluginfs_t *fs, uint32_t whole) {
+    bool any_move = false;
+    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
+    memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
+    compute_defrag_plan(fs, whole, proposed, &any_move);
+    return any_move ? table_commit(fs, proposed, fs->entry_count) : PLUGINFS_OK; /* already packed: no table write */
+}
+
 /* One real defrag attempt: halt, check the invariant, and - only if the
  * plan actually needs to move something - commit the plan, execute the
  * copies, and finalize. This is the fragmentation-caused branch alloc_run()
@@ -675,22 +616,19 @@ static pluginfs_err_t defrag_once(pluginfs_t *fs, pluginfs_halt_instances_fn hal
     if (!pluginfs_check_defrag_invariant(fs)) {
         return PLUGINFS_ERR_NOSPACE;
     }
-    bool any_move = false;
-    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
-    memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
-    compute_defrag_plan(fs, proposed, &any_move);
-    if (!any_move) {
-        return PLUGINFS_OK;
+    /* Space reserved for an app still to come stays where it is, and so does an app whose bytes do not
+     * match its digest: an interrupted move of it could not be told from a finished one. */
+    uint32_t whole = 0;
+    for (uint32_t i = 0; i < fs->entry_count; i++) {
+        if (!fs->entries[i].dirty && check_blocks(fs, &fs->entries[i], 0, 0) == PLUGINFS_OK) {
+            whole |= 1u << i;
+        }
     }
-    pluginfs_err_t err = table_commit(fs, proposed, fs->entry_count);
+    pluginfs_err_t err = commit_defrag_plan(fs, whole);
     if (err != PLUGINFS_OK) {
         return err;
     }
-    err = defrag_execute_copies(fs, false); /* a fresh plan - nothing at any destination yet */
-    if (err != PLUGINFS_OK) {
-        return err;
-    }
-    return defrag_finalize(fs);
+    return finish_relocation(fs, false);
 }
 
 /* Tries to place `need` blocks; on a fragmentation-caused failure, defrags
@@ -735,7 +673,7 @@ static bool could_ever_fit(const pluginfs_t *fs, uint32_t total_length) {
  * pluginfs_write_begin_set() (@req PLG-47): the only difference between an
  * ordinary install and one set member's reservation is who chose `start`
  * and what happens after this commit, not how the row itself is built. */
-static pluginfs_err_t commit_dirty_entry(pluginfs_t *fs, const char *plugin_id, const char *filename,
+static __attribute__((noinline)) pluginfs_err_t commit_dirty_entry(pluginfs_t *fs, const char *plugin_id, const char *filename,
                                           uint32_t total_length, const char *version,
                                           uint32_t start, uint32_t need, uint32_t *out_idx) {
     if (fs->entry_count >= PLUGINFS_MAX_ENTRIES) {
@@ -795,8 +733,9 @@ pluginfs_err_t pluginfs_write_begin(pluginfs_t *fs, const char *plugin_id, const
     if (fs == NULL || out_handle == NULL) {
         return PLUGINFS_ERR_INVALID;
     }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
+    pluginfs_err_t err = ready_to_change(fs);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
     if (!valid_string_field(plugin_id, PLUGINFS_PLUGIN_ID_LEN) ||
         !valid_string_field(filename, PLUGINFS_FILENAME_LEN) ||
@@ -817,15 +756,15 @@ pluginfs_err_t pluginfs_write_begin(pluginfs_t *fs, const char *plugin_id, const
     }
 
     fs->busy = true;
-    int old_idx = find_index(fs, plugin_id);
     uint32_t need = blocks_needed(total_length);
     uint32_t start;
-    pluginfs_err_t err = alloc_run(fs, need, halt, halt_ctx, &start);
+    err = alloc_run(fs, need, halt, halt_ctx, &start);
     if (err != PLUGINFS_OK) {
         fs->busy = false;
         return err;
     }
 
+    int old_idx = find_index(fs, plugin_id); /* only now: a compaction may have changed the rows */
     uint32_t idx;
     err = commit_dirty_entry(fs, plugin_id, filename, total_length, version, start, need, &idx); /* commit 1 */
     if (err != PLUGINFS_OK) {
@@ -935,13 +874,14 @@ pluginfs_err_t pluginfs_write_begin_set(pluginfs_t *fs, const pluginfs_set_membe
     if (fs == NULL || members == NULL || n == 0 || n > PLUGINFS_MAX_ENTRIES) {
         return PLUGINFS_ERR_INVALID;
     }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
+    pluginfs_err_t err = ready_to_change(fs);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
     uint32_t total_need;
-    pluginfs_err_t verr = validate_set_members(fs, members, n, &total_need);
-    if (verr != PLUGINFS_OK) {
-        return verr;
+    err = validate_set_members(fs, members, n, &total_need);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
     if (fs->entry_count + n > PLUGINFS_MAX_ENTRIES) {
         return PLUGINFS_ERR_NOMEM;
@@ -964,7 +904,7 @@ pluginfs_err_t pluginfs_write_begin_set(pluginfs_t *fs, const pluginfs_set_membe
         /* Enough aggregate space, but not as one first-fit pass each - the
          * same fragmentation shape alloc_run() answers with one defrag
          * attempt and one retry, generalized to the whole batch at once. */
-        pluginfs_err_t err = defrag_once(fs, halt, halt_ctx);
+        err = defrag_once(fs, halt, halt_ctx);
         if (err != PLUGINFS_OK) {
             fs->busy = false;
             return err;
@@ -978,7 +918,7 @@ pluginfs_err_t pluginfs_write_begin_set(pluginfs_t *fs, const pluginfs_set_membe
     struct plugstore_entry final_entries[PLUGINFS_MAX_ENTRIES];
     memcpy(final_entries, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
     memcpy(final_entries + fs->entry_count, staged, n * sizeof(struct plugstore_entry));
-    pluginfs_err_t err = table_commit(fs, final_entries, fs->entry_count + (uint32_t)n); /* the one commit */
+    err = table_commit(fs, final_entries, fs->entry_count + (uint32_t)n); /* the one commit */
     fs->busy = false;
     return err;
 }
@@ -989,8 +929,9 @@ pluginfs_err_t pluginfs_write_resume(pluginfs_t *fs, const char *plugin_id,
     if (fs == NULL || out_handle == NULL) {
         return PLUGINFS_ERR_INVALID;
     }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
+    pluginfs_err_t err = ready_to_change(fs);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
     int idx = find_dirty_index(fs, plugin_id);
     if (idx < 0) {
@@ -1049,54 +990,48 @@ static void digest_release(const pluginfs_digest_ops_t *digest, uint8_t state[PL
     }
 }
 
+/* The one commit behind a finished write, a removal and a write given up: the table without row `drop`
+ * (-1: none) and with row `finished` (-1: none) settled under the digest of its bytes. */
+static pluginfs_err_t commit_rows(pluginfs_t *fs, int drop, int finished, const uint8_t *sha256) {
+    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
+    uint32_t count = 0;
+    for (int i = 0; i < (int)fs->entry_count; i++) {
+        if (i == drop) {
+            continue;
+        }
+        struct plugstore_entry *e = &proposed[count++];
+        *e = fs->entries[i];
+        if (i == finished) {
+            e->dirty = 0;
+            e->flags |= PLUGINFS_FLAG_OCCUPIED;
+            memcpy(e->sha256, sha256, PLUGINFS_SHA256_LEN);
+        }
+    }
+    return table_commit(fs, proposed, count);
+}
+
 pluginfs_err_t pluginfs_write_end(pluginfs_t *fs, pluginfs_write_handle_t *handle) {
     if (fs == NULL || handle != &fs->session || !fs->busy) {
         return PLUGINFS_ERR_INVALID;
     }
     pluginfs_write_handle_t *h = &fs->session;
+    uint8_t actual[PLUGINFS_SHA256_LEN];
+    pluginfs_err_t err;
     if (h->written != h->total_length) {
         digest_release(fs->digest, h->digest_state);
-        fs->busy = false;
-        return PLUGINFS_ERR_INVALID; /* short write; dirty entry left for the mount reclaim scan */
+        err = PLUGINFS_ERR_INVALID; /* short write */
+    } else if (!fs->digest->final(h->digest_state, actual)) {
+        err = PLUGINFS_ERR_IO; /* no digest, so nothing says the bytes are right */
+    } else if (h->has_expected && memcmp(actual, h->expected_sha256, PLUGINFS_SHA256_LEN) != 0) {
+        err = PLUGINFS_ERR_CORRUPT;
+    } else {
+        err = commit_rows(fs, h->old_idx, (int)h->new_idx, actual); /* commit 2: frees the old copy too */
     }
-    uint8_t actual[PLUGINFS_SHA256_LEN];
-    fs->digest->final(h->digest_state, actual);
-    if (h->has_expected && memcmp(actual, h->expected_sha256, PLUGINFS_SHA256_LEN) != 0) {
-        fs->busy = false;
-        return PLUGINFS_ERR_CORRUPT; /* dirty entry left for the mount reclaim scan; nothing committed here */
+    if (err != PLUGINFS_OK) {
+        (void)commit_rows(fs, (int)h->new_idx, -1, NULL); /* best effort: the next mount reclaims it otherwise */
     }
-
-    struct plugstore_entry final_entries[PLUGINFS_MAX_ENTRIES];
-    uint32_t final_count = 0;
-    for (uint32_t i = 0; i < fs->entry_count; i++) {
-        if ((int)i == h->old_idx) {
-            continue; /* freed in this same commit */
-        }
-        struct plugstore_entry e = fs->entries[i];
-        if (i == h->new_idx) {
-            e.dirty = 0;
-            e.flags |= PLUGINFS_FLAG_OCCUPIED;
-            memcpy(e.sha256, actual, PLUGINFS_SHA256_LEN);
-        }
-        final_entries[final_count++] = e;
-    }
-    pluginfs_err_t err = table_commit(fs, final_entries, final_count); /* commit 2 */
     fs->busy = false;
     return err;
-}
-
-/* Commits fs->entries with index `idx` dropped - the shared shape behind
- * both pluginfs_remove() (dropping an occupied entry) and
- * pluginfs_write_abort() (dropping the in-flight dirty one). */
-static pluginfs_err_t commit_without_index(pluginfs_t *fs, uint32_t idx) {
-    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < fs->entry_count; i++) {
-        if (i != idx) {
-            proposed[count++] = fs->entries[i];
-        }
-    }
-    return table_commit(fs, proposed, count);
 }
 
 pluginfs_err_t pluginfs_write_abort(pluginfs_t *fs, pluginfs_write_handle_t *handle) {
@@ -1104,78 +1039,43 @@ pluginfs_err_t pluginfs_write_abort(pluginfs_t *fs, pluginfs_write_handle_t *han
         return PLUGINFS_ERR_INVALID;
     }
     digest_release(fs->digest, fs->session.digest_state);
-    pluginfs_err_t err = commit_without_index(fs, fs->session.new_idx); /* best-effort immediate reclaim */
+    pluginfs_err_t err = commit_rows(fs, (int)fs->session.new_idx, -1, NULL); /* best-effort immediate reclaim */
     fs->busy = false;
     return err; /* even on failure, busy is cleared - the next mount's reclaim scan finishes the job */
 }
 
-pluginfs_err_t pluginfs_remove(pluginfs_t *fs, const char *plugin_id) {
+/* The row a change of one stored file works on, once the store may be changed. */
+static pluginfs_err_t entry_to_change(pluginfs_t *fs, const char *plugin_id, int *out_index) {
     if (fs == NULL) {
         return PLUGINFS_ERR_INVALID;
     }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
+    pluginfs_err_t err = ready_to_change(fs);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
-    if (pinned(fs, plugin_id)) {
-        return PLUGINFS_ERR_PINNED;
+    *out_index = find_index(fs, plugin_id);
+    return *out_index < 0 ? PLUGINFS_ERR_NOTFOUND : PLUGINFS_OK;
+}
+
+pluginfs_err_t pluginfs_remove(pluginfs_t *fs, const char *plugin_id) {
+    int index;
+    pluginfs_err_t err = entry_to_change(fs, plugin_id, &index);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
-    fs->busy = true;
-    int idx = find_index(fs, plugin_id);
-    if (idx < 0) {
-        fs->busy = false;
-        return PLUGINFS_ERR_NOTFOUND;
-    }
-    pluginfs_err_t err = commit_without_index(fs, (uint32_t)idx);
-    fs->busy = false;
-    return err;
+    return pinned(fs, plugin_id) ? PLUGINFS_ERR_PINNED : commit_rows(fs, index, -1, NULL);
 }
 
 pluginfs_err_t pluginfs_defragment(pluginfs_t *fs, pluginfs_halt_instances_fn halt, void *halt_ctx) {
     if (fs == NULL) {
         return PLUGINFS_ERR_INVALID;
     }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
+    pluginfs_err_t err = ready_to_change(fs);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
     fs->busy = true;
-
-    if (!pluginfs_check_defrag_invariant(fs)) {
-        fs->busy = false;
-        return PLUGINFS_ERR_NOSPACE;
-    }
-    halt_instances(halt, halt_ctx);
-
-    pluginfs_err_t err;
-    if (any_pending_relocation(fs)) {
-        /* Resume a plan a prior call left committed but not finalized,
-         * rather than computing a new one on top of it. */
-        err = defrag_execute_copies(fs, true);
-        if (err == PLUGINFS_OK) {
-            err = defrag_finalize(fs);
-        }
-        fs->busy = false;
-        return err;
-    }
-
-    struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];
-    memcpy(proposed, fs->entries, (size_t)fs->entry_count * sizeof(struct plugstore_entry));
-    bool any_move = false;
-    compute_defrag_plan(fs, proposed, &any_move);
-    if (!any_move) {
-        fs->busy = false;
-        return PLUGINFS_OK; /* already packed - zero table writes */
-    }
-    err = table_commit(fs, proposed, fs->entry_count); /* step c */
-    if (err != PLUGINFS_OK) {
-        fs->busy = false;
-        return err;
-    }
-    err = defrag_execute_copies(fs, false); /* step d - a fresh plan, no table writes */
-    if (err != PLUGINFS_OK) {
-        fs->busy = false;
-        return err;
-    }
-    err = defrag_finalize(fs); /* step e */
+    err = defrag_once(fs, halt, halt_ctx);
     fs->busy = false;
     return err;
 }
@@ -1210,62 +1110,23 @@ static pluginfs_err_t trust_commit(pluginfs_t *fs, int entry_index, bool trusted
 }
 
 pluginfs_err_t pluginfs_verify(pluginfs_t *fs, const char *plugin_id) {
-    if (fs == NULL) {
-        return PLUGINFS_ERR_INVALID;
+    int index;
+    pluginfs_err_t err = entry_to_change(fs, plugin_id, &index);
+    if (err != PLUGINFS_OK) {
+        return err;
     }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
+    err = check_blocks(fs, &fs->entries[index], 0, 0);
+    if (err == PLUGINFS_ERR_CORRUPT && (fs->entries[index].flags & PLUGINFS_FLAG_TRUSTED)) {
+        /* The trust was given for bytes that are gone. Best effort: the caller learns of the mismatch either way. */
+        trust_commit(fs, index, false);
     }
-    fs->busy = true;
-    int idx = find_index(fs, plugin_id);
-    if (idx < 0) {
-        fs->busy = false;
-        return PLUGINFS_ERR_NOTFOUND;
-    }
-    const struct plugstore_entry *e = &fs->entries[idx];
-    uint8_t *buf = malloc(e->length);
-    if (buf == NULL) {
-        fs->busy = false;
-        return PLUGINFS_ERR_IO;
-    }
-    int rc = fs->dev->read(fs->dev->ctx, e->start_block, 0, buf, e->length);
-    if (rc != 0) {
-        free(buf);
-        fs->busy = false;
-        return PLUGINFS_ERR_IO;
-    }
-    uint8_t actual[PLUGINFS_SHA256_LEN];
-    digest_oneshot(fs->digest, buf, e->length, actual);
-    free(buf);
-    bool ok = memcmp(actual, e->sha256, PLUGINFS_SHA256_LEN) == 0;
-    if (!ok && (fs->entries[idx].flags & PLUGINFS_FLAG_TRUSTED)) {
-        /* A trust decision was granted for specific bytes; those bytes no
-         * longer match, so the decision no longer applies. Best-effort: if
-         * this commit itself fails, the stale trusted bit is a smaller
-         * problem than the caller not learning about the corruption at
-         * all, so still report CORRUPT either way. */
-        trust_commit(fs, idx, false);
-    }
-    fs->busy = false;
-    return ok ? PLUGINFS_OK : PLUGINFS_ERR_CORRUPT;
+    return err;
 }
 
 pluginfs_err_t pluginfs_set_trusted(pluginfs_t *fs, const char *plugin_id, bool trusted) {
-    if (fs == NULL) {
-        return PLUGINFS_ERR_INVALID;
-    }
-    if (fs->busy) {
-        return PLUGINFS_ERR_BUSY;
-    }
-    fs->busy = true;
-    int idx = find_index(fs, plugin_id);
-    if (idx < 0) {
-        fs->busy = false;
-        return PLUGINFS_ERR_NOTFOUND;
-    }
-    pluginfs_err_t commit_error = trust_commit(fs, idx, trusted);
-    fs->busy = false;
-    return commit_error;
+    int index;
+    pluginfs_err_t err = entry_to_change(fs, plugin_id, &index);
+    return err == PLUGINFS_OK ? trust_commit(fs, index, trusted) : err;
 }
 
 bool pluginfs_is_trusted(const pluginfs_t *fs, const char *plugin_id) {

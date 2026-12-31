@@ -82,13 +82,6 @@
  * "Atomicity: the dirty flag" (below) now means: finalize the incremental
  * digest, compare it, and commit.
  *
- * A concrete receiver shape (not built here): `dn/plug/begin` calls
- * `pluginfs_write_begin()` with the header's length/version/id and, if the
- * protocol includes one, the sender's expected digest; each `dn/plug/data`
- * chunk calls `pluginfs_write_chunk()`; `dn/plug/end` calls
- * `pluginfs_write_end()`; a dropped connection or an explicit cancel calls
- * `pluginfs_write_abort()`.
- *
  * The block/manifest scheme, briefly
  * -----------------------------------
  * - The partition is `PLUGINFS_BLOCK_SIZE` (4096-byte) blocks throughout.
@@ -139,9 +132,9 @@
  *   4. on a match, a second atomic table write clears `dirty` and sets
  *      `occupied` - and, for an update, frees the *old* entry's blocks in
  *      this same commit. On a mismatch (or a length mismatch), `write_end()`
- *      returns an error and does **not** commit anything - the dirty entry
- *      is left exactly as step 1 committed it, for the reclaim scan below
- *      to resolve. `write_abort()` is the other way a session ends: an
+ *      returns an error and commits the table without the dirty entry, so
+ *      its blocks and row are free at once; should that commit fail too, the
+ *      reclaim scan below resolves it. `write_abort()` is the other way a session ends: an
  *      explicit, live give-up that frees the reservation immediately
  *      instead of waiting for a reboot - a convenience, not a correctness
  *      requirement, since an aborted-but-never-called session (the device
@@ -164,11 +157,9 @@
  *
  * Defrag: one batched plan, two table writes, regardless of file count
  * -----------------------------------------------------------------------
- * An earlier shape of this design committed the table once per file moved.
- * That is needless flash wear for a single logical operation, and it is
- * replaced by a batched plan: two extra manifest fields exist for exactly
- * this, `PLUGINFS_FLAG_PENDING_RELOCATION` (a `flags` bit) and
- * `new_start_block`.
+ * One plan for all files, not one table commit per file, to spare the flash.
+ * Two manifest fields exist for it, `PLUGINFS_FLAG_PENDING_RELOCATION` (a
+ * `flags` bit) and `new_start_block`.
  *
  *   a. Compute the whole target layout up front, in memory: process
  *      currently-occupied entries in ascending *current* `start_block`
@@ -189,10 +180,9 @@
  *      copied yet.
  *   d. Execute the physical copies one at a time, in the same ascending
  *      order the plan was built in (the ordering the disjointness argument
- *      in (a) depends on): read the old blocks, write them to
- *      `new_start_block`, and confirm by comparing against the entry's
- *      *existing* `sha256` - no recomputation of what it should be, it is
- *      the same bytes. **No table write happens here**, for any file.
+ *      in (a) depends on): confirm the old bytes against the entry's
+ *      *existing* `sha256`, then copy them to `new_start_block` block by
+ *      block. **No table commit happens here**, for any file.
  *   e. Once every planned copy is confirmed, **one** final table-page
  *      commit flips `start_block = new_start_block` and clears
  *      `pending_relocation` for every relocated entry at once. The old
@@ -200,19 +190,23 @@
  *      the occupancy bitmap is rebuilt from `start_block`, which now points
  *      at the new location.
  *
- *   Total table wear for an entire defrag pass, any number of files moved:
- *   **exactly two commits** (step c, step e) - the same cost as moving one
- *   file, because the plan itself, not each individual move, is the unit
- *   the manifest commits.
+ *   While step d runs, each copied block sets one byte at the end of the
+ *   active table page from erased to 0. Those marks are outside the page's
+ *   CRC and vanish with the page, and firmware that does not know them never
+ *   reads them. They cost no erase and no table commit.
  *
- *   Recovery (a crash between step c and step e, found at the next
- *   `pluginfs_mount()` or by calling `pluginfs_defragment()` again): any
- *   `pending_relocation=1` entry means step e never landed. For each one,
- *   check whether the bytes already at `new_start_block` match its
- *   recorded `sha256` - if yes, step d's copy already finished for that
- *   entry and only needs finalizing; if no, redo the copy. Either way this
- *   converges to the same single combined final commit (step e) regardless
- *   of how many of the planned copies had completed before the crash.
+ *   Recovery (step e not landed, found at the next `pluginfs_mount()` or by
+ *   the next call that changes the store, whichever comes first): each
+ *   `pending_relocation=1` entry goes on at its first unmarked block. That is
+ *   safe where the new place overlaps the old one too, because a block's old
+ *   place is only overwritten after the block itself was copied and marked.
+ *   The marked part and the rest must together give the entry's `sha256`; a
+ *   file for which they do not is dropped alone, and the others are kept.
+ *   Where the marks do not lead to it, the digest is tried at every split.
+ *   An entry whose bytes do not match its digest before a plan is made is
+ *   never moved: it stays where it is, an obstacle like a pinned one, and so
+ *   does space reserved for a set member still to come. Until its move is
+ *   finished an entry is not found by id.
  *
  * The defrag-scratch invariant
  * ------------------------------
@@ -285,8 +279,8 @@
  *    keeps it set for the whole session, through however many
  *    `write_chunk()` calls, until `write_end()`/`write_abort()` clears it -
  *    a session is one long logical operation even though it spans many
- *    calls), `remove()`, `defragment()`, `set_trusted()`, and `verify()`
- *    (since it can write) - and cleared on that operation's completion. A
+ *    calls) and `defragment()`; `remove()`, `set_trusted()` and `verify()`
+ *    (since it can write) only check it. A
  *    second mutating call while one is already in flight is rejected
  *    cleanly with `PLUGINFS_ERR_BUSY`, the same way a second
  *    `write_begin()` is. Not real concurrency control - no locking, no
@@ -472,7 +466,7 @@ typedef struct {
 typedef struct {
     void (*init)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]);
     void (*update)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], const void *data, size_t len);
-    void (*final)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]);
+    bool (*final)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]); /* false: init, an update or this step failed, `out` is no digest */
     void (*abort)(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]);
 } pluginfs_digest_ops_t;
 
@@ -571,14 +565,12 @@ void pluginfs_set_halt_entry_hook(pluginfs_t *fs, pluginfs_halt_entry_fn fn, voi
  * PLUGINFS_ERR_TABLE_CORRUPT rather than silently formatting it. */
 pluginfs_err_t pluginfs_format(const pluginfs_backend_t *dev, uint32_t total_blocks);
 
-/* Reads the table region, picks the valid page with the higher seq, runs a
- * sanity pass (drops any entry whose block range is out of bounds, whose
- * block_count is zero, or that overlaps another occupied entry), the
- * boot-time reclaim scan (any dirty=1 entry is dropped and its blocks
- * freed), and the batched-defrag recovery scan (any pending_relocation=1
- * entry resumes and finalizes - see "Defrag" above), then rebuilds the
- * occupancy bitmap. All of the above collapse into at most one additional
- * table commit. */
+/* Loads the valid table page with the higher seq, drops every dirty entry and
+ * every one whose block range is empty, out of bounds or shared with another,
+ * finishes a planned defrag (see "Defrag" above) and rebuilds the occupancy
+ * bitmap, with at most one table commit for all of it. When the flash refuses
+ * that part the mount still succeeds: the whole files can be used, and the
+ * next change tries the rest again. */
 pluginfs_err_t pluginfs_mount(pluginfs_t *fs, const pluginfs_backend_t *dev,
                                uint32_t total_blocks, uint32_t reserve_pct,
                                const pluginfs_digest_ops_t *digest);
@@ -664,12 +656,11 @@ pluginfs_err_t pluginfs_write_resume(pluginfs_t *fs, const char *plugin_id,
  * digest state stay held until the device reboots. */
 pluginfs_err_t pluginfs_write_chunk(pluginfs_t *fs, pluginfs_write_handle_t *handle, const void *buf, uint32_t len);
 
-/* Finalizes the session: rejects (leaving the dirty entry on flash for the
- * next mount's reclaim scan, and closing the session either way) if fewer
- * than total_length bytes were written, or if the finalized digest does not
- * match expected_sha256 (when one was given). On success, commits the
- * atomic flip (dirty->occupied, old entry - if any - freed) and closes the
- * session. */
+/* Finalizes the session: rejects (freeing the reservation, and closing the
+ * session either way) if fewer than total_length bytes were written, if there
+ * is no digest (PLUGINFS_ERR_IO), or if it does not match expected_sha256
+ * (when one was given). On success, commits the atomic flip (dirty->occupied,
+ * old entry - if any - freed). */
 pluginfs_err_t pluginfs_write_end(pluginfs_t *fs, pluginfs_write_handle_t *handle);
 
 /* Gives up on an open session immediately: frees its reservation right now
@@ -688,16 +679,9 @@ pluginfs_err_t pluginfs_write_abort(pluginfs_t *fs, pluginfs_write_handle_t *han
 pluginfs_err_t pluginfs_remove(pluginfs_t *fs, const char *plugin_id);
 
 /* Runs one batched defrag pass - see "Defrag: one batched plan, two table
- * writes" above. Used internally by pluginfs_write_begin() on a
- * fragmentation-caused failure; exposed directly for tests and for a future
- * explicit "defragment now" console/tool verb. Refuses
- * (PLUGINFS_ERR_NOSPACE) rather than proceeding if
- * pluginfs_check_defrag_invariant() does not hold, since that invariant is
- * what guarantees a destination exists for every relocation the plan might
- * need. If a prior pass's plan was left committed but not finalized (a
- * crash between step c and step e), this resumes and finalizes that plan
- * instead of computing a new one - the same recovery pluginfs_mount() runs
- * automatically at boot. */
+ * writes" above; pluginfs_write_begin() runs the same one when no free run is
+ * long enough. A pass left unfinished is finished first. Refuses
+ * (PLUGINFS_ERR_NOSPACE) if pluginfs_check_defrag_invariant() does not hold. */
 pluginfs_err_t pluginfs_defragment(pluginfs_t *fs, pluginfs_halt_instances_fn halt, void *halt_ctx);
 
 /* Reads an occupied, non-dirty entry's bytes back out. Does not verify them
