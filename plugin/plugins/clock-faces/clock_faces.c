@@ -77,14 +77,20 @@ static const char *screen(const char **end)
     return *end = plaza_end, plaza_start;
 }
 
+/* What stands in for a design while the next is read: without PSRAM there is no room for two. Never painted. */
+static const char EMPTY[] = "{\"lumilang\":1,\"root\":{\"type\":\"box\"}}";
+static bool s_leaving;
+
 static const char *view(void)
 {
+    if (s_leaving) return EMPTY;
     const char *end, *start = screen(&end);
     if (start == s_shown && plug_view_on_glass()) return plug_view_keep;
-    s_shown = start;
     plug_doc_reader_t *reader = plug_view_read_begin();
     plug_doc_read(reader, start, (size_t) (end - start));
-    return plug_view_read(reader);
+    const char *read = plug_view_read(reader);
+    s_shown = read ? start : NULL;
+    return read;
 }
 
 static void reset(void)
@@ -185,6 +191,10 @@ static void event(const char *verb)
     s_face = (s_face + step) % FACES;
     s_settling = KEEP_AFTER;
     s_rise = RISEN;
+    s_leaving = true;
+    plug_refresh("{}");
+    s_leaving = false;
+    s_shown = NULL;
     build();
     draw();
 }

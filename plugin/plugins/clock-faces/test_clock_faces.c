@@ -144,7 +144,7 @@ static void a_tap_or_a_stroke_walks_the_faces_and_comes_back(void)
         hp_check(shows(FACE[page]), "face %d is the %s", page, FACE[page]);
         hp_render_reset();
         next(1);
-        hp_eq_int(hp_render_count(), 1, "a tap draws once, though the second has not turned");
+        hp_eq_int(hp_render_count(), 2, "a tap lets go of one design, then draws the next, though the second has not turned");
     }
     hp_check(shows(FACE[0]), "and the third tap is back at the first");
     hp_emit("face.last");
@@ -176,7 +176,7 @@ static void a_face_is_read_once_while_it_stays_up(void)
 {
     fresh();
     open_with_time();
-    unsigned reads = hp_view_reads();
+    unsigned reads = hp_view_reads();   /* of bundles: the empty screen between two designs is text */
     for (int i = 0; i < 5; i++) beat();
     hp_eq_int((int) (hp_view_reads() - reads), 0, "a second patches the screen; it is not unpacked again");
     next(1);
