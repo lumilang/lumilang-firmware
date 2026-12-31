@@ -8,6 +8,8 @@
 #include "esp_http_server.h"
 #include "esp_wifi.h"
 #include "fakes.h"
+#include "hostplug.h"
+#include "freertos/task.h"
 
 void fake_keep_reset(void);   /* fake_cap_keep.c's, which fakes.h leaves to fake_reset() */
 #include "nvs.h"
@@ -119,6 +121,67 @@ static void named(void)
     fake_wifi_no_radio(false);
 }
 
+/* `seconds` of the panel's time, its tasks and timers running. */
+static void pass(int seconds)
+{
+    for (int step = 0; step < seconds * 10; step++) {
+        host_clock_advance_us(100 * 1000);
+        host_task_pump();
+    }
+}
+
+/* A store that takes no write: said on the page, and the panel stays as it is. */
+static void unsaved(void)
+{
+    portal_up();
+    fake_nvs_refuse_writes(1);
+    fake_httpd_request("/save", HTTP_POST, "ssid=Home&pass=correcthorse");
+    fake_nvs_refuse_writes(0);
+    CHECK(s_restarts == 0, "the panel restarted", "a store that takes no write");
+    CHECK(strstr(fake_httpd_reply(), "could not save"), "the page does not say so", "a store that takes no write");
+}
+
+static void joining(const char *ssid)
+{
+    fake_nvs_reset();
+    nvs_flash_init();
+    panel_wifi_store(ssid, "correcthorse");
+    fake_wifi_reset();
+}
+
+/* A join is asked for again until the network answers, at most 30 s apart, and no longer. */
+static void joins_again(void)
+{
+    joining("Home");
+    fake_wifi_refuse_connects(9);
+    fake_wifi_join_succeeds(0x0100000a);
+    panel_wifi_start(NULL);
+    pass(1 + 2 + 3 + 4 + 5 + 6 + 30 + 30 + 30 + 2);
+    CHECK(fake_wifi_connect_count() == 10 && panel_wifi_is_connected(), "a refused join is not asked for again", "nine refusals");
+    pass(60);
+    CHECK(fake_wifi_connect_count() == 10, "a joined panel joins again", "nine refusals");
+
+    joining("Home");
+    fake_wifi_join_fails();
+    panel_wifi_start(NULL);
+    pass(120);
+    int asked = fake_wifi_connect_count();
+    CHECK(asked >= 9 && asked <= 11, "the back-off is not 1 to 6 s, then 30 s", "a network that is away");
+}
+
+/* A radio that does not start: the panel runs on and says why. The last case, as the radio stays off until a restart. */
+static void no_radio(void)
+{
+    joining("Home");
+    fake_wifi_start_fail(ESP_ERR_NO_MEM);
+    CHECK(!panel_wifi_unavailable(), "it is said before it happened", "a radio that does not start");
+    CHECK(panel_wifi_start(NULL) == ESP_ERR_NO_MEM, "the error is not passed on", "a radio that does not start");
+    CHECK(panel_wifi_unavailable(), "the Wi-Fi screen has no reason to show", "a radio that does not start");
+    CHECK(!fake_wifi_holds_driver(), "its memory is not given back", "a radio that does not start");
+    pass(60);
+    CHECK(fake_wifi_connect_count() == 0 && !panel_wifi_is_connected(), "a join is tried on it", "a radio that does not start");
+}
+
 int main(int count, char **arguments)
 {
     if (count > 1 && !strcmp(arguments[1], "page")) {   /* for test_wifi_portal_link.js */
@@ -214,6 +277,9 @@ int main(int count, char **arguments)
     portal_up();
     fake_httpd_request("/", HTTP_GET, NULL);
     CHECK(strstr(fake_httpd_reply(), "<meta charset=utf-8>"), "the form does not say it sends UTF-8", "the page");
+    unsaved();
+    joins_again();
+    no_radio();
 
     printf(s_failures ? "wifi portal: %d FAILED\n" : "wifi portal: ok\n", s_failures);
     return s_failures != 0;

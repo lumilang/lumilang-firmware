@@ -11,9 +11,8 @@
  *
  * On a device the default loop owns a task and calls handlers on it. The
  * double keeps that shape - handlers run on a task, not inside the call that
- * posted the event - because panel_wifi.c's disconnect handler calls
- * vTaskDelay() for its backoff, and a handler invoked inline from the poster
- * would delay whoever posted instead.
+ * posted the event - because a handler may wait, and one invoked
+ * inline from the poster would delay whoever posted instead.
  */
 #include "esp_err.h"
 
@@ -25,8 +24,12 @@ typedef void (*esp_event_handler_t)(void *event_handler_arg,
 
 #define ESP_EVENT_ANY_ID   (-1)
 #define ESP_EVENT_ANY_BASE NULL
+#define ESP_EVENT_DEFINE_BASE(id) esp_event_base_t const id = #id
 
 esp_err_t esp_event_loop_create_default(void);
+/* The double carries no data with a post. */
+esp_err_t esp_event_post(esp_event_base_t event_base, int32_t event_id, const void *event_data, size_t event_data_size,
+                         uint32_t ticks_to_wait);
 esp_err_t esp_event_handler_instance_register(esp_event_base_t event_base,
                                               int32_t event_id,
                                               esp_event_handler_t event_handler,

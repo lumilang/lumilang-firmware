@@ -209,6 +209,26 @@ static bool joins(int row, const char *ssid, const char *password, const char *o
     return got_ssid && got_password && !strcmp(got_ssid, ssid) && !strcmp(got_password, password);
 }
 
+/* A network that could not be saved: the password page says so and takes it again, with no restart. */
+static void an_unsaved_network(void)
+{
+    const char *of = "a store that takes no write";
+    radio_reset();
+    radio_hears(3);
+    scan();
+    int restarts = s_restarts;
+    fake_nvs_refuse_writes(1);
+    ui_wifi_event("sys.wifi.pick.0");
+    ui_wifi_text("sys.wifi.join", "correcthorse");
+    settle();
+    fake_nvs_refuse_writes(0);
+    CHECK(s_restarts == restarts, "the panel restarted", of);
+    CHECK(!strcmp(s_document, "wifi_password") && strstr(s_state, "could not save"), "the screen does not say so", of);
+    ui_wifi_text("sys.wifi.join", "correcthorse");
+    settle();
+    CHECK(s_restarts == restarts + 1, "a second try is not taken", of);
+}
+
 static void every_row_picks(int count)
 {
     char of[64], name[33];
@@ -601,6 +621,7 @@ int main(int argc, char **argv)
     one_row_per_name();
     names_arrive_whole();
     a_hidden_network();
+    an_unsaved_network();
     the_confirmed_network_is_the_one_joined();
     every_phase_has_its_screen();
     server_join();

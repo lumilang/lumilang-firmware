@@ -1431,13 +1431,16 @@ static void cmd_wifi(char *args)
              "line. 'wifi forget' erases what is stored.\"}");
         return;
     }
+    esp_err_t err = panel_wifi_store(args, pass ? pass : "");
+    if (err != ESP_OK) {
+        emit("{\"t\":\"wifi\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
+        return;
+    }
     emit("{\"t\":\"wifi\",\"stored\":true,\"ssid\":\"%s\",\"note\":\"saved. "
          "Restarting into it - the same path the on-screen setup and the "
          "access point take, so there is one way this is stored and not "
          "three.\"}", printable(args));
-    panel_ota_confirm();   /* the provision restarts: on probation that is a rollback */
-    /* Does not return. */
-    panel_wifi_provision(args, pass);
+    restart_confirmed();
 }
 
 /* What is neither kept as an ordinary value nor read back: a value named for a secret, and an address that carries a login,

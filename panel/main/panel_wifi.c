@@ -29,6 +29,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -239,15 +240,17 @@ int panel_wifi_scan_take(panel_wifi_ap_t **rows)
  * them. Changing mode in place with an access point up and a keyboard on the
  * screen has more ways to go wrong than it is worth, and a reboot proves the
  * credentials were stored rather than only that they were accepted. */
-void panel_wifi_provision(const char *ssid, const char *pass)
+esp_err_t panel_wifi_provision(const char *ssid, const char *pass)
 {
-    if (!ssid || !ssid[0]) {
-        return;
+    esp_err_t err = ssid && ssid[0] ? panel_wifi_store(ssid, pass ? pass : "") : ESP_ERR_INVALID_ARG;
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "the network was not saved (%s)", esp_err_to_name(err));
+        return err;
     }
-    panel_wifi_store(ssid, pass ? pass : "");
     ESP_LOGI(TAG, "credentials stored - restarting");
     vTaskDelay(pdMS_TO_TICKS(300));
     panel_restart_planned();
+    return ESP_OK;
 }
 
 void panel_wifi_ssid(char *out, size_t n) { strlcpy(out, s_ssid, n); }
@@ -332,8 +335,11 @@ static esp_err_t post_save(httpd_req_t *r)
         return httpd_resp_send(r, "<p>The server line needs the broker's login, password, address and port. "
                                   "<a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
     }
-    panel_wifi_store(ssid, pass);
+    esp_err_t err = panel_wifi_store(ssid, pass);
     free(body);
+    if (err != ESP_OK) {
+        return httpd_resp_send(r, "<p>The panel could not save the network. <a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
+    }
     httpd_resp_send(r, "<p>Saved. The panel is restarting and will join that "
                        "network.", HTTPD_RESP_USE_STRLEN);
     /* Restarting is the honest way to change mode: tearing down an AP with a
@@ -391,6 +397,36 @@ static const char *join_why(uint8_t reason)
 }
 static const char *s_join_why;   /* said once per change, not once per retry */
 
+/* @req HW-88. A radio that did not come up: the panel runs on without Wi-Fi, and its Wi-Fi screen says why. */
+static bool s_radio_down;
+static const char *s_radio_why;
+
+/* The back-off runs on a timer, which hands the join to the event task: on the P4 a join is a call to another chip and
+ * may wait. A join or a post that is refused is tried again. @req HW-88 */
+ESP_EVENT_DEFINE_BASE(JOIN_EVENT);
+static esp_timer_handle_t s_join_timer;
+
+static void join_later(void)
+{
+    int seconds = s_retries < RETRY_MAX ? ++s_retries : 30;
+    esp_timer_start_once(s_join_timer, seconds * 1000000ULL);
+}
+
+static void join_due(void *unused)
+{
+    (void) unused;
+    if (esp_event_post(JOIN_EVENT, 0, NULL, 0, 0) != ESP_OK) {
+        join_later();
+    }
+}
+
+static void join(void)
+{
+    if (esp_wifi_connect() != ESP_OK) {
+        join_later();
+    }
+}
+
 /* The link dropped or a join failed: said once per reason, then retried with
  * a back-off. */
 static void on_disconnected(const wifi_event_sta_disconnected_t *d)
@@ -421,20 +457,17 @@ static void on_disconnected(const wifi_event_sta_disconnected_t *d)
     }
     /* Backing off matters on a panel: a router rebooting should not be met
      * with a device reconnecting as fast as it can for ten minutes. */
-    if (s_retries < RETRY_MAX) {
-        s_retries++;
-        vTaskDelay(pdMS_TO_TICKS(1000 * s_retries));
-    } else {
-        vTaskDelay(pdMS_TO_TICKS(30000));
-    }
-    esp_wifi_connect();
+    join_later();
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+    if (s_radio_down) {
+        return;   /* what the driver said before it was given up */
+    }
+    if (base == JOIN_EVENT || (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)) {
         if (s_have_creds) {
-            esp_wifi_connect();
+            join();
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         on_disconnected(data);
@@ -446,6 +479,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             power_joined(access_point.bssid, access_point.primary);   /* @req PWR-2 */
         }
         s_hinted = false;
+        esp_timer_stop(s_join_timer);
         s_retries = 0;
         s_join_why = NULL;
         s_connected = true;
@@ -455,7 +489,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-static void start_ap(void)
+/* The first step that fails ends the start. */
+#define TRY(step) do { esp_err_t result = (step); if (result != ESP_OK) return result; } while (0)
+
+static esp_err_t start_ap(void)
 {
     uint8_t mac[6] = {0};
     if (esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP) != ESP_OK) {   /* the P4 has none: its radio is another chip */
@@ -475,17 +512,14 @@ static void start_ap(void)
      * It never connects on its own - see s_have_creds. */
     esp_netif_create_default_wifi_ap();
     esp_netif_create_default_wifi_sta();
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    TRY(esp_wifi_set_mode(WIFI_MODE_APSTA));
+    TRY(esp_wifi_set_config(WIFI_IF_AP, &cfg));
+    TRY(esp_wifi_start());
     portal_start();
     strlcpy(s_ssid, (char *) cfg.ap.ssid, sizeof(s_ssid));
     ESP_LOGI(TAG, "no credentials stored - join the panel-setup network and open http://192.168.4.1");
+    return ESP_OK;
 }
-
-/* @req HW-88. A coprocessor that did not come up: esp_wifi_init() would abort on it, so Wi-Fi is not started. */
-static bool s_radio_down;
-static const char *s_radio_why;
 
 const char *panel_wifi_unavailable(void) { return s_radio_why; }
 
@@ -527,13 +561,13 @@ bool panel_wifi_coprocessor(const panel_config_t *config)
 }
 #endif
 
-esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
+static esp_err_t radio_start(void)
 {
-    if (s_radio_down) {
-        return ESP_ERR_INVALID_STATE;
+    const esp_timer_create_args_t timer = {.callback = join_due, .name = "join"};
+    if (!s_join_timer) {
+        TRY(esp_timer_create(&timer, &s_join_timer));
     }
-    s_cb = on_change;
-    ESP_ERROR_CHECK(esp_netif_init());
+    TRY(esp_netif_init());
     /* Tolerated, not checked, and cap_tcp.c:115 makes the same allowance for
      * the same reason: the default event loop is process-wide and whoever
      * reaches it first creates it. plug_start_all() runs fifteen lines above
@@ -552,20 +586,18 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
      * that carries a network plugin hits it, and it hits every time. */
     esp_err_t loop = esp_event_loop_create_default();
     if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) {
-        ESP_ERROR_CHECK(loop);
+        return loop;
     }
     wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&ic));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(
-        WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(
-        IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL, NULL));
+    TRY(esp_wifi_init(&ic));
+    TRY(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL, NULL));
+    TRY(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL, NULL));
+    TRY(esp_event_handler_instance_register(JOIN_EVENT, ESP_EVENT_ANY_ID, on_event, NULL, NULL));
 
     char ssid[64] = "", pass[80] = "";
     if (!creds_load(ssid, sizeof(ssid), pass, sizeof(pass))) {
         s_have_creds = false;
-        start_ap();
-        return ESP_ERR_NOT_FOUND;
+        return start_ap();
     }
     s_have_creds = true;
 
@@ -581,9 +613,27 @@ esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
         cfg.sta.bssid_set = true;
         cfg.sta.channel = channel;
     }
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    TRY(esp_wifi_set_mode(WIFI_MODE_STA));
+    TRY(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+    TRY(esp_wifi_start());
     ESP_LOGI(TAG, "network join started");
     return ESP_OK;
+}
+
+esp_err_t panel_wifi_start(panel_wifi_cb_t on_change)
+{
+    if (s_radio_down) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_cb = on_change;
+    esp_err_t err = radio_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi did not start (%s) - the panel runs on without it", esp_err_to_name(err));
+        s_radio_down = true;
+        s_radio_why = "Wi-Fi did not start. Restart the panel to try again.";
+        esp_wifi_stop();
+        esp_wifi_deinit();   /* what it took goes back to the rest of the panel */
+        return err;
+    }
+    return s_have_creds ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
