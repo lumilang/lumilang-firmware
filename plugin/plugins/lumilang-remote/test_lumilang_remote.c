@@ -236,6 +236,18 @@ static bool s_worker_ends_next;  /* the worker, on its own core, ends its job in
 static size_t s_slots_n = 1;     /* linked images on the glass: s_slot, s_slot + 1, ... */
 static uint16_t s_box_width = 480, s_box_height = 320;   /* their drawn box */
 
+#define MANY 12
+static char s_many_src[MANY][64];   /* one link for each linked image; "" s_src for all */
+static int64_t s_answer_ms[MANY], s_longest_ms[MANY];   /* each image's last picture or 304, and the longest wait for one */
+
+static void answered(uint32_t slot)
+{
+    if (!s_slot || slot < s_slot || slot >= s_slot + MANY) return;
+    int64_t now = esp_timer_get_time() / 1000, *last = &s_answer_ms[slot - s_slot];
+    if (*last && now - *last > s_longest_ms[slot - s_slot]) s_longest_ms[slot - s_slot] = now - *last;
+    *last = now;
+}
+
 static bool t_want(size_t i, plug_image_want_t *out)
 {
     if (s_worker_ends_next) {
@@ -243,7 +255,7 @@ static bool t_want(size_t i, plug_image_want_t *out)
         hp_pump();
     }
     if (i >= s_slots_n || !s_slot) return false;
-    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = s_src, .w = s_box_width, .h = s_box_height };
+    *out = (plug_image_want_t) { .slot = s_slot + (uint32_t) i, .src = i < MANY && s_many_src[i][0] ? s_many_src[i] : s_src, .w = s_box_width, .h = s_box_height };
     return true;
 }
 static void *t_begin(size_t n) { return n <= s_room ? malloc(n) : NULL; }
@@ -264,10 +276,15 @@ static bool t_put(uint32_t slot, void *img, size_t n)
     t_abandon(img);
     s_puts++;
     s_put_len = n;
+    answered(slot);
     return slot >= s_slot && slot < s_slot + s_slots_n && !s_put_refuses;
 }
 static int s_unchanged;
-static void t_unchanged(uint32_t slot) { s_unchanged += slot == s_slot; }
+static void t_unchanged(uint32_t slot)
+{
+    s_unchanged += slot == s_slot;
+    answered(slot);
+}
 static const plug_image_ops_t t_ops = {
     .want = t_want, .begin = t_begin, .lend = t_lend, .put = t_put, .abandon = t_abandon, .unchanged = t_unchanged,
 };
@@ -537,6 +554,69 @@ static void camera_pace(void)
     fake_https_reset();             /* the fake holds eight rules */
 }
 
+/* `turns` fetches, each a second at the server; the one that never answers takes the most a client
+ * waits, 12 s over https and a probe of 2.5 s. */
+static void slow_turns(int turns)
+{
+    while (turns--) {
+        int calls = fake_https_call_count();
+        hp_tick();
+        hp_settle(100);   /* the worker asks, and is answered at once */
+        bool dead = fake_https_call_count() > calls && strstr(fake_https_last_url(), "/dead");
+        hp_advance_ms(dead ? 14500 : 1000);
+        hp_tick();
+    }
+}
+
+/* Twelve slow cameras on one screen: each has its turn inside the 30 s Home Assistant lets a picture stand, also
+ * beside one that never answers; and one whose entry finds no memory is asked for once there is some. @req PLG-195 */
+static void camera_many(void)
+{
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
+    fake_https_etag("\"many\"");
+    fake_https_retry_after(10);   /* a third of the time a picture may stand */
+    fake_https_fail("/dead", ESP_FAIL);
+    fake_tcp_resolves("192.168.1.20", "192.168.1.20");
+    s_box_width = s_box_height = 96;
+    s_slot = 200;
+    s_slots_n = MANY;
+    for (size_t i = 0; i < MANY; i++) snprintf(s_many_src[i], sizeof s_many_src[i], "http://192.168.1.20/api/lumilang/camera/n%zu", i);
+    slow_turns(2 * MANY);
+    int shown = 0;
+    for (size_t i = 0; i < MANY; i++) shown += s_answer_ms[i] != 0;
+    hp_eq_int(shown, MANY, "each of twelve cameras has its picture");
+    snprintf(s_many_src[4], sizeof s_many_src[4], "http://192.168.1.20/dead");
+    memset(s_longest_ms, 0, sizeof s_longest_ms);
+    slow_turns(200);
+    int64_t longest = 0, now = esp_timer_get_time() / 1000;
+    for (size_t i = 0; i < MANY; i++)   /* one that is never answered again counts too */
+        if (now - s_answer_ms[i] > s_longest_ms[i]) s_longest_ms[i] = now - s_answer_ms[i];
+    for (size_t i = 0; i < MANY; i++)
+        if (i != 4 && s_longest_ms[i] > longest) longest = s_longest_ms[i];
+    hp_check(longest > 0 && longest < 30000, "no picture waits for its next answer as long as it may stand (%d ms)", (int) longest);
+
+    s_slot = 300;   /* another screen */
+    memset(s_answer_ms, 0, sizeof s_answer_ms);
+    size_t internal = fake_heap_internal_free;
+    fake_heap_internal_free = PLUG_HEAP_RESERVE + 100;   /* an entry takes more */
+    int calls = fake_https_call_count();
+    slow_turns(3);
+    hp_eq_int(fake_https_call_count(), calls, "with no memory for an entry none is asked for");
+    fake_heap_internal_free = internal;
+    slow_turns(2 * MANY);
+    shown = 0;
+    for (size_t i = 0; i < MANY; i++) shown += s_answer_ms[i] != 0;
+    hp_eq_int(shown, MANY - 1, "and each is asked for once there is some");
+    memset(s_many_src, 0, sizeof s_many_src);
+    s_slots_n = 1;
+    s_slot = 0;
+    s_box_width = 480;
+    s_box_height = 320;
+    fetch_round(20000);
+    fake_https_reset();
+}
+
 /* A link that changes while a fetch is out is fetched soon after that answer, whatever wait the answer asks for. @req PLG-95 */
 static void camera_changed_while_out(void)
 {
@@ -705,18 +785,6 @@ static void camera_frames(void)
     hp_eq_int(published(), publishes + 2, "at the first fold at once, then at most every ten seconds");
 
     camera_room();
-    /* More linked images than slots: the glass says so once, and the first four keep fetching. */
-    publishes = published();
-    s_slots_n = 6;
-    fetch_round(5000);
-    hp_check(published() > publishes && strstr(last(), "\"what\":\"image\",\"why\":\"slots\",\"bytes\":6"),
-             "six linked images on a four-slot glass are reported");
-    publishes = published();
-    fetch_round(5000);
-    hp_eq_int(published(), publishes, "once");
-    s_slots_n = 1;
-    fetch_round(5000);
-
     s_slot = 0;
     int calls = fake_https_call_count();
     fetch_round(20000);
@@ -726,6 +794,7 @@ static void camera_frames(void)
     s_box_width = 480;
     s_box_height = 320;
     link_addresses();
+    camera_many();
     camera_sizes();
     plug_set_image_ops(NULL);
 }
