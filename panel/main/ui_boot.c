@@ -26,10 +26,8 @@ static const char *TAG = "ui.boot";
 static uint64_t s_shown;          /* lumilang_doc_id() of the boot screen's last show; 0 before the first */
 static uint32_t s_start_ms;       /* now_ms() at the first show */
 static const char *s_status;      /* the status last loaded, or tried: a refused one is not tried again */
-static uint32_t s_serviced_ms;    /* now_ms() at the last second's look */
 static bool s_network_expected;   /* read once at the first show: credentials change only on a screen that replaces this */
-static bool s_network_seen;
-static uint32_t s_network_up_ms;  /* now_ms() when the network was first seen up */
+static uint32_t s_network_up_ms;  /* now_ms() when the network was first seen up; 0 before that */
 static bool s_kept_glass;         /* a wake from deep sleep: the glass keeps its last image until new content is drawn */
 
 #define SETTINGS_VERB "sys.boot.settings"
@@ -49,10 +47,7 @@ static bool holds(void)
 {
     uint32_t now = now_ms();
     bool network_up = panel_wifi_is_connected();
-    if (network_up && !s_network_seen) {
-        s_network_seen = true;
-        s_network_up_ms = now;
-    }
+    if (network_up && !s_network_up_ms) s_network_up_ms = now;
     return boot_screen_holds(s_network_expected, now - s_start_ms, network_up, now - s_network_up_ms);
 }
 
@@ -102,8 +97,7 @@ static esp_err_t load(void)
 
 void ui_boot_service(void)
 {
-    if (plug_boot_ended() || !ui_boot_up() || now_ms() - s_serviced_ms < 1000) return;
-    s_serviced_ms = now_ms();
+    if (plug_boot_ended() || !ui_boot_up()) return;
     if (!holds()) {
         ui_boot_end();
         return;
