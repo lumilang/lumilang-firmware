@@ -6,7 +6,8 @@
 
 @lumilang/board-import (lumilang-tools) keeps its own copy of
 probe/main/logic.c's pl_pin_reserved, because a package cannot reach into
-main; this compiles logic.c and holds the copy to it. Then every fixture the
+main; this compiles logic.c and holds the copy to it. Its list of display and
+touch drivers is held to this checkout's sources the same way. Then every fixture the
 package ships is imported and put through what a board file meets here: the
 per-board checks of tools/test_boards.py, boardgen, boardnvs, the flashing
 page's own reader and setup line, and logic.c itself on every pin it names.
@@ -49,10 +50,9 @@ CASES = [
      {"panel.timing.freq_write_hz": (80000000, 40000000)}),
     ("esphome/m5stack-dial.yaml", {}, "m5dial", {"touch.controller": ("FT5x06", "FT3267")}),
     ("tasmota/M5Stack_Dial_display.ini", {"chip": "ESP32-S3"}, "m5dial",
-     {"touch.pins.int": ("none", 14)}),
+     {"touch.pins.int": ("none", 14), "panel.invert": (False, True)}),   # its placeholder init sends no INVON: Tasmota's default
     ("openhasp/esp32-terminal.ini", {"env": "esp32-terminal-rgb_16MB"}, "dlc35010r",
-     {"panel.width": (320, 480), "panel.height": (480, 320), "panel.rotation.mirror_x": (True, False),   # upright, the file is landscape
-      "touch.controller": ("FT6336", "FT6236/FT5x06")}),
+     {"panel.width": (320, 480), "panel.height": (480, 320), "touch.controller": ("FT6336", "FT6236/FT5x06")}),
     ("tasmota/Elecrow_Terminal_ILI9488_p16_display.ini", {"chip": "ESP32-S3"}, "dlc35010r",
      {"panel.timing.freq_write_hz": (20000000, 80000000), "touch.controller": ("FT5x06", "FT6236/FT5x06")}),
     ("esphome/cyd-2432s028r.yaml", {}, None, {}),
@@ -169,6 +169,10 @@ def main():
     js_table = node('const m = await import("@lumilang/board-import"); console.log(JSON.stringify(m.reservedTable()));')
     js_flat = {f"{chip}/{pkg}": pins for chip, by in js_table.items() for pkg, pins in by.items()}
     check(js_flat == c_table, f"the package's reserved pins differ from logic.c's: package {js_flat}, logic.c {c_table}")
+
+    # The package's list of the panel's display and touch drivers, against this checkout's sources.
+    drivers = subprocess.run(["node", "lumilang-tools/packages/board-import/scripts/drivers.mjs", ".", "--check"], cwd=ROOT, capture_output=True, text=True)
+    check(drivers.returncode == 0, f"the importer's driver list: {drivers.stderr[-600:].strip()}")
 
     cases = json.dumps([[f, o] for f, o, _, _ in CASES])
     results = node(

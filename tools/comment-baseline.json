@@ -158,13 +158,13 @@
   },
   "panel/components/plug/include/plug.h::6258303a2d": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 609,
+   "line": 612,
    "lines": 11,
    "words": 107
   },
   "panel/components/plug/include/plug.h::6e39e139f0": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 675,
+   "line": 678,
    "lines": 24,
    "words": 261
   },
@@ -176,19 +176,19 @@
   },
   "panel/components/plug/include/plug.h::7e9b40fc6f": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 738,
+   "line": 741,
    "lines": 19,
    "words": 203
   },
   "panel/components/plug/include/plug.h::83fc9990fa": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 760,
+   "line": 763,
    "lines": 13,
    "words": 157
   },
   "panel/components/plug/include/plug.h::8ebe109f58": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 545,
+   "line": 548,
    "lines": 31,
    "words": 313
   },
@@ -200,7 +200,7 @@
   },
   "panel/components/plug/include/plug.h::b74fcf5258": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 700,
+   "line": 703,
    "lines": 19,
    "words": 209
   },
@@ -218,13 +218,13 @@
   },
   "panel/components/plug/include/plug.h::f32c8a1225": {
    "file": "panel/components/plug/include/plug.h",
-   "line": 646,
+   "line": 649,
    "lines": 18,
    "words": 199
   },
   "panel/components/plug/plug.c::1b38236b24": {
    "file": "panel/components/plug/plug.c",
-   "line": 1109,
+   "line": 1114,
    "lines": 8,
    "words": 107
   },
@@ -242,7 +242,7 @@
   },
   "panel/components/plug/plug.c::6f54d5931e": {
    "file": "panel/components/plug/plug.c",
-   "line": 1149,
+   "line": 1154,
    "lines": 35,
    "words": 365
   },
@@ -260,99 +260,75 @@
   },
   "panel/components/pluginfs/include/pluginfs.h::146572a3fd": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 637,
+   "line": 629,
    "lines": 11,
    "words": 103
   },
   "panel/components/pluginfs/include/pluginfs.h::20a88296c6": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 454,
+   "line": 448,
    "lines": 18,
    "words": 180
   },
   "panel/components/pluginfs/include/pluginfs.h::61243a60b7": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 521,
+   "line": 515,
    "lines": 9,
    "words": 101
   },
   "panel/components/pluginfs/include/pluginfs.h::642347f09f": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 707,
+   "line": 691,
    "lines": 12,
    "words": 148
   },
-  "panel/components/pluginfs/include/pluginfs.h::6a2dd31bee": {
-   "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 2,
-   "lines": 365,
-   "words": 3622
-  },
   "panel/components/pluginfs/include/pluginfs.h::77045816a8": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 586,
+   "line": 578,
    "lines": 12,
    "words": 140
   },
   "panel/components/pluginfs/include/pluginfs.h::8f3156dc2b": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 604,
+   "line": 596,
    "lines": 23,
    "words": 247
   },
+  "panel/components/pluginfs/include/pluginfs.h::a7dd4a811f": {
+   "file": "panel/components/pluginfs/include/pluginfs.h",
+   "line": 2,
+   "lines": 359,
+   "words": 3622
+  },
   "panel/components/pluginfs/include/pluginfs.h::ad4f218583": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 652,
+   "line": 644,
    "lines": 13,
    "words": 127
   },
-  "panel/components/pluginfs/include/pluginfs.h::b1442fad2a": {
-   "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 690,
-   "lines": 11,
-   "words": 114
-  },
   "panel/components/pluginfs/include/pluginfs.h::d283226df8": {
    "file": "panel/components/pluginfs/include/pluginfs.h",
-   "line": 488,
+   "line": 482,
    "lines": 17,
    "words": 207
   },
-  "panel/components/pluginfs/pluginfs.c::0a3f997560": {
-   "file": "panel/components/pluginfs/pluginfs.c",
-   "line": 216,
-   "lines": 15,
-   "words": 184
-  },
   "panel/components/pluginfs/pluginfs.c::0de1e741d2": {
    "file": "panel/components/pluginfs/pluginfs.c",
-   "line": 840,
+   "line": 779,
    "lines": 9,
    "words": 108
   },
   "panel/components/pluginfs/pluginfs.c::5dd55632e7": {
    "file": "panel/components/pluginfs/pluginfs.c",
-   "line": 922,
+   "line": 861,
    "lines": 11,
    "words": 115
   },
   "panel/components/pluginfs/pluginfs.c::889fb9a435": {
    "file": "panel/components/pluginfs/pluginfs.c",
-   "line": 663,
+   "line": 604,
    "lines": 10,
    "words": 114
-  },
-  "panel/components/pluginfs/pluginfs.c::be129cf907": {
-   "file": "panel/components/pluginfs/pluginfs.c",
-   "line": 286,
-   "lines": 16,
-   "words": 170
-  },
-  "panel/components/pluginfs/pluginfs.c::eea7f291c1": {
-   "file": "panel/components/pluginfs/pluginfs.c",
-   "line": 1,
-   "lines": 18,
-   "words": 169
   },
   "panel/components/pluginfs_esp/include/pluginfs_esp.h::6b8dc380f5": {
    "file": "panel/components/pluginfs_esp/include/pluginfs_esp.h",
@@ -1184,7 +1160,7 @@
   },
   "panel/test/test_pluginfs.c::9df9b99047": {
    "file": "panel/test/test_pluginfs.c",
-   "line": 1039,
+   "line": 1035,
    "lines": 14,
    "words": 170
   },
@@ -2168,7 +2144,7 @@
   },
   "plugin/plugins/mqtt-link/mqtt_link.c::f7ddcd31a5": {
    "file": "plugin/plugins/mqtt-link/mqtt_link.c",
-   "line": 1000,
+   "line": 1001,
    "lines": 10,
    "words": 127
   },
@@ -2534,7 +2510,7 @@
   },
   "plugin/test/host_tests.sh::433b0aebd0": {
    "file": "plugin/test/host_tests.sh",
-   "line": 318,
+   "line": 322,
    "lines": 10,
    "words": 106
   },
@@ -2888,6 +2864,6 @@
   }
  },
  "gate_words": 100,
- "measured": 3245,
+ "measured": 3248,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

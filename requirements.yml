@@ -4173,6 +4173,14 @@ requirements:
     depends_on: [PLG-103, PLG-124, PLG-150]
     text: requirements/PLG-190.md
 
+  - id: PLG-195
+    title: Every linked picture on a screen gets its turn, however many there are
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-95]
+    text: requirements/PLG-195.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next
@@ -5319,12 +5327,11 @@ requirements:
 
   - id: WEB-94
     title: The detection flow offers Production or Dev, and Dev installs the detected board's dev image
-    status: next
+    status: obsolete
     kind: capability
     projects: [probe]
     depends_on: [WEB-16, WEB-39, WEB-35]
-    hypothesis: >-
-      A dev board accepts the dev-signed panel written after a probe-only first flash; read from the manifests and the page harness, not seen on a board.
+    superseded_by: WEB-16
     text: requirements/WEB-94.md
 
   - id: WEB-95
@@ -5337,12 +5344,11 @@ requirements:
 
   - id: WEB-96
     title: The flashing page shows the Development consent before it writes a dev image, and the panel then follows its channel by name
-    status: next
+    status: obsolete
     kind: capability
     projects: [probe]
     depends_on: [WEB-16, WEB-24, WEB-42, OTA-18]
-    hypothesis: >-
-      A board flashed with the dev image from the page boots following the dev channel and accepts a lab push; read from the manifests, the page harness and QEMU, not seen on a board.
+    superseded_by: WEB-16
     text: requirements/WEB-96.md
 
   - id: WEB-97
@@ -5368,7 +5374,7 @@ requirements:
     status: next
     kind: capability
     projects: [probe]
-    depends_on: [HW-4, HW-107, HW-152, WEB-34, WEB-39, WEB-94, WEB-96]
+    depends_on: [HW-4, HW-107, HW-152, WEB-34, WEB-39]
     hypothesis: >-
       The assertions marked covered hold on a board; every test behind them is host, page harness or simulated owner, and none ran on glass.
     text: requirements/WEB-99.md
