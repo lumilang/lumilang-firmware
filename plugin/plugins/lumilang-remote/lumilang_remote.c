@@ -131,7 +131,7 @@ static bool camera_wants_jpeg(void)
 #endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
-/* One for each linked image on the glass, made when it is first wanted. @req PLG-192 */
+/* One for each linked image on the glass, made when it is first wanted. @req PLG-195 */
 typedef struct cam {
     struct cam *next;
     uint32_t slot;

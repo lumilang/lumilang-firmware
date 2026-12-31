@@ -569,7 +569,7 @@ static void slow_turns(int turns)
 }
 
 /* Twelve slow cameras on one screen: each has its turn inside the 30 s Home Assistant lets a picture stand, also
- * beside one that never answers; and one whose entry finds no memory is asked for once there is some. @req PLG-192 */
+ * beside one that never answers; and one whose entry finds no memory is asked for once there is some. @req PLG-195 */
 static void camera_many(void)
 {
     fake_https_reset();
