@@ -2417,6 +2417,7 @@ jobs:
                 ./$t
               done
               cd ../../components/board_io/test
+              node ../../../lumilang-tools/packages/board-import/scripts/drivers.mjs ../../.. --check   # @req HW-40, the importer's driver list is this firmware's
               cc -Wall -Wextra -Werror -o test_board_io_st7701 test_board_io_st7701.c ../board_io_st7701.c -I../include
               ./test_board_io_st7701
               cc -Wall -Wextra -Werror -o test_board_io_orient test_board_io_orient.c ../board_io_orient.c -I../include   # @req HW-70
