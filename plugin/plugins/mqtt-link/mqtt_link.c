@@ -338,7 +338,6 @@ static void redial_step(void)
 /* ---------------------------------------------------- capability `mqtt` --
  * @req PLG-93 */
 typedef struct {
-    char            topic[96];
     char            leaf[CAP_MQTT_LEAF_MAX];
     size_t          max;
     cap_mqtt_msg_fn fn;
@@ -348,6 +347,8 @@ typedef struct {
 /* Mutated on the UI task, read on the MQTT task: both under the critical. */
 static sub_t s_sub[CAP_MQTT_SUBS_MAX];
 static int   s_nsub;
+#define DOWN_TOPIC "disp/%s/dn/%s"   /* a subscription's topic, from its leaf when it is used */
+#define MQTT_LINK_TOPIC_MAX 96
 
 /* The one message being reassembled. esp-mqtt hands over a PUBLISH's pieces
  * in order with nothing between them, so one slot is enough; `to` is a copy
@@ -432,33 +433,29 @@ static void asm_drop(bool owned)
     memset(&s_asm, 0, sizeof(s_asm));
 }
 
-/* A subscription ending in `/+` takes one more level of topic, which its callback gets in the leaf (`out/relay1`). */
-static bool plus_match(const sub_t *sub, const esp_mqtt_event_t *event, sub_t *out)
-{
-    size_t filter = strlen(sub->topic), prefix = filter - 1, name = event->topic_len > (int) prefix ? (size_t) event->topic_len - prefix : 0;
-    if (filter < 3 || strcmp(sub->topic + filter - 2, "/+") || name == 0 || memcmp(event->topic, sub->topic, prefix) ||
-        memchr(event->topic + prefix, '/', name) || strlen(sub->leaf) - 1 + name >= CAP_MQTT_LEAF_MAX) {
-        return false;
-    }
-    *out = *sub;
-    size_t keep = strlen(sub->leaf) - 1;
-    memcpy(out->leaf + keep, event->topic + prefix, name);
-    out->leaf[keep + name] = '\0';
-    return true;
-}
-
+/* The subscriber a message is for, with the message's own leaf: one ending in `+` takes one more level of topic,
+ * which its callback gets in the leaf (`out/relay1`). */
 static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
 {
+    char prefix[MQTT_LINK_TOPIC_MAX];
+    int skip = snprintf(prefix, sizeof(prefix), DOWN_TOPIC, s_ns, "");
+    if (!e->topic || e->topic_len <= skip || memcmp(e->topic, prefix, (size_t) skip)) {
+        return false;
+    }
+    const char *leaf = e->topic + skip;
+    size_t length = (size_t) (e->topic_len - skip);
     bool found = false;
     cap_control_critical_enter();
     for (int i = 0; i < s_nsub && !found; i++) {
-        size_t n = strlen(s_sub[i].topic);
-        if (e->topic && (size_t) e->topic_len == n &&
-            !memcmp(e->topic, s_sub[i].topic, n)) {
+        size_t same = strlen(s_sub[i].leaf);
+        bool plus = s_sub[i].leaf[same - 1] == '+';
+        same -= plus;
+        found = (plus ? length > same && !memchr(leaf + same, '/', length - same) : length == same) &&
+                length < CAP_MQTT_LEAF_MAX && !memcmp(leaf, s_sub[i].leaf, same);
+        if (found) {
             *out = s_sub[i];
-            found = true;
-        } else if (e->topic) {
-            found = plus_match(&s_sub[i], e, out);
+            memcpy(out->leaf, leaf, length);
+            out->leaf[length] = '\0';
         }
     }
     cap_control_critical_exit();
@@ -811,32 +808,41 @@ static int sub_qos(void)
 
 static void subscribe_all(void)
 {
-    char topic[CAP_MQTT_SUBS_MAX][96];
-    int n = 0;
-    cap_control_critical_enter();
-    for (; n < s_nsub; n++) {
-        memcpy(topic[n], s_sub[n].topic, sizeof(topic[n]));
+    for (int i = 0; i < CAP_MQTT_SUBS_MAX; i++) {
+        char leaf[CAP_MQTT_LEAF_MAX], topic[MQTT_LINK_TOPIC_MAX];
+        cap_control_critical_enter();
+        bool held = i < s_nsub;
+        if (held) memcpy(leaf, s_sub[i].leaf, sizeof(leaf));
+        cap_control_critical_exit();
+        if (!held) {
+            return;
+        }
+        snprintf(topic, sizeof(topic), DOWN_TOPIC, s_ns, leaf);
+        esp_mqtt_client_subscribe(s_client, topic, sub_qos());
     }
-    cap_control_critical_exit();
-    for (int i = 0; i < n; i++) {
-        esp_mqtt_client_subscribe(s_client, topic[i], sub_qos());
-    }
+}
+
+/* The link task told to (un)subscribe `leaf`, under the namespace the client uses. @req DEV-35 */
+static void hand_over_leaf(handoff_kind_t kind, const char *leaf, int qos)
+{
+    char topic[MQTT_LINK_TOPIC_MAX];
+    snprintf(topic, sizeof(topic), DOWN_TOPIC, s_ns, leaf);
+    hand_over(kind, topic, NULL, 0, qos, false);
 }
 
 static bool subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
 {
-    if (!leaf || !(fn || piece) || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
+    if (!leaf || !leaf[0] || !(fn || piece) || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
         return false;
     }
     sub_t s = { .max = max, .fn = fn, .piece = piece };
     strcpy(s.leaf, leaf);
-    snprintf(s.topic, sizeof(s.topic), "disp/%s/dn/%s", s_ns, leaf);
     cap_control_critical_enter();
     bool room = s_nsub < CAP_MQTT_SUBS_MAX;
     if (room) s_sub[s_nsub++] = s;
     cap_control_critical_exit();
     if (room && s_connected) {
-        hand_over(HANDOFF_SUBSCRIBE, s.topic, NULL, 0, sub_qos(), false);
+        hand_over_leaf(HANDOFF_SUBSCRIBE, leaf, sub_qos());
     }
     return room;
 }
@@ -853,13 +859,13 @@ bool cap_mqtt_subscribe_pieces(const char *leaf, size_t max, cap_mqtt_piece_fn f
 
 static void unsubscribe(cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
 {
-    char gone[CAP_MQTT_SUBS_MAX][96];
+    char gone[CAP_MQTT_SUBS_MAX][CAP_MQTT_LEAF_MAX];
     int n_gone = 0;
     cap_control_critical_enter();
     int kept = 0;
     for (int i = 0; i < s_nsub; i++) {
         if (fn ? s_sub[i].fn == fn : s_sub[i].piece == piece) {
-            memcpy(gone[n_gone++], s_sub[i].topic, sizeof(gone[0]));
+            memcpy(gone[n_gone++], s_sub[i].leaf, sizeof(gone[0]));
         } else {
             s_sub[kept++] = s_sub[i];
         }
@@ -867,7 +873,7 @@ static void unsubscribe(cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
     s_nsub = kept;
     cap_control_critical_exit();
     for (int gone_index = 0; s_connected && gone_index < n_gone; gone_index++) {
-        hand_over(HANDOFF_UNSUBSCRIBE, gone[gone_index], NULL, 0, 0, false);
+        hand_over_leaf(HANDOFF_UNSUBSCRIBE, gone[gone_index], 0);
     }
 }
 
@@ -879,19 +885,6 @@ void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn)
 void cap_mqtt_unsubscribe_pieces(cap_mqtt_piece_fn fn)
 {
     unsubscribe(NULL, fn);
-}
-
-/* Every subscription's topic, under the namespace this client is about to use. @req DEV-35 */
-static void name_subscriptions(void)
-{
-    cap_control_critical_enter();
-    for (int sub_index = 0; sub_index < s_nsub; sub_index++) {
-        sub_t *sub = &s_sub[sub_index];
-        char leaf[CAP_MQTT_LEAF_MAX];
-        memcpy(leaf, sub->leaf, sizeof leaf);
-        snprintf(sub->topic, sizeof(sub->topic), "disp/%s/dn/%s", s_ns, leaf);
-    }
-    cap_control_critical_exit();
 }
 
 bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
@@ -1805,7 +1798,6 @@ static esp_err_t start_client(void)
     snprintf(s_status, sizeof(s_status), "disp/%s/up/status", s_ns);
     snprintf(s_input, sizeof(s_input), "disp/%s/up/input", s_ns);
     snprintf(s_env, sizeof(s_env), "disp/%s/up/env", s_ns);
-    name_subscriptions();
     snapshot_announce();
     device_alloc();
 
