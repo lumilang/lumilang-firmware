@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, render_raw  # noqa: E402
 
-GREENGLOW = ROOT / "plugin" / "plugins" / "clock-faces" / "greenglow.lumi.json"
+GREENGLOW = ROOT / "plugin" / "host" / "render" / "docs" / "greenglow.lumi.json"
 W, H = 320, 240
 DEGREES = 6         # a minute of greenglow's 0..60 loop, in degrees of the turn
 DIAL = 60 * DEGREES   # the loop the needle wraps on, in degrees

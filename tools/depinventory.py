@@ -3,7 +3,8 @@
 
     depinventory check         fail on a reference with no entry, an entry nothing names, a missing source or
                                licence, a new floating version, an unpublishable or never-expiring verdict, a key
-                               no rule reads, and a firmware pin, patch or compiled-in asset the manifest misses
+                               no rule reads, and a firmware pin, patch, start-up table or compiled-in asset the
+                               manifest misses
     depinventory list          every reference, its versions, licence, source and the entry that answers for it
     depinventory built DIR...  fail on a registry component a build resolved that has no entry
     depinventory write         panel/DEPENDENCIES.md and panel/sbom.cdx.json (git-ignored, CI-42), firmware only
@@ -50,6 +51,10 @@ NOTICE = {"OFL": "ships: the font's copyright and OFL text must accompany the im
           "MIT": "ships: its copyright notice must accompany the image",
           "BSD": "ships: its copyright notice must accompany the image"}
 WANT = ("license", "source", "why")
+DRIVERS = "components/board_io/"
+# A start-up table at file level, and values written inline in a header.
+TABLE = re.compile(r"^(?:static )?const (?:uint8_t|board_io_lcd_command_t|st7701_op_t) (\w+)\[[^=;]*=", re.M)
+INLINE = re.compile(r"\(const uint8_t\[\]\) ?\{")
 
 
 def in_trees(path):
@@ -152,6 +157,28 @@ def check_assets(root, files, every_file, assets, pins, findings):
                  if path not in covered and not in_trees(path) and CARRIED.search(path)]
 
 
+def start_up_tables(root, files):
+    """{a table's C name, or the file name of a header with inline values: its path} in the display and touch drivers."""
+    tables = {}
+    for path in files:
+        if path.startswith(DRIVERS) and path.endswith((".c", ".h")) and not is_test(path):
+            text = (root / path).read_text(errors="replace")
+            tables.update(dict.fromkeys(TABLE.findall(text), path))
+            tables.update({Path(path).name: path} if path.endswith(".h") and INLINE.search(text) else {})
+    return tables
+
+
+def check_tables(root, files, assets, findings):
+    """@req LIC-2 - every start-up table is held by exactly one asset entry, so its licence and source are stated."""
+    tables = start_up_tables(root, files)
+    held = [(table, name) for name, asset in assets.items() for table in asset.get("holds") or []]
+    names = [table for table, _ in held]
+    findings += [f"{path}: start-up table {table} is in no asset's `holds` in {META}: state its licence and source"
+                 for table, path in sorted(tables.items()) if table not in names]
+    findings += [f"asset {name}: holds {table}, which " + ("no driver has" if table not in tables else "another entry holds too")
+                 for table, name in held if table not in tables or names.count(table) > 1]
+
+
 def gather(root, manifest, found):
     """(inventory, findings) of the firmware trees at root."""
     findings = rules.read_pin_values(root, manifest["dependencies"])
@@ -162,6 +189,7 @@ def gather(root, manifest, found):
     claimed = claim_patches(files, {**comps, **(meta.get("idf") or {})}, pins, findings)   # an idf entry may carry patches too
     assets = meta.get("assets") or {}
     check_assets(root, files, every_file, assets, pins, findings)
+    check_tables(root, files, assets, findings)
     gm = root / ".gitmodules"
     subs = re.findall(r"^\s*path = (\S+)", gm.read_text(), re.M) if gm.exists() else []
     return {"components": comps, "pins": pins, "patches": claimed, "meta": meta, "assets": assets,
@@ -541,6 +569,13 @@ CASES = {   # name: (edits, a finding that must name what was added or left)
                                        "action acme/act: {license: MIT, source: x}")], "action acme/act: no `source`"),
     "a group without a licence": ([add("dependencies.yml", "apt: {source: x", "apt: {license: LicenseRef-per-package, source: x")],
                                   "group apt: no `license`"),
+    "a start-up table without a licence": (
+        [add("components/board_io/new.c", "static const board_io_lcd_command_t NEW[] = {\n")], "start-up table NEW is in no"),
+    "a header of start-up values without a licence": (
+        [add("components/board_io/include/epd_new.h", "    send(0x01, (const uint8_t[]) {0x07}, 1);\n")], "table epd_new.h is in no"),
+    "a start-up table that is gone": (
+        [add("dependencies.yml", "dependencies:\n  asset old: {license: MIT, source: x, why: x, holds: [OLD]}\n", "dependencies:\n")],
+        "holds OLD, which no driver has"),
     "an unclaimed patch": ([add("panel/main/patches/stray.patch", "x\n")], "stray.patch: a patch no"),
     "a pin without a licence": ([add("panel/deps/lib.json", '"licence"', '"license"')], "records `license`"),
     "a toolchain pin no longer stated": ([add("Dockerfile", "FROM sdk:1\n", "FROM sdk@sha256:aa\n")], "no longer states pin"),

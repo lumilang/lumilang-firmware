@@ -29,16 +29,16 @@ wifi:
 
 images:
   - name: clock
-    set: [launcher, plugin-manager, clock-face]
+    set: [launcher, plugin-manager, clock-faces]
     version: 0.1.0
     boots: true
 
 steps:
   - name: clock
     do: tap
-    target: open_clock-face
+    target: open_clock-faces
     expect:
-      open: clock-face
+      open: clock-faces
   - name: sheet
     do: drag
     x: 240
@@ -62,5 +62,5 @@ steps:
     expect:
       open: launcher
       at_home: true
-      present: [open_clock-face]
+      present: [open_clock-faces]
       absent: [picker_skip]

@@ -62,41 +62,18 @@ def plugin_count(ids):
 # panel showing a plugin that should not be on screen is the failure this
 # architecture exists to prevent, and it looks exactly like success in a log.
 CASES = {
-    "clock": {
-        "set": ["clock-face"],
-        "serial": [r'"count":{count}\b', r'"id":"clock-face".*"started":true'],
-        "widgets": ["clock_time", "clock_note"],
-        "absent": ["sonos_title", "dlna_title"],
-        # The document asks for the `bg` token, so the corners are the one
-        # place on any panel whose colour is known without reading a layout.
-        # #181008 is what `bg` resolves to: the default direction is
-        # LUMILANG_DIRS[0], `hearth`. This case said #11161d and failed; the
-        # three below did too, and #489 corrects them against a boot each,
-        # below. This one is corrected here because `clockfaces` asserts the
-        # same two corners, and a port claiming to draw the same screen as
-        # this plugin is worth nothing if this plugin's case cannot run.
-        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
-    },
-    # The clock the shipped set actually carries. Four faces on one plugin,
-    # and the boot has to reach the first of them: the tap target that owns
-    # the whole body, the dial, and the centre column inside it - which only
-    # exists because an arc hosts children (UI-26).
-    #
-    # NOT `time`, and that is the point rather than an omission: the emulator
-    # has no time server, so a booted panel sits in CAP_TIME_WAITING and the
-    # digits are hidden with the sentence in their place. Asserting on either
-    # one would be asserting on whether this lab has a route to an NTP server.
-    # The three below are there in every state.
-    #
-    # `clock_time` is clock-face's own label id and is absent, which is what
-    # says the swap happened rather than that both clocks are in the image.
+    # The clock the shipped sets carry. The emulator has no time server, so the
+    # figures are hidden with the sentence in their place, and asserting on
+    # either would assert on whether this lab reaches an NTP server; the target,
+    # the sentence's own label and the dots are there in every state.
+    # The corners are `bg` in the default direction, `hearth`: #181008.
     # @req UI-24
     "clockfaces": {
         "set": ["clock-faces"],
         "serial": [r'"count":{count}\b', r'"id":"clock-faces".*"started":true'],
-        "widgets": ["face", "sweep", "centre"],
-        "absent": ["clock_time", "sonos_title"],
-        "pixels": [(4, 4, "#11161d"), (315, 235, "#11161d")],
+        "widgets": ["face", "note", "more"],
+        "absent": ["sonos_title", "dlna_title"],
+        "pixels": [(4, 4, "#181008"), (315, 235, "#181008")],
     },
     # The calculator with the members of store.json's `shipped` set (read at
     # run time, so a member added there is composed here), opened from its launcher tile.
@@ -122,7 +99,7 @@ CASES = {
         "serial": [r'"count":{count}\b', r'"id":"upnp-av".*"kind":"library"',
                    r'@@USES.*"cap":"upnp.av"'],
         "widgets": ["sonos_title", "btn_play", "sonos_vol"],
-        "absent": ["dlna_title", "clock_time"],
+        "absent": ["dlna_title", "more"],
         "pixels": [(4, 4, "#181008")],
     },
     "pair": {

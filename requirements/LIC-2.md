@@ -19,6 +19,9 @@ and refused when it is stale, does not.
   lacks `license`, `source` or `why`; a toolchain pin is no longer stated
   where `dependencies.yml` reads it; or a binary or byte-array source
   file (a converted font or picture) is covered by no `assets` entry
+- `check` fails when a start-up table in `components/board_io` is in no `asset` entry's `holds`, in two, or named there and gone;
+  it sees file-level tables of the three element types in use and headers with inline values, nothing else
+- `docs/licences.md` says which image and board uses which table
 - the generated file flags each licence that is copyleft, not an SPDX open
   licence, or unknown, and says which notices what ships carries
 - `depinventory.py selftest` shows each failure caught on a scratch tree
