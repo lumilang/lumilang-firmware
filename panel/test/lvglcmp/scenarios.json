@@ -233,7 +233,7 @@
         "lumilang"
       ],
       "doc": "plugin/plugins/clock-faces/time.lumi.json",
-      "state": "{\"time\":\"10:20\",\"note\":\"Tuesday\"}",
+      "state": "{\"faces\":3,\"night\":0,\"page\":0,\"digits\":[1,0,4,8],\"wd\":\"Thu\",\"day\":\"31\",\"mon\":\"Dec\",\"week\":\"Week 53\",\"note\":\"\",\"lost\":0,\"ss\":36,\"hm\":648}",
       "why": "the document the fleet actually ships for the clock, not a synthetic stand-in"
     },
     {

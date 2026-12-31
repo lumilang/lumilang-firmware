@@ -44,7 +44,7 @@ def make(face, conv, ttf):
     o = re.search(r"\* Opts: (.*)", committed).group(1).split()
     font = o.index("--font") + 1
     o[font] = str(ttf / o[font])
-    out = HERE / "fonts" / f"{face}_2x.c"
+    out = HERE.parents[3] / "lumilang-engine" / "web" / "driver" / "hidpi" / "fonts" / f"{face}_2x.c"
     subprocess.run(["node", str(conv)] + o[:o.index("-o")] + ["-o", str(out)], check=True)
     if glyphs(out.read_text()) != glyphs(committed):
         out.unlink()

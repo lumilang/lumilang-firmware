@@ -75,9 +75,13 @@ int panel_wifi_scan_take(panel_wifi_ap_t **rows)
     return (int) (sizeof(HEARD) / sizeof(HEARD[0]));
 }
 
+static bool s_no_radio, s_mac_unread;   /* the P4, which has no Wi-Fi of its own; an address the chip does not give */
 esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
 {
-    (void) type;
+    bool wifi = type == ESP_MAC_WIFI_STA || type == ESP_MAC_WIFI_SOFTAP;
+    if (s_mac_unread || (wifi && s_no_radio)) {
+        return s_mac_unread ? ESP_FAIL : ESP_ERR_NOT_SUPPORTED;   /* mac_addr.c leaves `mac` as it was */
+    }
     memset(mac, 0xAB, 6);
     return ESP_OK;
 }
@@ -821,6 +825,28 @@ static void test_remote_refused(void)
     said = remote("id=other ctrl=ILI9341 bus=spi w=320 h=240 sig=12,11,-1,10,9,8,7");
     CHECK(s_config_stores == 1 && !strcmp(s_stored.id, "other") && !strcmp(s_prev.id, "dlc35010r"),
           "a whole line from MQTT replaces it, the old one kept");
+}
+
+/* @req SEC-24. A line for this board is taken and one for another refused, on a chip with Wi-Fi and on one without (the P4). */
+static void test_addressed(void)
+{
+    for (int no_radio = 0; no_radio < 2; no_radio++) {
+        s_no_radio = no_radio;
+        stored_dlc();
+        CHECK(strstr(door("setup " DLC " mac=AB:AB:AB:AB:AB:AB"), "\"stored\":true"), "a line addressed to this board is taken");
+        static const char *const OTHERS[] = {"setup " DLC " mac=AB:AB:AB:AB:AB:AC", "setup " DLC " mac=00:00:00:00:00:00"};
+        for (size_t at = 0; at < sizeof(OTHERS) / sizeof(OTHERS[0]); at++) {
+            stored_dlc();
+            s_config_stores = 0;
+            CHECK(strstr(door(OTHERS[at]), "wrong board") && s_config_stores == 0, "a line for another board, or for none, is refused");
+        }
+    }
+    stored_dlc();
+    s_config_stores = 0;
+    s_mac_unread = true;
+    CHECK(strstr(door("setup " DLC " mac=00:00:00:00:00:00"), "own address unread") && s_config_stores == 0,
+          "a board that cannot read its own address takes no addressed line");
+    s_mac_unread = s_no_radio = false;
 }
 
 static void test_pins(void)
@@ -1660,6 +1686,7 @@ int main(void)
     test_setup_touch_fit();
     test_remote();
     test_remote_refused();
+    test_addressed();
     test_pins();
     test_restore();
     test_preferences();
