@@ -57,7 +57,7 @@
  * st7701_vendor_specific_init_default carry this same sequence; the host test
  * holds a transcription of the first (BSD, NOTICE) to compare. Starts with SWRESET because
  * the board has no reset line. */
-static const uint8_t DEFAULT_STEPS[] = {
+static const uint8_t BOARD_IO_ST7701_INIT[] = {
     BOARD_IO_STEP(0x01, 120),   /* SWRESET */
     ST7701_BANK_0_480_LINES,
     BOARD_IO_STEP(0xCD, 0, 0x00),
@@ -153,8 +153,8 @@ const uint8_t *board_io_st7701_sequence(const char *board, size_t *size)
             return SEQUENCES[entry].steps;
         }
     }
-    *size = sizeof DEFAULT_STEPS;
-    return DEFAULT_STEPS;
+    *size = sizeof BOARD_IO_ST7701_INIT;
+    return BOARD_IO_ST7701_INIT;
 }
 
 /* @req HW-31. esp_lcd_st7701 (esp-iot-solution@4962410c80 esp_lcd_st7701_rgb.c lines 73-79, 218-220) sends MADCTL with bit 3 for BGR;
