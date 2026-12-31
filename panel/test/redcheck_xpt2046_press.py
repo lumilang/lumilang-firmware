@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TEST = Path(__file__).resolve().parent
+MAIN = TEST.parent / "main"
 HEADER = TEST.parent.parent / "components" / "board_io" / "include" / "xpt2046_press.h"
 
 # (rule, old text, new text): old occurs once in the header.
@@ -25,7 +26,9 @@ MUTANTS = [
     ("the floor ignores the noise", "int floor = (press->level + XPT2046_NOISE_SPREADS * press->spread) / 16;", "int floor = 0;"),
     ("the floor may rise over a strong level", "floor > XPT2046_STRONG ? XPT2046_STRONG : floor", "floor"),
     ("one light sample is a press", "strong || press->agreeing == 2;", "strong || press->agreeing == 1;"),
-    ("one lost sample lifts it", "(press->weak == 0 || (glass", "(0 || (glass"),
+    ("one lost sample lifts it", "press->gone < XPT2046_LIFT_SAMPLES", "press->gone < 1"),
+    ("lost samples are told as a still finger", "return !down || !lost;", "return true;"),
+    ("the release is dated when the wait ends", "*ms -= waited;", ""),
     ("a stuck level holds it", "press->weak < XPT2046_WEAK_MOST", "press->weak < 255"),
     ("a rail is a finger", "x >= XPT2046_RAIL && x <= 4095 - XPT2046_RAIL", "x >= 0"),
 ]
@@ -36,7 +39,8 @@ def red(header: str) -> bool:
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / HEADER.name).write_text(header)
         binary = Path(folder) / "test"
-        subprocess.run(["cc", "-O1", "-o", str(binary), str(TEST / "test_xpt2046_press.c"), f"-I{folder}", "-lm"], check=True)
+        subprocess.run(["cc", "-O1", "-o", str(binary), str(TEST / "test_xpt2046_press.c"), str(MAIN / "gesture.c"),
+                        str(MAIN / "wake_source.c"), f"-I{folder}", f"-I{MAIN}", f"-I{TEST.parent.parent / 'lumilang' / 'include'}", "-lm"], check=True)
         return subprocess.run([str(binary)], stdout=subprocess.DEVNULL, check=False).returncode != 0
 
 
