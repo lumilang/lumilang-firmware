@@ -609,8 +609,10 @@ def rails_of(entry, touch):
     maker's, by an image that carries the driver. @req HW-285"""
     pmic = entry.get("pmic") if isinstance(entry.get("pmic"), dict) else {}
     driver = pmic.get("display_rails")
-    if driver not in PMIC_RAILS:
+    if driver in (None, "none"):
         return None, None
+    if driver not in PMIC_RAILS:
+        return None, f"the display needs the power chip rail {driver}, which the firmware does not set"
     if not touch or touch.get("bus") != "i2c" or (touch.get("sda"), touch.get("scl")) != PMIC_RAILS[driver]:
         return None, f"the power chip of {driver} sits on sda {PMIC_RAILS[driver][0]} scl {PMIC_RAILS[driver][1]}, not on this touch pair"
     why = rail_image_problem(entry)

@@ -128,6 +128,8 @@ def test_a_power_rail_reaches_the_line_only_on_its_makers_pins():
     line = line_of(offered["rail"]) if "rail" in offered else ""
     check("the rail and the clock are one part= word", line.split(" part=")[-1].split(" ")[0] == "pcf85063:touch:0x51:-,ws206pwr:touch:0x34:-", (line, why))
     check("another touch pair is refused and says why", "sda 15 scl 14" in why.get("elsewhere", ""), why)
+    offered, why = planned([board("unset", 15, 14, "other_rail")])
+    check("a rail the firmware does not set leaves the board out", not offered and "rail other_rail, which the firmware does not set" in why.get("unset", ""), (list(offered), why))
     small = board("small", 15, 14, "ws206pwr") | {"module": {"flash_mb": 4}}
     other_chip = board("other_chip", 15, 14, "ws206pwr") | {"mcu": "ESP32-C3"}
     images = {each["id"]: generator.rails_of(each, each["touch"])[1] for each in (board("rail", 15, 14, "ws206pwr"), small, other_chip)}
