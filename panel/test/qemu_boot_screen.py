@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The boot screen in QEMU esp32c3: up from the first frame while lumilang-remote reaches a broker that has not
-answered yet, its status and version lines filled, its firefly moving; then the first screen replaces it once the
+answered yet, its version line filled, its status line empty at first and naming the wait once the start takes long, its
+firefly moving; then the first screen replaces it once the
 broker (a recorder in this process, reached as 10.0.2.2) answers. Booted again with the host cut off, it gives way to
 the app's own view after the server limit, and a tap on it opens the settings sheet. The bench's wired link always comes
 up, so a join that fails is panel/test/test_boot_screen.c's alone.
@@ -24,6 +25,9 @@ from qemu_mqtt_id import build   # first: it puts panel/tools on the path
 from qemu_setup_door import check, fails, sim
 from mqtt_recorder import Recorder
 import espsim
+
+
+WAITS = "Connecting to Home Assistant…"
 
 
 def text(widget):
@@ -54,7 +58,9 @@ def boot(network):
 
 def wait_until(predicate, seconds):
     deadline = time.time() + seconds
-    while time.time() < deadline and not predicate():
+    while time.time() < deadline:
+        if predicate():
+            return True   # one read: a second may come after the next change, or fail on a busy host
         time.sleep(1)
     return predicate()
 
@@ -62,7 +68,7 @@ def wait_until(predicate, seconds):
 def offline():
     """No server: the server limit hands the glass to the app's own view, and a tap before it opens settings."""
     boot(network=False)
-    check(text("status") in ("Starting", "Joining Wi-Fi", "Finding server"), f"with no server the boot screen is up first ({text('status')!r})")
+    check(text("version") and not text("wait_title"), "with no server the boot screen is up first")
     check(wait_until(lambda: text("wait_title"), 40) and gave_way(), "past the server limit the app's own view replaces it")
     boot(network=False)
     sim("click", "boot_face")
@@ -82,14 +88,13 @@ def main():
     boot(network=True)
     image = espsim.wait_for(r"image (\S+), plugin set", 0, 5.0) or ""   # start begins a new log
     version = re.search(r"image (\S+),", image)
-    check(text("status") in ("Starting", "Finding server"), f"the boot screen is up, its status a milestone ({text('status')!r})")
+    check(text("status") in ("", WAITS), f"the boot screen is up, its status empty or what it waits for ({text('status')!r})")
     check(version and text("version") == version.group(1), f"its version line is the image's ({text('version')!r})")
     if args.shots:
         first = shot(args.shots, "1")
         time.sleep(1.5)
         check(shot(args.shots, "2") != first, "the firefly moves between two shots 1.5 s apart")
-    wait_until(lambda: text("status") == "Finding server", 60)
-    check(text("status") == "Finding server", f"once the link is up the status says so ({text('status')!r})")
+    check(wait_until(lambda: text("status") == WAITS, 60), f"a start that takes long says what it waits for ({text('status')!r})")
     recorder.start()
     linked = ("Waiting for approval", "Nothing to show yet")   # the app's titles once the link is up, not the server limit's
     check(wait_until(lambda: text("wait_title") in linked, 60), f"the broker's answer puts the app's first screen in its place ({text('wait_title')!r})")

@@ -1,4 +1,4 @@
-/* The longest gap between passes: since boot, in the last full minute and this one, across a quiet stretch and the clock's wrap. @req DEV-27
+/* The longest gap between passes: since boot, in the last full minute and this one, across a quiet stretch and the clock's wrap; and the hold of what went up. @req DEV-27 @req SEC-22 @req PLG-101
  *
  *     cd panel/test && cc -Wall -Wextra -Werror -o test_pass_gauge test_pass_gauge.c ../main/pass_gauge.c -I../main && ./test_pass_gauge
  */
@@ -19,8 +19,26 @@ static void expect_equal(unsigned got, unsigned want, const char *what)
     }
 }
 
+static void test_hold(void)
+{
+    pass_hold_t hold = {0};
+    expect_equal(pass_hold_over(&hold, 90000, 1000), 0, "nothing went up: nothing is over");
+    pass_hold_start(&hold);
+    expect_equal(pass_hold_over(&hold, 90000, 1000), 0, "the pass that draws it starts the clock, however late");
+    expect_equal(pass_hold_over(&hold, 90999, 1000), 0, "a pass before the time is up");
+    expect_equal(pass_hold_over(&hold, 91000, 1000), 1, "the pass that ends the time");
+    expect_equal(pass_hold_over(&hold, 95000, 1000), 0, "said once");
+    pass_hold_start(&hold);
+    pass_hold_over(&hold, 0xFFFFFF00u, 1000);
+    pass_hold_start(&hold);
+    pass_hold_over(&hold, 0xFFFFFFF0u, 1000);
+    expect_equal(pass_hold_over(&hold, 0x00000300u, 1000), 0, "another that went up begins anew, across the clock's wrap");
+    expect_equal(pass_hold_over(&hold, 0x00000400u, 1000), 1, "...and is over in its turn");
+}
+
 int main(void)
 {
+    test_hold();
     pass_gauge_t gauge;
     memset(&gauge, 0, sizeof gauge);
     pass_gauge_note(&gauge, 1000);
