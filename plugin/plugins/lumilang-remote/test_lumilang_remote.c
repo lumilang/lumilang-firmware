@@ -878,6 +878,8 @@ static void setup_screens(void)
     setup_is("mdi:alert-circle", "Home Assistant refused this panel", "Broker unavailable. The server is busy or restarting", "a busy server is not a refused login");
     hp_check(strstr(hp_state(), "Forget") == NULL && strstr(hp_state(), "reinstall") == NULL, "and no advice to erase or reinstall");
     fake_mqtt_connect();
+    setup_is("mdi:home-assistant", "Connecting to Home Assistant…", "running", "just up, its screen may be on its way");
+    hp_advance_ms(5000);
     setup_is("mdi:check-network-outline", "Nothing to show yet", "give this panel a screen", "up with no document yet");
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "and back on the broker, the demo");
     hp_eq_str(hp_state_str("sys_id"), FAKE_IDENT_ID, "and names this panel under it");

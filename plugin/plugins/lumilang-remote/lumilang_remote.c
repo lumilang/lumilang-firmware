@@ -963,19 +963,25 @@ static void ask_again(void)
 }
 
 /* A server sends its screen this soon after the link is up, a sleeper's wait for `rev` (REV_WAIT_US) and a slow network included. */
-#define FIRST_SCREEN_MS 5000
+#define FIRST_SCREEN_US (5 * 1000 * 1000)
+/* The link as a person is told of it: one just up is still being reached, because the server's screen may be on its way, and
+ * so is one that drops for a moment during the start. */
+static cap_mqtt_state_t link_told(const char **why)
+{
+    static int64_t s_reaching_us;   /* when the link was last seen on its way up */
+    cap_mqtt_state_t link = cap_mqtt_state(why);
+    if (link != CAP_MQTT_UP && link != CAP_MQTT_LOST) s_reaching_us = esp_timer_get_time();
+    bool waits = link == CAP_MQTT_UP || (link == CAP_MQTT_LOST && !plug_boot_ended());
+    return waits && esp_timer_get_time() - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
+}
 
-/* From a start until its first screen: the panel's boot screen stays while the network and the server are reached and
- * while a connected server may still send the screen. Whatever needs a person ends it at once, a server with nothing to
- * send after FIRST_SCREEN_MS. Live, since the first view comes before a tick. @req UI-210 */
+/* From a start until its first screen: the panel's boot screen stays while the network and the server are reached.
+ * Whatever needs a person ends it. Live, since the first view comes before a tick. @req UI-210 */
 static bool booting(void)
 {
-    static uint32_t up_ms;
     if (plug_boot_ended()) return false;
-    uint32_t now = (uint32_t) (esp_timer_get_time() / 1000);
-    cap_mqtt_state_t link = cap_mqtt_state(NULL);
-    if (link != CAP_MQTT_UP) up_ms = now;
-    if (!s_doc && link != CAP_MQTT_UNSET && link < CAP_MQTT_REFUSED && now - up_ms < FIRST_SCREEN_MS) return true;
+    cap_mqtt_state_t link = link_told(NULL);
+    if (!s_doc && (link == CAP_MQTT_JOINING || link == CAP_MQTT_REACHING)) return true;
     plug_boot_end();   /* for the rest of this boot: a link that drops later has words of its own */
     return false;
 }
@@ -1507,12 +1513,6 @@ static void follow_refusal(bool link)
     }
 }
 
-/* Connected with no document, once the start is over: booting() is asked each pass, since it times the link. */
-static bool demo_due(cap_mqtt_state_t link)
-{
-    return !s_server && !booting() && link == CAP_MQTT_UP;
-}
-
 static void tick(void)
 {
     report();   /* a render since the last pass, before this pass's own takes its result's place */
@@ -1521,8 +1521,8 @@ static void tick(void)
     const char *why = s_conn_why;
     follow_sources();
     bool mail = take_mail();
-    cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
-    bool known = s_heard, demo = demo_due(conn);
+    cap_mqtt_state_t conn = s_server ? s_conn : link_told(&why);   /* only while the setup screen shows */
+    bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
     bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
     bool changed = mail || link != s_link || s_dirty || demo != s_demo ||
                    (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));

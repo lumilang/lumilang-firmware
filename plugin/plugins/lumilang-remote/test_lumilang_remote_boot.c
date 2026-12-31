@@ -90,7 +90,37 @@ static void no_server(void)
     holds(20, "remote.wait", "past it: the setup screen");
     hp_check(strstr(hp_state_str("sys_detail"), "running") != NULL, "which says what to look at");
     fake_mqtt_connect();
-    holds(2, "remote.demo", "an answer after that: the app's own screen, not the boot screen again");
+    holds(48, "remote.wait", "an answer after that: still the setup screen while a screen may come");
+    hp_check(strstr(hp_state_str("sys_title"), "Connecting") != NULL, "in the same words, not that it waits for approval");
+    hp_advance_ms(300);
+    hp_tick();
+    holds(20, "remote.demo", "then the screen that says what to do in Home Assistant");
+}
+
+static void late_answer(void)
+{
+    start(ESP_OK);
+    holds(140, "\"boot\"", "a server that takes 14 s: the boot screen");
+    fake_mqtt_connect();
+    holds(10, "\"boot\"", "then connected");
+    plug_boot_end();   /* the core's limit of 15 s */
+    plug_refresh(NULL);
+    holds(20, "remote.wait", "past the limit, its screen still on the way: the setup screen");
+    hp_check(strstr(hp_state_str("sys_title"), "Connecting") != NULL, "which does not say that it waits for approval");
+    screen_arrives();
+}
+
+/* As after a wake from deep sleep, where the glass keeps its last image and the core's limit does not run. */
+static void lost_network(void)
+{
+    start(ESP_OK);
+    holds(20, "\"boot\"", "reaching the server");
+    fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    holds(48, "\"boot\"", "a network that drops: the boot screen for a moment");
+    holds(12, "\"boot\"", "the network is asked for once a second");
+    plug_refresh(NULL);   /* as in refused() */
+    holds(20, "remote.wait", "one that stays away is said");
+    hp_eq_str(hp_state_str("sys_title"), "No Wi-Fi", "in its own words");
 }
 
 static void nothing_to_show(void)
@@ -115,7 +145,7 @@ static void refused(void)
     holds(20, "remote.wait", "a refused panel says so at once");
 }
 
-static void (*const starts[])(void) = {good_network, slow_network, no_network, no_server, nothing_to_show, refused};
+static void (*const starts[])(void) = {good_network, slow_network, no_network, no_server, late_answer, lost_network, nothing_to_show, refused};
 
 int main(int argc, char **argv)
 {
