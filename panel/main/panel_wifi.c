@@ -469,6 +469,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (s_have_creds) {
             join();
         }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        esp_timer_stop(s_join_timer);   /* the P4 may refuse a join that its other chip still makes */
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         on_disconnected(data);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
