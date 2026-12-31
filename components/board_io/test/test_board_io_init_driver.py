@@ -178,7 +178,7 @@ def check(program):
 MUTANTS = [
     ("the slot switched before it is checked", "board_io_init_driver", "slot_good(spare, (int) count,", "use_slot(spare) == ESP_OK && slot_good(spare, (int) count,"),
     ("written over the record in use", "board_io_init_driver", "return slot_in_use() == 0 ? 1 : 0;", "return 0;"),
-    ("no checksum", "board_io_init_driver", " && got == sum;", ";"),
+    ("no checksum", "board_io_init_driver", " && got == sum;", " && (got == sum || count);"),
     ("steps not checked", "board_io_init_driver", "    return at == size;", "    return true;"),
     ("a broken-off transfer left lying", "board_io_init_driver", "    empty(spare_slot());   /* what a transfer cut short left */\n", ""),
     ("no second chance after a crash", "board_io_init_driver", "s_skipped = crashed_on_it();", "s_skipped = false;"),
