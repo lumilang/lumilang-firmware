@@ -1,0 +1,15 @@
+# A tap on the LumiLang screen opens the settings. @req UI-210
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/start-settings.yml --out /tmp/start-settings
+
+scenario: start-settings
+title: A tap on the LumiLang screen opens the settings
+like: start-quiet.yml
+
+steps:
+  - name: settings
+    do: tap
+    target: boot_face
+    after_ms: 1000
+    expect:
+      present: [set_light]

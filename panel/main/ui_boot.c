@@ -1,8 +1,8 @@
 /* @req UI-210
  *
  * The boot screen: what the glass shows from its first lit frame until an app has a screen. Its document animates
- * from `start` against g.uptime, so a second show in one boot holds the end pose; the status line moves with the
- * panel's own milestones once a second while it is up. It gives way to the app's own view for good when boot_screen_holds()
+ * from `start` against g.uptime, so a second show in one boot holds the end pose; its status line stays empty until the
+ * start takes long, then says what it waits for. It gives way to the app's own view for good when boot_screen_holds()
  * says so or a tap asks for settings, so it never stands between a person and the panel. */
 #include <inttypes.h>
 #include <stdio.h>
@@ -26,10 +26,8 @@ static const char *TAG = "ui.boot";
 static uint64_t s_shown;          /* lumilang_doc_id() of the boot screen's last show; 0 before the first */
 static uint32_t s_start_ms;       /* now_ms() at the first show */
 static const char *s_status;      /* the status last loaded, or tried: a refused one is not tried again */
-static uint32_t s_serviced_ms;    /* now_ms() at the last second's look */
 static bool s_network_expected;   /* read once at the first show: credentials change only on a screen that replaces this */
-static bool s_network_seen;
-static uint32_t s_network_up_ms;  /* now_ms() when the network was first seen up */
+static uint32_t s_network_up_ms;  /* now_ms() when the network was first seen up; 0 before that */
 static bool s_kept_glass;         /* a wake from deep sleep: the glass keeps its last image until new content is drawn */
 
 #define SETTINGS_VERB "sys.boot.settings"
@@ -42,18 +40,14 @@ static uint32_t now_ms(void)
 
 static const char *status_now(void)
 {
-    if (panel_wifi_is_connected()) return "Finding server";
-    return s_network_expected ? "Joining Wi-Fi" : "Starting";
+    return boot_screen_status(now_ms() - s_start_ms, panel_wifi_is_connected(), ui_german());
 }
 
 static bool holds(void)
 {
     uint32_t now = now_ms();
     bool network_up = panel_wifi_is_connected();
-    if (network_up && !s_network_seen) {
-        s_network_seen = true;
-        s_network_up_ms = now;
-    }
+    if (network_up && !s_network_up_ms) s_network_up_ms = now;
     return boot_screen_holds(s_network_expected, now - s_start_ms, network_up, now - s_network_up_ms);
 }
 
@@ -81,9 +75,10 @@ bool ui_boot_up(void)
     return s_shown && s_shown == lumilang_doc_id();
 }
 
-/* The document inflated and loaded with `status`: a local one takes no patch, so a new status loads it again. */
-static esp_err_t load(const char *status)
+/* The document inflated and loaded with its status: a local one takes no patch, so a new status loads it again. */
+static esp_err_t load(void)
 {
+    const char *status = status_now();
     char *text = builtin_doc("boot");
     s_status = status;
     if (!text) return ESP_ERR_NO_MEM;
@@ -102,14 +97,12 @@ static esp_err_t load(const char *status)
 
 void ui_boot_service(void)
 {
-    if (plug_boot_ended() || !ui_boot_up() || now_ms() - s_serviced_ms < 1000) return;
-    s_serviced_ms = now_ms();
+    if (plug_boot_ended() || !ui_boot_up()) return;
     if (!holds()) {
         ui_boot_end();
         return;
     }
-    const char *status = status_now();
-    if (strcmp(status, s_status) && panel_updating()) load(status);
+    if (status_now() != s_status && panel_updating()) load();
 }
 
 esp_err_t ui_boot_show(void)
@@ -131,7 +124,7 @@ esp_err_t ui_boot_show(void)
         plug_boot_end();   /* before any app has drawn: the first one opens with its own view */
         return ESP_OK;
     }
-    return load(s_shown ? status_now() : "Starting");
+    return load();
 }
 
 bool ui_boot_event(const char *verb)

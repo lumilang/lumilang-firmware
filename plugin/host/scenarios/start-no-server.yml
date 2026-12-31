@@ -1,0 +1,35 @@
+# A Home Assistant that does not answer is named, then has a screen of its own; a tap opens the settings before that. @req UI-210
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/start-no-server.yml --out /tmp/start-no-server
+
+scenario: start-no-server
+title: A Home Assistant that does not answer is named, then has a screen of its own; a tap opens the settings before that
+like: start-quiet.yml
+
+steps:
+  - name: second-7
+    do: wait
+    ms: 6000
+    expect:
+      present: [boot_face]
+      absent: [wait_title]
+      text:
+        status: Connecting to Home Assistant…
+
+  - name: second-17
+    do: wait
+    ms: 10000
+    expect:
+      present: [wait_title]
+      absent: [boot_face]
+      text:
+        wait_title: Connecting to Home Assistant…
+        wait_detail: "Is Home Assistant running? The panel keeps trying."
+
+  - name: answers
+    do: net
+    target: server-up
+    after_ms: 1000
+    expect:
+      present: [wait_title]
+      absent: [boot_face]
