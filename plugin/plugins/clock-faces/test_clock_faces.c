@@ -154,6 +154,8 @@ static void a_tap_or_a_stroke_walks_the_faces_and_comes_back(void)
     hp_eq_int(hp_render_count(), 0, "a verb it does not own costs nothing");
 }
 
+extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);   /* host_plug.c */
+
 /* A panel that has no room for the second render from now. */
 static int s_rendered;
 static void no_room(const plug_entry_t *app, const char *state_json)
