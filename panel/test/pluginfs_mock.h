@@ -30,6 +30,7 @@ typedef struct {
 
     uint32_t op_count;    /* erase()+write() calls so far, 1-indexed as they happen */
     int32_t  fail_after;  /* <=0: never fail. N: the Nth call onward fails and touches nothing */
+    bool     tear;        /* the Nth call itself lands on the first half of its bytes before it fails */
 
     uint32_t table_header_writes; /* write() calls at offset 0 into a table page - one per table_commit() */
 

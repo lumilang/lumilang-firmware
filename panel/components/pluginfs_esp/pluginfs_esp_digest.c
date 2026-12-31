@@ -50,15 +50,13 @@ static void release_op(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
     memset(state, 0, PLUGINFS_DIGEST_STATE_LEN);
 }
 
-static void digest_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
+static bool digest_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
+    /* PSA carries a failed setup or update in the operation itself: finishing it then fails too. */
     psa_hash_operation_t *op = state_op(state);
-    if (op == NULL) {
-        memset(out, 0, PLUGINFS_SHA256_LEN);
-    } else {
-        size_t out_len = 0;
-        psa_hash_finish(op, out, PLUGINFS_SHA256_LEN, &out_len);
-    }
+    size_t out_len = 0;
+    bool finished = op != NULL && psa_hash_finish(op, out, PLUGINFS_SHA256_LEN, &out_len) == PSA_SUCCESS;
     release_op(state);
+    return finished;
 }
 
 static void digest_abort(uint8_t state[PLUGINFS_DIGEST_STATE_LEN]) {
