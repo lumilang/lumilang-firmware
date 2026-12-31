@@ -968,9 +968,11 @@ static void ask_again(void)
  * so is one that drops for a moment during the start. */
 static cap_mqtt_state_t link_told(const char **why)
 {
-    static int64_t s_reaching_us;   /* when the link was last seen on its way up */
+    static cap_mqtt_state_t s_seen;
+    static int64_t s_reaching_us;   /* when the link was last seen on its way up, or first seen up */
     cap_mqtt_state_t link = cap_mqtt_state(why);
-    if (link != CAP_MQTT_UP && link != CAP_MQTT_LOST) s_reaching_us = esp_timer_get_time();
+    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) s_reaching_us = esp_timer_get_time();
+    s_seen = link;
     bool waits = link == CAP_MQTT_UP || (link == CAP_MQTT_LOST && !plug_boot_ended());
     return waits && esp_timer_get_time() - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
 }

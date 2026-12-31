@@ -121,6 +121,10 @@ static void lost_network(void)
     plug_refresh(NULL);   /* as in refused() */
     holds(20, "remote.wait", "one that stays away is said");
     hp_eq_str(hp_state_str("sys_title"), "No Wi-Fi", "in its own words");
+    fake_tcp_set_up(ESP_OK);
+    fake_mqtt_connect();   /* before the link was ever seen on its way up again */
+    holds(2, "remote.wait", "back at once, its screen on the way: no other screen");
+    hp_check(strstr(hp_state_str("sys_title"), "Connecting") != NULL, "which does not say that it waits for approval");
 }
 
 static void nothing_to_show(void)
