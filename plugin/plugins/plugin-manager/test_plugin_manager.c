@@ -868,6 +868,27 @@ static void a_full_board_still_lists_every_set(void)
               "sets out of the document");
 }
 
+/* A title has the room its id leaves, and one still too long ends in "…" at a whole character. */
+static void a_long_title_is_whole_or_says_it_is_cut(void)
+{
+    hp_settle(5000);    /* the previous case can leave a fetch in flight */
+    hp_tick();
+    fake_reset_all();
+    fake_store_provide_defaults();
+    fake_store_set_origin("https://store.example/");
+    fake_https_reply("device.json", "{\"sets\":["
+                     "{\"id\":\"desk\",\"title\":\"Desk with a calculator and a clock\",\"state\":\"published\"},"
+                     "{\"id\":\"set-aaaaaaaaaaaaaaaaaa8\",\"title\":\"Uhr mit Rechner und Wetter\303\274\303\274\303\274\303\274\",\"state\":\"published\"}"
+                     "]}");
+    fake_plugins_provide_defaults();
+    hp_emit("reload");
+    ask();
+    hp_settle(5000);
+    hp_tick();
+    doc_shows("Desk with a calculator and a clock\"", "a title of 34 characters is shown whole");
+    doc_shows("Uhr mit Rechner und Wetter\303\274\342\200\246\"", "a cut one keeps whole characters and ends in an ellipsis");
+}
+
 /* A set's title is the store's words, and its id goes into a URL. @req SEC-30 */
 static void the_stores_words_stay_text(void)
 {
@@ -938,6 +959,7 @@ int main(void)
     a_tap_on_a_row_that_has_moved();
     every_control_is_big_enough_to_hit();
     a_full_board_still_lists_every_set();
+    a_long_title_is_whole_or_says_it_is_cut();
     the_stores_words_stay_text();
 
     return hp_done("plugin-manager");

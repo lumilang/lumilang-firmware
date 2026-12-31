@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "lumilang_records_rig.h"
+#include "lumilang_assets.h"
 #include "lumilang_input.h"
 
 #define TAG builtin_doc_tag   /* each panel file names its own TAG */
@@ -71,6 +72,7 @@ esp_err_t lumilang_patch_view(const char *state_json, lumilang_report_t *report)
 
 static const char *const TAG = "main";
 #include "main_glass.inc"
+#include "main_images.inc"
 
 /* ------------------------------------------------------------------- the apps */
 
@@ -141,6 +143,41 @@ static void a_refused_view_leaves_words(void)
     else passed();
 }
 
+/* A plugin reaches the engine's images only through s_image_ops: each entry does its own job. @req PLG-95 */
+static void a_fetched_picture_reaches_the_engine(void)
+{
+    static const uint8_t FRAME[] = { 0x19, 0x12, 0, 0, 2, 0, 2, 0, 4, 0, 0, 0, 0x00, 0xF8, 0x00, 0xF8, 0x00, 0xF8, 0x00, 0xF8 };
+    show(&s_first, "{\"lumilang\":1,\"root\":{\"type\":\"col\",\"children\":[{\"type\":\"image\",\"src\":\"http://example.invalid/a\","
+                   "\"alt\":\"Door\",\"width\":40,\"height\":40,\"age\":\"cam_age\"},{\"type\":\"label\",\"id\":\"age\",\"text\":\"{cam_age}\"}]}}");
+    plug_image_want_t want = { 0 };
+    start("a linked image is listed for the plugin, with its drawn box");
+    if (!s_image_ops.want(0, &want) || strcmp(want.src, "http://example.invalid/a") || want.w != 40 || want.h != 40 || s_image_ops.want(1, &want))
+        broke("the list says %s at %d x %d.", want.src ? want.src : "nothing", want.w, want.h);
+    else passed();
+    void *frame = s_image_ops.begin(sizeof FRAME);
+    memcpy(frame, FRAME, sizeof FRAME);
+    start("a picture put is drawn as new");
+    bool put = s_image_ops.put(want.slot, frame, sizeof FRAME);
+    rig_run(rig_now() + 100);
+    if (!put || strcmp(rig_text("age"), "0")) broke("put said %d, the age reads %s.", put, rig_text("age"));
+    else passed();
+    rig_run(rig_now() + 7000);
+    start("and grows old with no answer");
+    if (strcmp(rig_text("age"), "7")) broke("the age reads %s.", rig_text("age"));
+    else passed();
+    if (s_image_ops.unchanged) s_image_ops.unchanged(want.slot);
+    rig_run(rig_now() + 100);
+    start("until the plugin says it is unchanged");
+    if (strcmp(rig_text("age"), "0")) broke("the age reads %s.", rig_text("age"));
+    else passed();
+    size_t bytes = 0;
+    void *lent = s_image_ops.lend(want.slot, &bytes);
+    start("the picture on the glass is lent whole, and given back");
+    if (!lent || bytes < sizeof FRAME) broke("%u B lent.", (unsigned) bytes);
+    else passed();
+    s_image_ops.abandon(lent);
+}
+
 int main(void)
 {
     (void) nothing_drawn_yet;   /* lvgl_task()'s, not asked here */
@@ -152,6 +189,7 @@ int main(void)
     panel_idle_start(0, 0, false);
     the_screen_left_goes_before_the_next_is_asked_for();
     a_refused_view_leaves_words();
+    a_fetched_picture_reaches_the_engine();
     printf("screens free first: %d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

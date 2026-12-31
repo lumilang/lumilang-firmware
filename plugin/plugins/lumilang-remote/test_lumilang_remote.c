@@ -266,8 +266,10 @@ static bool t_put(uint32_t slot, void *img, size_t n)
     s_put_len = n;
     return slot >= s_slot && slot < s_slot + s_slots_n && !s_put_refuses;
 }
+static int s_unchanged;
+static void t_unchanged(uint32_t slot) { s_unchanged += slot == s_slot; }
 static const plug_image_ops_t t_ops = {
-    .want = t_want, .begin = t_begin, .lend = t_lend, .put = t_put, .abandon = t_abandon,
+    .want = t_want, .begin = t_begin, .lend = t_lend, .put = t_put, .abandon = t_abandon, .unchanged = t_unchanged,
 };
 
 /* One fetch, start to handoff: submitted in a tick, run, taken in the next. */
@@ -552,7 +554,7 @@ static void camera_changed_while_out(void)
         if (cases[case_index].retry_after >= 0) fake_https_retry_after(cases[case_index].retry_after);
         s_slot = 20 + (uint32_t) case_index;
         s_src = "https://ha.local:8123/api/lumilang/camera/old";
-        int calls = fake_https_call_count();
+        int calls = fake_https_call_count(), unchanged = s_unchanged;
         hp_tick();                  /* submitted; the worker has not run it */
         s_src = "https://ha.local:8123/api/lumilang/camera/new";
         hp_tick();                  /* the change is seen while the fetch is out */
@@ -560,6 +562,7 @@ static void camera_changed_while_out(void)
         hp_settle(1000);
         hp_tick();
         s_room = SIZE_MAX;
+        hp_check(s_unchanged == unchanged, "%s of the old link says nothing of the new one's picture", cases[case_index].answer);
         fetch_round(150);
         hp_check(fake_https_call_count() == calls + 1, "after %s the change gap is waited", cases[case_index].answer);
         fetch_round(100);
@@ -567,6 +570,31 @@ static void camera_changed_while_out(void)
         s_slot = 0;
         fetch_round(70000);
     }
+
+    /* The link goes empty and another comes back while the first one's fetch is out. */
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 0);
+    fake_https_status(304);
+    fake_https_retry_after(20);
+    s_slot = 30;
+    s_src = "https://ha.local:8123/api/lumilang/camera/old";
+    int calls = fake_https_call_count(), unchanged = s_unchanged;
+    hp_tick();                      /* submitted; the worker has not run it */
+    s_slot = 0;
+    hp_tick();
+    s_slot = 30;
+    s_src = "https://ha.local:8123/api/lumilang/camera/new";
+    hp_tick();
+    hp_settle(1000);
+    hp_tick();
+    hp_eq_int(fake_https_call_count(), calls + 1, "a link emptied while its fetch is out was asked for once");
+    hp_eq_int(s_unchanged, unchanged, "and its late 304 says nothing of the link that came after it");
+    fetch_round(300);
+    hp_eq_int(fake_https_call_count(), calls + 2, "which is asked for after the change gap, not the late answer's wait");
+    hp_check(strstr(fake_https_last_url(), "/new") != NULL, "by its own link (was %s)", fake_https_last_url());
+    hp_eq_int(s_unchanged, unchanged + 1, "and its own 304 is told");
+    s_slot = 0;
+    fetch_round(70000);
     fake_https_reset();
 }
 
@@ -643,6 +671,7 @@ static void camera_frames(void)
     fetch_round(1000);
     hp_eq_int(fake_https_call_count(), asked + 1, "the next is asked for at once");
     hp_eq_int(s_puts, 1, "and the same frame is a 304, not put");
+    hp_check(s_unchanged > 0, "of which the renderer is told, for the picture's age");
     fetch_round(4000);
     hp_eq_str(fake_https_last_header(), "If-None-Match: \"v1\"", "then revalidated with the frame's ETag");
     hp_eq_int(s_puts, 1, "and a 304 is neither put nor drawn");
