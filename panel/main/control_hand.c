@@ -19,6 +19,7 @@ static const char *const NEEDS_HAND[] = {
     "sys.channel_unpin",      /* leaves the pinned image */
     "network.allow",          /* an app's network access */
     "local.toggle",           /* the panel's own web page */
+    "local.again",            /* the same page, after it did not start */
     NULL
 };
 

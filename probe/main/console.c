@@ -593,7 +593,7 @@ static const char *HELP[] = {
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
 #if CONFIG_BOARD_IO_INIT_TABLE
-    "lcdinit <offset> <total> <hex> | clear   a panel start-up table (the lcdinit tool prints it), in lines of up to 32 bytes; held until a reset and used when the map names its controller",
+    "lcdinit <n> <hex> | end <n> <crc> | clear   a panel start-up table (the lcdinit tool prints it), kept in flash and used when the map names its controller",
 #endif
     "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
@@ -748,15 +748,12 @@ static void console_xpt2046(char *words) { probe_xpt2046_command(words); }   /* 
 static void console_touch(char *words) { probe_touch_command(words); }   /* @req HW-107 */
 static void console_listen(char *words) { probe_listen_command(words); }   /* @req HW-117 */
 #if CONFIG_BOARD_IO_INIT_TABLE
-/* @req HW-288. A start-up table, held in RAM only until a reset; a panel up on the old one is taken down first. */
+/* @req HW-288. A start-up table, kept in flash until `clear` or the next one; a panel up on the old one is taken down first. */
 static void console_lcdinit(char *words)
 {
-    if (!strncmp(words, "0 ", 2) || !strcmp(words, "clear")) {
-        probe_panel_down();
-    }
-    char answer[160];
-    board_io_init_line(words, false, answer, sizeof answer);
-    probe_emitf("%s", answer);
+    probe_panel_down();
+    esp_err_t error = board_io_init_line(words);
+    probe_emitf("{\"t\":\"lcdinit\",\"ok\":%s,\"err\":\"%s\"}", error == ESP_OK ? "true" : "false", esp_err_to_name(error));
 }
 #endif
 

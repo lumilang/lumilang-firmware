@@ -5,16 +5,7 @@
 #include <stdint.h>
 
 #include "board_io_orient.h"
-
-/* One step of the ST7701 init: a command, its parameters, then a pause. */
-typedef struct {
-    uint8_t  cmd, n;
-    uint8_t  d[16];
-    uint16_t ms;
-} st7701_op_t;
-
-extern const st7701_op_t BOARD_IO_ST7701_INIT[];
-extern const int BOARD_IO_ST7701_INIT_COUNT;
+#include "board_io_steps.h"
 
 /* The three lines of the 3-wire bus and a millisecond wait; the host test
  * supplies its own. which: 0 cs, 1 sck, 2 sda. */
@@ -49,12 +40,12 @@ static inline bool board_io_st7701_lines_wired(const int gpio[3], const int expa
 /* True for a controller this file can initialise. */
 bool board_io_st7701_wants(const char *controller);
 
-/* @req HW-89. `board`'s own sequence and its length, or the Guition one above for any other board or NULL. */
-const st7701_op_t *board_io_st7701_sequence(const char *board, int *count);
+/* @req HW-89. `board`'s own sequence (board_io_steps.h) and its bytes, or the Guition one for any other board or NULL. */
+const uint8_t *board_io_st7701_sequence(const char *board, size_t *size);
 
-/* @req HW-176. The one op that blanks (`dark`: 0x28) or shows (0x29) the controller's frame memory on `board`, whose backlight
- * cannot be cut to true off; NULL for any other board or none. No wait follows either. */
-const st7701_op_t *board_io_st7701_blank(const char *board, bool dark, int *count);
+/* @req HW-176. The one command that blanks (`dark`: 0x28) or shows (0x29) the controller's frame memory on `board`, whose backlight
+ * cannot be cut to true off; 0 for any other board or none. No wait follows either. */
+uint8_t board_io_st7701_blank(const char *board, bool dark);
 
 /* What the dark sequence leaves to its caller. */
 typedef struct {
@@ -69,9 +60,9 @@ typedef struct {
  * switches the light alone. */
 bool board_io_st7701_dark(const char *board, const st7701_port_t *port, const st7701_dark_t *hooks, bool dark);
 
-/* `count` ops, as 9-bit words (D/C first, MSB first, sampled on SCK rising),
- * CS low around each command and its parameters. */
-void board_io_st7701_send(const st7701_port_t *port, const st7701_op_t *steps, int count);
+/* The steps in `steps` (board_io_steps.h), as 9-bit words (D/C first, MSB first, sampled on SCK rising),
+ * CS low around each command and its parameters; how many. */
+int board_io_st7701_send(const st7701_port_t *port, const uint8_t *steps, size_t size);
 
 /* @req HW-31. `board`'s sequence over `port`, then MADCTL with the BGR bit when `bgr`; the ops sent. */
 int board_io_st7701_send_init(const st7701_port_t *port, const char *board, bool bgr);

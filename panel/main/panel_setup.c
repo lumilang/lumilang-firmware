@@ -1678,16 +1678,20 @@ static void cmd_id(char *args)
     panel_setup_announce(&cur);
 }
 
+static void emit_outcome(const char *verb, esp_err_t err)
+{
+    emit("{\"t\":\"%s\",\"ok\":%s,\"err\":\"%s\"}", verb, err == ESP_OK ? "true" : "false", esp_err_to_name(err));
+}
+
 static void cmd_forget(char *args)
 {
     (void) args;
     esp_err_t err = panel_config_forget();
 #if CONFIG_BOARD_IO_INIT_TABLE
-    char said[160];
-    board_io_init_line("clear", true, said, sizeof said);   /* @req HW-288: a stored start-up table goes with the setup */
+    esp_err_t table = board_io_init_forget();   /* @req HW-288: a stored start-up table goes with the setup */
+    err = err ? err : table;
 #endif
-    emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
-         err == ESP_OK ? "true" : "false", esp_err_to_name(err));
+    emit_outcome("forget", err);
 }
 
 static void cmd_restart(char *args)
@@ -1788,9 +1792,7 @@ static void cmd_help(char *args)
 /* @req HW-288. A start-up table for the controller a setup line names, kept in flash for the next start. */
 static void console_lcdinit(char *args)
 {
-    char answer[160];
-    board_io_init_line(args, true, answer, sizeof answer);
-    emit("%s", answer);
+    emit_outcome("lcdinit", board_io_init_line(args));
 }
 #endif
 

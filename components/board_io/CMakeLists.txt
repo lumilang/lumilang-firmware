@@ -6,14 +6,14 @@ idf_component_register(
          "board_io_rgb.c" "board_io_dsi.c" "board_io_frame_gate.c" "board_io_ppa_recovery.c" "board_io_touch.c" "board_io_touch_spi.c" "board_io_chsc6x.c"
          "board_io_expander.c" "board_io_expander_map.c" "board_io_expander_lines.c" "board_io_init.c" "board_io_orient.c" "board_io_power.c" "board_io_out.c" "board_io_part.c" "board_io_clock.c" "board_io_registers_i2c.c" "board_io_backlight.c" "board_io_backlight_ledc.c" "board_io_wake.c" "board_io_revision.c" "epd_panel.c" "epd_colour.c"
          "board_io_screen.c" "board_io_flush_cost.c" "board_io_verdict.c" "board_io_caps.c" "dcs_panel.c" "board_io_sequences.c" "board_io_letter.c"
-         "board_io_init_table.c" "board_io_init_driver.c"
+         "board_io_init_driver.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_lcd esp_driver_i2c espressif__esp_lcd_touch
     PRIV_REQUIRES pthread esp_driver_gpio esp_driver_uart esp_driver_ledc esp_driver_ppa esp_driver_spi esp_hw_support esp_mm esp_timer log nvs_flash)
 
-# @req HW-288. A record is parsed and sent once a start: nothing here is hot, so the -O2 images build it -Os.
+# @req HW-288. A table is stored and sent once a start: nothing here is hot, so the -O2 images build it -Os.
 if(CONFIG_BOARD_IO_INIT_TABLE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
-    set_source_files_properties(board_io_init_table.c board_io_init_driver.c PROPERTIES COMPILE_OPTIONS -Os)
+    set_source_files_properties(board_io_init_driver.c PROPERTIES COMPILE_OPTIONS -Os)
 endif()
 
 # @req HW-90. The DSI glass ID read and the tables of the boards that need it.

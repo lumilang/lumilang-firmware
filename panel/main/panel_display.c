@@ -1380,7 +1380,8 @@ static esp_err_t register_write(uint8_t value)
 {
     const st7701_port_t *bus = st7701_bus();
     if (bus) {
-        board_io_st7701_send(bus, &(st7701_op_t) {0x36, 1, {value}, 0}, 1);
+        const uint8_t step[] = {BOARD_IO_STEP(0x36, 0, value)};
+        board_io_st7701_send(bus, step, sizeof step);
         return ESP_OK;
     }
     return esp_lcd_panel_io_tx_param(s_command_io, 0x36, &value, 1);

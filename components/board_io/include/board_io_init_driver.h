@@ -1,5 +1,6 @@
-/* @req HW-288. The record on a board (board_io_init_table.h): the one held in RAM drives the controller it names through
- * dcs_panel.c, and the panel keeps one in flash (NVS "lcdinit"). Without CONFIG_BOARD_IO_INIT_TABLE the calls a bring-up makes are empty. */
+/* @req HW-288. A panel's start-up table that comes with the board's setup, for a controller this image has no init for. It is kept in
+ * flash (NVS) in pieces of whole steps (board_io_steps.h) and goes to the panel through dcs_panel.c a piece at a time; none of it stays in
+ * RAM. Without CONFIG_BOARD_IO_INIT_TABLE the calls a bring-up makes are empty. */
 #pragma once
 
 #include "sdkconfig.h"
@@ -7,13 +8,16 @@
 #include "board_io_display.h"
 
 #if CONFIG_BOARD_IO_INIT_TABLE
-/* The `lcdinit` console verb, one line: what to say back in `answer` (one JSON object). `keep` (the panel) writes a whole record to
- * flash for the next start and erases it on clear; without it (the probe) the record is only held in RAM, from now on. */
-void board_io_init_line(const char *args, bool keep, char *answer, size_t size);
-/* The record kept in flash into RAM; nothing kept or a record this image refuses leaves none, and so does a start that follows a
- * crash within a minute of taking it up. */
+enum { BOARD_IO_INIT_EVEN_WINDOWS = 0x01,   /* the record's flags: a window goes from an even pixel to an odd one only */
+       BOARD_IO_INIT_RESET_HIGH = 0x02 };   /* the board holds the panel in reset while the pin is high */
+
+/* The words after `lcdinit`, written over: "<index> <hex>" puts a piece beside the record in use, piece 0 starting over;
+ * "end <pieces> <crc32>" reads them all back and, only when they are whole, uses them instead of the old record; "clear" drops both. */
+esp_err_t board_io_init_line(char *args);
+esp_err_t board_io_init_forget(void);
+/* Once a start, before the panel is opened: a start that follows a crash within a minute of using the stored table goes without it. */
 void board_io_init_load(void);
-/* The row that drives `controller` by the held record, or NULL: no record, or one naming another controller. */
+/* The row that drives `controller` by the stored record, or NULL: no record, or one naming another controller. */
 const board_io_panel_driver_t *board_io_init_driver(const char *controller);
 /* Where `controller`'s record has a table per id: resets the panel and reads the id over a slow io of `config`'s pins, which it
  * closes again. */

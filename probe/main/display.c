@@ -572,9 +572,9 @@ static bool rgb_send_init(const probe_board_t *b)
         return false;
     }
     s_init_sent = true;
-    int steps = 0;
-    board_io_st7701_sequence(b->id, &steps);
-    steps += s_bgr;
+    size_t size = 0;
+    const uint8_t *sequence = board_io_st7701_sequence(b->id, &size);
+    int steps = board_io_steps_count(sequence, size) + s_bgr;
     probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
                 "\"via\":\"gpio\",\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
                 b->id, b->controller, ip[0], ip[1], ip[2], steps);
