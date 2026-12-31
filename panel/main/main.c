@@ -577,6 +577,11 @@ static void apps_start(void)
 /* Out of line: its report stays off lvgl_task's frame. */
 static __attribute__((noinline)) void bench_first_screen(void)
 {
+#ifdef PANEL_CRASH_TEST
+    while (panel_nvs_byte_get("crash", "display", 0) == 3) {   /* a first screen that never ends (WDOG display 3) */
+        vTaskDelay(portMAX_DELAY);
+    }
+#endif
     if (panel_nvs_error() != ESP_OK) {
         lumilang_report_t report;
         lumilang_load_local(NVS_DOWN_VIEW, NULL, &report);   /* @req DEV-21: the bench has no setup mode to wait in */
@@ -941,7 +946,7 @@ static int drawn_dpi(panel_config_t *config)
 #endif
 
 #if PANEL_SIM
-/* A test build stores what its display does at the next starts: 1 fails, 2 never returns (WDOG display). */
+/* A test build stores what its display does at the next starts: 1 fails, 2 never returns; 3 is bench_first_screen()'s (WDOG display). */
 static esp_err_t bench_display_start(const panel_config_t *config)
 {
     (void) config;

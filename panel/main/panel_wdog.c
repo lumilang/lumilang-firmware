@@ -34,7 +34,7 @@ static uint32_t now_ms(void)
 }
 
 #ifdef PANEL_CRASH_TEST
-/* Test builds only: WDOG hang|spin|state|lapse <ms>|display <0|1|2>|fire; fire runs the expiry's IDF path, as QEMU delivers no timer interrupt. */
+/* Test builds only: WDOG hang|spin|state|lapse <ms>|display <0|1|2|3>|fire; fire runs the expiry's IDF path, as QEMU delivers no timer interrupt. */
 #include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"

@@ -10,7 +10,7 @@ Full or tiny lab, one QEMU at a time, about 10 minutes:
 
     PANEL_CRASH_TEST=1 python3 panel/test/qemu_watchdog.py [--no-build] [--quick]
 
-`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall|settle|display` runs one group. QEMU delivers no timer-group
+`--quick` skips the 5-minute plain-operation wait, `--only plain|lapse|stall|settle|display|first` runs one group. QEMU delivers no timer-group
 watchdog interrupt (esp32c3 and esp32s3), so the stall cases end through the expiry's own IDF path (`WDOG fire`) and the
 hardware reset is only proved on glass.
 
@@ -222,11 +222,33 @@ def display_case(fault, what, seconds):
     settle(off)
 
 
+def first_screen_case():
+    """The first screen is watched like every later pass, and a failed LVGL check is recorded and reported as a fault."""
+    espsim.send("WDOG display 3")
+    time.sleep(1)
+    off = espsim.log_size()
+    espsim.send("restart")
+    check(espsim.wait_for(r"The display watchdog resets", off, 60.0) is not None, "the display watchdog starts before the first screen")
+    time.sleep(STALL_SECONDS + 2)
+    espsim.send("WDOG display 0")
+    time.sleep(1)
+    off = espsim.log_size()
+    espsim.send("WDOG fire")
+    check(restart_after(off, 20) is not None, "a first screen past the timeout ends in a reset")
+    settle(off)
+    check('"cause":"ui stalled"' in espsim.log_since(off), "...named in the fault record")
+    off = espsim.log_size()
+    espsim.send("CRASH assert")
+    settle(off)
+    log = espsim.log_since(off)
+    check("LVGL assert" in log and '"kind":"abort"' in log, "a failed LVGL check leaves a fault record")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--quick", action="store_true", help="skip the 5-minute plain-operation wait")
-    parser.add_argument("--only", choices=("plain", "lapse", "stall", "settle", "display"), help="one group of cases")
+    parser.add_argument("--only", choices=("plain", "lapse", "stall", "settle", "display", "first"), help="one group of cases")
     args = parser.parse_args()
     if not args.no_build:
         subprocess.run([*ESPSIM, "build", "launcher", "mqtt-link"], check=True)
@@ -245,6 +267,8 @@ def main():
     if args.only in (None, "display"):
         display_case(1, "does not start", 0)
         display_case(2, "never answers", 60)
+    if args.only in (None, "first"):
+        first_screen_case()
     subprocess.run([*ESPSIM, "stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"qemu_watchdog: {len(fails)} failed")
     return 1 if fails else 0
