@@ -1719,6 +1719,11 @@ esp_err_t panel_display_start(const panel_config_t *c)
 
 void panel_display_none(const panel_config_t *c)
 {
+    if (!s_cfg.width) {   /* panel_display_start() did not run */
+        s_cfg = *c;
+        apply_board_holds(c);
+        choose_epd_ink(c);
+    }
     if (!s_lv_disp) {
         lv_init();
         s_lv_disp = lv_display_create(c->width, c->height);

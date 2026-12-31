@@ -423,8 +423,11 @@ void panel_display_boot(esp_err_t (*start)(const panel_config_t *config), void (
                         const panel_config_t *config);
 /* True when this start runs without its display: an unconfirmed image is not kept then. */
 bool panel_display_dark(void);
-/* The display loop finished its first pass: this start counts as whole. */
+/* The display loop starts on its first screen (watched as a try of the display), and has finished its first pass. */
+void panel_boot_draws(void);
 void panel_boot_done(void);
+/* Restarts as crash_report_restart() does, counted as a try of the display that failed. */
+void panel_boot_failed(const char *cause) __attribute__((noreturn));
 /* @req HW-88. Calls `link` with the seven stated SDIO pins; with any unstated it calls nothing and returns false with `why` set. */
 bool panel_coprocessor_bring_up(const panel_config_t *config, bool (*link)(const int pins[7]), const char **why);
 

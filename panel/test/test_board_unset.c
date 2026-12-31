@@ -68,8 +68,10 @@ static void test_display_does_not_start(void)
     panel_boot_done();
     CHECK(starts(ESP_RST_SW, ESP_FAIL) == 'r' && s_display_calls == 1, "a later restart tries the display again");
 
-    starts(ESP_RST_POWERON, ESP_OK);   /* three starts that a watchdog ended before the first pass */
-    starts(ESP_RST_TASK_WDT, ESP_OK), starts(ESP_RST_TASK_WDT, ESP_OK);
+    for (int count = 0; count < 3; count++) {   /* three starts that a watchdog ended in the first screen */
+        CHECK(starts(count ? ESP_RST_TASK_WDT : ESP_RST_POWERON, ESP_OK) == 'u', "tried again");
+        panel_boot_draws();
+    }
     CHECK(starts(ESP_RST_TASK_WDT, ESP_OK) == 'd' && s_display_calls == 0, "a display that never lets the start finish is left out too");
     panel_boot_done();
     for (int count = 0; count < 9; count++) {
@@ -78,6 +80,14 @@ static void test_display_does_not_start(void)
     for (int count = 0; count < 9; count++) {
         CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor do restarts after a first pass count, however slow it was");
         panel_boot_done();
+    }
+
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_PANIC, ESP_OK) == 'u', "a fault elsewhere in the start is not the display's");
+    }
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor is a restart asked for while the first screen is still drawn");
+        panel_boot_draws();
     }
 
     s_unconfirmed = true;
