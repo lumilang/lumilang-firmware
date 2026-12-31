@@ -1023,9 +1023,10 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                                              MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)
                    : NULL;
     if (i1 && (count == 1 || i2)) {
-        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal, PSRAM %s",
+        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal, %u B PSRAM",
                  count, lines, (unsigned) bytes,
-                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), psram_found() ? "found" : "not found");
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned) heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
         lv_display_set_buffers(s_lv_disp, i1, i2, bytes,
                                LV_DISPLAY_RENDER_MODE_PARTIAL);
         note_buffers(count, lines, i1);
