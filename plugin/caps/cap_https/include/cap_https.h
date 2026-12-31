@@ -120,7 +120,7 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
 
 /* One connection left open after an answer, for the next request to the same scheme, host and port: no TCP connect and no
  * TLS handshake. Only in an image for boards with PSRAM: an open TLS connection holds memory a smaller board needs.
- * @req PLG-191 */
+ * @req PLG-194 */
 #if !defined(ESP_PLATFORM) || defined(CONFIG_SPIRAM)
 #define CAP_HTTPS_KEEPS 1
 #endif

@@ -927,7 +927,7 @@ static esp_err_t link_get(cap_https_kept_t *link, const char *url, const char *a
 
 #ifdef CAP_HTTPS_KEEPS
 /* link_get() over the connection in `*meta->kept`, or a new one left there. One that ended while unused is opened once more,
- * to the same address, before the caller hears of it. @req PLG-191 */
+ * to the same address, before the caller hears of it. @req PLG-194 */
 static esp_err_t kept_get(const char *url, cap_https_meta_t *meta, cap_https_sink_t sink, void *ctx)
 {
     bool reused = cap_https_kept_for(*meta->kept, url);

@@ -132,7 +132,7 @@ static bool camera_has_psram(void)
     return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
 }
 /* The connection the links share, left open from one frame to the next: the worker's while a fetch is out, else the UI
- * task's. One: Home Assistant serves every link. @req PLG-191 */
+ * task's. One: Home Assistant serves every link. @req PLG-194 */
 static cap_https_kept_t *s_cam_link;
 #endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */

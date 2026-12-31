@@ -16,7 +16,7 @@ QEMU has no radio: no figure here is a board's rate. `--icount` counts instructi
 its answers must come at once, so use it with --fps 0, a new picture for each request. Needs Pillow and cryptography
 (ESP-IDF's Python has both).
 
-@req PLG-191
+@req PLG-194
 """
 import argparse
 import io

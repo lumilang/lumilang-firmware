@@ -487,7 +487,7 @@ static void patch(const plug_entry_t *app, const char *state_json)
 static bool image_want(size_t i, plug_image_want_t *out)
 {
     lumilang_image_want_t w;
-    if (!panel_updating() || !lumilang_image_want(i, &w)) return false;   /* a dark panel fetches no picture. @req PLG-191 */
+    if (!panel_updating() || !lumilang_image_want(i, &w)) return false;   /* a dark panel fetches no picture. @req PLG-194 */
     *out = (plug_image_want_t) { .slot = w.slot, .src = w.src, .w = w.w, .h = w.h };
     return true;
 }

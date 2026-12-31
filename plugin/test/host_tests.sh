@@ -72,7 +72,7 @@ $CC -DPANEL_DEV_PYTHON=1 -o "$OUT/test_cap_https_no_answer" test_cap_https_no_an
     -Ihttps_client_shim -I../caps/cap_https/include -I../caps/cap_https -I../caps/cap_tcp/include -I../host/shim -I../host/fakes
 run test_cap_https_no_answer
 
-# The connection one conditional GET leaves open for the next: used, ended, refused and closed. @req PLG-191
+# The connection one conditional GET leaves open for the next: used, ended, refused and closed. @req PLG-194
 $CC -o "$OUT/test_cap_https_kept" test_cap_https_kept.c ../caps/cap_https/cap_https.c \
     ../caps/cap_https/whole_body.c ../host/fakes/fake_cap_tcp.c \
     -Ihttps_client_shim -I../caps/cap_https/include -I../caps/cap_https -I../caps/cap_tcp/include -I../host/shim -I../host/fakes

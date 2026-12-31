@@ -1,5 +1,5 @@
 /* host-def: -DIMAGE_DECODE_SOFTWARE=1 */
-/* @req PLG-191. The connection the camera links share: open from one frame to the next, closed when none is wanted soon,
+/* @req PLG-194. The connection the camera links share: open from one frame to the next, closed when none is wanted soon,
  * never on a board without PSRAM; and how several cameras, and one whose JPEG cannot be unpacked, are asked for.
  *
  *     python3 plugin/host/harness.py test lumilang-remote

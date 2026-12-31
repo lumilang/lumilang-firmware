@@ -4173,13 +4173,13 @@ requirements:
     depends_on: [PLG-103, PLG-124, PLG-150]
     text: requirements/PLG-190.md
 
-  - id: PLG-191
+  - id: PLG-194
     title: A camera shows up to 15 pictures a second from any source, over one kept connection
     status: next
     kind: capability
     projects: [plugins, panel]
     depends_on: [PLG-95, SEC-23, HW-185, HW-282]
-    text: requirements/PLG-191.md
+    text: requirements/PLG-194.md
 
   - id: PRO-4
     title: Frame processing must not starve input
