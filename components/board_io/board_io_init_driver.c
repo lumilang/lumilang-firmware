@@ -225,7 +225,11 @@ void board_io_init_load(void)
 {
     int slot = slot_in_use();
     s_skipped = crashed_on_it();
-    empty(spare_slot());   /* what a transfer cut short left */
+    for (int other = 0; other < SLOTS; other++) {   /* what a transfer or a clear cut short left */
+        if (other != slot) {
+            empty(other);
+        }
+    }
     if (s_skipped) {
         ESP_LOGE(TAG, "crashed on the stored table: skipped once; `lcdinit clear` erases it");
     } else if (slot != NO_SLOT) {

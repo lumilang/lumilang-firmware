@@ -96,7 +96,8 @@ def check_cut(program):
     old, new = says(OLD), says(NEW)
     kept, whole = in_use(program, *old)[1], in_use(program, *new)[1]
     for case, before, during, allowed in (("over an old table", old, new, {"old": kept, "new": whole}), ("the first", [], new, {"none": "0 items", "new": whole}),
-                                          ("clear", old, ["say clear"], {"old": kept, "none": "0 items"})):
+                                          ("clear", old, ["say clear"], {"old": kept, "none": "0 items"}),
+                                          ("clear, the second slot in use", [*new, *old], ["say clear"], {"old": kept, "none": "0 items"})):
         results = []
         for write in range(200):
             lines = [*before, f"cut {write}", *during]
@@ -191,7 +192,8 @@ MUTANTS = [
     ("the pieces erased before the mark", check_cut, "board_io_init_driver", "    nvs_erase_key(store(), KEY);   /* first: a table half erased is never in use */\n", ""),
     ("no checksum", check_kept, "board_io_init_driver", " && got == sum;", " && (got == sum || count);"),
     ("steps not checked", check_records, "board_io_init_driver", "    return at == size;", "    return true;"),
-    ("a broken-off transfer left lying", check_kept, "board_io_init_driver", "    empty(spare_slot());   /* what a transfer cut short left */\n", ""),
+    ("a broken-off transfer left lying", check_kept, "board_io_init_driver", "        if (other != slot) {\n            empty(other);", "        if (0) {\n            empty(other);"),
+    ("only one slot emptied where none is in use", check_cut, "board_io_init_driver", "        if (other != slot) {", "        if (other == (slot == 0)) {"),
     ("no second chance after a crash", check_crash, "board_io_init_driver", "s_skipped = crashed_on_it();", "s_skipped = crashed_on_it() && false;"),
     ("a dropped pause", check_wire, "dcs_panel", "        pause_ms(step.pause_ms);\n", ""),
     ("no QSPI frame", check_wire, "dcs_panel", "command = panel->quad ? (int) (0x02u << 24 | (unsigned) command << 8) : command;\n", ""),
