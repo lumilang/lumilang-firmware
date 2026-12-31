@@ -559,10 +559,11 @@ static void camera_pace(void)
 static void slow_turns(int turns)
 {
     while (turns--) {
+        int calls = fake_https_call_count();
         hp_tick();
-        const char *asked = fake_https_last_url();
-        hp_advance_ms(asked && strstr(asked, "/dead") ? 14500 : 1000);
-        hp_settle(100);
+        hp_settle(100);   /* the worker asks, and is answered at once */
+        bool dead = fake_https_call_count() > calls && strstr(fake_https_last_url(), "/dead");
+        hp_advance_ms(dead ? 14500 : 1000);
         hp_tick();
     }
 }
@@ -574,7 +575,7 @@ static void camera_many(void)
     fake_https_reset();
     fake_https_reply_of_size("/api/lumilang/camera/", 12 + 96 * 96 * 2);
     fake_https_etag("\"many\"");
-    fake_https_retry_after(15);   /* the most Home Assistant asks for */
+    fake_https_retry_after(10);   /* a third of the time a picture may stand */
     fake_https_fail("/dead", ESP_FAIL);
     fake_tcp_resolves("192.168.1.20", "192.168.1.20");
     s_box_width = s_box_height = 96;
