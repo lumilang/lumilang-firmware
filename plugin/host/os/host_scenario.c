@@ -454,10 +454,16 @@ static bool flag(cJSON *o, const char *k, bool dflt)
     return cJSON_IsBool(v) ? cJSON_IsTrue(v) : dflt;
 }
 
+/* The panel's language setting, which no image carries yet: `panel: language:`. */
+static char s_language[8];
+const char *plug_language(void);
+const char *plug_language(void) { return s_language; }
+
 /* The board the run starts as: every fact refusing, then its shape and its backlight's wiring, which the panel's rule says dims or not;
  * `dimmable` is the wiring of a GPIO with a rate. @req UI-120 @req HW-198 */
 static void board_from(cJSON *run)
 {
+    snprintf(s_language, sizeof s_language, "%s", str(run, "language", "en"));
     host_board_reset();
     host_board_set_shape(str(run, "shape", "rect"));
     s_density = num(run, "density", 1) == 2 ? 2 : 1;
@@ -658,11 +664,6 @@ static int step_console(int32_t index, const char *name, const char *line, int32
 #pragma weak fake_mqtt_deliver_retained
 #pragma weak fake_ident_provision
 
-/* The panel's language setting, which no image carries yet: `panel: language:`. */
-static char s_language[8];
-const char *plug_language(void);
-const char *plug_language(void) { return s_language; }
-
 /* `net`: the Wi-Fi or the server comes or goes. `send`: the server's state and document, as its retained messages arrive. */
 static bool step_net(cJSON *step, const char *action, const char *target)
 {
@@ -684,12 +685,13 @@ static bool step_net(cJSON *step, const char *action, const char *target)
     return true;
 }
 
-/* The steps that only let time pass; false for an action that is none of them. */
-static bool step_pass_time(const char *action, int32_t after, int32_t wait)
+/* The steps that only let time pass, after what moved outside the panel; false for an action that is none of them. */
+static bool step_pass_time(cJSON *step, const char *action, const char *target, int32_t after)
 {
+    bool moved = step_net(step, action, target);
     if (!strcmp(action, "sntp")) fake_sntp_answers(1893456000);   /* 2030-01-01: an app showing the time draws again */
-    else if (!strcmp(action, "wait")) after = wait;
-    else if (strcmp(action, "shot")) return false;
+    else if (!strcmp(action, "wait")) after = num(step, "ms", 1000);
+    else if (!moved && strcmp(action, "shot")) return false;
     pump_ms(after);
     return true;
 }
@@ -762,7 +764,6 @@ int main(int argc, char **argv)
     lumilang_set_max_nodes(num(run, "max_nodes", 0));
     fake_app_desc(str(run, "version", "0.1.0+hosted"), str(run, "project", "panel"));
 
-    snprintf(s_language, sizeof s_language, "%s", str(run, "language", "en"));
     host_os_store_board(w, h, str(run, "board", "dlc35010r"));
 
     /* The navigation the person chose. It is a preference in NVS rather than a
@@ -910,9 +911,7 @@ int main(int argc, char **argv)
                 break;
             }
             pump_ms(after);
-        } else if (step_net(st, action, target)) {
-            pump_ms(after);
-        } else if (!step_pass_time(action, after, num(st, "ms", 1000))) {
+        } else if (!step_pass_time(st, action, target, after)) {
             fprintf(stderr, "scenario: step %d has no such action: %s\n",
                     (int) index, action);
             rc = 2;

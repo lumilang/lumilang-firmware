@@ -1507,6 +1507,12 @@ static void follow_refusal(bool link)
     }
 }
 
+/* Connected with no document, once the start is over: booting() is asked each pass, since it times the link. */
+static bool demo_due(cap_mqtt_state_t link)
+{
+    return !s_server && !booting() && link == CAP_MQTT_UP;
+}
+
 static void tick(void)
 {
     report();   /* a render since the last pass, before this pass's own takes its result's place */
@@ -1516,7 +1522,7 @@ static void tick(void)
     follow_sources();
     bool mail = take_mail();
     cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
-    bool known = s_heard, demo = !s_server && !booting() && conn == CAP_MQTT_UP;   /* booting() asked each pass: it times the link */
+    bool known = s_heard, demo = demo_due(conn);
     bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
     bool changed = mail || link != s_link || s_dirty || demo != s_demo ||
                    (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));
