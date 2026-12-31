@@ -14,15 +14,10 @@ static const char *TAG = "tls.dates";
 /* esp_crt_bundle.c's: the one verify hook of a connection that uses the public authorities. */
 int esp_crt_verify_callback(void *buffer, mbedtls_x509_crt *certificate, int depth, uint32_t *flags);
 
-#define DATE_FLAGS (MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE)
-
-bool tls_dates_clock_known(time_t *now)
+static bool clock_known(time_t *now)
 {
-    time_t seconds;
     /* A time the clock chip held, or one that outlived a software restart, is not an answer (panel_time.c): it would judge a new certificate not yet valid. */
-    if (!panel_time_answered() || !panel_time_now(&seconds) || seconds < PANEL_TIME_FLOOR) return false;
-    if (now) *now = seconds;
-    return true;
+    return panel_time_answered() && panel_time_now(now) && *now >= PANEL_TIME_FLOOR;
 }
 
 /* The date flag of the last verification, when the dates alone refused it, and when that was (1024 us since boot). */
@@ -59,41 +54,52 @@ esp_err_t tls_dates_undated(void *config)
 
 typedef int (*verify_hook_t)(void *, mbedtls_x509_crt *, int, uint32_t *);
 
-/* One verification: the connection's own hook, and the date flags kept from it. */
+/* One verification whose dates are judged: the connection's own hook, the panel's time, and what the dates of the chain are found to be. */
 typedef struct {
     verify_hook_t hook;
     void *context;
+    mbedtls_x509_time now;
     uint32_t dates;
 } verification_t;
 
-/* The connection's hook runs with the date flags taken off, so that a chain whose authority it knows is trusted as it would be on time:
- * what the dates alone refuse is then told apart from what no authority vouches for. The bundle's synthetic root (no raw bytes, no
- * validity window) is left to the bundle, which clears the date flags mbedTLS puts on it. */
-static int without_dates(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+/* mbedTLS's own check of a certificate's dates is off in the image (it reads a clock that may not be set): each certificate of the chain is
+ * compared here. The bundle's synthetic root (no raw bytes) has no dates. The connection's hook decides on the rest as ever, so what
+ * the dates alone refuse is told apart from what no authority vouches for. */
+static int with_dates(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
 {
     verification_t *run = context;
     if (certificate->raw.p) {
-        run->dates |= *flags & DATE_FLAGS;
-        *flags &= ~DATE_FLAGS;
+        if (mbedtls_x509_time_cmp(&certificate->valid_to, &run->now) < 0) run->dates |= MBEDTLS_X509_BADCERT_EXPIRED;
+        if (mbedtls_x509_time_cmp(&certificate->valid_from, &run->now) > 0) run->dates |= MBEDTLS_X509_BADCERT_FUTURE;
     }
     return run->hook ? run->hook(run->context, certificate, depth, flags) : 0;
 }
 
-/* The end of every verification the image makes. The dates are judged for the public authorities and for a connection that sets its own
- * authorities and no hook, once the clock is known; any other hook (a pin, a guest's exchange, a firmware transfer) decides by itself.
- * Dates that are all that is wrong are a refusal the clock may be the cause of: the reason is kept for the screen and NTP is asked again. */
+/* The dates are judged for the public authorities and for a connection that sets its own authorities and no hook, once the clock is known;
+ * any other hook (a pin, a guest's exchange, a firmware transfer) decides by itself and is left in place. */
+static void begin(verification_t *run, verify_hook_t *hook, void **context)
+{
+    time_t seconds;
+    struct tm now;
+    run->dates = 0;
+    if ((*hook && *hook != esp_crt_verify_callback) || !clock_known(&seconds)) return;
+    gmtime_r(&seconds, &now);
+    run->now = (mbedtls_x509_time){now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec};
+    run->hook = *hook;
+    run->context = *context;
+    *hook = with_dates;
+    *context = run;
+}
+
+/* Dates that are all that is wrong are a refusal the clock may be the cause of: the reason is kept for the screen and NTP is asked again. */
 static int judged(int result, uint32_t *flags, const verification_t *run)
 {
-    time_t now;
     s_last_flags = 0;
-    if (!run->dates || (result && result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) ||
-        (run->hook && run->hook != esp_crt_verify_callback) || !tls_dates_clock_known(&now)) {
-        return result;
-    }
+    if (!run->dates || (result && result != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED)) return result;
     if (!*flags) {
         s_last_flags = (int) run->dates;
         s_last_flags_at = since_boot();
-        ESP_LOGW(TAG, "outside its dates at %lld%s", (long long) now, panel_time_ask_again() ? ", asking NTP again" : "");
+        ESP_LOGW(TAG, "outside its dates%s", panel_time_ask_again() ? ", asking NTP again" : "");
     }
     *flags |= run->dates;
     return MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
@@ -107,8 +113,9 @@ int __wrap_mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x5
                                                const mbedtls_x509_crt_profile *profile, const char *cn, uint32_t *flags,
                                                verify_hook_t f_vrfy, void *p_vrfy, mbedtls_x509_crt_restart_ctx *rs_ctx)
 {
-    verification_t run = {f_vrfy, p_vrfy, 0};
-    return judged(__real_mbedtls_x509_crt_verify_restartable(crt, trust_ca, ca_crl, profile, cn, flags, without_dates, &run, rs_ctx), flags, &run);
+    verification_t run;
+    begin(&run, &f_vrfy, &p_vrfy);
+    return judged(__real_mbedtls_x509_crt_verify_restartable(crt, trust_ca, ca_crl, profile, cn, flags, f_vrfy, p_vrfy, rs_ctx), flags, &run);
 }
 
 #if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
@@ -120,7 +127,8 @@ int __wrap_mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt, mbedtls_x50
                                               const mbedtls_x509_crt_profile *profile, const char *cn, uint32_t *flags,
                                               verify_hook_t f_vrfy, void *p_vrfy)
 {
-    verification_t run = {f_vrfy, p_vrfy, 0};
-    return judged(__real_mbedtls_x509_crt_verify_with_ca_cb(crt, f_ca_cb, p_ca_cb, profile, cn, flags, without_dates, &run), flags, &run);
+    verification_t run;
+    begin(&run, &f_vrfy, &p_vrfy);
+    return judged(__real_mbedtls_x509_crt_verify_with_ca_cb(crt, f_ca_cb, p_ca_cb, profile, cn, flags, f_vrfy, p_vrfy), flags, &run);
 }
 #endif

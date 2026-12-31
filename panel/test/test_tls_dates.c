@@ -34,15 +34,6 @@ static bool s_known;
 static bool s_answered;   /* the time came from NTP or the server, not only from a clock chip */
 static time_t s_clock;
 
-/* mbedTLS reads time(), which on the panel is the wall clock the same SNTP answer sets: here it is the case's clock, and the seconds
- * since boot of a panel nobody has set when the clock is not known. */
-time_t time(time_t *out)
-{
-    time_t now = s_known ? s_clock : 7;
-    if (out) *out = now;
-    return now;
-}
-
 bool panel_time_now(time_t *out)
 {
     if (!s_known) return false;

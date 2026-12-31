@@ -1,13 +1,7 @@
 #pragma once
-/* @req SEC-65. A certificate's dates are judged by the panel's clock once it is known (mbedTLS's own check, on in the sdkconfig); until
+/* @req SEC-65. A certificate's dates are judged by the panel's clock once it is known (tls_dates.c compares them); until
  * then, and before 2026-01-01, a certificate is taken on its chain and name as ever, and nothing waits for the clock. */
-#include <stdbool.h>
-#include <time.h>
-
 #include "esp_err.h"
-
-/* The clock when it is one to judge dates by: answered by NTP or the server, and not before PANEL_TIME_FLOOR. */
-bool tls_dates_clock_known(time_t *now);
 
 /* Every chain mbedTLS verifies goes through tls_dates.c (the linker's --wrap, panel/main/CMakeLists.txt). The dates are judged where the
  * bundle's own hook or none is set; a connection with a hook of its own (a pinned certificate, a guest's first exchange) judges no date:

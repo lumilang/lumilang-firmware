@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """A certificate's dates are judged by the panel's clock once it is known, and not before (SEC-65), on the host.
 
-Builds ESP-IDF's mbedTLS as panel/sdkconfig.defaults sets it, links panel/main/tls_dates.c with the chain verification wrapped as the image
+Builds ESP-IDF's mbedTLS as the image has it, links panel/main/tls_dates.c with the chain verification wrapped as the image
 links it, makes a throwaway authority and three server certificates (inside their dates, expired, not yet valid), serves each with
 `openssl s_server` on loopback, and runs test_tls_dates.c's real handshakes with the panel's clock answering what each case says.
 
     python3 panel/test/test_tls_dates.py            the panel as it is built
-    python3 panel/test/test_tls_dates.py --before   mbedTLS with no dates and the bundle's own attach: what the panel did, and fails
+    python3 panel/test/test_tls_dates.py --before   mbedTLS alone: what the panel did, and fails
 
 @req SEC-65
 """
@@ -105,7 +105,7 @@ def main():
     if sites:
         return 1
     library, crypto_includes = test_plug_verify.crypto_library()
-    tls, tls_includes = live_panel.tls_library(crypto_includes, dates_on=False if args.before else None)
+    tls, tls_includes = live_panel.tls_library(crypto_includes)
     real = ROOT / "plugin" / "host" / "real"
     with tempfile.TemporaryDirectory(prefix="tls-dates-") as scratch:
         folder = Path(scratch)
