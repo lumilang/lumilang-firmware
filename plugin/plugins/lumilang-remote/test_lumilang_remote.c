@@ -911,6 +911,8 @@ static void setup_is(const char *icon, const char *title, const char *detail_has
 /* Connected, nothing from Home Assistant yet: the demo, silent; its first message moves the words and `page`. @req PLG-106 */
 static void demo(void)
 {
+    hp_advance_ms(5000);   /* until then the boot screen waits for the server's screen (UI-210) */
+    pass();
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "connected with no document: the demo");
     hp_eq_str(hp_state_str("sys_title"), "Waiting for approval", "while Home Assistant has not added this panel");
     hp_eq_str(hp_state_str("page"), "0", "on its status page");
@@ -931,9 +933,8 @@ static void demo(void)
 static void setup_screens(void)
 {
     fake_mqtt_disconnect();
-    setup_is("mdi:home-assistant", "Connecting to Home Assistant…", "", "a drop with the network up");
+    setup_is("mdi:home-assistant", "Connecting to Home Assistant…", "running", "a drop with the network up");
     hp_check(strstr(hp_doc(), "remote.wait") != NULL, "off the broker: the setup screen, no demo");
-    hp_check(strstr(hp_state(), "\"sys_more\":0") != NULL, "with no line under it, the line is hidden");
     fake_tcp_set_up(ESP_ERR_INVALID_STATE);
     setup_is("mdi:wifi-off", "No Wi-Fi", "Retrying", "the network gone after it was there");
     fake_tcp_set_up(ESP_OK);
@@ -946,6 +947,8 @@ static void setup_screens(void)
     setup_is("mdi:alert-circle", "Home Assistant refused this panel", "Broker unavailable. The server is busy or restarting", "a busy server is not a refused login");
     hp_check(strstr(hp_state(), "Forget") == NULL && strstr(hp_state(), "reinstall") == NULL, "and no advice to erase or reinstall");
     fake_mqtt_connect();
+    setup_is("mdi:home-assistant", "Connecting to Home Assistant…", "running", "just up, its screen may be on its way");
+    hp_advance_ms(5000);
     setup_is("mdi:check-network-outline", "Nothing to show yet", "give this panel a screen", "up with no document yet");
     hp_check(strstr(hp_doc(), "remote.demo") != NULL, "and back on the broker, the demo");
     hp_eq_str(hp_state_str("sys_id"), FAKE_IDENT_ID, "and names this panel under it");
