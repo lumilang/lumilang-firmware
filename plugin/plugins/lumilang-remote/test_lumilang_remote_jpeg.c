@@ -155,6 +155,8 @@ int main(void)
     hp_check(strstr(fake_https_last_url(), "&fmt=jpeg") != NULL, "another camera is asked for JPEG");
     fetch_round(70000);
     hp_check(strstr(fake_https_last_url(), "&fmt=raw") != NULL, "and for raw once its JPEG was over 256 KiB");
+    hp_eq_int(s_puts, 2, "which is put");
+    s_puts = 1;
     s_slot++;
 
     /* One frame's room: the one on the glass is written in place, and dropped when the decoder fails in it. */
