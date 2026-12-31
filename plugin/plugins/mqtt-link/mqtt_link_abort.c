@@ -6,15 +6,20 @@
 #include "esp_transport.h"
 #include "mqtt_link_guest.h"
 
-bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure)
+void guest_socket_cut(esp_mqtt_client_handle_t client, bool secure)
 {
-    if (esp_mqtt_client_get_state(client) != MQTT_CLIENT_STATE_CONNECTING) {
-        return false;
-    }
     esp_transport_handle_t transport = esp_mqtt_client_get_transport(client, secure ? "wss" : "ws");
     int socket_id = transport ? esp_transport_get_socket(transport) : -1;
     if (socket_id >= 0) {
         shutdown(socket_id, SHUT_RDWR);
     }
+}
+
+bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure)
+{
+    if (esp_mqtt_client_get_state(client) != MQTT_CLIENT_STATE_CONNECTING) {
+        return false;
+    }
+    guest_socket_cut(client, secure);
     return true;
 }
