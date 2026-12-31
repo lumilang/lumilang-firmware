@@ -183,7 +183,7 @@
             . "$IDF_PATH/export.sh" >/dev/null
             out="$GITHUB_WORKSPACE/panel/sets/$3/ship/build/classout"
             cd "panel/sets/$1/exp/build"
-            for want in $(grep -E '^CONFIG_BOARD_IO_[A-Z0-9_]+=y$' "$GITHUB_WORKSPACE/panel/sdkconfig.experimental"); do
+            for want in $(cat "$GITHUB_WORKSPACE/panel/sdkconfig.experimental" "$GITHUB_WORKSPACE/panel/sdkconfig.experimental-$1" 2>/dev/null | grep -E '^CONFIG_BOARD_IO_[A-Z0-9_]+=y$'); do
               grep -qxF "$want" ../sdkconfig || { echo "::error::the $1 experimental image lacks $want"; exit 1; }
             done
             mkdir -p "$out/flash-parts/panel-$1-exp" && board_parts "$out/flash-parts/panel-$1-exp"

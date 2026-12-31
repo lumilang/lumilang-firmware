@@ -38,6 +38,12 @@ static bool loads_keys(panel_config_t *config, int first, int second)
 int main(void)
 {
     panel_config_t config;
+    static panel_config_t unlit = {.bus = PANEL_BUS_SPI, .sig = {-1, -1, -1, -1, -1, -1, -1}};
+    check(!panel_darkens(&unlit), "no backlight pin and no rail: nothing goes dark");   /* @req HW-285 */
+    strcpy(unlit.parts, "cores3bl:touch:0x34:-");
+    check(panel_darkens(&unlit), "the CoreS3's light is its power chip's rail, so the panel goes dark");
+    strcpy(unlit.parts, "ws206pwr:touch:0x34:-");
+    check(!panel_darkens(&unlit), "the 2.06's rail is a supply, not a light");
     store_board("nm-epd-420");
     check(loads_keys(&config, 45, 0), "nm-epd-420 with no k0 stored gets the board file's USER 45, BOOT 0");
     check(!strcmp(key_source(&config), "from the board file (none stored)"), "the report names the board file as the source");

@@ -117,6 +117,28 @@ def test_a_qspi_board_with_a_driver_is_generated():
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
 
 
+def test_a_power_rail_reaches_the_line_only_on_its_makers_pins():
+    """HW-285: `pmic.display_rails` becomes `part=` beside the clock's, only where the touch pair is the chip's maker's pair."""
+    def board(ident, sda, scl, rails):
+        return entry(ident, f"https://example.org/{ident}", module={"flash_mb": 32}, panel={"width": 410, "height": 502, "bus": "qspi", "controller": "CO5300"},
+                     pins={**QSPI_PINS, "cs": 45 if ident == "rail" else 38}, pmic={"chip": "AXP2101", "display_rails": rails},
+                     touch={"controller": "FT3168", "bus": "i2c", "sda": sda, "scl": scl}, rtc={"chip": "PCF85063A", "addr": "0x51"},
+                     i2c=[{"name": "main", "sda": sda, "scl": scl}])
+    offered, why = planned([board("rail", 15, 14, "ws206pwr"), board("elsewhere", 17, 18, "ws206pwr")])
+    line = line_of(offered["rail"]) if "rail" in offered else ""
+    check("the rail and the clock are one part= word", line.split(" part=")[-1].split(" ")[0] == "pcf85063:touch:0x51:-,ws206pwr:touch:0x34:-", (line, why))
+    check("another touch pair is refused and says why", "sda 15 scl 14" in why.get("elsewhere", ""), why)
+    offered, why = planned([board("unset", 15, 14, "other_rail")])
+    check("a rail the firmware does not set leaves the board out", not offered and "rail other_rail, which the firmware does not set" in why.get("unset", ""), (list(offered), why))
+    small = board("small", 15, 14, "ws206pwr") | {"module": {"flash_mb": 4}}
+    other_chip = board("other_chip", 15, 14, "ws206pwr") | {"mcu": "ESP32-C3"}
+    images = {each["id"]: generator.rails_of(each, each["touch"])[1] for each in (board("rail", 15, 14, "ws206pwr"), small, other_chip)}
+    check("a board whose image lacks the driver is refused and says which image", images["rail"] is None
+          and "esp32s3-4mb image" in str(images["small"]) and "esp32c3-4mb image" in str(images["other_chip"]), images)
+    offered, why = planned([small])
+    check("and is not offered", not offered and "does not carry" in why.get("small", ""), (list(offered), why))
+
+
 def test_a_relay_with_a_pin_and_a_level_reaches_the_line():
     """HW-172: `other` relayN entries with a GPIO and an active level become `out=relay:G:L`; one sharing the display's pin, one with no level and one off the chip's range stay out."""
     parts = [{"name": "relay1", "pin": 33, "active": "high"}, {"name": "relay2", "pin": 7, "active": "low"},
@@ -589,6 +611,7 @@ def main():
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line,
                test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
+               test_a_power_rail_reaches_the_line_only_on_its_makers_pins,
                test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
                test_a_charger_status_pin_reaches_the_battery_sense_field,
                test_a_light_sensor_with_its_circuit_reaches_the_line, test_the_light_driver_is_on_exactly_where_a_board_carries_one,

@@ -370,7 +370,7 @@ def held_level_roles(manifest, support):
     verdicts = manifest["verdicts"]
     check(verdicts["waveshare_esp32_s3_touch_lcd_35"]["verdict"] == "supported", f"waveshare 3.5: {verdicts['waveshare_esp32_s3_touch_lcd_35']}")
     check(verdicts["esp32_s3_korvo_2"]["unknown"] == ["expander:address"] and verdicts["esp32_s3_korvo_2"]["blocked"] == [], f"korvo-2 waits on its address only: {verdicts['esp32_s3_korvo_2']}")
-    check([each["node"] for each in verdicts["m5stack_core_s3"]["blocked"]] == ["pmic:AXP2101"], f"CoreS3's touch_en is no block, its PMIC backlight is: {verdicts['m5stack_core_s3']}")
+    check(all(each["node"].startswith("pmic") for each in verdicts["m5stack_core_s3"]["blocked"]), f"CoreS3's held or reset lines block it: {verdicts['m5stack_core_s3']}")
     check(verdicts["elecrow_crowpanel_hmi_70_v3"]["touch"] == "driven", "a touch_int behind the expander still blocks the touch")
     check(verdicts["tft_espi_dustin_stt7789_esp32"]["unknown"] == ["wiring:cs"], "a missing cs with no expander is no longer unknown")
     catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
@@ -438,6 +438,31 @@ def untried_expanders_take_the_experimental_image(support):
     proven = support.result_of_entry(catalogue["waveshare_esp32_s3_touch_lcd_35"])
     marked, drivers = boardsite.with_untried_drivers({"id": "x", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, proven)
     check(proven["experimental"] == [] and boardsite.pick_build(marked, builds) == builds[0], f"a proven expander is marked untried: {proven}")
+
+
+def power_chip_rails_by_record(support):
+    """HW-285: a board whose light or panel supply is a power chip's stays blocked unless its record says which rail board_io
+    sets (experimental images only) or that the display needs none."""
+    import boardsite
+    catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
+
+    def resolved(rails):
+        board = copy.deepcopy(catalogue["m5stack_core_s3"])
+        board["pmic"].pop("display_rails", None)
+        board["pmic"].update({"display_rails": rails} if rails else {})
+        return support.result_of_entry(board)
+    for rails in (None, "axp_of_some_other_board"):
+        result = resolved(rails)
+        check([each["node"] for each in result["blocked"]] == ["pmic:AXP2101"], f"a record naming {rails} is not blocked on its power chip: {result}")
+    named = resolved("cores3bl")
+    check(named["verdict"] == "supported" and named["experimental"] == ["pmic:AXP2101"], f"a named rail is not an experimental node: {named}")
+    small = copy.deepcopy(catalogue["m5stack_core_s3"])
+    small["module"]["flash_mb"] = 4
+    refused = support.result_of_entry(small)
+    check([each["node"] for each in refused["blocked"]] == ["pmic:AXP2101"], f"a board whose image lacks the rails driver is offered: {refused}")
+    unneeded = resolved("none")
+    check(unneeded["verdict"] == "supported" and unneeded["experimental"] == [], f"a display that needs no rail waits on one: {unneeded}")
+    check(boardsite.untried_facts(["AXP2101"])["comparedWith"] > 0, "the AXP2101 row counts no comparison")
 
 
 def wake_targets_from_pinned_files():
@@ -562,6 +587,7 @@ def main():
         held_level_roles(manifest, hwsupport.support())
         untried_options_take_the_experimental_image(hwsupport.support())
         untried_expanders_take_the_experimental_image(hwsupport.support())
+        power_chip_rails_by_record(hwsupport.support())
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         own_init_required(manifest, directory)

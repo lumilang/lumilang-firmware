@@ -16,7 +16,8 @@ sys.path.insert(0, str(HERE))
 
 import lumilangpack  # noqa: E402
 import lumilangsplit  # noqa: E402
-from lumibundle import MAX_ENTRIES, BundleError, Entry, pack, parse, read  # noqa: E402
+import packdocument  # noqa: E402
+from lumibundle import MAX_ENTRIES, BundleError, Entry, decode, pack, parse, read  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import lumilangvalues as fv  # noqa: E402
 
@@ -193,6 +194,23 @@ class Split(unittest.TestCase):
         self.assertNotIn("main.lumi.json", roles)
         manifest = json.loads(next(d for e, d in read(b)[1] if e.name == "bundle.json"))
         self.assertEqual((manifest["document"], manifest["split"]), ("doc/head", True))
+
+    def test_a_packed_document_is_one_entry_a_small_window_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            document = doc_with({"text": "a line that comes back. " * 400})
+            source = Path(tmp, "view.lumi.json")
+            source.write_text(json.dumps(document, indent=1))
+            _, got = parse(packdocument.packed(source))
+            self.assertEqual([(e.role, json.loads(decode(e))) for e in got], [("document", document)])
+            self.assertEqual(packdocument.main(["packdocument", str(source), str(Path(tmp, "out"))]), 0)
+            stored = Path(tmp, "out").read_bytes()
+            self.assertEqual(stored, packdocument.packed(source))
+            source.write_text("{")
+            self.assertEqual(packdocument.main(["packdocument", str(source), str(Path(tmp, "out"))]), 2)
+
+    def test_a_component_names_the_documents_it_packs(self):
+        cmake = '# plug_documents("no.json")\nplug_documents("a.json" "b.json")\nif(X)\n    plug_documents("c.json")\nendif()\n'
+        self.assertEqual(packdocument.named(cmake), ["a.json", "b.json", "c.json"])
 
 
 if __name__ == "__main__":
