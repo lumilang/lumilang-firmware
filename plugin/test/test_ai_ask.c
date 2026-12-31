@@ -447,22 +447,21 @@ static void check_orders(unsigned seed)
     begin();
     s.access.until = NOW + 5 * DAY;
     int lost = 0;
-    uint32_t lost_clock = NOW;
     uint32_t end = 0;
     for (int step = 0; step < 400; step++) {
         const char *agent = rand() % 2 ? A : B;
         bool allowed = false, asked = s.ask.waits;
         const ask_design_t *question = s.page ? s.ask.waits : NULL;
         const ask_design_t *glass = s.glass, *held = s.ask.before;
-        bool may = s.ask.approval.until && s.now.clock.now < s.ask.approval.until;
+        uint32_t time = NOW + s.now.clock.running_s - 1000;
+        s.now.clock.now = rand() % 20 == 0 ? 0 : rand() % 20 == 0 ? time - DAY : time;   /* lost, set back, or right */
+        bool may = s.now.clock.now < s.ask.approval.until && s.now.clock.now && s.now.clock.now + 30 >= s.ask.approval.latest;
         char holder[ASK_AGENT];
         strcpy(holder, s.ask.agent);
         s.busy = rand() % 4 == 0;
         s.no_memory = rand() % 20 == 0;
         s.no_storage = rand() % 20 == 0;
         if (rand() % 10 == 0) s.now.access = !s.now.access;
-        if (rand() % 20 == 0) lost_clock = s.now.clock.now, s.now.clock.now = 0;
-        else if (!s.now.clock.now) s.now.clock.now = lost_clock;
         bool ends = false;
         switch (rand() % 15) {
         case 0: case 1: case 2: case 3: sends(agent, 1 + rand() % 6); break;
