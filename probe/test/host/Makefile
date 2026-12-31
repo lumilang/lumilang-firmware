@@ -31,8 +31,7 @@ COMMON  := -std=gnu11 -O1 -g -Iidf -I$(MAIN) -I$(BFP)/include -I$(BOARD_IO)/incl
            -DCONFIG_IDF_TARGET='"$(TARGET)"' $(TARGET_FLAGS_$(TARGET))
 # The board_io driver switches the probe's sdkconfig.defaults leaves on (HW-97).
 SWITCH_SOURCES := $(BOARD_IO)/Kconfig ../../sdkconfig.defaults
-# @req HW-288: the start-up record has its own host test (components/board_io/test/test_board_io_init_table.py); the simulated board has no such panel.
-SWITCHES := $(filter-out -DCONFIG_BOARD_IO_INIT_TABLE=1,$(shell python3 ../../../tools/lcdgolden.py switches probe))
+SWITCHES := $(shell python3 ../../../tools/lcdgolden.py switches probe)
 ifeq ($(SWITCHES),)
 $(error tools/lcdgolden.py switches probe printed nothing: the probe would link no display driver)
 endif

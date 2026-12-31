@@ -34,3 +34,6 @@ CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 # (4848S040: ~100 px); restarting it every VSYNC heals that within a frame, so
 # an offset the operator reports is a porch fact, not a DMA slip to bake in.
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+
+# @req HW-288: every board that has a start-up table and an image is an ESP32-S3.
+CONFIG_BOARD_IO_INIT_TABLE=y

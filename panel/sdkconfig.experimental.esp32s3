@@ -1,0 +1,3 @@
+# @req HW-288 @req HW-274
+# ESP-IDF reads this after sdkconfig.experimental on an ESP32-S3 alone: every board that has a start-up table and an image is one.
+CONFIG_BOARD_IO_INIT_TABLE=y

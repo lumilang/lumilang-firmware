@@ -55,7 +55,13 @@ def experimental_names():
 def experimental_switches():
     """The switches the experimental images turn on over the panel's own (panel/sdkconfig.experimental, HW-274)."""
     text = EXPERIMENTAL_FRAGMENT.read_text() if EXPERIMENTAL_FRAGMENT.is_file() else ""
-    return re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M)
+    return re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M) + switches_of_a_chip(EXPERIMENTAL_FRAGMENT)
+
+
+def switches_of_a_chip(fragment):
+    """The switches only a chip's own twin of FRAGMENT turns on (ESP-IDF reads FRAGMENT.<chip> after it). @req HW-288"""
+    texts = [path.read_text() for path in sorted(fragment.parent.glob(f"{fragment.name}.*"))]
+    return sorted({switch for text in texts for switch in re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M)})
 
 
 def table_rows():
