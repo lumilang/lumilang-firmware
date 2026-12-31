@@ -24,6 +24,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT / "plugin" / "host"), str(HERE), str(ROOT / "tools")]
 import live_panel  # noqa: E402  - tls_library()
 import test_plug_verify  # noqa: E402  - crypto_library() and the host compiler
+import test_tls_receive  # noqa: E402
 
 OPENSSL_CONFIG = """[ca]
 default_ca = main
@@ -144,7 +145,7 @@ def main():
     print(done.stdout, end="")
     if done.returncode:
         print(done.stderr[-2000:], file=sys.stderr)
-    return done.returncode
+    return done.returncode or (0 if args.before else test_tls_receive.main())   # the other file every connection is linked with
 
 
 if __name__ == "__main__":
