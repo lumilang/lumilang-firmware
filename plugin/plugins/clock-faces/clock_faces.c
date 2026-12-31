@@ -25,13 +25,13 @@ SCREEN(plaza, "plaza");
 #else
 SCREEN(plaza, "plaza_small");
 #endif
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ESP32S3 || !defined ESP_PLATFORM
+#define PAPER 1
+SCREEN(paper, "paper");
+#else
 #define PAPER 0
 #define paper_start NULL
 #define paper_end NULL
-#else
-#define PAPER 1
-SCREEN(paper, "paper");
 #endif
 
 /* The order a tap walks. */
@@ -48,10 +48,9 @@ enum { LANDSCAPE, DRUMS, PLAZA, FACES };
 __attribute__((weak)) const char *plug_language(void);
 __attribute__((weak)) bool panel_display_is_epd(void);
 
-static const char DAYS[2][7][4] = { { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }, { "So", "Mo", "Di", "Mi", "Do", "Fr", "Sa" } };
-static const char MONTHS[2][12][10] = {
-    { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" },
-    { "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember" } };
+/* English is the capability's own. */
+static const char GERMAN_DAYS[7][3] = { "So", "Mo", "Di", "Mi", "Do", "Fr", "Sa" };
+static const char GERMAN_MONTHS[12][10] = { "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember" };
 static const char *const WAITING[2] = { "no answer from the time server", "keine Antwort vom Zeitserver" };
 static const char *const UNASKED[2] = { "no network yet", "noch kein Netzwerk" };
 /* How high the plaza's new figures stand, in percent, a step each RISE_MS after the minute turned. */
@@ -126,16 +125,16 @@ static void build(void)
 {
     const char *tag = plug_language ? plug_language() : NULL;
     int german = tag && !strncmp(tag, "de", 2);
-    char now[16];   /* HHMMSS, the weekday, day, month */
+    char now[32];   /* HHMMSS, the weekday's number, day, month's number, the weekday, the month */
     const char *note = "", *weekday = "", *month = "";
     int lost = 0, seconds = -1, minutes = 0, day = 0;
 
-    if (cap_time_format(now, sizeof now, "%H%M%S%w%d%m") >= 11) {
+    if (cap_time_format(now, sizeof now, "%H%M%S%w%d%m%a%B") > 14) {
         minutes = two(now) * 60 + two(now + 2);
         if (!on_paper()) seconds = two(now + 4);
-        weekday = DAYS[german][now[6] - '0'];
         day = two(now + 7);
-        month = MONTHS[german][two(now + 9) - 1];
+        month = german ? GERMAN_MONTHS[two(now + 9) - 1] : now + 14;
+        weekday = german ? GERMAN_DAYS[now[6] - '0'] : now + 11;
         if (minutes != s_minute) s_rise = s_minute < 0 || s_face != PLAZA || on_paper() ? RISEN : 0;
         s_minute = minutes;
     } else {
@@ -148,7 +147,7 @@ static void build(void)
     char date[13] = "";
     if (day) snprintf(date, sizeof date, "%d%s", day, german ? "." : "");
     snprintf(s_state, sizeof s_state,
-             "{\"hm\":%d,\"ss\":%d,\"rise\":%d.%02d,\"wd\":\"%s\",\"d\":%d,\"day\":\"%s\",\"mon\":\"%s\",\"short\":\"%.*s\","
+             "{\"hm\":%d,\"ss\":%d,\"rise\":%d.%02d,\"wd\":\"%.3s\",\"d\":%d,\"day\":\"%s\",\"mon\":\"%s\",\"short\":\"%.*s\","
              "\"note\":\"%s\",\"lost\":%d}",
              minutes, seconds, RISE[s_rise] / 100, RISE[s_rise] % 100, weekday, day, date, month,
              month[0] == 'M' && month[1] == '\xc3' ? 4 : 3, month, note, lost);   /* the a-umlaut of "Mär" is two bytes */

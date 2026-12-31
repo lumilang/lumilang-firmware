@@ -7,13 +7,13 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="clock-faces")
 idf_component_get_property(plug_directory plug COMPONENT_DIR)
 include("${plug_directory}/plug_documents.cmake")
 plug_documents("landscape.lumi.json" "drums.lumi.json")
-# The whole plaza holds 63 KB of tree: a chip without PSRAM gets one with fewer people, trees and lines. No P4 board
-# drives e-paper.
+# The whole plaza holds 63 KB of tree: a chip without PSRAM gets one with fewer people, trees and lines.
 if(CONFIG_SPIRAM)
     plug_documents("plaza.lumi.json")
 else()
     plug_documents("plaza_small.lumi.json")
 endif()
-if(NOT CONFIG_IDF_TARGET_ESP32P4)
+# Every e-paper board is an S3 board.
+if(CONFIG_IDF_TARGET_ESP32S3)
     plug_documents("paper.lumi.json")
 endif()
