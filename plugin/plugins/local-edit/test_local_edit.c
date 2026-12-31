@@ -139,6 +139,14 @@ static void show_and_stop_go_through_the_ui_task(void)
     hp_check(fake_keep_peek("local-edit", "shown", NULL) == NULL, "stop forgets what was shown");
 }
 
+/* The glass writes the code in two groups of three. */
+static void code_shows(const char *what)
+{
+    char grouped[8];
+    snprintf(grouped, sizeof grouped, "%.3s %.3s", local_edit_code(), local_edit_code() + 3);
+    hp_eq_str(hp_state_str("code"), grouped, what);
+}
+
 static void the_screen_turns_it_on_and_shows_the_code(void)
 {
     hp_open("local-edit");
@@ -148,7 +156,7 @@ static void the_screen_turns_it_on_and_shows_the_code(void)
     hp_check(local_edit_on() != was, "a tap turns it over");
     hp_eq_str(fake_keep_peek("local-edit", "on", NULL), local_edit_on() ? "1" : "0", "the choice is kept");
     if (!local_edit_on()) hp_emit("local.toggle");
-    hp_eq_str(hp_state_str("code"), local_edit_code(), "the glass shows the code");
+    code_shows("the glass shows the code");
     hp_eq_str(hp_state_str("address"), "10.0.2.15", "the glass names the address to open");
 }
 
@@ -176,10 +184,16 @@ static void address_and_code_show_only_when_the_page_answers(void)
     glass_says(3, "a server that did not start is said");
     hp_eq_str(hp_state_str("code"), "", "with no code to type");
     hp_check(local_edit_on(), "it stays turned on, so a restart tries again");
+    hp_emit("local.again");
+    glass_says(3, "a second try that fails says so again");
+    local_edit_host_starts = true;
+    hp_emit("local.again");
+    glass_says(1, "one that starts shows the address, with no restart");
     hp_emit("local.toggle");
     glass_says(0, "and it can be turned off");
+    hp_emit("local.again");
+    glass_says(0, "a try while it is off turns nothing on");
 
-    local_edit_host_starts = true;
     local_edit_host_address = "";
     hp_emit("local.toggle");
     glass_says(2, "no network is said");
@@ -188,7 +202,7 @@ static void address_and_code_show_only_when_the_page_answers(void)
     hp_tick();
     glass_says(1, "the network came");
     hp_eq_str(hp_state_str("address"), "10.0.2.15", "its address is shown");
-    hp_eq_str(hp_state_str("code"), local_edit_code(), "and the code");
+    code_shows("and the code");
     local_edit_host_address = "";
     hp_tick();
     glass_says(2, "the network went: the address is gone from the glass");

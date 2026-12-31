@@ -43,7 +43,7 @@ static char s_shown[CAP_PLUGINS_ID_LEN];   /* what show opened: kept as `shown`,
 static char s_address[16];
 /* STATE_FORMAT with the longest address, code and id it can carry: every conversion gives back its own two
  * characters, and each %d prints one. */
-static char s_state[sizeof STATE_FORMAT - 5 * 2 + 2
+static char s_state[sizeof STATE_FORMAT - 5 * 2 + 2 + 1   /* the gap in the code */
                     + (sizeof s_address - 1) + (sizeof s_code - 1) + (sizeof s_shown - 1)];
 static bool s_painted;                     /* the view's state is drawn; cleared to draw it again */
 static bool s_own_view = true;             /* the page is this plugin's own, not a lent document (plug.h own_view) */
@@ -238,8 +238,9 @@ static void redraw(void)
     s_painted = true;
     local_edit_address(s_address, sizeof s_address);
     int shown = !s_on ? 0 : s_failed ? 3 : s_address[0] ? 1 : 2;   /* off, ready, no network, did not start */
-    snprintf(s_state, sizeof s_state, STATE_FORMAT, shown, cap_python_log != NULL,
-             s_address, shown == 1 ? s_code : "", s_shown);
+    char code[sizeof s_code + 1] = "";
+    if (shown == 1) snprintf(code, sizeof code, "%.3s %s", s_code, s_code + 3);   /* two groups; the page drops the gap */
+    snprintf(s_state, sizeof s_state, STATE_FORMAT, shown, cap_python_log != NULL, s_address, code, s_shown);
     plug_refresh(s_state);
 }
 
@@ -255,6 +256,9 @@ static void event(const char *verb)
 {
     if (!s_lent && !strcmp(verb, "local.toggle")) {
         set_on(!s_on);
+        redraw();
+    } else if (!s_lent && !strcmp(verb, "local.again") && s_on) {
+        serve(true);
         redraw();
     }
 }
@@ -284,7 +288,7 @@ static esp_err_t reload(const uint8_t *bytes, size_t length)
 }
 
 /* Install of a lent document changes the view to the lender's: not this plugin's own. */
-static const char *const hand_verbs[] = { "local.toggle", NULL };
+static const char *const hand_verbs[] = { "local.toggle", "local.again", NULL };
 
 const plug_api_t local_edit_api = {
     .hand_verbs = hand_verbs, .own_view = &s_own_view,

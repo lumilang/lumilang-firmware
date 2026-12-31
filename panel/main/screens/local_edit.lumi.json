@@ -38,27 +38,6 @@
         }
       }
     },
-    "address": {
-      "font": "title",
-      "color": "fg",
-      "when": {
-        "regular": {
-          "font": "numeral"
-        },
-        "wide": {
-          "font": "display"
-        }
-      }
-    },
-    "code": {
-      "font": "numeral",
-      "color": "accent",
-      "when": {
-        "wide": {
-          "font": "display"
-        }
-      }
-    },
     "btn": {
       "border-radius": "2.4mm",
       "font": "body",
@@ -78,6 +57,13 @@
     "side": {
       "background-color": "surface-2",
       "color": "fg"
+    },
+    "big": {
+      "font": "title",
+      "color": "fg"
+    },
+    "code": {
+      "color": "accent"
     }
   },
   "root": {
@@ -126,7 +112,7 @@
             "class": "body",
             "width": "fill",
             "hidden": "{on != 0}",
-            "text": "The panel starts a small web server.\nChange its screens{apps ? ' and small apps' : ''} in a browser on the same Wi-Fi.\nNeeds no internet, no Home Assistant."
+            "text": "Starts a web server: change screens{apps ? ' and small apps' : ''} in a browser.\nOn this Wi-Fi, no internet or Home Assistant needed."
           },
           {
             "type": "label",
@@ -134,7 +120,7 @@
             "class": "body",
             "width": "fill",
             "hidden": "{on < 2}",
-            "text": "{on == 2 ? 'Turned on, but the panel has no network yet. Check Wi-Fi in Settings.' : 'The web server could not start. The panel may be short of memory: restart it to try again.'}"
+            "text": "{on == 2 ? 'Turned on, but the panel has no network yet. Check Wi-Fi in Settings.' : 'The web server could not start, maybe for lack of memory. Try again, or restart the panel.'}"
           },
           {
             "type": "col",
@@ -155,7 +141,7 @@
               {
                 "type": "label",
                 "id": "local_address",
-                "class": "address",
+                "class": "big",
                 "text": "{address}"
               },
               {
@@ -166,10 +152,51 @@
               {
                 "type": "label",
                 "id": "local_code",
-                "class": "code",
+                "class": [
+                  "big",
+                  "code"
+                ],
                 "text": "{code}"
               }
             ]
+          },
+          {
+            "type": "label",
+            "class": [
+              "body",
+              "quiet"
+            ],
+            "width": "fill",
+            "hidden": "{on > 1}",
+            "text": "Not encrypted{on == 0 ? ': others can read it.' : ''}",
+            "id": "local_plain"
+          },
+          {
+            "type": "button",
+            "id": "local_again",
+            "class": [
+              "btn",
+              "main"
+            ],
+            "width": "fill",
+            "height": "8mm",
+            "when": {
+              "wide": {
+                "width": "60%",
+                "height": "12mm"
+              },
+              "round": {
+                "width": "60%",
+                "height": "7mm"
+              }
+            },
+            "text": "Try again",
+            "on": {
+              "tap": {
+                "emit": "local.again"
+              }
+            },
+            "hidden": "{on != 3}"
           },
           {
             "type": "button",
@@ -209,13 +236,14 @@
           },
           {
             "type": "label",
-            "id": "local_plain",
+            "id": "local_more",
             "class": [
               "body",
               "quiet"
             ],
             "width": "fill",
-            "text": "Others on your network can open the page, but change nothing without the code. It is plain HTTP: they can read what is sent. It stays on, also after a restart, until you turn it off."
+            "text": "Others on your network can open the page and read what is sent, but change nothing without the code. It stays on, also after a restart, until you turn it off.",
+            "hidden": "{on == 3}"
           }
         ]
       }
