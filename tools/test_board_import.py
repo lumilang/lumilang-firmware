@@ -51,7 +51,8 @@ CASES = [
     ("tasmota/M5Stack_Dial_display.ini", {"chip": "ESP32-S3"}, "m5dial",
      {"touch.pins.int": ("none", 14), "panel.invert": (False, True)}),   # its placeholder init sends no INVON: Tasmota's default
     ("openhasp/esp32-terminal.ini", {"env": "esp32-terminal-rgb_16MB"}, "dlc35010r",
-     {"panel.width": (320, 480), "panel.height": (480, 320), "touch.controller": ("FT6336", "FT6236/FT5x06")}),
+     {"panel.width": (320, 480), "panel.height": (480, 320), "panel.rotation.mirror_x": (True, False),   # upright, the file is landscape
+      "touch.controller": ("FT6336", "FT6236/FT5x06")}),
     ("tasmota/Elecrow_Terminal_ILI9488_p16_display.ini", {"chip": "ESP32-S3"}, "dlc35010r",
      {"panel.timing.freq_write_hz": (20000000, 80000000), "touch.controller": ("FT5x06", "FT6236/FT5x06")}),
     ("esphome/cyd-2432s028r.yaml", {}, None, {}),

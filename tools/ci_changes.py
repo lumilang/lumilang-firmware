@@ -175,7 +175,7 @@ ESP32S3_4MB_PATHS = ("panel/sdkconfig.esp32s3-4mb", "panel/sdkconfig.esp32s3-qua
 ESP32_4MB_PATHS = ("panel/sdkconfig.esp32-4mb", "panel/sdkconfig.defaults.esp32", "*xpt2046*") + FOUR_MB_PATHS + CHAIN_PATHS
 # @req HW-274 - on a pull request the experimental images build only when what sets them apart changes; a push to main builds them with
 # their class whenever it publishes.
-EXPERIMENTAL_PATHS = ("components/board_io/*", "panel/sdkconfig.experimental", "plugin/plugc.py", "plugin/targets.json",
+EXPERIMENTAL_PATHS = ("components/board_io/*", "panel/sdkconfig.experimental*", "plugin/plugc.py", "plugin/targets.json",
                       "panel/main/store_url.h", "panel/main/panel_ota.c")
 # @req CI-9 - each flag's images by their plugin/targets.json name; composed_directories() adds what plugc.py links into them.
 IMAGE_TARGETS = {"build_p4": ("esp32p4", "esp32p4-rev3"), "build_esp32c3_4mb": ("esp32c3-4mb",),

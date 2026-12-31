@@ -3,7 +3,7 @@
 
     python3 tools/release_parts.py ARTIFACTS OUT
 
-ARTIFACTS holds this run's downloaded panel-* and probe-* artifacts. OUT gets them as built, plus the parts the first
+ARTIFACTS holds this run's downloaded panel-* and probe-* artifacts. OUT gets them as built, without the dev channel's copies, plus the parts the first
 flash makes from them (tools/firstflash.py: the per-flash-size bootloader and otadata; the probe's app cut from its merged
 image), so whatever signs and publishes a release only re-signs: it never makes an image byte. SHA256SUMS lists every
 file of OUT. The release carries its licences (NOTICES, the engine's submodule among them): without one it is refused.
@@ -22,7 +22,7 @@ import firstflash  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 # What every copy of the images must come with; the installer publishes these paths beside its page.
-NOTICES = ("LICENSE", "NOTICE", "LICENSES", "lumilang-engine/LICENSE", "lumilang-engine/NOTICE", "lumilang-engine/licenses")
+NOTICES = ("LICENSE", "NOTICE", "LICENSES", "LICENSES/third-party.txt", "lumilang-engine/LICENSE", "lumilang-engine/NOTICE", "lumilang-engine/licenses")
 
 
 def copy_notices(root, out):
@@ -42,8 +42,12 @@ def copy_notices(root, out):
 
 
 def copy_artifacts(artifacts, out):
+    """Every built file but the dev channel's copy of an image, which no release offers."""
     for path in sorted(p for p in artifacts.rglob("*") if p.is_file()):
-        target = out / path.relative_to(artifacts)
+        name = path.relative_to(artifacts)
+        if any(Path(part).stem.endswith("-dev") for part in name.parts):
+            continue
+        target = out / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
 

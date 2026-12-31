@@ -492,6 +492,10 @@ def check_ssd1677_images():
           "panel/sdkconfig.defaults must leave the SSD1677 row out of images whose class carries no such board")
 
 
+# @req HW-285: the probe tries maps on a board nobody has named, so it sets no power chip rail.
+LEFT_OUT_OF_THE_PROBE = {"BOARD_IO_PMIC_PANEL"}
+
+
 def experimental_image_faults(register, fragment, panel_defaults, probe_on, kconfig, probe_only_rows):
     """What breaks the one list of untried drivers (HW-274): the register and panel/sdkconfig.experimental name the same
     switches, each a board_io option the proven images leave out and the probe carries, and every display row only the probe
@@ -500,7 +504,8 @@ def experimental_image_faults(register, fragment, panel_defaults, probe_on, kcon
     faults = [f"experimental_drivers.yml and sdkconfig.experimental differ: {sorted(set(named) ^ set(fragment))}"] if set(named) != set(fragment) else []
     faults += [f"{switch}: no such board_io option" for switch in fragment if switch not in kconfig]
     faults += [f"{switch}: panel/sdkconfig.defaults must leave it out of the proven images" for switch in fragment if f"# CONFIG_{switch} is not set" not in panel_defaults]
-    faults += [f"{switch}: the probe does not carry it" for switch in fragment if switch not in probe_on]
+    faults += [f"{switch}: the probe does not carry it" for switch in fragment if switch not in probe_on and switch not in LEFT_OUT_OF_THE_PROBE]
+    faults += [f"{switch}: the probe must not carry it" for switch in fragment if switch in probe_on and switch in LEFT_OUT_OF_THE_PROBE]
     faults += [f"{switch}: only the probe drives this row, so the experimental images must carry it" for switch in probe_only_rows if switch not in fragment]
     return faults + register_row_faults(register)
 
@@ -534,7 +539,7 @@ def check_experimental_images():
                                                  [*fragment, "BOARD_IO_PLANTED"], *good[2:]))):
         check(experimental_image_faults(*planted) != [], f"a planted slip is not caught: {slip}")
     targets = json.loads((ROOT / "plugin/targets.json").read_text())["targets"]
-    check(not any("sdkconfig.experimental" in record.get("fragments", []) + record.get("psram_fragments", []) for record in targets.values()),
+    check(not any(name.startswith("sdkconfig.experimental") for record in targets.values() for name in record.get("fragments", []) + record.get("psram_fragments", [])),
           "no proven image class may name panel/sdkconfig.experimental; plugc adds it for PLUG_EXPERIMENTAL=1 only")
 
 
