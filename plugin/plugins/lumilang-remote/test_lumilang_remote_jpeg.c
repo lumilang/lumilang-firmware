@@ -98,6 +98,19 @@ static void serve(const char *etag)
     fake_https_etag(etag);
 }
 
+static void too_long(void)
+{
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 300000);
+    fetch_round(70000);
+    hp_check(strstr(fake_https_last_url(), "&fmt=jpeg") != NULL, "another camera is asked for JPEG");
+    fetch_round(70000);
+    hp_check(strstr(fake_https_last_url(), "&fmt=raw") != NULL, "and for raw once its JPEG was over 256 KiB");
+    hp_eq_int(s_puts, 2, "which is put");
+    s_puts = 1;
+    s_slot++;
+}
+
 int main(void)
 {
     fake_reset_all();
@@ -149,15 +162,7 @@ int main(void)
     fetch_round(70000);
     hp_eq_int(s_puts, 1, "a body that is no JPEG is not put");
     s_slot++;
-    fake_https_reset();
-    fake_https_reply_of_size("/api/lumilang/camera/", 300000);
-    fetch_round(70000);
-    hp_check(strstr(fake_https_last_url(), "&fmt=jpeg") != NULL, "another camera is asked for JPEG");
-    fetch_round(70000);
-    hp_check(strstr(fake_https_last_url(), "&fmt=raw") != NULL, "and for raw once its JPEG was over 256 KiB");
-    hp_eq_int(s_puts, 2, "which is put");
-    s_puts = 1;
-    s_slot++;
+    too_long();
 
     /* One frame's room: the one on the glass is written in place, and dropped when the decoder fails in it. */
     s_glass_bytes = 12 + 96 * 64 * 2;
