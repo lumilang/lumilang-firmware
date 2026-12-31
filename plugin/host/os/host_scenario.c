@@ -454,10 +454,16 @@ static bool flag(cJSON *o, const char *k, bool dflt)
     return cJSON_IsBool(v) ? cJSON_IsTrue(v) : dflt;
 }
 
+/* The panel's language setting, which no image carries yet: `panel: language:`. */
+static char s_language[8];
+const char *plug_language(void);
+const char *plug_language(void) { return s_language; }
+
 /* The board the run starts as: every fact refusing, then its shape and its backlight's wiring, which the panel's rule says dims or not;
  * `dimmable` is the wiring of a GPIO with a rate. @req UI-120 @req HW-198 */
 static void board_from(cJSON *run)
 {
+    snprintf(s_language, sizeof s_language, "%s", str(run, "language", "en"));
     host_board_reset();
     host_board_set_shape(str(run, "shape", "rect"));
     s_density = num(run, "density", 1) == 2 ? 2 : 1;
@@ -490,6 +496,12 @@ static void wifi_doubles(cJSON *wifi)
     }
     if (flag(wifi, "join", false)) {
         fake_wifi_join_succeeds(0x0A00A8C0u);      /* 192.168.0.10 */
+    }
+    if (flag(wifi, "paired", false)) {
+        fake_ident_provision();                    /* the key a first start made, so the server is dialled at once */
+        if (!flag(wifi, "join", false)) {
+            fake_wifi_join_fails();                /* out of reach or refused: the panel tries again, until a `net` step */
+        }
     }
     if (!flag(wifi, "address", true)) {
         fake_tcp_set_up(ESP_ERR_INVALID_STATE);    /* the tcp capability has no address to offer a plugin */
@@ -646,12 +658,40 @@ static int step_console(int32_t index, const char *name, const char *line, int32
     return 0;
 }
 
-/* The steps that only let time pass; false for an action that is none of them. */
-static bool step_pass_time(const char *action, int32_t after, int32_t wait)
+/* A panel's network and server as a start meets them, in an image with mqtt-link (weak: the double is linked with it). @req UI-210 */
+#pragma weak fake_mqtt_connect
+#pragma weak fake_mqtt_disconnect
+#pragma weak fake_mqtt_deliver_retained
+#pragma weak fake_ident_provision
+
+/* `net`: the Wi-Fi or the server comes or goes. `send`: the server's state and document, as its retained messages arrive. */
+static bool step_net(cJSON *step, const char *action, const char *target)
 {
+    if (!strcmp(action, "send")) {
+        fake_mqtt_deliver_retained("disp/" FAKE_IDENT_ID "/dn/lumilang/state", str(step, "state", "{}"));
+        fake_mqtt_deliver_retained("disp/" FAKE_IDENT_ID "/dn/lumilang/doc", str(step, "doc", ""));
+    } else if (strcmp(action, "net")) {
+        return false;
+    } else if (!strcmp(target, "wifi-up")) {
+        fake_wifi_join_succeeds(0x0A00A8C0u);
+        fake_tcp_set_up(ESP_OK);
+    } else if (!strcmp(target, "wifi-down")) {
+        fake_tcp_set_up(ESP_ERR_INVALID_STATE);
+    } else if (!strcmp(target, "server-up")) {
+        fake_mqtt_connect();
+    } else {
+        fake_mqtt_disconnect();
+    }
+    return true;
+}
+
+/* The steps that only let time pass, after what moved outside the panel; false for an action that is none of them. */
+static bool step_pass_time(cJSON *step, const char *action, const char *target, int32_t after)
+{
+    bool moved = step_net(step, action, target);
     if (!strcmp(action, "sntp")) fake_sntp_answers(1893456000);   /* 2030-01-01: an app showing the time draws again */
-    else if (!strcmp(action, "wait")) after = wait;
-    else if (strcmp(action, "shot")) return false;
+    else if (!strcmp(action, "wait")) after = num(step, "ms", 1000);
+    else if (!moved && strcmp(action, "shot")) return false;
     pump_ms(after);
     return true;
 }
@@ -871,7 +911,7 @@ int main(int argc, char **argv)
                 break;
             }
             pump_ms(after);
-        } else if (!step_pass_time(action, after, num(st, "ms", 1000))) {
+        } else if (!step_pass_time(st, action, target, after)) {
             fprintf(stderr, "scenario: step %d has no such action: %s\n",
                     (int) index, action);
             rc = 2;
