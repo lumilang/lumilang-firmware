@@ -63,6 +63,7 @@ void panel_gesture_service(void);
 typedef enum { PANEL_SAY_NOTHING, PANEL_SAY_HOME, PANEL_SAY_OPENING, PANEL_SAY_NO_ROOM } panel_say_t;
 void panel_gesture_say(panel_say_t what, uint32_t ms);
 panel_say_t panel_gesture_saying(void);
+void panel_gesture_ready(void);   /* loads the pill's document if it was refused: called while there is room for it */
 
 /* Off while a screen the core owns is up — the Wi-Fi provisioning screen and
  * the server join. Those are not a plugin's screen to go back from, and

@@ -445,6 +445,7 @@ static void handle_show(void)
 /* The pill in the gesture layer, over whatever is on the glass. */
 void panel_gesture_say(panel_say_t what, uint32_t ms)
 {
+    s_handle_refused = false;   /* a message is worth another try */
     s_handle.said = what;
     /* @lv-obj-del GS2 say_home.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_style_border_width lv_obj_set_style_pad_all lv_obj_set_size -> handle_patch */
     /* @lv-obj-del GS2 say_home.arm: lv_obj_set_style_bg_color lv_obj_set_style_bg_opa lv_obj_set_user_data -> handle_patch */
@@ -452,6 +453,13 @@ void panel_gesture_say(panel_say_t what, uint32_t ms)
     /* @lv-obj-del GS2 say_home.arm: lv_obj_get_child lv_obj_set_style_radius lv_obj_align lv_obj_move_foreground -> handle_patch */
     handle_patch();
     s_said_until = now_ms() + ms;
+}
+
+void panel_gesture_ready(void)
+{
+    if (!s_handle_refused) return;
+    s_handle_refused = false;
+    handle_patch();
 }
 
 panel_say_t panel_gesture_saying(void) { return s_handle.said; }
