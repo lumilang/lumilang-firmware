@@ -1559,8 +1559,10 @@ static bool mark_drawn(int corner, uint16_t colour, bool aim)
     for (int i = 0; i < S * S; i++) {
         sq[i] = aim ? aim_pixel(i % S, i / S, pixel) : pixel;   /* black and white read the same in either byte order */
     }
-    int x = (corner == 1 || corner == 3) ? s_up->width - S : 0;
-    int y = (corner >= 2) ? s_up->height - S : 0;
+    int x, y;
+    touch_mark_centre(corner, s_up->width, s_up->height, probe_panel_round(), &x, &y);
+    x -= TOUCH_SQUARE_HALF;
+    y -= TOUCH_SQUARE_HALF;
     esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, x, y, x + S, y + S, sq);
     if (err == ESP_OK && !s_sync_draw) {
         xSemaphoreTake(s_flushed, pdMS_TO_TICKS(1000));
@@ -1575,6 +1577,7 @@ bool probe_mark_aim(int corner, uint16_t colour) { return mark_drawn(corner, col
 int probe_panel_width(void)  { return s_up ? s_up->width  : 0; }
 int probe_panel_height(void) { return s_up ? s_up->height : 0; }
 const probe_board_t *probe_panel_board(void) { return s_up; }
+bool probe_panel_round(void) { return s_up && s_up->shape && !strcmp(s_up->shape, "round"); }
 
 /* ---- touch, opened with an explicit transform -------------------------- */
 
@@ -1781,6 +1784,7 @@ static void scratch_from_map(const lamp_map_t *map)
     s_scratch.name = "a map the server sent";
     s_scratch.controller = map->controller;
     s_scratch.bus = (probe_bus_t) map->bus;
+    s_scratch.shape = map->round ? "round" : NULL;
     s_scratch.width = map->width ? map->width : 240;
     s_scratch.height = map->height ? map->height : 240;
     s_scratch.width_mm = map->width_millimetres;

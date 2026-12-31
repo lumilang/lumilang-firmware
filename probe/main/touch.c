@@ -132,7 +132,7 @@ int probe_touch_reach_pixels(void)
 static bool judge_tap(int mark, int x, int y, int misses, probe_hit_t *hit)
 {
     int width = probe_panel_width(), height = probe_panel_height(), centre_x, centre_y;
-    touch_mark_centre(mark, width, height, &centre_x, &centre_y);
+    touch_mark_centre(mark, width, height, probe_panel_round(), &centre_x, &centre_y);
     int offset_x = x - centre_x, offset_y = y - centre_y;
     bool within = touch_within(offset_x, offset_y, probe_touch_reach_pixels());
     *hit = (probe_hit_t) {.tapped = true, .hit = within, .x = x, .y = y, .dx = offset_x, .dy = offset_y, .raw_x = -1, .raw_y = -1,
@@ -162,7 +162,7 @@ static bool flips_fit(board_io_flip_t picture, board_io_flip_t delta, const prob
         }
         controller_point(picture, width, height, hits[mark].x, hits[mark].y, &x, &y);
         board_io_touch_read(picture, delta, 0, 0, width, height, &x, &y);
-        touch_mark_centre(mark, width, height, &centre_x, &centre_y);
+        touch_mark_centre(mark, width, height, probe_panel_round(), &centre_x, &centre_y);
         if (!touch_within(x - centre_x, y - centre_y, s_reach_pixels)) {
             return false;
         }

@@ -760,6 +760,13 @@ static void note_square(int x0, int y0, int x1, int y1, uint16_t colour)
         s_mark_x = x0 + 24;
         s_mark_y = y0 + 24;
         s_mark_green = colour == 0x07E0 || colour == 0xE007;
+        /* SIM_ROUND_GLASS=D: a round glass D px across. A square with a corner outside it is one a person sees cut. */
+        const char *glass = getenv("SIM_ROUND_GLASS");
+        long side = glass ? atol(glass) : 0, across = labs(2L * s_mark_x - side) + 48, down = labs(2L * s_mark_y - side) + 48;
+        if (side && across * across + down * down > side * side) {
+            fprintf(stderr, "SIM: the square at %d,%d is not inside the %ld px circle\n", x0, y0, side);
+            exit(3);
+        }
     }
 }
 

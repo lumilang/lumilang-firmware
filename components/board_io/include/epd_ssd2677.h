@@ -3,7 +3,7 @@
  * Commands: Solomon Systech SSD2677 datasheet 1.0 (00h PSR, 04h PON, 02h POF, 07h DSLP, 10h DTM1, 12h DRF, 40h TSC, 61h TRES,
  * 70h REV). The start values, the waveform per temperature (E0h/E6h/A5h) and the two-bit pixel stream are Seeed's seeed_epaper2
  * reference (MIT, Seeed-Projects/reterminal-sticky-playground-registry @5f902482,
- * firmwares/pip/source/components/seeed_epaper2/driver/ssd2677.c), written here, not copied. */
+ * firmwares/pip/source/components/seeed_epaper2/driver/ssd2677.c): those values are the reference's (NOTICE); the code is written here. */
 #pragma once
 
 #include <stdbool.h>

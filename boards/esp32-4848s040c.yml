@@ -7,10 +7,13 @@
 # the only difference between [B]'s files. Relays recorded below; no source states their level, so no `out` is made.
 # [B]'s LED_GPIO=16 is HSYNC; ignored.
 
+# Maker: Guition's own page says "Brand: GUITION" (retrieved 2026-12-31), https://www.guition.com/esp32-display-module/4-inch-esp32s3-display-module
+# The rzeldent board files list it under Sunton; the name keeps that word so a search for it finds the board.
+
 id: esp32-4848s040c
 sku: ESP32-4848S040C_I
-name: Guition ESP32-4848S040 4.0" 480x480
-vendor: Sunton / Guition
+name: Guition (Sunton) ESP32-4848S040 4.0" 480x480
+vendor: Guition
 diagonal_inch: 4.0
 diagonal_inch_source: declared
 schematic: https://github.com/rzeldent/platformio-espressif32-sunton/blob/main/esp32-4848S040CIY1.json

@@ -107,6 +107,18 @@ static void repeat(char *text, const char *piece, int count)
     for (int copy = 0; copy < count; copy++) strcat(text, piece);
 }
 
+/* The access point is named after the board's address, also on a chip without Wi-Fi of its own. */
+static void named(void)
+{
+    fake_wifi_set_mac((const uint8_t[]) {0x02, 0x00, 0x5E, 0x10, 0xC4, 0x31});
+    portal_up();
+    CHECK(!strcmp(fake_wifi_ap_ssid(), "panel-setup-C432"), "the access point has another name", "a chip with Wi-Fi");
+    fake_wifi_no_radio(true);
+    portal_up();
+    CHECK(!strcmp(fake_wifi_ap_ssid(), "panel-setup-C431"), "the access point is not named after the board", "a chip without Wi-Fi");
+    fake_wifi_no_radio(false);
+}
+
 int main(int count, char **arguments)
 {
     if (count > 1 && !strcmp(arguments[1], "page")) {   /* for test_wifi_portal_link.js */
@@ -117,6 +129,7 @@ int main(int count, char **arguments)
     }
     char body[2048], ssid[128], password[128];
 
+    named();
     sent("a plain form", "ssid=Home+Net&pass=correct+horse", "Home Net", "correct horse");
     sent("an open network", "ssid=Cafe&pass=", "Cafe", "");
     sent("escapes", "ssid=Caf%C3%A9&pass=a%26b%3Dc%2Bd%25", "Caf\xc3\xa9", "a&b=c+d%");

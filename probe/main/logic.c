@@ -839,6 +839,10 @@ const char *lamp_map_word(lamp_map_t *map, const char *key, const char *value)
                  : !strcmp(value, "qspi") ? PL_BUS_QSPI : PL_BUS_UNKNOWN;
         return map->bus == PL_BUS_UNKNOWN ? "bus is spi, i80, rgb, dsi or qspi" : NULL;
     }
+    if (!strcmp(key, "shape") && !strcmp(value, "round")) {   /* any other shape, long or unknown, is kept out below, never refused */
+        map->round = true;
+        return NULL;
+    }
     return !strcmp(key, "pwr") ? lamp_power(map, value) : !strcmp(key, "rgb") ? lamp_rgb(map, value)
          : lamp_ignore(map, key);
 }
@@ -1174,10 +1178,16 @@ void xpt2046_apply(const xpt2046_frame_t *frame, const xpt_cal_t *fit, int raw_x
 /* @req end */
 
 /* @req HW-107 begin */
-void touch_mark_centre(int corner, int width, int height, int *x, int *y)
+int touch_mark_inset(int width, int height, bool round)
 {
-    *x = corner & 1 ? width - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
-    *y = corner & 2 ? height - TOUCH_SQUARE_HALF : TOUCH_SQUARE_HALF;
+    return round ? ((width < height ? width : height) * 3 + 19) / 20 : 0;   /* 15 %: over (1 - 1/sqrt 2) / 2, where the square's outer corner meets the circle */
+}
+
+void touch_mark_centre(int corner, int width, int height, bool round, int *x, int *y)
+{
+    int in = TOUCH_SQUARE_HALF + touch_mark_inset(width, height, round);
+    *x = corner & 1 ? width - in : in;
+    *y = corner & 2 ? height - in : in;
 }
 
 int touch_pixels(int tenths_millimetre, int width, int height, int width_millimetres, int diagonal_millimetres)

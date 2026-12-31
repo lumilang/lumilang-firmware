@@ -100,6 +100,7 @@ static int       s_starts, s_connects, s_scans;
 static char      s_sta_ssid[33], s_sta_pass[65], s_ap_ssid[33];
 static wifi_sta_config_t s_station_config;   /* the whole station config last set, for the get */
 static uint8_t   s_mac[6] = {0x24, 0x6F, 0x28, 0x11, 0x22, 0x33};
+static bool      s_no_radio;   /* a chip without Wi-Fi of its own, as the P4 */
 
 typedef struct { char ssid[33]; int8_t rssi; bool open; } ap_t;
 static ap_t      s_access_points[MAX_ACCESS_POINTS];
@@ -236,6 +237,9 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
 {
     if (!mac) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (s_no_radio && (type == ESP_MAC_WIFI_STA || type == ESP_MAC_WIFI_SOFTAP)) {
+        return ESP_ERR_NOT_SUPPORTED;   /* as on the P4: `mac` is left as it was */
     }
     memcpy(mac, s_mac, 6);
     /* The soft-AP address is the station's plus one in the last octet, which
@@ -431,6 +435,7 @@ void fake_wifi_reset(void)
 }
 
 void fake_wifi_set_mac(const uint8_t mac[6]) { memcpy(s_mac, mac, 6); }
+void fake_wifi_no_radio(bool none) { s_no_radio = none; }
 
 void fake_wifi_add_ap(const char *ssid, int8_t rssi, bool open)
 {

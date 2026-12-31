@@ -400,7 +400,7 @@ static esp_err_t classify(esp_http_client_handle_t cli, const char *url,
                             : ESP_ERR_INVALID_ARG;
     unsigned dns_ms = since(t);
     if (dns == ESP_OK) {
-        ESP_LOGI(TAG, "net dns=ok addr=%s ms=%u", addr, dns_ms);
+        ESP_LOGI(TAG, "net dns=ok addr=<Redact>%s</Redact> ms=%u", addr, dns_ms);
     } else {
         ESP_LOGW(TAG, "net dns=fail ms=%u err=%s", dns_ms, esp_err_to_name(dns));
         snprintf(s_why, sizeof(s_why), "name did not resolve, %ums", ms);
@@ -465,7 +465,7 @@ static esp_err_t answer_begin(esp_http_client_handle_t cli, const char *url, con
     char host[64];
     int  port = 0;
     host_of(url, host, sizeof(host), &port);
-    ESP_LOGI(TAG, "net req host=%s port=%d tls=%d to=%d",
+    ESP_LOGI(TAG, "net req host=<Redact>%s</Redact> port=%d tls=%d to=%d",
              host, port, timeout_for(url) == CAP_HTTPS_TLS_TIMEOUT_MS,
              timeout_for(url));
 
@@ -811,7 +811,7 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
         return ESP_ERR_NO_MEM;
     }
     if (pinned) {
-        ESP_LOGI(TAG, "net pin name=%s addr=%s", name, meta->address);
+        ESP_LOGI(TAG, "net pin name=<Redact>%s</Redact> addr=<Redact>%s</Redact>", name, meta->address);
         esp_http_client_set_header(cli, "Host", authority);
     }
     if (meta && meta->if_none_match) {

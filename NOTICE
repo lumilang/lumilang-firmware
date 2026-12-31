@@ -74,9 +74,35 @@ Display init tables copied (register values and delays, transcribed into board_i
 
 - components/board_io/board_io_sequences.c, SSD1963 (800x480) and SSD1351: Bodmer/TFT_eSPI at 16e3759504,
   TFT_Drivers/SSD1963_Init.h lines 308-395, SSD1351_Init.h lines 2-34 and SSD1351_Rotation.h lines 6-32, under
-  TFT_eSPI's license.txt:
+  TFT_eSPI's license.txt: MIT for its Adafruit_ILI9341 origin ("Written by Limor Fried/Ladyada for Adafruit
+  Industries. MIT license, all text above must be included in any redistribution"), Adafruit's BSD licence as above,
+  Copyright (c) 2012 Adafruit Industries, and for its later code:
 
+  Software License Agreement (FreeBSD License)
 
+  Copyright (c) 2026 Bodmer (https://github.com/Bodmer)
+
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+  ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+  ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+  (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+  LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+  ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - Under the Apache License, Version 2.0 (text in LICENSES/Apache-2.0.txt; none of these repositories has a NOTICE file):
   - components/board_io/board_io_sequences.c, GC9107: espressif/esp-iot-solution at 4962410c80,
@@ -100,7 +126,61 @@ the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); bo
 state what they changed: the rows go out through board_io's i80 bus, every pin and clock is the board's data, and the
 supplies are hooks.
 
-Font bitmaps: plugin/host/render/hidpi/fonts/*_2x.c are two-times renders of lumilang-engine's faces (Figtree and
+Start-up tables and register settings whose values are those of another project's source (board_io holds them in its own
+types). Each was compared with the source at the commit named here.
+
+Under Adafruit's BSD licence (the text above, under HX8357D):
+- components/board_io/board_io_st7701.c, BOARD_IO_ST7701_INIT (the default RGB ST7701 table): the values of
+  st7701_type9_init_operations, moononournation/Arduino_GFX at c2e39350ff09c3720702bd3f050cb581fa45a8e9,
+  src/display/Arduino_RGB_Display.h; its license.txt: Copyright (c) 2012 Adafruit Industries. All rights reserved.
+
+Under the BSD 2-clause licence of Seeed_GFX (TFT_eSPI's; the FreeBSD text above, Copyright (c) 2023 Bodmer, and
+Copyright (c) 2012 Adafruit Industries):
+- components/board_io/epd_colour.c, ED2208_SEEED and T133A01_SEEED: Seeed-Studio/Seeed_GFX at 0dfdd713,
+  TFT_Drivers/ED2208_Init.h and T133A01_Defines.h.
+
+Under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt):
+- components/board_io/board_io_st7701.c, SMART_86_BOX: component waveshare/esp32_s3_touch_lcd_4b 2.0.0,
+  esp32_s3_touch_lcd_4b.c (`lcd_init_cmds`); the component states no copyright line.
+- components/board_io/board_io_st7701.c, SENSECAP_INDICATOR: Seeed-Solution/SenseCAP_Indicator_ESP32 at 77edb8d2,
+  components/bsp/src/boards/lcd_panel_config.c; the repository states no copyright line.
+- components/board_io/board_io_panel_id.c, WAVESHARE_86_JD9365_WRITES: waveshareteam/waveshare_boards at ea1460dd,
+  boards/esp32_p4_wifi6_touch_lcd_4b/jd9365_720_720_init.h; SPDX-FileCopyrightText: 2024-2026 Espressif Systems
+  (Shanghai) CO LTD; SPDX-FileCopyrightText: 2026 Waveshare.
+- components/board_io/board_io_panel_id.c, WAVESHARE_86_ST7703: waveshareteam/Waveshare-ESP32-components at 9daffb71,
+  display/lcd/esp_lcd_st7703/esp_lcd_st7703.c; SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD. The
+  file's SPDX line and the repository say Apache-2.0, the component's idf_component.yml says MIT.
+- components/board_io/epd_colour.c, T133_WAVESHARE: waveshareteam/ESP32-S3-ePaper-13.3E6 at
+  f8e9456bd1ca520f638786142fc17a74154f4e05, epaper_port.c; Copyright 2026 Waveshare.
+
+Under the MIT licence:
+- components/board_io/epd_colour.c, ACEP73_WAVESHARE: waveshareteam/e-Paper at d28b3c4c,
+  Arduino/epd7in3f/epd7in3f.cpp; the file's header, "Waveshare team", names no copyright year.
+- components/board_io/epd_colour.c, PHOTOPAINTER: waveshareteam/ESP32-S3-PhotoPainter at
+  a5e8f757ba0cafbb5586f07d3e83bda3184c0845, 01_Example/xiaozhi-esp32/components/port_bsp/display_bsp.cpp, under
+  01_Example/xiaozhi-esp32/LICENSE: Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd.; Copyright (c) 2025
+  Project Contributors. The file has no header and the repository no top-level licence.
+- components/board_io/include/epd_jd79676.h, the start values: Seeed-Studio/Seeed_GFX2 at 003737e5,
+  src/driver/epaper/Driver_JD79676.cpp; Copyright (c) 2026 Seeed Studio.
+- components/board_io/include/epd_ssd2677.h, the start values and waveform bytes:
+  Seeed-Projects/reterminal-sticky-playground-registry at 5f902482,
+  firmwares/pip/source/components/seeed_epaper2/driver/ssd2677.c; Copyright (c) 2026 limengdu (the component's
+  LICENSE); Copyright (c) 2026 Seeed-Projects (the repository's).
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
 Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
 
 ---------------------------------------------------------------------------------------------------------------------

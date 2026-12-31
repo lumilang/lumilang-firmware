@@ -361,12 +361,18 @@ static void patch_kept(const plug_entry_t *app, const char *state_json)
     render_result(app, lumilang_patch_view(state_json, &rep), &rep);
 }
 
-/* What a barred document gets instead of the glass: the panel's own words, and the tree it handed over freed. */
-static const char *BARRED_VIEW =
-    "{\"lumilang\":1,\"id\":\"barred\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
+/* The panel's own words where an app's document is not shown, `why` its state. */
+static const char *NOTICE_VIEW =
+    "{\"lumilang\":1,\"id\":\"notice\",\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\","
     "\"justify\":\"center\",\"align\":\"center\",\"padding\":4,\"children\":[{\"type\":\"label\","
     "\"width\":\"fill\",\"max-lines\":4,\"text-overflow\":\"wrap\",\"text-align\":\"center\","
-    "\"text\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}]}}";
+    "\"text\":\"{why}\"}]}}";
+
+static esp_err_t notice(const char *why)
+{
+    lumilang_report_t rep;
+    return lumilang_load_local(NOTICE_VIEW, why, &rep);
+}
 
 #if PANEL_SIM
 /* @req DEV-21. Instead of the set: nothing could be kept; the health line names the error as nvs_error. */
@@ -389,16 +395,57 @@ static bool admitted(const char *doc)
     uint64_t id = doc == plug_view_doc ? plug_doc_fingerprint(plug_view_waiting())
                 : doc && doc != plug_view_keep && doc != EMPTY_VIEW ? fnv1a64(doc) : 0;
     if (doc_guard_admit(id)) return true;
-    if (doc == plug_view_doc) plug_doc_free(plug_view_take());
-    lumilang_report_t rep;
-    lumilang_load_local(BARRED_VIEW, NULL, &rep);
+    if (doc == plug_view_doc) plug_doc_free(plug_view_take());   /* the tree it handed over */
+    notice("{\"why\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}");
     return false;
+}
+
+/* A screen there was no memory to build says so for NO_ROOM_MS, then home. The unload frees what the screen
+ * held, so the words need no document of their own. Said once until a render succeeds, so a home screen that does
+ * not fit either is not tried in a loop. @req DEV-72 */
+#define NO_ROOM_MS 4000
+static bool s_no_room_said;
+
+static void no_room_end(void)
+{
+    if (ota_screen_up() || !lumilang_unloaded()) return;   /* an update has the glass, or gave it back already */
+    lumilang_resume();
+    if (!panel_confirm_showing()) panel_gesture_enable(true);   /* a trial that began since keeps them off */
+    panel_home();
+}
+
+static void no_room_over(lv_timer_t *timer)
+{
+    lv_timer_delete(timer);
+    no_room_end();
+}
+
+void panel_no_room(void)
+{
+    if (s_no_room_said || lumilang_unloaded() || panel_confirm_showing()) return;   /* a trial's picture stays (HW-73) */
+    s_no_room_said = true;
+    ESP_LOGE(TAG, "not enough memory: the glass says so, then home");
+    ui_settings_hide();
+    ui_settings_took_back();   /* else home's view stays held for a pairing screen that is gone (SEC-32) */
+    panel_gesture_enable(false);
+    lumilang_unload();
+    lumilang_unload_notice("Not enough memory to show this");
+    s_glass_app = NULL;
+    if (!lv_timer_create(no_room_over, NO_ROOM_MS, NULL)) no_room_end();   /* never a notice nothing ends */
+}
+
+/* One screen at a time: the app left gives its screen's memory back before the next is asked for. These words take its
+ * place, seen only if the next is refused, which puts them back up (DEV-9). @req DEV-72 */
+static void leave_screen(const plug_entry_t *next)
+{
+    if (s_glass_app && next != s_glass_app && notice("{\"why\":\"This screen could not be shown.\"}") == ESP_OK) s_glass_app = NULL;
 }
 
 static void render(const plug_entry_t *app, const char *state_json)
 {
     /* An update (OTA-14) or a screen the person opened (SEC-32) holds the glass; the app keeps its view till it is back. */
     if (lumilang_unloaded() || ui_settings_handed_off()) return;
+    leave_screen(app);
     const char *doc = (app && app->api->view) ? app->api->view() : EMPTY_VIEW;
     if (doc == plug_view_keep && on_glass(app)) {
         patch_kept(app, state_json);
@@ -417,9 +464,13 @@ static void render(const plug_entry_t *app, const char *state_json)
     if (err == ESP_OK) {
         s_glass_app = app;
         s_glass_id = lumilang_doc_id();
+        s_no_room_said = false;
         doc_guard_rendered();
     }
     render_result(app, err, &rep);
+    /* Opening an app: without this the screen left stays up and a second tap does nothing. A document an app on the
+     * glass could not take keeps that app's screen, as before (DEV-9). */
+    if (err == ESP_ERR_NO_MEM && app && app != s_glass_app) panel_no_room();
 }
 
 /* A new state against the app's own document on the glass; view() is asked
@@ -546,15 +597,23 @@ static __attribute__((noinline)) void bench_first_screen(void)
 #endif
 
 #if !PANEL_SIM
+/* The frame drawn before the light: LVGL draws on its next timer pass, and until then the glass shows old memory. An e-paper
+ * keeps what it shows with no light and each flush is a visible refresh, so it takes its one frame from that pass. @req UI-210 */
+static void light_after_frame(void)
+{
+    if (!panel_display_is_epd()) lumilang_refresh_now();
+    panel_display_backlight(true);
+}
+
 /* The boot screen lit until the app's view replaces it, or the view that says there is no app. The light comes on after
  * a first screen, so never over LVGL's unthemed default. @req UI-210 */
 static void board_first_screen(void)
 {
     ui_boot_show();
-    if (ui_boot_up()) panel_display_backlight(true);
+    if (ui_boot_up()) light_after_frame();
     if (!first_screen_open()) panel_home();
     notice_if_nothing_drawn();
-    panel_display_backlight(true);
+    light_after_frame();
 }
 #endif
 

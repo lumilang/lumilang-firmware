@@ -47,7 +47,13 @@ static void ok(int condition, const char *format, ...)
 #include "python_fake_state.h"
 static int s_redraws, s_emits;
 static char s_last_emit[64];
-static void fake_redraw(void) { s_redraws++; }
+static bool s_watch_calls;   /* #55: a redraw that finds one set() call's keys apart counts as torn */
+static int s_torn;
+static void fake_redraw(void)
+{
+    s_redraws++;
+    if (s_watch_calls && strcmp(literal_of("a"), literal_of("d"))) s_torn++;
+}
 static void fake_emit(const char *verb, const double *value)
 {
     s_emits++;
@@ -1497,6 +1503,22 @@ static void case_app_emits(void)
     ok(app_gone(3000) && cap_python_lend_network(NULL), "and the app ends with its document");
 }
 
+/* @req PLG-102: the keys of one set() call reach the renderer in one apply, never half of them (#55). */
+static void case_one_call(void)
+{
+    s_state_count = 0;
+    fake_set("a", "-1");
+    fake_set("d", "-1");
+    s_torn = 0;
+    s_redraws = 0;
+    s_watch_calls = true;
+    run_script("one", "import lumilang\nfor i in range(3000):\n    lumilang.set(a=i, b=i, c=i, d=i)\n", NULL, 1, 20000);
+    for (int index = 0; index < 20; index++) step();
+    s_watch_calls = false;
+    ok(!strcmp(c.done, "ok") && !strcmp(literal_of("d"), "2999"), "3000 four-key calls ran (%s)", c.done);
+    ok(s_redraws > 0 && s_torn == 0, "no redraw saw one call's keys apart (%d of %d redraws torn)", s_torn, s_redraws);
+}
+
 static void case_lumilang(void)
 {
     s_state_count = 0;
@@ -1881,7 +1903,7 @@ static const case_t CASES[] = {
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
     {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
-    {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check},
+    {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check}, {"one_call", case_one_call},
 };
 
 int main(int argc, char **argv)

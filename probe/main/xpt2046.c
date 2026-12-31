@@ -340,7 +340,7 @@ static void record_presses(const job_t *job, int slot)
 static bool ask_tap(const job_t *job, int slot, const xpt2046_frame_t *frame, int corner, xpt2046_tap_t *tap, int timeout_ms)
 {
     static const char *const CORNERS[] = {"top-left", "top-right", "bottom-left", "bottom-right"};
-    touch_mark_centre(corner, frame->width, frame->height, &tap->target_x, &tap->target_y);
+    touch_mark_centre(corner, frame->width, frame->height, probe_panel_round(), &tap->target_x, &tap->target_y);
     probe_fill(0x0000);
     probe_mark_aim(corner, 0x07E0);
     probe_emitf("{\"t\":\"note\",\"msg\":\"press the cross in the GREEN square (%s) firmly until it goes, then let go - "

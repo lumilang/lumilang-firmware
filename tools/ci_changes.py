@@ -159,7 +159,7 @@ P4_PATHS = ("*esp32p4*", "panel/main/idf_component.yml", "panel/main/panel_displ
             "panel/sdkconfig.defaults", "panel/main/Kconfig.projbuild", "panel/sdkconfig.psram", "plugin/targets.json", "plugin/plugc.py",
             "plugin/store/store.json", *PIN_PATHS, *BUDGET_PATHS, *ENGINE_PATHS)   # store.json's shipped-p4 row is the P4 image's set
 # @req HW-23 - lvglcmp runs the e-paper host tests only when a change touches an e-paper driver or board.
-EPD_PATHS = ("panel/main/epd_*", "components/board_io/*epd*", "components/board_io/include/epd_*", "panel/test/test_epd_*", "panel/main/panel_display.c", "plugin/host/*")
+EPD_PATHS = ("panel/main/epd_*", "components/board_io/*epd*", "components/board_io/include/epd_*", "panel/test/test_epd_*", "panel/main/panel_display.c", "panel/main/main.c", "plugin/host/*")   # main.c: the first light and first screen the host board runs
 # A board file counts by what it states, never by its id: its chip (HW-29) or its panel technology (HW-23).
 DSI_CHIP, EPAPER_TECHNOLOGY = "ESP32-P4", "epaper"
 # @req HW-54 - the panel job builds a 4 MB class image (silicon family and flash size) only when a change touches what it reads.
@@ -340,7 +340,7 @@ TABLE = (
     ("tools/lumilangpack/", {"panel", "os_e2e", "lvglcmp"}),   # panel/main/screens/screenpack.py packs the screens through it
     ("tools/lvbase.py", {"os_e2e"}), ("tools/lumilang-lsp/fixtures/", {"os_e2e"}),   # lumilang/test_full_colour.py draws lvbase's band and the probe documents that name these
     ("tools/fleetboards.py", {"os_e2e"}),   # test_regress.py draws each case on every board through it
-    ("tools/lumilang-lsp/moved_examples.py", {"os_e2e"}), ("tools/lumilang-lsp/examples-at-pin.json", {"os_e2e"}),   # the examples the label check judges at 4.5:1
+    ("tools/lumilang-lsp/moved_examples.py", {"os_e2e"}), ("tools/lumilang-lsp/moved_labels.py", {"os_e2e"}), ("tools/lumilang-lsp/examples-at-pin.json", {"os_e2e"}),   # the examples the label check judges, by the engine's baseline
     ("tools/logic-reads.json", NONE),   # which logic host steps a change reaches (ci_when --traced); logic always runs
     ("tools/os-e2e-reads.json", {"os_e2e"}), ("tools/localgate_scope.py", {"os_e2e"}),   # which of its steps a change reaches          # lumilang/test_lazy.py splits documents through it
     ("tools/commitrule.py", NONE), ("tools/commitrule_exceptions.txt", NONE), (".githooks/commit-msg", NONE),   # the commit message rule (CI-23), checked in os-e2e-result
@@ -355,7 +355,7 @@ TABLE = (
     ("tools/ci_workflow.py", {"os_e2e", "panel", "lvglcmp"}),   # ci_when imports it to find a step by name
     ("tools/ci_kept.py", {"os_e2e", "panel", "lvglcmp"}),   # ci_when imports it for --kept; the OS park steps write its records
     ("tools/ci_trace.py", {"os_e2e", "panel", "lvglcmp"}),   # localgate_scope imports its SHARED steps
-    ("tools/wasicheck.py", {"os_e2e"}),
+    ("tools/wasicheck.py", {"os_e2e"}), ("tools/movedcheck.py", {"os_e2e"}),
     ("tools/package.json", {"os_e2e"}),
     ("tools/websim/", FIRMWARE), ("tools/wasmsim/", FIRMWARE), ("tools/lumilangdump/", FIRMWARE),
     ("tools/lumilanggen.py", FIRMWARE), ("tools/lumilanglog.py", FIRMWARE), ("tools/globalsdoc.py", {"os_e2e"}),
@@ -2042,6 +2042,8 @@ def _selftest_check_reads(check):
     check("an e-paper board starts its host tests, another panel file does not (HW-23)",
           uploads(["panel/main/epd_uc8179.h"])["build_epd"] and jobs_for(["panel/main/epd_uc8179.h"])["lvglcmp"]
           and not uploads(["lumilang/engine/lumilang.c"])["build_epd"])
+    check("a change to the first light in main.c starts the e-paper host tests (#92: its second flush was skipped)",
+          uploads(["panel/main/main.c"])["build_epd"] and jobs_for(["panel/main/main.c"])["lvglcmp"])
     with tempfile.TemporaryDirectory() as root:
         (Path(root) / "boards").mkdir()
         for name, text in (("novel-epd", "mcu:\n  chip: ESP32-S3\npanel:\n  tech: epaper\n"),
