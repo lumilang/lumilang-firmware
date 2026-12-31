@@ -1176,6 +1176,15 @@ static void test_free_fields_start_no_trial(void)
     CHECK(strstr(door("setup bgr=0 invert=1 dmm=61 shape=rect"), "\"stored\":true") && !on_trial() && s_stored.diagonal_mm == 61,
           "colour order, inversion, size and shape: stored, no trial");
     CHECK(config_digest(&s_stored, after) && !strcmp(before, after), "and the digest of what was kept has not moved");
+    CHECK(strstr(door("setup invert=0"), "\"asks\":false"), "the answer says that the glass will not ask");
+    CHECK(strstr(door("setup mirror_x=1"), "\"asks\":true") && on_trial(), "and that it will, for a field that asks");
+    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "its restart asks");
+    char again[SETUP_LINE_MAX + 8] = "setup ";
+    CHECK(panel_setup_line(&s_stored, again + 6, SETUP_LINE_MAX) > 0, "the line on trial");
+    s_restarts = 0;
+    CHECK(strstr(door(again), "\"asks\":true") && s_restarts == 0 && screen_confirm_boot() == CONFIRM_BOOT_REVERT,
+          "sent again it restarts nothing, and a crash after it still goes back");
+    trial_end();
     memset(&s_stored, 0, sizeof(s_stored));
     door("setup id=dlc35010r ctrl=ILI9488 bus=i80 w=480 h=320 dw=16 sig=18,48,45,-1,-1,46,-1 "
          "data=47,21,14,13,12,11,10,9,3,8,16,15,7,6,5,4 swap_xy=1 mirror_y=1 tsda=38 tscl=39");   /* a line whose last word asks */

@@ -203,14 +203,14 @@ static esp_err_t handle(httpd_req_t *http)
     return sent;
 }
 
-void local_edit_serve(bool on)
+bool local_edit_serve(bool on)
 {
     if (!on) {
         if (s_server) httpd_stop(s_server);
         s_server = NULL;
-        return;
+        return true;
     }
-    if (s_server) return;
+    if (s_server) return true;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 6144;            /* the status text, a log copy and a 512-byte upload piece */
     config.ctrl_port = 32769;            /* apart from the Wi-Fi setup page's server */
@@ -220,7 +220,7 @@ void local_edit_serve(bool on)
     if (httpd_start(&s_server, &config) != ESP_OK) {
         ESP_LOGW(TAG, "the local page could not start");
         s_server = NULL;
-        return;
+        return false;
     }
     static const httpd_method_t SERVED[] = { HTTP_GET, HTTP_POST, HTTP_OPTIONS };
     for (size_t index = 0; index < sizeof SERVED / sizeof SERVED[0]; index++) {
@@ -228,6 +228,7 @@ void local_edit_serve(bool on)
         httpd_register_uri_handler(s_server, &route);
     }
     ESP_LOGI(TAG, "the local page answers on port 80");
+    return true;
 }
 
 void local_edit_address(char *out, size_t room)
@@ -245,6 +246,8 @@ void local_edit_page(local_edit_reply_t *reply)
     reply->type = "text/html";
     reply->length = (size_t) snprintf(reply->body, reply->room, "<!doctype html>");
 }
-void local_edit_serve(bool on) { (void) on; }
-void local_edit_address(char *out, size_t room) { snprintf(out, room, "10.0.2.15"); }
+bool local_edit_host_starts = true;                  /* false: no memory for the server */
+const char *local_edit_host_address = "10.0.2.15";   /* "": no network */
+bool local_edit_serve(bool on) { return !on || local_edit_host_starts; }
+void local_edit_address(char *out, size_t room) { snprintf(out, room, "%s", local_edit_host_address); }
 #endif
