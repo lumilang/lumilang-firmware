@@ -10,7 +10,7 @@
 
 typedef struct esp_http_client *esp_http_client_handle_t;
 typedef enum { HTTP_METHOD_GET, HTTP_METHOD_POST, HTTP_METHOD_PUT, HTTP_METHOD_DELETE, HTTP_METHOD_HEAD } esp_http_client_method_t;
-typedef enum { HTTP_EVENT_ERROR, HTTP_EVENT_ON_HEADER } esp_http_client_event_id_t;
+typedef enum { HTTP_EVENT_ERROR, HTTP_EVENT_ON_STATUS_CODE, HTTP_EVENT_ON_HEADER } esp_http_client_event_id_t;
 typedef struct {
     esp_http_client_event_id_t event_id;
     void *data;

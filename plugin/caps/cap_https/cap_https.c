@@ -147,7 +147,7 @@ typedef struct {
     bool                 keep;         /* in: leave the connection open after a whole answer */
     bool                 reused;       /* in: the connection was open already, so it may have ended since */
     bool                 open;         /* out: it is open still */
-    bool                 answered;     /* out: some of an answer's header came */
+    bool                 answered;     /* out: an answer's status line came */
     char                *piece;        /* in: the CAP_HTTPS_KEPT_PIECE bytes the body is read into, or NULL */
 #endif
 } diag_t;
@@ -192,10 +192,12 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt)
         d->tls = *(const esp_tls_last_error_t *) evt->data;
         d->got_tls = true;
     }
-    if (evt->event_id == HTTP_EVENT_ON_HEADER && d) {
 #ifdef CAP_HTTPS_KEEPS
+    if (evt->event_id == HTTP_EVENT_ON_STATUS_CODE && d) {
         d->answered = true;
+    }
 #endif
+    if (evt->event_id == HTTP_EVENT_ON_HEADER && d) {
         on_header(d, evt->header_key, evt->header_value);
     }
     return ESP_OK;
@@ -615,7 +617,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     }
 #endif
     if (!meta_wants_body(cli, d, status, len) || d->head) {
-        answer_end(cli, d, true);   /* words nobody read, or that a 304 only announces, end the connection */
+        answer_end(cli, d, status == 304);   /* hazard: an error's words, unread in the client, would begin the next answer */
         ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
         return ESP_OK;
     }

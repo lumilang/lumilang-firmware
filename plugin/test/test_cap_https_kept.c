@@ -26,7 +26,8 @@ struct esp_http_client {
     void *user_data;
     esp_err_t (*events)(esp_http_client_event_t *event);
     bool open;
-    size_t read;
+    size_t read, received;   /* of the body: handed over, and parsed */
+    char unread[16];         /* came with the header, and stays until it is read or the connection ends */
 };
 
 /* The server and what it saw. */
@@ -74,7 +75,7 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length
         return 0x7003;   /* ESP_ERR_HTTP_WRITE_DATA */
     }
     s_server.requests++;
-    client->read = 0;
+    client->read = client->received = 0;
     s_last = *client;
     return ESP_OK;
 }
@@ -87,31 +88,44 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
         return ESP_FAIL;
     }
     esp_http_client_event_t event = { .event_id = HTTP_EVENT_ON_HEADER, .user_data = client->user_data, .header_key = "ETag", .header_value = "\"e\"" };
-    client->events(&event);
+    esp_http_client_event_t status = { .event_id = HTTP_EVENT_ON_STATUS_CODE, .user_data = client->user_data };
+    client->events(&status);
     if (s_server.halts) {
         s_server.halts = false;
         return ESP_FAIL;
     }
+    client->events(&event);
     if (s_server.announced) return (int64_t) s_server.announced;
+    if (strlen(s_server.body) < 5) {   /* a short body comes in the header's packet */
+        strcat(client->unread, s_server.body);
+        client->received = strlen(s_server.body);
+    }
     return (int64_t) strlen(s_server.body);
 }
 int esp_http_client_get_status_code(esp_http_client_handle_t client) { (void) client; return s_server.status; }
 int esp_http_client_get_errno(esp_http_client_handle_t client) { (void) client; return 0; }
 int esp_http_client_read(esp_http_client_handle_t client, char *out, int length)
 {
+    if (client->unread[0]) {
+        int had = snprintf(out, (size_t) length, "%s", client->unread);
+        client->read = client->received;
+        client->unread[0] = '\0';
+        return had;
+    }
     size_t left = strlen(s_server.body) - client->read, room = (size_t) length;
     if (s_server.announced) s_now += 4000000;   /* waits for what does not come */
     if (s_server.cut) return 0;
     if (left > room) left = room;
     memcpy(out, s_server.body + client->read, left);
     client->read += left;
+    client->received = client->read;
     return (int) left;
 }
 int esp_http_client_read_response(esp_http_client_handle_t client, char *out, int length) { return esp_http_client_read(client, out, length); }
 bool esp_http_client_is_chunked_response(esp_http_client_handle_t client) { (void) client; return false; }
-bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { return client->read == strlen(s_server.body) + s_server.announced; }
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { return client->received == strlen(s_server.body) + s_server.announced; }
 bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client) { (void) client; return !s_server.closes; }
-esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->open = false; return ESP_OK; }
+esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->open = false; client->unread[0] = '\0'; return ESP_OK; }
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { s_server.freed++; free(client); return ESP_OK; }
 
 static char s_got[32];
@@ -206,7 +220,7 @@ static void not_kept(void)
     serve(200, "bye");
     s_server.closes = true;
     ok(get(ONE, LAN, NULL) == ESP_OK && !strcmp(s_got, "bye") && !s_kept, "a server that says close is not held");
-    serve(200, "cut");
+    serve(200, "cut short");
     s_server.cut = true;
     ok(get(ONE, LAN, NULL) == ESP_FAIL && !s_kept, "nor a connection that broke");
     serve(200, "enough");
