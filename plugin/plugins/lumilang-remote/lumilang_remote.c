@@ -967,24 +967,19 @@ static void ask_again(void)
 }
 
 /* A server sends its screen this soon after the link is up, a sleeper's wait for `rev` (REV_WAIT_US) and a slow network included. */
-#define FIRST_SCREEN_US 5000000u
+#define FIRST_SCREEN_US (5 * 1000 * 1000)
 /* The link as a person is told of it: one just up is still being reached, because the server's screen may be on its way, and
  * so is one that drops for a moment during the start. */
 static cap_mqtt_state_t link_told(const char **why)
 {
     static cap_mqtt_state_t s_seen;
-    static uint32_t s_reaching_us;   /* when the link was last seen on its way up, or first seen up */
-    static bool s_late;              /* since then a first screen's time has passed; kept, as 32 bits of it come round again */
+    static int64_t s_reaching_us;   /* when the link was last seen on its way up, or first seen up */
+    int64_t now = esp_timer_get_time();
     cap_mqtt_state_t link = cap_mqtt_state(why);
-    uint32_t now = (uint32_t) esp_timer_get_time();
-    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) {
-        s_reaching_us = now;
-        s_late = false;
-    }
+    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) s_reaching_us = now;
     s_seen = link;
-    s_late = s_late || now - s_reaching_us >= FIRST_SCREEN_US;
     bool waits = link == CAP_MQTT_UP || (link == CAP_MQTT_LOST && !plug_boot_ended());
-    return waits && !s_late ? CAP_MQTT_REACHING : link;
+    return waits && now - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
 }
 
 /* From a start until its first screen: the panel's boot screen stays while the network and the server are reached.
