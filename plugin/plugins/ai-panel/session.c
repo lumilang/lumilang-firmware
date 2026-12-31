@@ -158,25 +158,37 @@ static size_t head_read(const char *text, unsigned long *expiry, char kind[SESSI
     return letters && *at == '.' ? (size_t) (at + 1 - text) : 0;
 }
 
-static bool part_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message)
+/* Decrypts a part behind what is gathered, where a false one spoils nothing, its flags before its text; NULL: not a good one. Only a good one's
+ * `number` counts; `follows`: it goes on with what is gathered. */
+static uint8_t *part_open(session_t *session, const uint8_t *part, size_t length, uint32_t *number, bool *follows)
 {
     static const uint8_t START[] = {3, 3, 0, 0, 0, 0};   /* no number needs more than its last four bytes */
-    if (!session->live || length < HEAD + 1 + TAG || length > HEAD + 1 + SESSION_PART_DOWN + TAG || memcmp(part, START, sizeof START)) return false;
+    if (!session->live || length < HEAD + 1 + TAG || length > HEAD + 1 + SESSION_PART_DOWN + TAG || memcmp(part, START, sizeof START)) return NULL;
     uint32_t n = (uint32_t) part[6] << 24 | (uint32_t) part[7] << 16 | (uint32_t) part[8] << 8 | part[9];
-    if (session->spent_down || n < session->next_down) return false;
+    if (session->spent_down || n < session->next_down) return NULL;
     if (!session->gathering) session_done(session);
     size_t opened = length - HEAD - TAG;   /* its flags too, whose byte becomes the NUL's */
     uint8_t *text = realloc(session->text, session->length + opened + 1);
-    if (!text) return false;
+    if (!text) return NULL;
     session->text = text;
-    uint8_t *piece = text + session->length;   /* behind what is gathered, where a false one spoils nothing */
+    uint8_t *piece = text + session->length;
     int made = crypt(false, session->down, part, NULL, part + HEAD, length - HEAD, piece, opened);
-    if (made < 1) return false;
-    bool follows = session->gathering && n == session->next_down;
+    if (made < 1) return NULL;
+    *follows = session->gathering && n == session->next_down;
+    *number = n;
     session->next_down = n + 1;
     session->spent_down = !session->next_down;
+    return piece;
+}
+
+static bool part_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message)
+{
+    uint32_t n;
+    bool follows;
+    uint8_t *piece = part_open(session, part, length, &n, &follows);
+    if (!piece) return false;
     uint8_t flags = *piece;
-    size_t count = (size_t) made - 1;
+    size_t count = length - HEAD - 1 - TAG;
     if (flags & 1) {
         session->length = 0;
         session->number = n;

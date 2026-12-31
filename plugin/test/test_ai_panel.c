@@ -7,17 +7,7 @@
 
 #include "design_gate.h"
 #include "grant.h"
-
-static int s_checks, s_failures;
-
-#define CHECK(condition)                                                     \
-    do {                                                                     \
-        s_checks++;                                                          \
-        if (!(condition)) {                                                  \
-            s_failures++;                                                    \
-            printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #condition);       \
-        }                                                                    \
-    } while (0)
+#include "host_check.h"
 
 static bool allowed(const char *text, size_t length, luminode_err_t *error)
 {

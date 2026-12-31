@@ -18,8 +18,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "panel" / "test"))
-sys.path.insert(0, str(ROOT / "tools"))
+for folder in ("panel/test", "tools"):
+    sys.path.insert(0, str(ROOT / folder))
 
 import fetchdep  # noqa: E402
 import test_ai_link  # noqa: E402
