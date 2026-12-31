@@ -201,10 +201,11 @@ static bool part_take(session_t *session, const uint8_t *part, size_t length, ui
     session->text[session->length] = '\0';
     unsigned long expiry;
     size_t head = head_read((const char *) session->text, &expiry, message->kind);
-    if (!head) return false;
+    /* Looked at with every part: a message without an end is kept no longer than one may last. */
+    if (!head || expiry > (unsigned long) now + EXPIRY_ROOM + TOLERANCE) return false;
     session->gathering = !(flags & 2);
     session->expiry = expiry;
-    if (session->gathering || expiry + TOLERANCE < now || expiry > (unsigned long) now + EXPIRY_ROOM + TOLERANCE) return false;
+    if (session->gathering || expiry + TOLERANCE < now) return false;
     message->number = session->number;
     message->payload = (const char *) session->text + head;
     message->length = session->length - head;
