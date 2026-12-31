@@ -4181,6 +4181,14 @@ requirements:
     depends_on: [PLG-95, SEC-23, HW-185, HW-282]
     text: requirements/PLG-194.md
 
+  - id: PLG-195
+    title: Every linked picture on a screen gets its turn, however many there are
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-95]
+    text: requirements/PLG-195.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next
