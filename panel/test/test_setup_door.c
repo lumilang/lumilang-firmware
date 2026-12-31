@@ -13,7 +13,9 @@
 #include <unistd.h>
 
 #include "fakes.h"
+#include "platform.h"
 
+void host_timers_run(void);     /* host_shim.c */
 void fake_keep_reset(void);   /* fake_cap_keep.c; fake_reset.c calls it */
 
 static int fails;
@@ -1627,9 +1629,8 @@ static void test_line_too_long(void)
 
 static const char *s_script;
 static size_t s_script_at;
-static int script_read(uint8_t *bytes, size_t count, TickType_t wait)
+static int script_read(uint8_t *bytes, size_t count)
 {
-    (void) wait;
     if (count && s_script[s_script_at]) {
         bytes[0] = (uint8_t) s_script[s_script_at++];
         return 1;
@@ -1642,7 +1643,7 @@ static void *script_reader(void *argument)
     (void) argument;
     s_console[0] = (console_t) {.read = script_read, .typed = &typed};   /* the one console, as a board with UART0 only */
     s_consoles = 1;
-    setup_task(NULL);
+    setup_task(calloc(1, sizeof(console_line_t)));
     return NULL;
 }
 
@@ -1673,6 +1674,56 @@ static void test_serial_too_long(void)
     const char *refused = strstr(s_said, "line too long");
     CHECK(refused && !strstr(refused + 1, "line too long") && strstr(refused, "\"fwk\":\"panel\"") && !s_config_stores,
           "a serial line over the limit is refused once, stores nothing, and the next line is read");
+}
+
+/* Time passes: due timers run, then the tasks. */
+static void pass_ms(int ms)
+{
+    host_clock_advance_us((int64_t) ms * 1000);
+    host_timers_run();
+    host_task_pump();
+}
+
+static void pass_seconds(int seconds)
+{
+    for (int second = 0; second < seconds; second++) {
+        pass_ms(1000);
+    }
+}
+static void pass_two_seconds(void *unused) { (void) unused; pass_seconds(2); }
+
+static void type(void *text)
+{
+    fake_uart_feed(text);
+    pass_ms(1);   /* the start is a timer's */
+}
+
+/* @req DEV-54. The console's task is there while somebody types and gone after; the next byte starts it, also when there was
+ * no room for it at first. */
+static void test_console_on_demand(void)
+{
+    host_task_reset();
+    fake_uart_reset();
+    s_consoles = 0;
+    panel_setup_start(NULL);
+    pass_ms(1);
+    CHECK(host_task_pending() == 1, "the start looks once at what came before it");
+    pass_seconds(3);
+    CHECK(host_task_pending() == 0 && !s_console_task, "nobody typed: no task holds a stack");
+
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\"") && host_task_pending() == 1, "a line starts the task and is answered");
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\"") && host_task_pending() == 1, "the next line has the same task");
+    type("hel");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 - 2);
+    CHECK(strstr(said_by(type, "lo\n"), "\"fwk\":\"panel\""), "a line typed slowly is one line");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
+    CHECK(host_task_pending() == 0 && !s_console_task, "a quiet minute ends it");
+
+    host_task_refuse(2);
+    CHECK(!strstr(said_by(type, "hello\n"), "fwk") && !s_console_task, "no room for the task: nothing is answered yet");
+    const char *said = said_by(pass_two_seconds, NULL);
+    CHECK(strstr(said, "\"fwk\":\"panel\""), "the line waited in the driver and is answered once there is room");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
 }
 
 /* @req HW-147. A long line with no len= is the one a hole would go unnamed in. */
@@ -1745,6 +1796,7 @@ int main(void)
     test_announce();
     test_line_too_long();
     test_serial_too_long();
+    test_console_on_demand();
     test_unsealed_warning();
     test_wifi();
     test_scan();

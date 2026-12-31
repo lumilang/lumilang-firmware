@@ -37,6 +37,7 @@ void vTaskDelete(TaskHandle_t t);
 TickType_t  xTaskGetTickCount(void);
 uint32_t    ulTaskNotifyTake(BaseType_t clear, TickType_t ticks);
 BaseType_t  xTaskNotifyGive(TaskHandle_t t);
+#define vTaskNotifyGiveFromISR(task, woken) ((void) (woken), (void) xTaskNotifyGive(task))   /* no interrupts here: a feed is one */
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t);
 const char *pcTaskGetName(TaskHandle_t t);
 TaskHandle_t xTaskGetCurrentTaskHandle(void);   /* NULL off a task */

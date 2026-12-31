@@ -35,7 +35,7 @@ FreeRTOS tasks actually created in `panel/main/*.c` on `main`:
 | `mqttlog` | `panel/main/panel_mqtt_log.c:383` | 4096 | 3 | any |
 | `ota_watch` | `panel/main/panel_ota.c:528` | 8192 | 3 | any |
 | `ota` | `panel/main/panel_ota.c:552` | 8192 | 4 | any |
-| `panel_setup` | `panel/main/panel_setup.c:566` | 6144 | 4 | any |
+| `panel_setup` (while somebody types) | `panel/main/panel_setup.c:1984` | 6144 | 4 | any |
 | `wifiscan` | `panel/main/panel_wifi.c:183` | 4096 | 4 | any |
 | `sim_ctrl` | `panel/main/sim_control.c:179` | variable | 5 | any (QEMU/sim only) |
 
