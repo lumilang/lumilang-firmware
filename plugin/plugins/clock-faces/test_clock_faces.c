@@ -5,13 +5,13 @@
  * @req UI-24
  * @req UI-25
  *
- * What the clock composes, what a tap does, what is kept, and what it says when it has no time.
+ * What the clock composes, what a tap or a stroke does, what is kept, and what it says when it has no time.
  *
  *     python3 plugin/host/harness.py test clock-faces
  *
  * The time capability is the real one over a scripted panel (plugin/host/fakes/fake_cap_time.c), so "it shows no time
- * because it was told there is none" is told apart from a host whose own clock is right. The digits are asserted by
- * shape: the zone here is the host's. How they relate to the hands is asserted by value. */
+ * because it was told there is none" is told apart from a host whose own clock is right. The minutes are asserted by
+ * range: the zone here is the host's. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,28 +95,26 @@ static void no_time_says_which_kind(void)
     hp_eq_str(shown("note"), "keine Antwort vom Zeitserver", "in German on a German panel");
 }
 
-static void the_figures_the_hands_and_the_date_are_one_instant(void)
+static void the_figures_and_the_date_are_one_instant(void)
 {
     fresh();
     open_with_time();
     int hm = shown_int("hm");
-    char digits[64];
-    snprintf(digits, sizeof digits, "[%d,%d,%d,%d]", hm / 600, hm / 60 % 10, hm % 60 / 10, hm % 10);
-    hp_check(hm > 0 && hm < 1440, "the minutes since midnight turn the hands (%d)", hm);
-    hp_check(hp_state() && strstr(hp_state(), digits), "the four figures are the time the hands show (%s)", hp_state());
+    hp_check(hm > 0 && hm < 1440, "the minutes since midnight are the figures and the light (%d)", hm);
     hp_check(shown_int("ss") >= 0 && shown_int("ss") < 60, "a second of the minute (%d)", shown_int("ss"));
     hp_eq_int(shown_int("lost"), 0, "the sentence is hidden");
-    hp_eq_str(shown("mon"), "Jul", "the month");
-    hp_eq_str(shown("week"), "Week 26", "the ISO week");
+    hp_eq_str(shown("mon"), "July", "the month");
+    hp_eq_str(shown("short"), "Jul", "and its short form for a small glass");
+    hp_eq_str(shown("day"), shown_int("d") == 1 ? "1" : "2", "the day in words is the day in figures");
     hp_check(!strcmp(shown("wd"), "Thu") || !strcmp(shown("wd"), "Fri"), "the weekday (%s)", shown("wd"));
 
     s_language = "de";
     beat();
-    hp_eq_str(shown("week"), "KW 26", "the week in German");
-    hp_check(!strcmp(shown("day"), "1.") || !strcmp(shown("day"), "2."), "and the day with its point (%s)", shown("day"));
+    hp_check(!strcmp(shown("day"), "1.") || !strcmp(shown("day"), "2."), "the day with its point in German (%s)", shown("day"));
     fake_captime_answers(1614600000);   /* 1 March 2021 */
     beat();
     hp_eq_str(shown("mon"), "März", "an umlaut reaches the glass whole");
+    hp_eq_str(shown("short"), "Mär", "and is not cut in half");
 }
 
 static void it_asks_for_the_time(void)
@@ -129,20 +127,28 @@ static void it_asks_for_the_time(void)
 
 /* --------------------------------------------------------------- the tap */
 
-static void a_tap_walks_the_faces_and_comes_back(void)
+static bool shows(const char *id)
+{
+    char member[48];
+    snprintf(member, sizeof member, "\"id\":\"clock_%s\"", id);
+    return hp_doc() && strstr(hp_doc(), member);
+}
+
+static const char *const FACE[FACES] = { "landscape", "drums", "plaza" };
+
+static void a_tap_or_a_stroke_walks_the_faces_and_comes_back(void)
 {
     fresh();
     open_with_time();
-    const char *figures = hp_doc();
     for (int page = 0; page < FACES; page++) {
-        hp_eq_int(shown_int("page"), page, "the lit dot is the face shown");
-        hp_eq_int(shown_int("night"), page == 2, "the third is the night face");
-        hp_check(hp_doc() && (strcmp(hp_doc(), figures) != 0) == (page == 1), "the dial is a document of its own (%d)", page);
+        hp_check(shows(FACE[page]), "face %d is the %s", page, FACE[page]);
         hp_render_reset();
         next(1);
         hp_eq_int(hp_render_count(), 1, "a tap draws once, though the second has not turned");
     }
-    hp_eq_int(shown_int("page"), 0, "and the third tap is back at the first");
+    hp_check(shows(FACE[0]), "and the third tap is back at the first");
+    hp_emit("face.last");
+    hp_check(shows(FACE[2]), "a stroke the other way goes back");
     hp_render_reset();
     hp_emit("face.previous");
     hp_eq_int(hp_render_count(), 0, "a verb it does not own costs nothing");
@@ -156,13 +162,25 @@ static void every_face_can_show_no_time(void)
     for (int page = 0; page < FACES; page++) {
         const char *doc = hp_doc();
         hp_check(doc && strstr(doc, "\"text\":\"{note}\""), "face %d draws the sentence", page);
-        hp_check(doc && strstr(doc, "\"hidden\":\"{lost != 0}\""), "face %d hides figures or hands with no time behind them", page);
-        hp_check(doc && strstr(doc, "\"emit\":\"face.next\""), "face %d can be left", page);
+        hp_check(doc && strstr(doc, "\"hidden\":\"{lost"), "face %d hides figures with no time behind them", page);
+        hp_check(doc && strstr(doc, "\"emit\":\"face.next\"") && strstr(doc, "\"emit\":\"face.last\""), "face %d can be left", page);
+        hp_check(doc && !strstr(doc, "\"up\":{"), "face %d leaves the stroke home to the panel", page);
         hp_check(doc && !strstr(doc, "pressed"), "face %d is not redrawn by a finger: a slow panel would miss the swipe to Settings or home", page);
         hp_eq_str(shown("note"), "no answer from the time server", "the sentence does not depend on the face");
         hp_eq_int(shown_int("hm"), 0, "nothing holds a time it does not have");
         next(1);
     }
+}
+
+static void a_face_is_read_once_while_it_stays_up(void)
+{
+    fresh();
+    open_with_time();
+    unsigned reads = hp_view_reads();
+    for (int i = 0; i < 5; i++) beat();
+    hp_eq_int((int) (hp_view_reads() - reads), 0, "a second patches the screen; it is not unpacked again");
+    next(1);
+    hp_eq_int((int) (hp_view_reads() - reads), 1, "another face is");
 }
 
 /* ------------------------------------------------------------ the choice */
@@ -176,7 +194,7 @@ static void the_choice_outlives_a_restart(void)
     for (int i = 0; i < 5; i++) beat();
     hp_eq_str(fake_keep_peek("clock-faces", "face", NULL), "1", "a face left up for five seconds is kept");
     open_and_tick();
-    hp_eq_int(shown_int("page"), 1, "and is the one a restart comes back on");
+    hp_check(shows("drums"), "and is the one a restart comes back on");
 }
 
 static void a_kept_value_it_cannot_use_is_the_first_face(void)
@@ -186,7 +204,7 @@ static void a_kept_value_it_cannot_use_is_the_first_face(void)
         fresh();
         fake_keep_seed("clock-faces", "face", BAD[i]);
         open_with_time();
-        hp_eq_int(shown_int("page"), 0, "anything but a face's number opens the figures");
+        hp_check(shows("landscape"), "anything but a face's number opens the first");
     }
 }
 
@@ -206,13 +224,33 @@ static void it_draws_only_when_something_moved(void)
 {
     fresh();
     open_with_time();
-    hp_eq_int(renders_over(5, 0), 5, "the figures' line moves every second");
+    hp_eq_int(renders_over(5, 0), 5, "the boat moves every second");
     hp_render_reset();
     for (int i = 0; i < 30; i++) hp_tick();
     hp_eq_int(hp_render_count(), 0, "thirty ticks inside one second cost nothing");
-    next(2);
-    hp_eq_int(renders_over(20, 5), 0, "the night face draws no seconds and is not redrawn for them");
-    hp_eq_int(renders_over(60, 25), 1, "and once for the turn of the minute");
+}
+
+static void the_plazas_new_figures_rise(void)
+{
+    fresh();
+    fake_keep_seed("clock-faces", "face", "2");
+    open_with_time();
+    hp_eq_str(shown("rise"), "1.00", "a face opens with its figures standing");
+    fake_captime_answers(AN_INSTANT + 60);
+    beat();
+    hp_eq_str(shown("rise"), "0.12", "the minute turned: the new figures start in the paving");
+    char last[8] = "0.12";
+    for (int i = 0; i < 3; i++) {
+        hp_advance_ms(100);
+        hp_tick();
+        hp_check(strcmp(shown("rise"), last) > 0, "and stand higher each step (%s)", shown("rise"));
+        snprintf(last, sizeof last, "%s", shown("rise"));
+    }
+    hp_eq_str(last, "1.00", "up after a third of a second");
+    hp_render_reset();
+    hp_advance_ms(100);
+    hp_tick();
+    hp_eq_int(hp_render_count(), 0, "and the quick wakeup is over");
 }
 
 /* @req UI-96 */
@@ -222,24 +260,26 @@ static void e_paper_is_redrawn_once_a_minute(void)
     s_paper = true;
     fake_keep_seed("clock-faces", "face", "2");
     open_with_time();
-    hp_eq_int(shown_int("page"), 0, "a kept night face is not opened on e-paper");
+    hp_check(shows("paper"), "e-paper has a face of its own, whatever was kept");
+    hp_check(!strstr(hp_doc(), "\"ease\""), "and nothing on it eases");
     hp_eq_int(renders_over(59, 0), 0, "e-paper shows no seconds");
-    hp_eq_int(renders_over(2, 59), 1, "and moves with the minute");
-    next(2);
-    hp_eq_int(shown_int("page"), 0, "it has two faces: a dim one is no use on glass that gives no light");
-    hp_eq_int(shown_int("faces"), 2, "and two dots");
+    hp_eq_int(renders_over(2, 59), 1, "and moves with the minute, in one step");
+    next(1);
+    hp_check(shows("paper"), "and there is no second one");
 }
 
 int main(void)
 {
     no_time_says_which_kind();
-    the_figures_the_hands_and_the_date_are_one_instant();
+    the_figures_and_the_date_are_one_instant();
     it_asks_for_the_time();
-    a_tap_walks_the_faces_and_comes_back();
+    a_tap_or_a_stroke_walks_the_faces_and_comes_back();
     every_face_can_show_no_time();
+    a_face_is_read_once_while_it_stays_up();
     the_choice_outlives_a_restart();
     a_kept_value_it_cannot_use_is_the_first_face();
     it_draws_only_when_something_moved();
+    the_plazas_new_figures_rise();
     e_paper_is_redrawn_once_a_minute();
     return hp_done("clock-faces");
 }
