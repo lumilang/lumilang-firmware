@@ -154,14 +154,17 @@ static void a_tap_or_a_stroke_walks_the_faces_and_comes_back(void)
     hp_eq_int(hp_render_count(), 0, "a verb it does not own costs nothing");
 }
 
+extern const plug_api_t clock_faces_api;
 extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);   /* host_plug.c */
 
 /* A panel that has no room for the s_full-th render from now. */
 static int s_rendered, s_full;
+static bool s_opened_empty;
 static void no_room(const plug_entry_t *app, const char *state_json)
 {
     (void) state_json;
-    app->api->view();
+    const char *doc = app->api->view();
+    if (!s_rendered) s_opened_empty = doc && strstr(doc, "clock_none");
     if (++s_rendered == s_full) plug_set_render_result(ESP_ERR_NO_MEM, "");
 }
 
@@ -189,8 +192,17 @@ static void a_kept_face_without_room_gives_way_too(void)
     open_with_time();
     hp_render_hook = NULL;
     hp_eq_int(s_rendered, 4, "it opens on the empty screen, tries the plaza once, then the landscape after the empty screen");
+    hp_check(s_opened_empty, "the first render of an opening is the small one");
     next(1);
     hp_check(shows("drums"), "and a tap goes on from the landscape");
+    clock_faces_api.stop();   /* left for home: init() does not run again */
+    s_rendered = 0;
+    hp_render_hook = no_room;
+    plug_refresh(NULL);       /* opened again */
+    clock_faces_api.tick();
+    hp_render_hook = NULL;
+    hp_check(s_opened_empty, "coming back opens on the empty screen too");
+    hp_eq_int(s_rendered, 4, "and drums without room give way to the landscape");
 }
 
 static void a_tap_as_the_minute_turns_raises_the_plaza_at_once(void)

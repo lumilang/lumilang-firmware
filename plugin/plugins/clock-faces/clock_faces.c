@@ -100,6 +100,7 @@ static void reset(void)
     s_rise = RISEN;
     s_period = 0;
     s_drawn[0] = '\0';
+    s_leaving = s_face != LANDSCAPE;   /* a panel sends an app whose very first screen has no room home: open on the empty one */
 }
 
 static esp_err_t init(void)
@@ -110,7 +111,6 @@ static esp_err_t init(void)
     if (!on_paper() && cap_keep_get(CAP_KEEP_ID, KEEP_FACE, kept, sizeof kept) == ESP_OK && kept[0] > '0' && kept[0] < '0' + FACES && !kept[1])
         s_face = kept[0] - '0';
     reset();
-    s_leaving = s_face != LANDSCAPE;   /* a panel sends an app whose very first screen has no room home: open on the empty one */
     return ESP_OK;
 }
 
