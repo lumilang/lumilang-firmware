@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # Shown when something failed, so they stay literals: inflating one would need the heap the failure may have taken.
-FALLBACKS = {"EMPTY_VIEW", "BARRED_VIEW", "NVS_DOWN_VIEW", "REFUSED_VIEW"}
+FALLBACKS = {"EMPTY_VIEW", "NOTICE_VIEW", "NVS_DOWN_VIEW"}
 MAIN = ROOT / "panel" / "main"
 sys.path[:0] = [str(MAIN / "screens"), str(ROOT / "tools" / "lumilangpack")]
 import screenpack  # noqa: E402
