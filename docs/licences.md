@@ -6,8 +6,8 @@ images from their build configuration, and from each item's own licence file. A 
 
 - Each item's licence, source and version: [`dependencies.yml`](../dependencies.yml). `python3 tools/depinventory.py list`
   prints it, `built` compares it with what a build resolved.
-- Notices and copyright lines: [`NOTICE`](../NOTICE), the engine's `NOTICE`, and the texts in `LICENSES/`. A release
-  carries them all.
+- Notices and copyright lines: [`NOTICE`](../NOTICE), the engine's `NOTICE`, and the texts in `LICENSES/`, among
+  them [`third-party.txt`](../LICENSES/third-party.txt) with every linked library's. A release carries them all.
 
 Images: `panel` is the proven firmware, `experimental` the panel with drivers not yet proven on a board, `probe` the test
 firmware. All are offered for esp32, esp32c3, esp32s3 and esp32p4, except that esp32p4 has no experimental image.
@@ -76,7 +76,17 @@ There is no switch that builds by licence. These are the facts one would start f
 - Three boards have no start-up table here and are not supported: OpenPaper L, Soldered Inkplate 13SPECTRA and Good Display
   ESP32-133C02.
 
+## Open points
+
+Noted as read; none is settled here.
+
+- Espressif publishes its Wi-Fi and radio libraries under Apache-2.0 as binaries, without source.
+- picolibc, ESP-IDF's C library, has parts under older BSD-style texts. `getenv` and `setenv` carry one that asks for an
+  acknowledgement in the documentation of a binary; `LICENSES/third-party.txt` holds picolibc's whole licence file.
+- The HX8357D source file says "BSD license" without naming a version, and the library's README says MIT.
+
 ## Adding a driver or a table
 
 Give it an entry in `dependencies.yml` with `license`, `source` and `why`; a start-up table goes in the entry's `holds`,
 and its notice in `NOTICE`. `python3 tools/depinventory.py check` fails until the entry is there.
+A new library also needs `python3 tools/thirdparty_notices.py write`, which puts its text into `LICENSES/third-party.txt`.

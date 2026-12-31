@@ -1032,7 +1032,7 @@ def extra_fragments(target_record, environment, key, capability=()):
     return ([PSRAM_FRAGMENT, *target_record.get("psram_fragments", [])] if tier else []) \
         + ([QUAD_FRAGMENT] if quad else []) + ([QEMU_ESP32S3_FRAGMENT] if target_record["chip"] == "esp32s3" and (quad or environment.get("PANEL_SIM") == "1") else []) \
         + depth_fragments(environment) + profile_fragments(environment) + list(capability) \
-        + ([EXPERIMENTAL_FRAGMENT] if experimental(environment) else []) + ([SIGNED_FRAGMENT] if key else [])
+        + ([EXPERIMENTAL_FRAGMENT, *target_record.get("experimental_fragments", [])] if experimental(environment) else []) + ([SIGNED_FRAGMENT] if key else [])
 
 
 def capability_fragments(resolved):

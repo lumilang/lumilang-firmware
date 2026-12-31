@@ -509,7 +509,7 @@ LUMINODE_HEAP_RESERVE = int(re.search(r"#define LUMINODE_HEAP_RESERVE (\d+)u",
 def document_room(board):
     """@req CAP-6: (bytes, what they are) luminode_mem() draws documents from on `board`: its PSRAM (lumilang_port_esp.c
     caps_of), else an upper bound in internal RAM, its image's free DRAM at link time (tools/imagebudget.py's dram_free
-    in benchmarks/image-budget.json) less its draw buffers (plugin/targets.json PANEL_DRAW_BUFFER_BYTES)."""
+    in benchmarks/image-budget.json) less its draw buffers (panel_display.c NO_PSRAM_DRAW_BUFFER_BYTES)."""
     text = (ROOT / "boards" / f"{board}.yml").read_text()
     found = re.search(r"^\s*psram_mb:\s*(\d+)", text, re.M)
     if found and int(found[1]):
@@ -518,7 +518,7 @@ def document_room(board):
     free = json.loads((ROOT / "benchmarks" / "image-budget.json").read_text())["figures"].get(f"{image[1]}/dram_free") if image else None
     if not free:
         raise Refused(f"boards/{board}.yml states no PSRAM and its image's free DRAM is not recorded (imagebudget dram_free)")
-    buffers = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"][image[1]]["defines"]["PANEL_DRAW_BUFFER_BYTES"]
+    buffers = int(re.search(r"#define NO_PSRAM_DRAW_BUFFER_BYTES (\d+)", (ROOT / "panel" / "main" / "panel_display.c").read_text())[1])
     return free[0] - buffers, (f"{board}'s UPPER BOUND, {image[1]}'s {free[0]} B of free DRAM at link time less {buffers} B of "
                                "draw buffers (Wi-Fi, LwIP, MQTT and task stacks take more after boot; this host's heap is "
                                "64-bit, where records take more bytes than on the chip, so the check is conservative)")
