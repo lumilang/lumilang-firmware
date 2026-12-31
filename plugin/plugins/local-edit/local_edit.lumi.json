@@ -4,23 +4,24 @@
  "classes": {
   "screen": {"background-color": "bg"},
   "title": {"font": "title", "color": "fg"},
-  "body": {"color": "fg"},
-  "quiet": {"color": "muted"},
-  "code": {"font": "title", "color": "accent"}
+  "body": {"color": "fg", "max-lines": 6, "text-overflow": "wrap"},
+  "quiet": {"color": "muted", "max-lines": 4, "text-overflow": "wrap"},
+  "code": {"font": "title", "color": "accent"},
+  "act": {"background-color": "accent", "color": "on-accent", "border-radius": 8, "font": "body", "padding": "1.5mm", "min-height": "7mm"}
  },
  "root": {
   "type": "col", "width": "fill", "height": "fill", "class": "screen", "padding": "2mm", "gap": "1.2mm",
   "children": [
    {"type": "label", "id": "local_title", "class": "title", "text": "Local editing"},
    {"type": "label", "id": "local_off", "class": "body", "width": "fill", "hidden": "{on == 1}",
-    "text": "Turn it on to add screens and Python apps from a browser on your own network. Nothing goes to the internet."},
+    "text": "Opens a page in a browser on this network. Anyone there can open it; only the code shown here allows changes. Turn it off here."},
    {"type": "col", "id": "local_how", "width": "fill", "gap": "0.8mm", "hidden": "{on == 0}", "children": [
     {"type": "label", "id": "local_address", "class": "body", "width": "fill", "text": "Open http://{address}/ on this network"},
     {"type": "label", "id": "local_code", "class": "code", "width": "fill", "text": "Code {code}"},
     {"type": "label", "id": "local_plain", "class": "quiet", "width": "fill",
-     "text": "Plain HTTP: others on this network can read what you send, but only the code lets them change it."}
+     "text": "Plain HTTP: others here can read it. Only the code allows changes."}
    ]},
-   {"type": "button", "id": "local_toggle", "text": "{on == 1 ? 'Turn off' : 'Turn on'}", "on": {"tap": {"emit": "local.toggle"}}}
+   {"type": "button", "id": "local_toggle", "class": "act", "width": "fill", "text": "{on == 1 ? 'Turn off local editing' : 'Turn on local editing'}", "on": {"tap": {"emit": "local.toggle"}}}
   ]
  }
 }

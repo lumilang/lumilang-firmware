@@ -7,11 +7,11 @@
  */
 #include <stdint.h>
 
-#define WIDGET_TRACK     0x423831
+#define WIDGET_TRACK     0x524942
 #define WIDGET_LIT       0xFFA66B
-#define WIDGET_KEY       0x312821
-#define WIDGET_KEY_HELD  0x423831
-#define WIDGET_KEY_LINE  0x5A4942
+#define WIDGET_KEY       0x393029
+#define WIDGET_KEY_HELD  0x524942
+#define WIDGET_KEY_LINE  0x63554A
 #define WIDGET_TEXT      0xF7EFEF
 
 #define ARC_FROM 135

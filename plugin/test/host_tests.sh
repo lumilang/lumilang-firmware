@@ -359,6 +359,11 @@ run test_ota_manifest
 $CC -o "$OUT/test_ota_rhythm" ../../panel/test/test_ota_rhythm.c ../../panel/main/ota_rhythm.c -I../../panel/main
 run test_ota_rhythm
 
+# @req HW-277: the XPT2046's press rule on a modelled glass, and a drag that loses contact.
+$CC -o "$OUT/test_xpt2046_press" ../../panel/test/test_xpt2046_press.c ../../panel/main/gesture.c ../../panel/main/wake_source.c \
+    -I../../components/board_io/include -I../../panel/main -I../../lumilang/include -lm
+run test_xpt2046_press
+
 # @req NET-5: http-relay's wire (the frame encoder and the HREQ parser) against the shared vectors, then the same test
 # against copies of the source with one deliberate break each, which must fail it.
 python3 ../plugins/http-relay/test/make_vectors.py --check

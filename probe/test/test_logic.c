@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "board_io_orient.h"
@@ -635,6 +636,20 @@ static void test_lamp_map_controller(void)
 }
 
 /* @req HW-86. What the probe does not take, and what it keeps out but names. */
+/* HW-107: shape=round is kept; any other shape, long or unknown, is kept out and never refuses the line */
+static void test_lamp_map_shape(void)
+{
+    static const char *const OTHER[] = {"rectangle", "rect", "square", "a.very.long.shape"};
+    for (size_t row = 0; row < sizeof OTHER / sizeof OTHER[0]; row++) {
+        lamp_map_t map;
+        lamp_map_clear(&map);
+        check(!lamp_map_word(&map, "shape", OTHER[row]) && !strcmp(map.ignored, "shape"), OTHER[row]);
+    }
+    lamp_map_t map;
+    lamp_map_clear(&map);
+    check(!lamp_map_word(&map, "shape", "round") && !map.ignored[0], "shape=round is taken");
+}
+
 static void test_lamp_map_refused(void)
 {
     static const char *const REFUSED[][2] = {
@@ -647,7 +662,7 @@ static void test_lamp_map_refused(void)
     for (size_t row = 0; row < sizeof REFUSED / sizeof REFUSED[0]; row++) {
         check(lamp_map_word(&map, REFUSED[row][0], REFUSED[row][1]) != NULL, REFUSED[row][1]);
     }
-    check(!lamp_map_word(&map, "tsda", "18") && !lamp_map_word(&map, "shape", "rect") && !strcmp(map.ignored, "tsda,shape"),
+    check(!lamp_map_word(&map, "tsda", "18") && !lamp_map_word(&map, "hue", "1") && !strcmp(map.ignored, "tsda,hue"),
           "lamp map: other keys are kept out and named");
     static const signed char WHOLE[8] = {1, 2, 3, 4, 5, 6, 7, 8}, HALF[8] = {1, 2, 3, -1, 5, 6, 7, 8};
     signed char none[16] = {0};
@@ -878,7 +893,7 @@ static void glass_read(int width, int height, double x, double y, double turned,
 static void aimed_taps(const xpt2046_frame_t *frame, double aim, double turned, unsigned *seed, xpt2046_tap_t taps[4])
 {
     for (int corner = 0; corner < 4; corner++) {
-        touch_mark_centre(corner, frame->width, frame->height, &taps[corner].target_x, &taps[corner].target_y);
+        touch_mark_centre(corner, frame->width, frame->height, false, &taps[corner].target_x, &taps[corner].target_y);
         glass_read(frame->width, frame->height, taps[corner].target_x + aim * spread_draw(seed), taps[corner].target_y + aim * spread_draw(seed), turned,
                    &taps[corner].raw_x, &taps[corner].raw_y);
     }
@@ -958,7 +973,7 @@ enum { WAY_WIDTH = 240, WAY_HEIGHT = 320, WAY_POINTS = 6 };
 
 static void way_point(int point, int *x, int *y)
 {
-    touch_mark_centre(point, WAY_WIDTH, WAY_HEIGHT, x, y);
+    touch_mark_centre(point, WAY_WIDTH, WAY_HEIGHT, false, x, y);
     if (point > 3) {
         *x = point == 4 ? 60 : 200;
         *y = point == 4 ? 210 : 90;
@@ -1137,10 +1152,22 @@ static void test_letter_is_asymmetric(void)
 static void test_touch_reach(void)
 {
     int x, y;
-    touch_mark_centre(0, 480, 480, &x, &y);
+    touch_mark_centre(0, 480, 480, false, &x, &y);
     check(x == 24 && y == 24, "touch: the top-left mark's centre is 24, 24");
-    touch_mark_centre(3, 480, 480, &x, &y);
+    touch_mark_centre(3, 480, 480, false, &x, &y);
     check(x == 456 && y == 456, "touch: the bottom-right mark's centre is 24 px in from each edge");
+    /* HW-107: on a round glass every mark lies wholly inside the circle, and one mark's centre is out of its neighbour's reach */
+    static const int ROUND[] = {240, 360, 412, 466, 720, 800};
+    for (size_t size = 0; size < sizeof ROUND / sizeof ROUND[0]; size++) {
+        int side = ROUND[size], inside = 1;
+        for (int corner = 0; corner < 4; corner++) {
+            touch_mark_centre(corner, side, side, true, &x, &y);
+            long across = labs(2L * x - side) + 2 * TOUCH_SQUARE_HALF, down = labs(2L * y - side) + 2 * TOUCH_SQUARE_HALF;
+            inside = inside && across * across + down * down <= (long) side * side;
+        }
+        check(inside, "touch: round, the whole square is inside the circle");
+        check(side - 2 * (TOUCH_SQUARE_HALF + touch_mark_inset(side, side, true)) > touch_reach(side, side, 0, 0), "touch: round, neighbouring marks are out of reach of each other");
+    }
     check(touch_reach(480, 480, 0, 0) == 59, "touch: no size is 150 dpi, 24 + 35 px");
     check(touch_reach(480, 480, 71, 0) == 24 + 40, "touch: the width in millimetres wins: 6.7 px a mm, 6 mm");
     check(touch_reach(480, 480, 0, 102) == 24 + 40, "touch: the diagonal over 102 mm: 6.65 px a mm");
@@ -1382,6 +1409,7 @@ int main(void)
     test_join_ints();
     test_lamp_map();
     test_lamp_map_refused();
+    test_lamp_map_shape();
     test_lamp_map_expander();
     test_lamp_map_dsi();
     test_lamp_map_controller();
