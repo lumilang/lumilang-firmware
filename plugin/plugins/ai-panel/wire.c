@@ -14,7 +14,8 @@
 #include "mqtt_link_tls.h"
 #include "plug.h"
 
-enum { BUFFER = 1024, DIAL_MS = 10000, KEEPALIVE = 60, RECONNECT_FIRST = 2, RECONNECT_MAX = 120, TOPIC = 4 + 32 + 3 + 1 };
+enum { BUFFER = 1024, DIAL_MS = 10000, KEEPALIVE = 60, RECONNECT_FIRST = 2, RECONNECT_MAX = 120, TOPIC = 4 + 32 + 3 + 1,
+       MESSAGE_S = 10, ROOM = SESSION_PART_DOWN + 1024 };   /* what is held beside the largest message, with each item's own bytes */
 
 typedef struct item {
     struct item *next;
@@ -29,19 +30,21 @@ typedef struct {
     char up[TOPIC], down[TOPIC];
     link_calls_t calls, given;
     link_t link;                            /* the worker's, and */
-    uint32_t seen, session;                 /* the turn it knows, and how many sessions ended */
+    uint32_t seen;                          /* the turn it knows */
+    size_t max;
     item_t *coming;                         /* a message that comes in pieces; the client's task's, and */
     size_t filled;
     /* Under the critical: */
-    item_t *first;
-    size_t held;
-    uint32_t turn, redial_at, now;
+    item_t *first, **last;
+    size_t held;                            /* also what the job took and did not free yet */
+    uint32_t turn, redial_at, now, now_at, coming_at;
     uint8_t wait;                           /* before the next dial, in seconds */
-    bool in, refused, redials, busy, open, full;
+    bool in, refused, redials, busy, open, full, comes;
 } wire_t;
 
 static wire_t *s_wire;
 static bool s_closing;                      /* the job may free it now; the UI task sets this */
+static uint32_t s_session;                  /* how many sessions ended, over all connections: a number kept from one never fits another */
 
 static uint32_t running(void)
 {
@@ -61,16 +64,20 @@ static item_t *item_make(size_t length)
     return item;
 }
 
+static size_t cost(const item_t *item)
+{
+    return sizeof *item + item->length;
+}
+
 static bool item_put(wire_t *wire, item_t *item)
 {
     cap_control_critical_enter();
-    bool in = wire->in, room = in && wire->held + item->length <= wire->link.session.max + SESSION_PART_DOWN, told = wire->full;
+    bool in = wire->in, room = in && wire->held + cost(item) <= wire->max + ROOM, told = wire->full;
     if (room) {
-        item_t **last = &wire->first;
-        while (*last) last = &(*last)->next;
-        *last = item;
+        *wire->last = item;
+        wire->last = &item->next;
         item->turn = wire->turn;
-        wire->held += item->length;
+        wire->held += cost(item);
     }
     wire->full = in && !room;
     cap_control_critical_exit();
@@ -79,28 +86,52 @@ static bool item_put(wire_t *wire, item_t *item)
     return room;
 }
 
-static item_t *item_next(wire_t *wire)
+/* All that wait: a job ends, however fast more come. */
+static item_t *items_take(wire_t *wire)
 {
     cap_control_critical_enter();
-    item_t *item = wire->first;
-    if (item) {
-        wire->first = item->next;
-        wire->held -= item->length;
-    }
+    item_t *items = wire->first;
+    wire->first = NULL;
+    wire->last = &wire->first;
     cap_control_critical_exit();
-    return item;
+    return items;
+}
+
+static item_t *item_done(wire_t *wire, item_t *item)
+{
+    item_t *next = item->next;
+    cap_control_critical_enter();
+    wire->held -= cost(item);
+    cap_control_critical_exit();
+    item_free(item);
+    return next;
+}
+
+static void coming_set(wire_t *wire, bool comes)
+{
+    uint32_t now = running();
+    cap_control_critical_enter();
+    wire->comes = comes;
+    wire->coming_at = now;
+    cap_control_critical_exit();
 }
 
 /* The client's task. */
 static void take(wire_t *wire, esp_mqtt_event_handle_t event)
 {
     size_t total = (size_t) event->total_data_len, count = (size_t) event->data_len, topic = strlen(wire->down);
+    if (total > SESSION_PART_DOWN + SESSION_HELLO) {
+        guest_socket_cut(event->client, true);   /* else it would hold the client for as long as it is */
+        return;
+    }
     if (!event->current_data_offset) {
         item_free(wire->coming);
-        bool mine = !event->retain && total <= SESSION_PART_DOWN + SESSION_HELLO && (size_t) event->topic_len == topic && !memcmp(event->topic, wire->down, topic);
+        coming_set(wire, true);
+        bool mine = !event->retain && total >= 2 && (size_t) event->topic_len == topic && !memcmp(event->topic, wire->down, topic);
         wire->coming = mine ? item_make(total) : NULL;
         wire->filled = 0;
     }
+    if ((size_t) event->current_data_offset + count >= total) coming_set(wire, false);
     if (!wire->coming || (size_t) event->current_data_offset != wire->filled || total != wire->coming->length || count > total - wire->filled) return;
     memcpy(wire->coming->bytes + wire->filled, event->data, count);
     wire->filled += count;
@@ -116,6 +147,7 @@ static void turned(wire_t *wire, bool in)
     item_free(wire->coming);
     wire->coming = NULL;
     cap_control_critical_enter();
+    wire->comes = false;
     wire->turn++;
     wire->in = in;
     wire->open = false;
@@ -138,7 +170,8 @@ static void on_event(void *context, esp_event_base_t base, int32_t id, void *dat
     if (id == MQTT_EVENT_CONNECTED) {
         esp_mqtt_client_subscribe(event->client, wire->down, 0);
     } else if (id == MQTT_EVENT_SUBSCRIBED) {
-        turned(wire, true);
+        if (event->error_handle && event->error_handle->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED) guest_socket_cut(event->client, true);
+        else turned(wire, true);
     } else if (id == MQTT_EVENT_DISCONNECTED) {
         turned(wire, false);
     } else if (id == MQTT_EVENT_DATA) {
@@ -151,16 +184,24 @@ static void on_event(void *context, esp_event_base_t base, int32_t id, void *dat
     }
 }
 
+static bool closing(void)
+{
+    cap_control_critical_enter();
+    bool closing = s_closing;
+    cap_control_critical_exit();
+    return closing;
+}
+
 static bool sends(void *context, const uint8_t *bytes, size_t length)
 {
     (void) context;
-    return esp_mqtt_client_publish(s_wire->client, s_wire->up, (const char *) bytes, (int) length, 0, 0) >= 0;
+    return !closing() && esp_mqtt_client_publish(s_wire->client, s_wire->up, (const char *) bytes, (int) length, 0, 0) >= 0;
 }
 
 static void over(void *context)
 {
     cap_control_critical_enter();
-    s_wire->session++;
+    s_session++;
     s_wire->busy = false;
     cap_control_critical_exit();
     s_wire->given.over(context);
@@ -172,7 +213,7 @@ static void ends(wire_t *wire)
     if (guest_dial_cut(wire->client, true)) return;   /* the next tick asks again */
     esp_mqtt_client_destroy(wire->client);
     link_down(&wire->link);
-    for (item_t *item; (item = item_next(wire));) item_free(item);
+    for (item_t *item = items_take(wire); item;) item = item_done(wire, item);
     item_free(wire->coming);
     cap_control_critical_enter();
     s_wire = NULL;
@@ -180,31 +221,40 @@ static void ends(wire_t *wire)
     free(wire);
 }
 
+/* The time as it is, though no tick told it since: a job may wait for another's. */
+static grant_clock_t clock_now(wire_t *wire)
+{
+    grant_clock_t clock = {.running_s = running()};
+    cap_control_critical_enter();
+    if (wire->now) clock.now = wire->now + clock.running_s - wire->now_at;
+    cap_control_critical_exit();
+    return clock;
+}
+
 static void job(void *context)
 {
     wire_t *wire = context;
-    if (s_closing) {
+    if (closing()) {
         ends(wire);
         return;
     }
     cap_control_critical_enter();
-    grant_clock_t clock = {.now = wire->now};
     uint32_t turn = wire->turn;
     bool in = wire->in;
     wire->link.busy = wire->busy;
     cap_control_critical_exit();
-    clock.running_s = running();
     if (turn != wire->seen) {
         wire->seen = turn;
         link_down(&wire->link);
-        if (in) link_up(&wire->link, clock);
+        if (in) link_up(&wire->link, clock_now(wire));
     }
-    for (item_t *item; (item = item_next(wire)); item_free(item)) {
-        if (item->turn != turn) continue;   /* of a connection that is gone */
+    for (item_t *item = items_take(wire); item; item = item_done(wire, item)) {
+        if (item->turn != turn || closing()) continue;   /* of a connection that is gone */
+        grant_clock_t clock = clock_now(wire);
         if (!item->kind[0]) link_take(&wire->link, clock, item->bytes, item->length);
-        else if (item->session == wire->session) link_say(&wire->link, clock, item->kind, (const char *) item->bytes);
+        else if (item->session == s_session) link_say(&wire->link, clock, item->kind, (const char *) item->bytes);
     }
-    link_tick(&wire->link, clock);
+    if (!closing()) link_tick(&wire->link, clock_now(wire));
     cap_control_critical_enter();
     wire->open = wire->turn == turn && wire->link.step == LINK_OPEN;
     if (wire->open) wire->wait = RECONNECT_FIRST;
@@ -228,6 +278,8 @@ bool wire_open(const wire_login_t *login, const session_ends_t *known, const lin
     wire->calls.send = sends;
     wire->calls.over = over;
     wire->link = (link_t) {.calls = &wire->calls, .context = context, .known = known, .session.max = max};
+    wire->max = max;
+    wire->last = &wire->first;
     wire->wait = RECONNECT_FIRST;
     snprintf(wire->up, TOPIC, "mcp/%.32s/up", login->panel);
     snprintf(wire->down, TOPIC, "mcp/%.32s/dn", login->panel);
@@ -246,13 +298,20 @@ bool wire_open(const wire_login_t *login, const session_ends_t *known, const lin
 void wire_step(uint32_t now)
 {
     static uint32_t s_second;
+    uint32_t second = running();
+    if (s_wire && !s_closing) {
+        cap_control_critical_enter();
+        bool slow = s_wire->comes && second - s_wire->coming_at > MESSAGE_S;
+        s_wire->now = now;
+        s_wire->now_at = second;
+        cap_control_critical_exit();
+        if (slow) guest_socket_cut(s_wire->client, true);   /* its lock would keep the worker waiting */
+    }
     if (plug_working() || !s_wire) return;   /* its memory goes in a job alone, and none runs now */
     wire_t *wire = s_wire;
-    uint32_t second = running();
     cap_control_critical_enter();
     bool due = !s_closing && wire->redials && (int32_t) (second - wire->redial_at) >= 0;
     bool work = s_closing || wire->first || wire->turn != wire->seen || second != s_second;
-    wire->now = now;
     if (due) wire->redials = false;
     cap_control_critical_exit();
     if (due && esp_mqtt_client_reconnect(wire->client) != ESP_OK) {   /* its task is not waiting yet */
@@ -273,7 +332,7 @@ wire_state_t wire_state(void)
 
 uint32_t wire_session(void)
 {
-    return s_wire->session;
+    return s_session;
 }
 
 bool wire_say(uint32_t session, const char *kind, const char *payload)
@@ -287,14 +346,20 @@ bool wire_say(uint32_t session, const char *kind, const char *payload)
     return item_put(s_wire, item);
 }
 
-void wire_busy(bool busy)
+void wire_busy(uint32_t session, bool busy)
 {
-    if (s_wire && !s_closing) s_wire->busy = busy;
+    if (!s_wire || s_closing) return;
+    cap_control_critical_enter();
+    if (session == s_session) s_wire->busy = busy;
+    cap_control_critical_exit();
 }
 
 void wire_close(void)
 {
     if (!s_wire || s_closing) return;
+    guest_socket_cut(s_wire->client, true);   /* what waits on it goes on, the next line too */
     esp_mqtt_client_unregister_event(s_wire->client, ESP_EVENT_ANY_ID, on_event);   /* waits for one that runs */
+    cap_control_critical_enter();
     s_closing = true;
+    cap_control_critical_exit();
 }

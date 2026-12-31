@@ -22,13 +22,15 @@ static struct esp_mqtt_client s_client;
 static esp_mqtt_client_config_t s_config;
 static void (*s_handler)(void *, esp_event_base_t, int32_t, void *);
 static void *s_context;
-static int s_inits, s_starts, s_destroys, s_reconnects, s_published, s_critical;
+static int s_inits, s_starts, s_destroys, s_reconnects, s_published, s_critical, s_cuts;
+static void (*s_meanwhile)(void);    /* once, while the link takes a message */
 static bool s_refuse_start, s_refuse_reconnect, s_dialing;
 static char s_topic[80], s_named[8];
 static int64_t s_time = 1000;
+static uint32_t s_expected = 77;     /* the time the link is told */
 static plug_work_fn s_job;
 static void *s_argument;
-static char s_did[400];              /* what the link was told, in order */
+static char s_did[60000];              /* what the link was told, in order */
 
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *config) { s_config = *config; s_inits++; return &s_client; }
 esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client, esp_mqtt_event_id_t event, esp_event_handler_t handler, void *context)
@@ -60,6 +62,7 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, 
     return 0;
 }
 bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure) { (void) client; return secure && s_dialing; }
+void guest_socket_cut(esp_mqtt_client_handle_t client, bool secure) { CHECK(client == &s_client && secure && !s_critical); s_cuts++; }
 bool tls_server(esp_mqtt_client_config_t *config, const char *check) { (void) config; snprintf(s_named, sizeof s_named, "[%s]", check); return true; }
 bool join_secure(const char *uri) { return !strncmp(uri, "wss://", 6); }
 void join_wipe(void *bytes, size_t count) { memset(bytes, 0, count); }
@@ -88,9 +91,12 @@ void link_tick(link_t *link, grant_clock_t clock) { (void) link; (void) clock; }
 void link_take(link_t *link, grant_clock_t clock, const uint8_t *bytes, size_t length)
 {
     char text[40];
-    CHECK(clock.now == 77);
+    CHECK(clock.now == s_expected);
     snprintf(text, sizeof text, "take:%zu:%.*s", length, length < 9 ? (int) length : 9, (const char *) bytes);
     did(text);
+    void (*meanwhile)(void) = s_meanwhile;
+    s_meanwhile = NULL;
+    if (meanwhile) meanwhile();
     if (!memcmp(bytes, "open", 4)) link->step = LINK_OPEN;
     if (!memcmp(bytes, "over", 4)) link->calls->over(link->context);
     link->calls->send(link->context, bytes, length);
@@ -192,9 +198,11 @@ static void check_messages(void)
     work();
     CHECK(told(""));
     comes("123456789", 4, 5, 9, DOWN, false);
+    whole("xy");
+    whole("");
     whole("x");
     work();
-    CHECK(told("take:9:123456789 take:1:x "));
+    CHECK(told("take:9:123456789 take:2:xy "));
     comes("retained", 0, 8, 8, DOWN, true);
     comes("other", 0, 5, 5, "mcp/0123456789abcdef0123456789abcdef/up", false);
     comes("other", 0, 5, 5, DOWN "x", false);
@@ -202,7 +210,9 @@ static void check_messages(void)
     comes("123456789", 6, 3, 9, DOWN, false);   /* a piece is missing */
     comes("123456789", 0, 4, 9, DOWN, false);
     comes("123456789", 4, 5, 7, DOWN, false);   /* another size */
+    int cuts = s_cuts;
     comes("long", 0, 4, 100000, DOWN, false);
+    CHECK(s_cuts == cuts + 1);
     work();
     CHECK(told(""));
 }
@@ -228,8 +238,8 @@ static void check_room(void)
     memset(big, 'b', 4000);
     whole(big);
     CHECK(wire_say(wire_session(), "input", "fits"));
-    big[1200] = '\0';
-    whole(big);                                    /* 1000 and a part of 4096 are held */
+    big[3000] = '\0';
+    whole(big);                                    /* 1000, a part of 4096 and 1024 are held */
     big[1050] = '\0';
     whole(big);
     work();
@@ -306,6 +316,79 @@ static void check_quick(void)
     CHECK(told("down over up take:3:new "));
 }
 
+static void more(void) { whole("more"); }
+static void closing(void)
+{
+    s_dialing = false;
+    wire_close();
+    CHECK(!wire_say(wire_session(), "input", "x"));
+}
+
+/* What comes while the worker is at it waits for the next job, so that each job ends; and closing stops the one that runs. */
+static void check_meanwhile(void)
+{
+    s_meanwhile = more;
+    whole("first");
+    work();
+    CHECK(told("take:5:first "));
+    work();
+    CHECK(told("take:4:more "));
+    for (int count = 0; count < 5000; count++) whole("xy");
+    work();
+    CHECK(strlen(s_did) > 100 && strlen(s_did) < 1300);   /* its own bytes count too */
+    s_did[0] = '\0';
+    uint32_t session = wire_session();
+    s_meanwhile = closing;
+    int published = s_published;
+    whole("first");
+    whole("second");
+    work();
+    CHECK(told("take:5:first ") && s_published == published);
+    work();
+    CHECK(wire_state() == WIRE_CLOSED && wire_session() == session + 1);
+    s_did[0] = '\0';
+    CHECK(opens(&LOGIN));
+    in();
+    work();
+    s_did[0] = '\0';
+    CHECK(wire_say(session, "answer", "kept from before"));
+    work();
+    CHECK(told(""));
+}
+
+/* A message that takes for ever, a topic that is refused, a worker that is late. */
+static void check_slow(void)
+{
+    int cuts = s_cuts;
+    comes("123456789", 0, 4, 9, DOWN, false);
+    s_time += 10;
+    work();
+    CHECK(s_cuts == cuts);
+    s_time++;
+    work();
+    CHECK(s_cuts == cuts + 1);
+    comes("123456789", 4, 5, 9, DOWN, false);
+    work();
+    s_time += 20;
+    work();
+    CHECK(s_cuts == cuts + 1);
+    s_did[0] = '\0';
+    esp_mqtt_error_codes_t error = {.error_type = MQTT_ERROR_TYPE_SUBSCRIBE_FAILED};
+    esp_mqtt_event_t event = {.client = &s_client, .error_handle = &error};
+    s_handler(s_context, NULL, MQTT_EVENT_SUBSCRIBED, &event);
+    CHECK(s_cuts == cuts + 2);
+    work();
+    CHECK(told(""));
+    whole("late");
+    wire_step(77);
+    s_time += 300;
+    s_expected = 377;
+    s_job(s_argument);
+    s_job = NULL;
+    CHECK(told("take:4:late "));
+    s_expected = 77;
+}
+
 static void check_close(void)
 {
     whole("never read");
@@ -321,7 +404,7 @@ static void check_close(void)
     work();
     CHECK(s_destroys == destroys + 1 && wire_state() == WIRE_CLOSED && told("down over "));
     wire_step(77);
-    wire_busy(true);
+    wire_busy(wire_session(), true);
     CHECK(!s_job && !wire_say(0, "input", "x"));
     CHECK(opens(&LOGIN));
     closes();
@@ -335,6 +418,8 @@ int main(void)
     check_room();
     check_lost();
     check_quick();
+    check_meanwhile();
+    check_slow();
     check_close();
     printf("test_ai_wire: %d checks, %d failures\n", s_checks, s_failures);
     return s_failures != 0;

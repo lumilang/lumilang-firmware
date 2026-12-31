@@ -1,6 +1,7 @@
 #pragma once
 /* @req SEC-45. The panel's connection to the panel entry: CONTRACT.md, section 1. Its MQTT client's task only queues what comes, and one job at a
- * time on the firmware's worker is the one task link.h asks for. The UI task calls everything here but wire_session(). */
+ * time on the firmware's worker is the one task link.h asks for. The UI task calls everything here but wire_session(),
+ * from this plugin's own entry points: the job is asked for and waited for as the plugin that is current. */
 #include "link.h"
 
 typedef struct {
@@ -20,7 +21,7 @@ wire_state_t wire_state(void);
 uint32_t wire_session(void);
 /* False: no room, or no connection. */
 bool wire_say(uint32_t session, const char *kind, const char *payload);
-/* A question opened or closed (link.h: busy). */
-void wire_busy(bool busy);
+/* A question of that session opened or closed (link.h: busy). */
+void wire_busy(uint32_t session, bool busy);
 /* Ends in the background: wire_step() goes on until wire_state() is WIRE_CLOSED. */
 void wire_close(void);
