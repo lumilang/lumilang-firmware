@@ -14,7 +14,8 @@
 #include "mqtt_link_tls.h"
 #include "plug.h"
 
-enum { BUFFER = 1024, DIAL_MS = 10000, KEEPALIVE = 60, RECONNECT_FIRST = 2, RECONNECT_MAX = 120, TOPIC = 4 + 32 + 3 + 1,
+enum { STACK = 6144,   /* the emulator: 3,872 of it used, a handshake below an RSA-4096 authority included */
+       BUFFER = 1024, DIAL_MS = 10000, KEEPALIVE = 60, RECONNECT_FIRST = 2, RECONNECT_MAX = 120, TOPIC = 4 + 32 + 3 + 1,
        MESSAGE_S = 10, ROOM = SESSION_PART_DOWN + 1024 };   /* what is held beside the largest message, with each item's own bytes */
 
 typedef struct item {
@@ -261,7 +262,7 @@ bool wire_open(const wire_login_t *login, const session_ends_t *known, const lin
         .credentials = {.username = login->panel, .client_id = login->panel, .authentication.password = login->password},
         .session.keepalive = KEEPALIVE,
         .network = {.timeout_ms = DIAL_MS, .disable_auto_reconnect = true},
-        .task.stack_size = TLS_STACK,
+        .task.stack_size = STACK,
         .buffer = {.size = BUFFER, .out_size = BUFFER},
     };
     if (s_wire || !join_secure(login->uri) || !tls_server(&config, "")) return false;
