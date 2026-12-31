@@ -2,12 +2,13 @@
 """Camera pictures on the booted panel in QEMU esp32s3 (quad PSRAM): how many a second, over how many connections.
 
     python3 panel/test/qemu_camera_link.py [--no-build] [--size 480x480] [--fps 15] [--cameras 1] [--tls]
-                                           [--seconds 30] [--server keep|close|drop] [--icount]
+                                           [--seconds 30] [--server keep|close|drop] [--raw] [--icount]
 
 This process is the broker and the camera: it sends lumilang-remote a document with camera images and answers their links
 as Home Assistant does (JPEG, ETag, a request for the frame it shows held up to 1 s or `hold` ms, 304 with Retry-After).
 `--server close` ends the connection after each answer, `drop` ends it unasked every twenty answers. `--tls` serves it with
-a certificate of the test's own authority (TESTCA). It checks that pictures arrive, that one kept connection carries
+a certificate of the test's own authority (TESTCA). `--raw` answers an ask for JPEG with bytes that are none, so the panel
+must go on with raw pixels. It checks that pictures arrive, that one kept connection carries
 them, and that the connection ends once the document has no camera. It prints pictures a second, their bytes, and from
 the panel's own log what a fetch took.
 
@@ -24,6 +25,7 @@ import json
 import os
 import re
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -60,11 +62,16 @@ def pictures(width, height, count=6):
     return made
 
 
+def raw(width, height, shade):
+    """The camera link's own raw answer: the renderer's image header, then RGB565 rows."""
+    return struct.pack("<BBHHHHH", 0x19, 0x12, 0, width, height, width * 2, 0) + struct.pack("<H", shade * 4321 & 0xFFFF) * (width * height)
+
+
 class Camera:
     def __init__(self, args):
         self.args, self.lock = args, threading.Lock()
         self.pictures, self.began = {}, time.monotonic()
-        self.connections, self.live, self.answers, self.times, self.asked, self.serial = 0, 0, {}, [], set(), 0
+        self.connections, self.live, self.answers, self.times, self.asked, self.serial, self.turns = 0, 0, {}, [], set(), 0, []
 
     def picture(self, width, height):
         with self.lock:
@@ -85,7 +92,7 @@ class Camera:
                 with camera.lock:
                     camera.connections += 1
                     camera.live += 1
-                self.count = 0
+                self.count, self.sent = 0, 0.0
 
             def finish(self):
                 with camera.lock:
@@ -98,13 +105,19 @@ class Camera:
             def do_GET(self):
                 query = {key: values[-1] for key, values in parse_qs(self.path.partition("?")[2]).items()}
                 width, height, held = int(query["w"]), int(query["h"]), self.headers.get("If-None-Match")
+                if self.sent:
+                    camera.turns.append(time.monotonic() - self.sent)
                 camera.asked.add((query["fmt"], query.get("hold")))
                 until = time.monotonic() + min(1000, int(query.get("hold", 1000))) / 1000
                 number, bodies = camera.picture(width, height)
                 while camera.args.fps and held == f'"{number}"' and time.monotonic() < until:
                     time.sleep(0.002)
                     number, bodies = camera.picture(width, height)
-                body, code = bodies[number % len(bodies)], 304 if held == f'"{number}"' else 200
+                body = bodies[number % len(bodies)]
+                if camera.args.raw:
+                    body = b"no picture" * 100 if query["fmt"] == "jpeg" else raw(width, height, number)
+                code = 304 if held == f'"{number}"' else 200
+                began = time.monotonic()
                 self.send_response(code)
                 self.send_header("ETag", f'"{number}"')
                 if code == 304:
@@ -117,6 +130,7 @@ class Camera:
                 self.end_headers()
                 if code == 200:
                     self.wfile.write(body)
+                self.sent = began if code == 200 else 0.0
                 self.count += 1
                 if camera.args.server == "drop" and self.count == 20:
                     self.close_connection = True
@@ -155,7 +169,7 @@ class Broker(Recorder):
 def document(args, cameras, name):
     width, height = args.size
     return json.dumps({"lumilang": 1, "id": name, "root": {
-        "type": "stack", "width": "fill", "height": "fill", "children": [
+        "type": "col", "width": "fill", "height": "fill", "children": [
             {"type": "image", "id": f"camera{index}", "width": width, "height": height, "alt": "Camera", "src": {"$": f"camera{index}"}}
             for index in range(cameras)] or [{"type": "label", "id": "none", "text": "no camera"}]}}).encode()
 
@@ -212,6 +226,7 @@ def main():
     parser.add_argument("--cameras", default=1, type=int)
     parser.add_argument("--seconds", default=30.0, type=float)
     parser.add_argument("--server", default="keep", choices=("keep", "close", "drop"))
+    parser.add_argument("--raw", action="store_true")
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--icount", action="store_true")
     args = parser.parse_args()
@@ -225,7 +240,7 @@ def main():
                        "lumilang/state": json.dumps({f"camera{index}": base + f"token{index}" for index in range(args.cameras)}).encode()}
     panel = Panel(merged(BUILD), icount="shift=3,sleep=off" if args.icount else None)
     try:
-        check(panel.wait(r"first screen:", 120) is not None, "the panel boots")
+        check(panel.wait(r"@@READY", 120) is not None, "the panel boots")
         if args.tls:
             certify(server, panel)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -243,11 +258,14 @@ def main():
         print(f"  {len(new) / took:.1f} pictures a second of {sum(new) // max(1, len(new))} bytes; {opened} connections opened in {took:.0f} s; answers {answered}")
         fetch = sorted(int(found[1]) for line in panel.log[seen:] if (found := re.search(r"net done=ok bytes=\d+ ms=(\d+)", line)))
         print(f"  a fetch, ms by the panel's clock: median {fetch[len(fetch) // 2] if fetch else '-'}, most {fetch[-1] if fetch else '-'}")
+        turns = sorted(camera.turns[len(camera.turns) // 4:])
+        print(f"  from the first byte sent to the next ask, the picture drawn: median {turns[len(turns) // 2] * 1000 if turns else -1:.0f} ms")
         print("  " + health(panel)[:600])
         check(len(new) >= 3, "and go on")
         if args.server == "keep":
             check(opened == 0 and camera.live == 1, f"one connection carries them ({opened} more opened, {camera.live} open)")
         check(all((hold == "60") == (args.cameras > 1) for _, hold in camera.asked), f"held as long as others allow ({sorted(camera.asked, key=str)})")
+        check(not args.raw or ("raw", "60" if args.cameras > 1 else None) in camera.asked, "after a JPEG it cannot unpack it asks for raw pixels")
         check(not [line for line in panel.log if "Guru Meditation" in line or "abort()" in line], "nothing restarts the panel")
         broker.retained["lumilang/doc"] = document(args, 0, "none")
         topic = next(topic for topic in broker.topics() if topic.endswith("/dn/lumilang/doc"))

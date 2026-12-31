@@ -143,7 +143,7 @@ typedef struct {
     uint32_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
-    bool changed;   /* the link or the box changed since the last fetch was submitted */
+    bool changed;   /* the link or the box is new since the last fetch was submitted */
 #ifdef IMAGE_DECODE_INTO
     bool raw;          /* a JPEG for it could not be unpacked: asked for as raw until its box changes */
 #endif
@@ -1252,7 +1252,7 @@ static cam_t *cam_of(uint32_t slot, bool make)
         if (s_cam[i].slot == slot) return &s_cam[i];
         if (!s_cam[i].slot && !free_one) free_one = &s_cam[i];
     }
-    if (make && free_one) *free_one = (cam_t) { .slot = slot };
+    if (make && free_one) *free_one = (cam_t) { .slot = slot, .changed = true };   /* an answer still out was asked before it */
     return make ? free_one : NULL;
 }
 
