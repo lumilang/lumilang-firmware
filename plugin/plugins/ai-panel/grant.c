@@ -2,6 +2,8 @@
 #include "grant.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 enum { HOUR = 3600, TOLERANCE = 30 };   /* values.json: clock_tolerance_s */
 
@@ -56,23 +58,13 @@ void grant_write(const grant_t *grant, char text[GRANT_TEXT])
     snprintf(text, GRANT_TEXT, "%lu.%lu.%u", (unsigned long) grant->until, (unsigned long) grant->latest, grant->hours);
 }
 
-/* A number of digits alone, up to `most`, with `end` behind it; `text` goes past both. */
-static bool number_read(const char **text, uint32_t most, char end, uint32_t *number)
-{
-    uint64_t value = 0;
-    const char *at = *text;
-    for (; *at >= '0' && *at <= '9' && value <= most; at++) value = value * 10 + (uint64_t) (*at - '0');
-    bool good = at != *text && value <= most && *at == end;
-    *number = (uint32_t) value;
-    *text = at + 1;
-    return good;
-}
-
+/* What does not read back as the same text was never written here. */
 void grant_read(grant_t *grant, const char *text)
 {
-    uint32_t until, latest, hours;
-    *grant = (grant_t) {0};
-    if (number_read(&text, UINT32_MAX, '.', &until) && number_read(&text, UINT32_MAX, '.', &latest) && number_read(&text, UINT16_MAX, '\0', &hours)) {
-        *grant = (grant_t) {.until = until, .latest = latest, .hours = (uint16_t) hours};
-    }
+    char *at, again[GRANT_TEXT];
+    grant_t read = {.until = (uint32_t) strtoul(text, &at, 10)};
+    if (*at) read.latest = (uint32_t) strtoul(at + 1, &at, 10);
+    if (*at) read.hours = (uint16_t) strtoul(at + 1, &at, 10);
+    grant_write(&read, again);
+    *grant = strcmp(again, text) ? (grant_t) {0} : read;
 }

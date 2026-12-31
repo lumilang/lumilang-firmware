@@ -161,7 +161,10 @@ bool design_gate(const luminode_doc_t *design)
             const char *name = luminode_key_span(design, handle, &length);
             if ((luminode_meta(design, handle) & LUMINODE_F_KEY_ESC) || (place == GLOBALS && !begins(name, "g.time.")) ||
                 ((place == ANY || place == ON) && length == 6 && !memcmp(name, "script", 6))) return false;
-            value = rule(place, luminode_key(design, handle));
+            int key = luminode_key(design, handle);
+            value = rule(place, key);
+            /* A name the design chose may be one of these too: its string is read the same way. */
+            if (place == NAMED || place == SET) value |= rule(ANY, key) & (place == SET ? EXPRESSION : SHOWN | EXPRESSION);
             place = value % SHOWN;
         }
         bool open = place == ANY || place == KIND || (place >= ON && place <= GLOBALS && place != ACTION);   /* anything but an object may stand there too */

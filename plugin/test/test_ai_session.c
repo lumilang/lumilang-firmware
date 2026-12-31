@@ -215,6 +215,10 @@ static void check_send(void)
     link = (link_t) {.other = &service};
     CHECK(session_send(&panel, NOW + 60, "input", "a", deliver, &link) && link.taken == 1);
     CHECK(!session_send(&panel, NOW + 60, "input", "a", deliver, &link) && link.taken == 1);
+    panel.next_up = UINT32_MAX;
+    panel.spent_up = false;
+    link = (link_t) {.other = &service};
+    CHECK(!session_send(&panel, NOW + 60, "input", payload, deliver, &link) && link.parts == 1 && panel.spent_up);   /* no number for its second part */
     session_end(&panel);
     session_end(&service);
     static const session_t NONE;
@@ -234,18 +238,18 @@ static void check_old_session(void)
     size_t length = 2 + unhex(word(), good + 2), refusal_length = 2 + unhex(word(), refusal + 2);
     CHECK(session_begin(&session, 100));
     CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED);   /* nothing was asked */
-    CHECK(!session_hello(&session, &ends, no_random, hello, out) && !session.opening);
+    CHECK(!session_hello(&session, &ends, no_random, hello, out) && !session.opening.ready);
     CHECK(session_hello(&session, &ends, given_random, hello, out) && session_welcome(&session, &ends, good, length, payload) == SESSION_LIVE);
     CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED && session.live);
     memcpy(down, session.down, sizeof down);
     session.next_down = 5;
     CHECK(session_hello(&session, &ends, given_random, hello, out) && session.live);
     good[40] ^= 1;
-    CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED && session.opening && session.live);
+    CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED && session.opening.ready && session.live);
     CHECK(session_welcome(&session, &ends, refusal, refusal_length, payload) == SESSION_REFUSED && !strcmp(payload, "{\"no\":\"clock\"}"));
-    CHECK(session.live && session.next_down == 5 && !memcmp(down, session.down, sizeof down) && !session.opening);
+    CHECK(session.live && session.next_down == 5 && !memcmp(down, session.down, sizeof down) && !session.opening.ready);
     static const uint8_t ZERO[SESSION_KEY];
-    CHECK(!memcmp(session.once, ZERO, sizeof ZERO) && !memcmp(session.chain, ZERO, sizeof ZERO));
+    CHECK(!memcmp(session.opening.once, ZERO, sizeof ZERO) && !memcmp(session.opening.state.chain, ZERO, sizeof ZERO));
     session_end(&session);
 }
 

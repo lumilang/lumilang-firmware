@@ -23,12 +23,23 @@ typedef struct {
     const char *prologue;               /* `lumilang-mcp-3`, service, panel id, pairing id */
 } session_ends_t;
 
+/* What an exchange computes with. `bad`: a step could not be made, and nothing of it counts. */
 typedef struct {
-    bool opening, live;
+    uint8_t chain[SESSION_KEY], hash[SESSION_KEY], key[SESSION_KEY];
+    bool bad;
+} session_state_t;
+
+typedef struct {
+    struct {
+        uint8_t once[SESSION_KEY];
+        session_state_t state;
+        bool ready;
+    } opening;                          /* a hello that waits for its welcome */
+    bool live;
     bool sending;                       /* inside session_send() */
-    uint8_t once[SESSION_KEY], chain[SESSION_KEY], hash[SESSION_KEY];   /* while opening */
-    uint8_t up[SESSION_KEY], down[SESSION_KEY];                         /* while live */
-    uint64_t next_up, next_down;
+    uint8_t up[SESSION_KEY], down[SESSION_KEY];     /* while live */
+    uint32_t next_up, next_down;
+    bool spent_up, spent_down;          /* the last number is used: nothing more goes this way */
     uint8_t *text;                      /* room for `max` and one part more */
     size_t max, length;                 /* the largest message taken; what is gathered of the one that comes */
     bool gathering;
