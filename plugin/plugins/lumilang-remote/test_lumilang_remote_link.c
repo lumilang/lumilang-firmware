@@ -13,9 +13,9 @@
 #include "image_decode.h"
 #include "plug.h"
 
+#include "test_lumilang_remote_camera.h"
 #include "test_lumilang_remote_common.h"
 
-#define PICTURE "../../../panel/test/fixtures/jpeg/viewer_420_64x48.jpg"   /* from the host's fixture root */
 #define FRAME_BYTES (12 + 96 * 64 * 2)
 
 static bool s_decoder_refuses;
@@ -43,21 +43,6 @@ static void *t_lend(uint32_t slot, size_t *bytes) { (void) slot, (void) bytes; r
 static void t_abandon(void *image) { free(image); }
 static bool t_put(uint32_t slot, void *image, size_t bytes) { (void) slot, (void) bytes; free(image); return true; }
 static const plug_image_ops_t t_ops = { .want = t_want, .begin = t_begin, .lend = t_lend, .put = t_put, .abandon = t_abandon };
-
-static void fetch_round(int wait_ms)
-{
-    hp_advance_ms(wait_ms);
-    hp_tick();
-    hp_settle(1000);
-    hp_tick();
-}
-
-static void serve(const char *etag)
-{
-    fake_https_reset();
-    fake_https_fixture("/api/lumilang/camera/", PICTURE);
-    fake_https_etag(etag);
-}
 
 static bool asked(const char *what) { return strstr(fake_https_last_url(), what) != NULL; }
 

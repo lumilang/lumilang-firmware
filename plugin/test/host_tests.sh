@@ -246,6 +246,9 @@ $CC -o "$OUT/test_ssdp_send_fail" test_ssdp_send_fail.c ../caps/cap_ssdp/cap_ssd
 run test_ssdp_send_fail
 
 # SEC-43, SEC-44, SEC-71: what ai-panel decides without a network: which designs of an AI it takes, and when a right ends.
+$CC -o "$OUT/test_ai_wire" test_ai_wire.c ../plugins/ai-panel/wire.c -I../plugins/ai-panel/include -I../plugins/mqtt-link/include \
+    -I../caps/cap_control/include -I../../panel/components/plug/include -I../host/shim
+run test_ai_wire
 echo "== test_ai_panel"
 python3 test_ai_panel.py
 
