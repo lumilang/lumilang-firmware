@@ -116,7 +116,7 @@
    "panel/test/fuzz_templates_seeds/seed2175.lumi.json",
    "plugin/host/scenarios/document-shared.lumi.json",
    "plugin/host/scenarios/strip-claims-slider.lumi.json",
-   "plugin/plugins/clock-faces/neonsweep.lumi.json",
+   "plugin/host/render/docs/neonsweep.lumi.json",
    "plugin/plugins/scarf-hare/scarf-hare.lumi.json",
    "plugin/plugins/sonos-remote/sonos.lumi.json",
    "tools/lumilang-lsp/fixtures/contrast-mixed.lumi.json",

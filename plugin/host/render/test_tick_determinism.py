@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_test_util import ROOT, clock_faces_render_binary, render_raw  # noqa: E402
 
-HALO = ROOT / "plugin" / "plugins" / "clock-faces" / "halo.lumi.json"
+HALO = ROOT / "plugin" / "host" / "render" / "docs" / "halo.lumi.json"
 W, H = 320, 240
 
 

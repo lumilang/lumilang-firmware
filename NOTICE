@@ -180,12 +180,54 @@ Under the MIT licence:
   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+Drivers the build fetches and links as they are:
+
+- atanisoft/esp_lcd_ili9488 and atanisoft/esp_lcd_touch_xpt2046, under the MIT licence (the text above):
+  Copyright (c) 2022 Mike Dunston (atanisoft).
+- The other esp_lcd_*, esp_lcd_touch_* and esp_io_expander* components of Espressif and Waveshare, under the Apache
+  License, Version 2.0 (LICENSES/Apache-2.0.txt): Copyright Espressif Systems (Shanghai) CO LTD. waveshare/esp_lcd_st7735
+  carries no licence file: its manifest says MIT, its files and its repository Apache-2.0.
+- The BMI270 configuration array of the esp32p4 images, taken at build time from boschsensortec/BMI270_SensorAPI at
+  41129fcfe39c583ee5462d79195741945d51c1fe, bmi270_maximum_fifo.c, under the BSD 3-clause licence:
+
+  Copyright (c) 2023 Bosch Sensortec GmbH. All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+  FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+  COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+  INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+  (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+  HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+  STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+  IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+  POSSIBILITY OF SUCH DAMAGE.
+
 Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
-Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
+Young Serif: hearth_*; Phosphor Icons: icons_*); the digits of Oswald
+and Outfit are drawn as outlines in plugin/plugins/clock-faces. Under these notices:
 
 ---------------------------------------------------------------------------------------------------------------------
 Figtree: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 Young Serif: Copyright 2023 The Young Serif Project Authors (https://github.com/noirblancrouge/YoungSerif)
+Oswald: Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+Outfit: Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
 Hanken Grotesk: Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
 Terminus Font: Copyright (C) 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font". The modified
 version here is named Terminus-DF and does not use the Reserved Font Name.

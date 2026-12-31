@@ -2667,6 +2667,17 @@ requirements:
     depends_on: [HW-64, HW-65]
     text: requirements/HW-283.md
 
+  - id: HW-285
+    title: A board whose display depends on an AXP2101 rail gets that rail at its maker's voltage and nothing else, in the experimental images only
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [HW-67, HW-172, HW-274]
+    hypothesis: >-
+      The CoreS3's backlight and the AMOLED 2.06's panel light up from the register values the makers' schematics and code give; no
+      such board has run them.
+    text: requirements/HW-285.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done
@@ -2794,7 +2805,7 @@ requirements:
 
   - id: LIC-3
     title: Every published firmware image carries a third-party notices file generated from its SBOM
-    status: open
+    status: done
     kind: constraint
     projects: [panel, probe]
     depends_on: [LIC-2]
@@ -4444,6 +4455,14 @@ requirements:
     projects: [panel]
     depends_on: [SEC-20, DEV-45, DEV-57, OTA-20]
     text: requirements/SEC-63.md
+
+  - id: SEC-65
+    title: A certificate's dates are judged by the panel's clock once it is known, and a panel whose clock is not known still connects
+    status: done
+    kind: constraint
+    projects: [panel]
+    depends_on: [SEC-37, PLG-35, PLG-108]
+    text: requirements/SEC-65.md
 
   - id: SEC-67
     title: A person lends a Python app a secret, and only that app's requests to one address carry it

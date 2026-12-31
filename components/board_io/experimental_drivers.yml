@@ -79,3 +79,9 @@ drivers:
     look_for:
       en: whether every ink shows as its own colour, whether the picture stands upright and is not mirrored, and how long a refresh takes.
       de: ob jede Farbe als sie selbst erscheint, ob das Bild richtig herum steht und nicht gespiegelt ist und wie lange ein Neuzeichnen dauert.
+  - switch: BOARD_IO_PMIC_PANEL
+    names: [AXP2101]
+    compared_with: 2
+    look_for:
+      en: whether the screen lights up and shows the picture, how bright it is, whether it goes dark when the panel turns the display off, and whether the board stays on with a weak USB supply.
+      de: ob der Bildschirm leuchtet und das Bild zeigt, wie hell er ist, ob er dunkel wird, wenn das Panel die Anzeige ausschaltet, und ob die Platine an einer schwachen USB-Versorgung an bleibt.

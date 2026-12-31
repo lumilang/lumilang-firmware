@@ -32,7 +32,7 @@ import lumilang_cc  # noqa: E402
 from displaysim import read_png  # noqa: E402
 
 MAIN = ROOT / "panel" / "main"
-CARRIER = "clock-face"   # any app: the renderer draws the --doc given in place of its view
+CARRIER = "clock-faces"   # any app: the renderer draws the --doc given in place of its view
 POOL_CAP_BYTES = 8192
 WHITE, GREY = 0xFFFF, 0x9492   # RGB565 of #ffffff and #909090
 SPEEDS = (60, 180, 540)

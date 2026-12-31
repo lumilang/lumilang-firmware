@@ -21,7 +21,8 @@ size_t local_edit_json_text(char *out, size_t room, const char *text, size_t len
 size_t local_edit_status(char *out, size_t room);
 
 /* --- the server, for the app */
-void local_edit_serve(bool on);
+/* Starts or stops it; false when it could not start. */
+bool local_edit_serve(bool on);
 /* The panel's IPv4 address as text, or "" with none. */
 void local_edit_address(char *out, size_t room);
 

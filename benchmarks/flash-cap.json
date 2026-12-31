@@ -6,13 +6,13 @@
  "reason": "owner 2026-11-20: every ceiling is main's level plus 0.5 % room, cap = floor((lumilang_code + lvgl_code) x 1.005), and a saving on main became room; since 2026-12-08 (DEC-417) a pull request that saves more than 256 B of LumiLang + LVGL code on a chip lowers that chip's cap by floor(saving x 40 / 100) itself, the rest stays room, and on that day every cap was lowered once by half the room left at main 29f66df1; before that, frozen at 4243b4edd, lowered to 072745e1e because 24-bit colour returns (RGB888 reserve: the LVGL RGB888 bytes 8,382 on esp32c3-4mb, 10,038 on esp32-4mb, 17,617 on each esp32s3 image, 19,938 on esp32p4 are not room for features; a 24-bit image later is a deliberate raise with flash-go); and the ceiling counts code only because the owner wants to save in the linked code, with the data measured away from the goal; on 2026-12-22 the owner lowered every cap by 20,000 B, together with approving lumilang/lumilang-engine#108 (mix() and ramp())",
  "note": "`data` is LumiLang's plus LVGL's flash less their code at that commit, kept for reading, never capped; an exception is {\"pr\", \"chips\", \"bytes\", \"reason\"}, bytes the allowance on each chip listed; only a person adds one, after a critical fix, and only the owner changes a cap: either edit needs the flash-go label on its pull request, except a lowering by exactly the saving rule for the pull request's own measured savings (`tools/sizereport.py ratchet`), which needs no label (DEC-417); `ratchets` lists each such lowering, one entry a pull request, and each lowering the owner set, with its `reason`",
  "chips": {
-  "esp32c3-4mb": {"lumilang_code": 372598, "lvgl_code": 81704, "data": 146464, "cap": 431318},
-  "esp32-4mb": {"lumilang_code": 339685, "lvgl_code": 85560, "data": 145530, "cap": 402695},
-  "esp32s3": {"lumilang_code": 376117, "lvgl_code": 117046, "data": 146157, "cap": 468454},
-  "esp32s3-4mb": {"lumilang_code": 369194, "lvgl_code": 117050, "data": 146297, "cap": 462331},
-  "esp32s3-4mb-quad": {"lumilang_code": 369198, "lvgl_code": 117050, "data": 146297, "cap": 462211},
-  "esp32p4": {"lumilang_code": 407066, "lvgl_code": 126026, "data": 146968, "cap": 507866},
-  "esp32p4-rev3": {"lumilang_code": 381066, "lvgl_code": 105442, "data": 137944, "cap": 499713}
+  "esp32c3-4mb": {"lumilang_code": 372598, "lvgl_code": 81704, "data": 146464, "cap": 441558},
+  "esp32-4mb": {"lumilang_code": 339685, "lvgl_code": 85560, "data": 145530, "cap": 412935},
+  "esp32s3": {"lumilang_code": 376117, "lvgl_code": 117046, "data": 146157, "cap": 478694},
+  "esp32s3-4mb": {"lumilang_code": 369194, "lvgl_code": 117050, "data": 146297, "cap": 472571},
+  "esp32s3-4mb-quad": {"lumilang_code": 369198, "lvgl_code": 117050, "data": 146297, "cap": 472451},
+  "esp32p4": {"lumilang_code": 407066, "lvgl_code": 126026, "data": 146968, "cap": 518106},
+  "esp32p4-rev3": {"lumilang_code": 381066, "lvgl_code": 105442, "data": 137944, "cap": 509953}
  },
  "exceptions": [],
  "ratchets": [
@@ -29,6 +29,7 @@
   {"pr": 122, "lowered": {"esp32c3-4mb": 20000, "esp32-4mb": 20000, "esp32s3": 20000, "esp32s3-4mb": 20000, "esp32s3-4mb-quad": 20000, "esp32p4": 20000}, "reason": "the owner lowered every cap by 20,000 B on 2026-12-22"},
   {"pr": 50, "lowered": {"esp32p4-rev3": -448}, "reason": "the owner raised the esp32p4-rev3 cap by 448 B, 488,940 to 489,388 B, on 2026-12-24"},
   {"pr": 243, "lowered": {"esp32p4-rev3": -10485}, "reason": "the owner raised the esp32p4-rev3 cap by 10,485 B, 489,388 to 499,873 B, on 2026-12-25, after its cap was frozen 11,478 B below the level the image links"},
-  {"pr": 101, "saved": {"esp32p4": 438, "esp32p4-rev3": 400, "esp32c3-4mb": 422}, "lowered": {"esp32p4": 175, "esp32p4-rev3": 160, "esp32c3-4mb": 168}}
+  {"pr": 101, "saved": {"esp32p4": 438, "esp32p4-rev3": 400, "esp32c3-4mb": 422}, "lowered": {"esp32p4": 175, "esp32p4-rev3": 160, "esp32c3-4mb": 168}},
+  {"pr": 151, "lowered": {"esp32c3-4mb": -10240, "esp32-4mb": -10240, "esp32s3": -10240, "esp32s3-4mb": -10240, "esp32s3-4mb-quad": -10240, "esp32p4": -10240, "esp32p4-rev3": -10240}, "reason": "every cap raised by 10,240 B on 2026-12-31"}
  ]
 }

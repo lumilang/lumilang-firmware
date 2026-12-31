@@ -62,6 +62,11 @@ if(CONFIG_BOARD_IO_EPD_POWER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_epd_power.c" "board_io_epd_power_i2c.c")
 endif()
 
+# @req HW-285. The AXP2101 rail of a named board's display, only in an image that turns CONFIG_BOARD_IO_PMIC_PANEL on.
+if(CONFIG_BOARD_IO_PMIC_PANEL AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    target_sources(${COMPONENT_LIB} PRIVATE "board_io_pmic.c" "board_io_pmic_i2c.c")
+endif()
+
 # @req HW-226. The buzzer of `out=buzzer:G:L` on LEDC; an image whose boards state none leaves it out.
 if(CONFIG_BOARD_IO_BUZZER AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_sources(${COMPONENT_LIB} PRIVATE "board_io_buzzer.c")
