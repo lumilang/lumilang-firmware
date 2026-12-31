@@ -686,12 +686,6 @@ static confirm_boot_t boot_trial(void)
     return screen_confirm_boot();
 }
 
-/* A sleeper decides on its image at the end of a wake; one whose display did not start, as any other panel does. */
-static bool wake_decides(void)
-{
-    return power_confirm_deferred() && !panel_display_dark();
-}
-
 /* Each pass of the loop, once it has drawn: what went up settles, a handover is kept (a sleeper confirms for itself), and a stable run clears the crash count. @req OTA-20 @req OTA-21 */
 static void image_step(void)
 {
@@ -704,7 +698,7 @@ static void image_step(void)
     }
     doc_guard_passed(now_ms);
     if (pass_hold_over(&s_front_hold, now_ms, FRONT_HOLD_MS) && s_front) last_put(true, s_front);
-    if (s_handover && !power_confirm_deferred()) {
+    if (ota_handover_keeps(s_handover, power_confirm_deferred(), !panel_display_dark())) {
         s_handover = false;
         panel_ota_keep_handover();
     }
@@ -863,7 +857,7 @@ static void lvgl_task(void *arg)
         }
 #endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-        if (settled || wake_decides()) {
+        if (settled || ota_wake_decides(power_confirm_deferred(), !panel_display_dark())) {
             continue;
         }
         settled = probation_step((uint32_t) ((esp_timer_get_time() - loop_start_us) / 1000));

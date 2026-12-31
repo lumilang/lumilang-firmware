@@ -32,6 +32,12 @@ typedef enum { OTA_PROBATION_WAIT, OTA_PROBATION_CONFIRM, OTA_PROBATION_ROLL_BAC
  * when the display did not start; else wait. */
 ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen, bool screen_shown);
 
+/* True when a deep sleeper decides on its image itself, at the end of a wake; without its display it decides as any other panel does. */
+bool ota_wake_decides(bool sleeps, bool screen_shown);
+
+/* True when an image installed at a cable is kept now, at a finished pass, its display started or not. @req OTA-20 */
+bool ota_handover_keeps(bool handover, bool sleeps, bool screen_shown);
+
 /* The try count once `version` starts another install, from what NVS held (`tried`, `count`). A try is counted once its
  * image is whole and about to boot: a download that never finished changed nothing and costs none (OTA-23). */
 uint8_t ota_tries_after(const char *tried, uint8_t count, const char *version);
