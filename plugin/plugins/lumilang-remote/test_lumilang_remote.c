@@ -15,6 +15,7 @@
 
 #include "cap_mqtt.h"
 #include "plug.h"
+#include "esp_timer.h"
 #include "fakes.h"
 #include "hostplug.h"
 
