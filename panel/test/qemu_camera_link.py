@@ -71,6 +71,7 @@ class Camera:
         self.args, self.lock = args, threading.Lock()
         self.pictures, self.began = {}, time.monotonic()
         self.connections, self.live, self.answers, self.times, self.asked, self.serial, self.turns = 0, 0, {}, [], set(), 0, []
+        self.served = {}   # each link's answers, by time
 
     def picture(self, width, height):
         with self.lock:
@@ -140,6 +141,7 @@ class Camera:
                     self.close_connection = True
                 with camera.lock:
                     camera.answers[code] = camera.answers.get(code, 0) + 1
+                    camera.served.setdefault(self.path.partition("?")[0], []).append(time.monotonic())
                     if code == 200:
                         camera.times.append((time.monotonic(), len(body)))
 
@@ -254,6 +256,9 @@ def watch(panel, camera, args):
     said = health(panel)
     print("  " + said[:600])
     check(len(new) >= 3, "and go on")
+    waits = [late - early for times in camera.served.values() for early, late in zip(times, times[1:])]
+    check(len(camera.served) == args.cameras and max(waits) < 25,
+          f"each camera has its turn before its picture is 30 s old ({len(camera.served)} asked for, the longest wait {max(waits):.1f} s)")
     if args.server == "keep":
         check(opened == 0 and camera.live == 1, f"one connection carries them ({opened} more opened, {camera.live} open)")
     stacks = lambda: [found for line in panel.log if (found := re.search(r'"stk":.*?"plug":\[(\d+),(\d+)\]', line))]
