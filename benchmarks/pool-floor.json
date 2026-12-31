@@ -1,6 +1,6 @@
 {
  "instrument": "tools/wasmsim render.wasm (wasm32, LVGL max_used over load, build and first draw, whole-frame)",
- "head": "5fae3baf",
+ "head": "66478809",
  "margin": {
   "fraction": 0.25,
   "least": 4096
@@ -10,17 +10,17 @@
   "internal": 4096
  },
  "screens": {
-  "240x320": {
+  "320x240": {
    "boards": [
     "dis03024h"
    ],
    "documents": 284,
    "rows": 731,
-   "peak": 11736,
+   "peak": 11756,
    "allowance": 1732,
    "tightest": [
     [
-     11736,
+     11756,
      "lumilang/examples/parking_gauge/parking_gauge.lumi.json",
      "parking_gauge-back.state.json"
     ],
