@@ -8,7 +8,7 @@ button{font:inherit;margin:.2em}li{margin:.3em 0}pre,textarea{width:100%;box-siz
 </style></head><body>
 <h1>This panel</h1>
 <p class="note">Plain HTTP on your own network: others on it can read what you send; only the code on the panel lets them change it. This page loads nothing from the internet.</p>
-<p><label>Code shown on the panel <input id="code" size="6" inputmode="numeric" autocomplete="off"></label> <button id="go">Connect</button> <span id="say"></span></p>
+<p><label>Code shown on the panel <input id="code" size="7" inputmode="numeric" autocomplete="off"></label> <button id="go">Connect</button> <span id="say"></span></p>
 <p id="direct" class="note" hidden>To send a screen from lumilang.ai, open this page from there; this page is also the panel's own editor.</p>
 <div id="ask"><p id="asktext"></p><button id="allow">Allow and show</button><button id="deny">Decline</button></div>
 <div id="main" hidden>
@@ -56,7 +56,7 @@ async function refresh() {
   }));
 }
 $('code').value = code;
-$('go').onclick = () => { code = sessionStorage.code = $('code').value.trim(); refresh().catch(e => say(e.message)); };
+$('go').onclick = () => { code = sessionStorage.code = $('code').value.replace(/\s/g, ''); refresh().catch(e => say(e.message)); };
 $('stop').onclick = () => call('stop', {method: 'POST'}).then(() => setTimeout(refresh, 500), e => say(e.message));
 $('file').onchange = () => $('name').value = named($('file').files[0] && $('file').files[0].name);
 $('put').onclick = async () => {
@@ -81,7 +81,7 @@ addEventListener('message', e => {
 });
 $('allow').onclick = () => {
   const a = asked; $('ask').style.display = 'none'; asked = null; if (!a) return;
-  if (!code) code = sessionStorage.code = $('code').value.trim();
+  if (!code) code = sessionStorage.code = $('code').value.replace(/\s/g, '');
   store(named(a.m.name), wrap(a.m.name || '', a.m.document), true)
     .then(() => answer(a, {type: 'done'}), e => { say(e.message); answer(a, {type: 'done', error: e.message}); });
 };
