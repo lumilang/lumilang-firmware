@@ -10,7 +10,7 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
-#include "esp_timer.h"
+#include "pass_gauge.h"
 
 static const char *TAG = "doc.guard";
 
@@ -92,23 +92,18 @@ void doc_guard_script_stalled(void)
     if (s_rec.stalls < DOC_GUARD_STRIKES) s_rec.stalls++;
 }
 
-static void settled(void *unused)
-{
-    (void) unused;
-    if (s_rec.armed_id == s_rec.strike_id) s_rec.strikes = 0;   /* it stayed up: forgiven */
-    s_rec.armed = 0;
-}
+static pass_hold_t s_hold;
 
 void doc_guard_rendered(void)
 {
-    static esp_timer_handle_t s_timer;
-    if (!s_rec.armed) return;
-    if (!s_timer) {
-        const esp_timer_create_args_t args = { .callback = settled, .name = "doc_guard" };
-        if (esp_timer_create(&args, &s_timer) != ESP_OK) return;
-    }
-    esp_timer_stop(s_timer);   /* ESP_ERR_INVALID_STATE when not running: nothing to stop */
-    esp_timer_start_once(s_timer, (uint64_t) DOC_GUARD_SETTLE_MS * 1000u);
+    if (s_rec.armed) pass_hold_start(&s_hold);
+}
+
+void doc_guard_passed(uint32_t now_ms)
+{
+    if (!pass_hold_over(&s_hold, now_ms, DOC_GUARD_SETTLE_MS)) return;
+    if (s_rec.armed_id == s_rec.strike_id) s_rec.strikes = 0;   /* it stayed up: forgiven */
+    s_rec.armed = 0;
 }
 
 #else  /* !ESP_PLATFORM: the host tier has no reset to survive, so nothing is ever barred. */
@@ -116,5 +111,6 @@ void doc_guard_rendered(void)
 void doc_guard_boot(void) {}
 bool doc_guard_admit(uint64_t id) { (void) id; return true; }
 void doc_guard_rendered(void) {}
+void doc_guard_passed(uint32_t now_ms) { (void) now_ms; }
 
 #endif

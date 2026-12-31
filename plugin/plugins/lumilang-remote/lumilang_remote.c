@@ -108,7 +108,6 @@ static size_t s_next_bytes;
 #define CAMERA_RETRY_MS 500       /* the first wait after an answer with no new frame and no Retry-After; it doubles */
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
-#define CAM_SLOTS 4
 #define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
@@ -132,22 +131,27 @@ static bool camera_wants_jpeg(void)
 #endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
-typedef struct {
+/* One for each linked image on the glass, made when it is first wanted. @req PLG-195 */
+typedef struct cam {
+    struct cam *next;
     uint32_t slot;
     int64_t due_ms, done_ms;
-    uint32_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
-    bool changed;   /* the link or the box is new since the last fetch was submitted */
     uint32_t barred;   /* the hash of the link last refused for its address or its query, reported once */
+    uint16_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
+    bool changed : 1;   /* the link or the box is new since the last fetch was submitted */
+    bool seen : 1;      /* on the glass in this pass (cam_forget()) */
     char etag[72];
 } cam_t;
-static cam_t s_cam[CAM_SLOTS];   /* UI task */
+static cam_t *s_cams;   /* UI task */
+_Static_assert(CAMERA_NO_ROOM_MS <= UINT16_MAX, "wait_ms holds the longest wait");
+_Static_assert(sizeof(void *) != 4 || sizeof(cam_t) <= 112, "four, with their heap headers, take no more than the 480 bytes four fixed ones did");
 static struct {
     unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
     unsigned barred;     /* fetches refused for their address or their query, since boot */
     int64_t report_ms;
-    bool over;           /* more linked images on the glass than CAM_SLOTS, reported once */
+    bool over;           /* an image has no entry for want of memory, reported once */
 } s_cam_log;
 
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
@@ -764,11 +768,13 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     case CAP_MQTT_UNSET:
         return unset_words();
     case CAP_MQTT_JOINING:
-        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026", ""};
+        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026",
+                               "To choose a network, open Settings: swipe down from the top edge."};
     case CAP_MQTT_LOST:
         return (setup_words_t){"mdi:wifi-off", "No Wi-Fi", "The network is out of reach. Retrying\u2026"};
     case CAP_MQTT_REACHING:
-        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026", ""};
+        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026",
+                               "Is Home Assistant running? The panel keeps trying."};
     case CAP_MQTT_UP:
         if (!s_known) {
             return (setup_words_t){"mdi:home-assistant", "Waiting for approval",
@@ -960,14 +966,31 @@ static void ask_again(void)
     }
 }
 
-/* Until the first other view this boot, joining the network or reaching the server keeps the panel's boot screen:
- * nothing there for a person to act on. Live, since the first view comes before a tick. @req UI-210 */
+/* A server sends its screen this soon after the link is up, a sleeper's wait for `rev` (REV_WAIT_US) and a slow network included. */
+#define FIRST_SCREEN_US (5 * 1000 * 1000)
+/* The link as a person is told of it: one just up is still being reached, because the server's screen may be on its way, and
+ * so is one that drops for a moment during the start. */
+static cap_mqtt_state_t link_told(const char **why)
+{
+    static cap_mqtt_state_t s_seen;
+    static int64_t s_reaching_us;   /* when the link was last seen on its way up, or first seen up */
+    int64_t now = esp_timer_get_time();
+    cap_mqtt_state_t link = cap_mqtt_state(why);
+    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) s_reaching_us = now;
+    s_seen = link;
+    bool waits = link == CAP_MQTT_UP || (link == CAP_MQTT_LOST && !plug_boot_ended());
+    return waits && now - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
+}
+
+/* From a start until its first screen: the panel's boot screen stays while the network and the server are reached.
+ * Whatever needs a person ends it. Live, since the first view comes before a tick. @req UI-210 */
 static bool booting(void)
 {
-    static bool shown_other;
-    cap_mqtt_state_t link = cap_mqtt_state(NULL);
-    shown_other = shown_other || plug_boot_ended() || s_doc || (link != CAP_MQTT_JOINING && link != CAP_MQTT_REACHING);   /* s_doc: it came before the link dropped */
-    return !shown_other;
+    if (plug_boot_ended()) return false;
+    cap_mqtt_state_t link = link_told(NULL);
+    if (!s_doc && (link == CAP_MQTT_JOINING || link == CAP_MQTT_REACHING)) return true;
+    plug_boot_end();   /* for the rest of this boot: a link that drops later has words of its own */
+    return false;
 }
 
 static const char *view(void)
@@ -1216,13 +1239,11 @@ static void cam_fetch(void *arg)
 
 static cam_t *cam_of(uint32_t slot, bool make)
 {
-    cam_t *free_one = NULL;
-    for (size_t i = 0; i < CAM_SLOTS; i++) {
-        if (s_cam[i].slot == slot) return &s_cam[i];
-        if (!s_cam[i].slot && !free_one) free_one = &s_cam[i];
-    }
-    if (make && free_one) *free_one = (cam_t) { .slot = slot, .changed = true };   /* an answer still out was asked before it */
-    return make ? free_one : NULL;
+    cam_t *camera = s_cams;
+    while (camera && camera->slot != slot) camera = camera->next;
+    if (camera || !make || !plug_heap_room(sizeof *camera) || !(camera = malloc(sizeof *camera))) return camera;
+    *camera = (cam_t) { .next = s_cams, .slot = slot, .changed = true };   /* an answer still out was asked before it */
+    return s_cams = camera;
 }
 
 /* A link refused for its address or its query: counted, reported once a link. */
@@ -1283,8 +1304,8 @@ static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole
         camera->wait_ms = 0;
         return now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
     }
-    camera->wait_ms = camera->wait_ms ? camera->wait_ms * 2 : CAMERA_RETRY_MS;
-    if (camera->wait_ms > CAMERA_NO_ROOM_MS) camera->wait_ms = CAMERA_NO_ROOM_MS;
+    uint32_t wait_ms = camera->wait_ms ? camera->wait_ms * 2u : CAMERA_RETRY_MS;
+    camera->wait_ms = wait_ms > CAMERA_NO_ROOM_MS ? CAMERA_NO_ROOM_MS : wait_ms;
     return now + camera->wait_ms;
 }
 
@@ -1312,21 +1333,29 @@ static uint32_t cam_hash(const char *s)
     return h ? h : 1;
 }
 
-/* Slots gone from the glass are forgotten, before anything is counted over
- * CAM_SLOTS, so a replaced document never looks over for a tick; the linked
- * images on the glass are returned. */
-static size_t cam_forget(void)
+/* The entries of images gone from the glass go; what is left is unseen until the next pass. */
+static void cam_drop_unseen(void)
 {
-    bool seen[CAM_SLOTS] = { false };
-    plug_image_want_t w;
-    size_t wanted = 0;
-    for (; plug_image_want(wanted, &w); wanted++) {
-        cam_t *c = cam_of(w.slot, false);
-        if (c) seen[c - s_cam] = true;
+    for (cam_t **at = &s_cams, *camera; (camera = *at);) {
+        if (camera->seen) {
+            camera->seen = false;
+            at = &camera->next;
+        } else {
+            *at = camera->next;
+            free(camera);
+        }
     }
-    for (size_t i = 0; i < CAM_SLOTS; i++)
-        if (!seen[i]) s_cam[i].slot = 0;
-    return wanted;
+}
+
+/* Images gone from the glass are forgotten, before one new to it needs the memory. */
+static void cam_forget(void)
+{
+    plug_image_want_t w;
+    for (size_t i = 0; plug_image_want(i, &w); i++) {
+        cam_t *c = cam_of(w.slot, false);
+        if (c) c->seen = true;
+    }
+    cam_drop_unseen();
 }
 
 /* A link or a drawn box that changed (a new view, a rotation, a layout) is due
@@ -1400,10 +1429,10 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
 }
 
 /* What the waits hid reaches up/lumilang/report: folded link changes every
- * CAM_REPORT_MS while there are any, more linked images than slots once. */
-static void cam_report(int64_t now, bool over, size_t wanted)
+ * CAM_REPORT_MS while there are any, an image with no memory for its entry once. */
+static void cam_report(int64_t now, bool over)
 {
-    if (over && !s_cam_log.over) refuse("image", "slots", wanted);
+    if (over && !s_cam_log.over) refuse("image", "no_room", sizeof(cam_t));
     s_cam_log.over = over;
     if (!s_cam_log.folded || now - s_cam_log.report_ms < CAM_REPORT_MS) return;
     char json[96];
@@ -1430,7 +1459,8 @@ static void cam_tick(void)
     bool idle = !plug_working();   /* hazard: asked before the take, so no result is published between them and lost */
     idle = !camera_collect() && idle;
     int64_t now = now_ms();
-    size_t wanted = cam_forget(), next = SIZE_MAX;
+    cam_forget();
+    size_t next = SIZE_MAX;
     cam_t *first = NULL;
     bool over = false;
     plug_image_want_t w;
@@ -1446,7 +1476,7 @@ static void cam_tick(void)
         }
     }
     if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
-    cam_report(now, over, wanted);
+    cam_report(now, over);
 }
 
 /* While another app has the screen (UI task): a live new document brings
@@ -1454,6 +1484,7 @@ static void cam_tick(void)
  * The doc stays in the box until this app is opened. @req PLG-94 */
 static void watch(void)
 {
+    cam_drop_unseen();   /* all of them: no image of this app is on the glass */
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
     follow_sources();
     if (!s_box_front) return;
@@ -1505,10 +1536,10 @@ static void tick(void)
     const char *why = s_conn_why;
     follow_sources();
     bool mail = take_mail();
-    cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
+    cap_mqtt_state_t conn = s_server ? s_conn : link_told(&why);   /* only while the setup screen shows */
     bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
     bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
-    bool changed = mail || link != s_link || s_dirty ||
+    bool changed = mail || link != s_link || s_dirty || demo != s_demo ||
                    (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));
     s_repaint = s_repaint || demo != s_demo;   /* the placeholder changed documents */
     s_link = link;
