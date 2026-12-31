@@ -367,9 +367,23 @@ def clock_set(panel):
         raise Wrong("a hello though the messages are still good")
     for at, seconds in enumerate((-1, 31, -31, 90000)):
         by(seconds)
+        if at:
+            if panel.came:
+                raise Wrong("two hellos within ten seconds")
+            panel.wait(9)
         steps(panel, [[">", "hello", f"B{at}"], ["<", "welcome", f"B{at}"], [">", "status", f"B{at}"], ["<", "heard", f"B{at}"]])
+    panel.tell("busy", 1)
+    by(31)
+    panel.wait(20)
+    if panel.came:
+        raise Wrong("an open question was ended")
+    panel.tell("busy", 0)
+    panel.wait(1)
+    steps(panel, [[">", "hello", "Q"], ["<", "welcome", "Q"], [">", "status", "Q"], ["<", "heard", "Q"]])
+    panel.wait(10)
     by(5000)
     steps(panel, [[">", "hello", "C"], ["<", "welcome", "C", {"no": "clock"}]])
+    panel.wait(10)
     by(-5000)
     steps(panel, [[">", "hello", "D"], ["<", "welcome", "D"], [">", "status", "D"], ["<", "heard", "D"]])
     if panel.clock_wrong:

@@ -42,6 +42,14 @@ static void anew(link_t *link, grant_clock_t clock)
     hello(link, clock);
 }
 
+/* Asked for from outside, by a `call` or a clock that was set: once in CALL_EVERY. */
+static void wakes(link_t *link, grant_clock_t clock)
+{
+    if (clock.running_s < link->call_deaf) return;
+    link->call_deaf = clock.running_s + CALL_EVERY;
+    anew(link, clock);
+}
+
 static bool say(link_t *link, grant_clock_t clock, const char *kind, const char *payload)
 {
     bool said = session_send(&link->session, clock.now + EXPIRY, kind, payload, sends, link);
@@ -138,10 +146,7 @@ void link_take(link_t *link, grant_clock_t clock, const uint8_t *bytes, size_t l
     if (bytes[1] == WELCOME) {
         welcome(link, clock, bytes, length);
     } else if (bytes[1] == CALL && length == 2) {
-        if (clock.running_s >= link->call_deaf) {
-            link->call_deaf = clock.running_s + CALL_EVERY;
-            anew(link, clock);
-        }
+        wakes(link, clock);
     } else if (session_take(&link->session, bytes, length, clock.now, &message)) {
         if (link->step == LINK_SAID) wait(link, clock, LINK_OPEN, link->since + SESSION_MAX - clock.running_s);
         link->calls->proved(link->context, clock.now);
@@ -151,7 +156,7 @@ void link_take(link_t *link, grant_clock_t clock, const uint8_t *bytes, size_t l
     leave(link);
 }
 
-/* The time was set by more than the service lets pass: each side now drops what the other says, and only a `hello` tells which one is wrong. */
+/* The time was set by more than the service lets pass: it may drop what the panel says now, and only a `hello` tells which one is wrong. */
 static bool clock_set(const link_t *link, grant_clock_t clock)
 {
     return link->step != LINK_DOWN && clock.now && clock.now - clock.running_s - link->started + TOLERANCE > 2 * TOLERANCE;
@@ -163,9 +168,10 @@ void link_tick(link_t *link, grant_clock_t clock)
     session_tick(&link->session, clock.now);
     if (link->session.live && clock.running_s - link->since > SESSION_MAX + SESSION_END_AFTER) {
         up(link, clock);
+    } else if (link->step == LINK_OPEN && link->busy) {   /* a new session would end the question */
     } else if (clock_set(link, clock)) {
-        anew(link, clock);
-    } else if (link->step != LINK_DOWN && clock.running_s >= link->due && !(link->step == LINK_OPEN && link->busy)) {
+        wakes(link, clock);
+    } else if (link->step != LINK_DOWN && clock.running_s >= link->due) {
         if (link->step == LINK_SAID && !link->tries++) status(link, clock);
         else if (link->step == LINK_ASKED) hello(link, clock);
         else anew(link, clock);
