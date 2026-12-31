@@ -320,6 +320,9 @@
               ./test_board_io_touch_bar
               cc -Wall -Wextra -Werror -o test_board_io_epd_power test_board_io_epd_power.c ../board_io_epd_power.c -I../include   # @req HW-237
               ./test_board_io_epd_power
+              cc -Wall -Wextra -Werror -o test_board_io_pmic test_board_io_pmic.c ../board_io_pmic.c ../board_io_part.c -I../include   # @req HW-285
+              ./test_board_io_pmic
+              python3 ../../../tools/test_rail_images.py   # @req HW-285
               cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole test_board_io_part_hole.c ../board_io_part.c -I../include -Iepd_power_only   # @req HW-237
               ./test_board_io_part_hole
               cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole_bar test_board_io_part_hole.c ../board_io_part.c -I../include -Itouch_bar_only   # @req HW-260
