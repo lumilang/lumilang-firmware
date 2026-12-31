@@ -123,6 +123,18 @@ static bool changes_asking_fields(const panel_config_t *config)
     return asks;
 }
 
+/* Whether `config` makes the very setup line that is stored: the sender missed the first answer and sent it again. */
+static bool sent_again(const panel_config_t *config)
+{
+    panel_config_t *stored = malloc(sizeof(*stored));
+    char *lines = malloc(2 * 512);
+    bool same = stored && lines && panel_config_load(stored) == ESP_OK && panel_setup_line(stored, lines, 512) > 0 &&
+                panel_setup_line(config, lines + 512, 512) > 0 && !strcmp(lines, lines + 512);
+    free(lines);
+    free(stored);
+    return same;
+}
+
 /* @req HW-143. Whether the previous configuration differs from the stored one in a field that asks; none asks. */
 static bool restore_asks(void)
 {
@@ -296,6 +308,8 @@ esp_err_t panel_settings_propose(const panel_config_t *config, const char *sourc
     }
     if (asks) {
         trial_start(source, live);   /* before the store: a reset between the two must not leave it unconfirmed */
+    } else if (pending && !live && sent_again(config)) {
+        panel_nvs_byte_set(TRIAL, "boots", 0);   /* the restart this line asks for is no failed trial: the glass asks again */
     }
     outcome = panel_config_store(config);
     if (outcome != ESP_OK) {

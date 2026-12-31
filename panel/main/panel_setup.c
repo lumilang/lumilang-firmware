@@ -1026,7 +1026,7 @@ static bool setup_wifi(const char *args, char *ssid, char *pass, bool *have)
     return false;
 }
 
-/* The success answer: what changed, the pass only as pass=***, and whether it took effect now or after a restart. */
+/* The success answer: what changed, the pass only as pass=***, whether the glass asks (@req HW-73), and whether it took effect now or after a restart. */
 static void setup_said(const panel_config_t *config, const char *changed, const char *ssid, bool pass, bool live)
 {
     char word[3 * 32 + 3] = "null";
@@ -1036,9 +1036,9 @@ static void setup_said(const panel_config_t *config, const char *changed, const 
         strlcat(word, "\"", sizeof(word));
     }
     emit("{\"t\":\"setup\",\"stored\":true,\"id\":\"%s\",\"panel\":\"%dx%d\","
-         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
+         "\"changed\":\"%s%s%s\",\"wifi\":%s,\"asks\":%s,\"applied\":\"%s\",\"note\":\"%s\"}", config ? config->id : "",
          config ? config->width : 0, config ? config->height : 0, changed, ssid ? (*changed ? " ssid" : "ssid") : "",
-         pass ? " pass=***" : "", word, live ? "live" : "restart",
+         pass ? " pass=***" : "", word, panel_nvs_byte_get("setuprvt", "pend", 0) ? "true" : "false", live ? "live" : "restart",
          live ? "saved and applied; the parts it names are attached now." : "saved. Restarting into it.");
     ESP_LOGI(TAG, "stored%s%s - %s", config ? " a configuration" : "", ssid ? " and Wi-Fi" : "", live ? "applied live" : "restarting");
 }
