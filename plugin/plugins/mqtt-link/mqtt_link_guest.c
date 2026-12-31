@@ -40,6 +40,7 @@ _Static_assert(JOIN_ADOPT_MAX + 64 <= GUEST_BUFFER, "a whole dn/adopt with its t
 #define VERIFY_US 5000000LL        /* a seek's answer comes this soon after the guest is in, or the address is not taken */
 #define ANSWER_US 10000000LL       /* a server that took the code's last try has this long to end it */
 #define CONFIRM_US 8000000LL       /* the panel's last word reaches the server within this, or no login is kept: the server drops it after ten */
+#define BUSY_US 120000000LL        /* a server that takes nobody now is waited for this long, past the 90 s it holds a lost session; then the screen says it does not answer */
 #define CLOSING_US 5000000LL       /* the link waits this long for the guests' memory */
 
 typedef struct {
@@ -57,7 +58,9 @@ typedef enum {
     STAGE_CHANGED,    /* seeking: the server serves another certificate than the kept one */
 } stage_t;
 
-typedef enum { REACH_NONE, REACH_DIALING, REACH_IN, REACH_SILENT, REACH_REFUSED } reach_t;
+/* REACH_BUSY: the server answered but takes nobody now, being full or still holding this panel's last session, and is
+ * dialed again. REACH_REFUSED: turned away for good, not asked again. */
+typedef enum { REACH_NONE, REACH_DIALING, REACH_IN, REACH_SILENT, REACH_BUSY, REACH_REFUSED } reach_t;
 
 /* One server the code is offered to. The client's task writes `reach`, `announce_due` and `inbox`, under the critical. */
 typedef struct {
@@ -65,9 +68,9 @@ typedef struct {
     esp_mqtt_client_handle_t client;
     unsigned number;                 /* told apart from the session this slot held before; 0 for none */
     reach_t reach;
-    bool turned_away;                /* refused for good: not asked again */
     int acknowledged;                /* the newest message the server has */
     int64_t hold_until_us;           /* dialing, or just lost: no waiting row takes its place before */
+    int64_t busy_until_us;           /* 0 until it first took nobody; the client's task alone uses it */
     bool was_in;
     size_t row;                      /* of `found` */
     bool announce_due;
@@ -380,7 +383,21 @@ static void guest_in(session_t *session, esp_mqtt_client_handle_t client)
         cap_control_critical_exit();
         esp_mqtt_client_enqueue(client, s_guest->topic_up, s_guest->announce, 0, 1, 0, true);
     }
+    session->busy_until_us = 0;
     reach_set(session, REACH_IN);
+}
+
+static void guest_refused(session_t *session, esp_mqtt_connect_return_code_t code)
+{
+    if (code != MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE) {
+        reach_set(session, REACH_REFUSED);
+        return;
+    }
+    int64_t now = esp_timer_get_time();
+    if (!session->busy_until_us) {
+        session->busy_until_us = now + BUSY_US;
+    }
+    reach_set(session, now < session->busy_until_us ? REACH_BUSY : REACH_SILENT);
 }
 
 static void on_guest_event(void *context, esp_event_base_t base, int32_t id, void *data)
@@ -390,7 +407,7 @@ static void on_guest_event(void *context, esp_event_base_t base, int32_t id, voi
     esp_mqtt_event_handle_t event = data;
     if (id == MQTT_EVENT_CONNECTED) {
         guest_in(session, event->client);
-    } else if (id == MQTT_EVENT_DISCONNECTED && reach_get(session) != REACH_REFUSED) {
+    } else if (id == MQTT_EVENT_DISCONNECTED && reach_get(session) < REACH_BUSY) {
         reach_set(session, REACH_SILENT);
     } else if (id == MQTT_EVENT_DATA && answer_whole(event)) {
         if (s_guest->seeking) {
@@ -402,10 +419,13 @@ static void on_guest_event(void *context, esp_event_base_t base, int32_t id, voi
         cap_control_critical_enter();
         session->acknowledged = event->msg_id;
         cap_control_critical_exit();
-    } else if (id == MQTT_EVENT_ERROR && event->error_handle &&
-               event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
-        session->turned_away = event->error_handle->connect_return_code != MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE;
-        reach_set(session, REACH_REFUSED);   /* one that is only full, or still holds the last session, is dialed again */
+    } else if (id == MQTT_EVENT_ERROR && event->error_handle) {
+        const esp_mqtt_error_codes_t *error = event->error_handle;
+        if (error->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+            guest_refused(session, error->connect_return_code);
+        } else if (reach_get(session) == REACH_BUSY) {
+            reach_set(session, REACH_SILENT);   /* gone since */
+        }
     }
 }
 
@@ -608,7 +628,7 @@ static guest_result_t seek_step(void)
     cap_control_critical_enter();
     int64_t window_end_us = s_guest->window_end_us;
     cap_control_critical_exit();
-    bool trying = session->client && reach_get(session) != REACH_REFUSED && stage_get() == STAGE_OPEN && esp_timer_get_time() <= window_end_us;
+    bool trying = session->client && reach_get(session) < REACH_BUSY && stage_get() == STAGE_OPEN && esp_timer_get_time() <= window_end_us;
     if (trying || !s_guest->listed) {
         return GUEST_OPEN;
     }
@@ -895,7 +915,7 @@ static void sessions_step(void)
         session_t *session = &s_guest->sessions[index];
         reach_t reach = reach_get(session);
         bool late = reach == REACH_DIALING && esp_timer_get_time() > session->hold_until_us;
-        if (session->client && (late || (reach == REACH_REFUSED && session->turned_away))) {
+        if (session->client && (late || reach == REACH_REFUSED)) {
             session_end(session);
             session->reach = late ? REACH_SILENT : REACH_REFUSED;
             changed();
@@ -1024,7 +1044,7 @@ static cap_mqtt_join_phase_t search_phase(void)
 {
     return reached(REACH_IN) ? s_guest->said
          : s_guest->window_end_us && clients_live() ? CAP_MQTT_JOIN_LOST
-         : reached(REACH_DIALING) || row_unoffered() < found_count() ? CAP_MQTT_JOIN_CONNECTING
+         : reached(REACH_DIALING) || reached(REACH_BUSY) || row_unoffered() < found_count() ? CAP_MQTT_JOIN_CONNECTING
          : reached(REACH_SILENT) ? CAP_MQTT_JOIN_UNREACHABLE
          : reached(REACH_REFUSED) ? CAP_MQTT_JOIN_REFUSED
          : !s_guest->listed ? CAP_MQTT_JOIN_LOOKING
@@ -1192,6 +1212,9 @@ bool cap_mqtt_forget(void)
         return false;
     }
     bool erased = login_erase();
+    if (erased) {
+        mqtt_link_leave();
+    }
     ESP_LOGI(TAG, "server forgotten: %d", erased);
     return erased;
 }

@@ -2397,6 +2397,13 @@ static void stop(void)
     s_device = NULL;
 }
 
+void mqtt_link_leave(void)
+{
+    if (s_connected) {
+        stop();   /* not while it dials: that could hold the screen for seconds */
+    }
+}
+
 const plug_api_t mqtt_link_api = {
     .init  = init,
     .view  = NULL,

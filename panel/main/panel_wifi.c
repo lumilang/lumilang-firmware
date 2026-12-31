@@ -457,8 +457,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static void start_ap(void)
 {
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    uint8_t mac[6] = {0};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP) != ESP_OK) {   /* the P4 has none: its radio is another chip */
+        esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY);
+    }
     wifi_config_t cfg = {.ap = {.max_connection = 2,
                                 .authmode = WIFI_AUTH_OPEN}};
     /* The SSID is the instruction. Somebody standing in front of a blank panel
