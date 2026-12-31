@@ -12,16 +12,27 @@
 #include "cap_keep.h"
 #include "cap_time.h"
 #include "plug.h"
+#include "sdkconfig.h"
 
-/* The packed screens. Weak: CMakeLists.txt leaves out what a chip has no use for, and its address is then NULL. */
-#define SCREEN(name) \
-    extern const char name##_start[] asm("_binary_" #name "_lumi_json_start") __attribute__((weak)); \
-    extern const char name##_end[] asm("_binary_" #name "_lumi_json_end") __attribute__((weak))
-SCREEN(landscape);
-SCREEN(drums);
-SCREEN(plaza);
-SCREEN(plaza_small);
-SCREEN(paper);
+/* The packed screens, the ones CMakeLists.txt gives this chip. */
+#define SCREEN(name, file) \
+    extern const char name##_start[] asm("_binary_" file "_lumi_json_start"); \
+    extern const char name##_end[] asm("_binary_" file "_lumi_json_end")
+SCREEN(landscape, "landscape");
+SCREEN(drums, "drums");
+#if CONFIG_SPIRAM || !defined ESP_PLATFORM
+SCREEN(plaza, "plaza");
+#else
+SCREEN(plaza, "plaza_small");
+#endif
+#if CONFIG_IDF_TARGET_ESP32P4
+#define PAPER 0
+#define paper_start NULL
+#define paper_end NULL
+#else
+#define PAPER 1
+SCREEN(paper, "paper");
+#endif
 
 /* The order a tap walks. */
 enum { LANDSCAPE, DRUMS, PLAZA, FACES };
@@ -57,15 +68,14 @@ static uint32_t s_period;     /* the armed wakeup, 0: none */
 static char s_state[224];
 static char s_drawn[sizeof s_state];
 
-static bool on_paper(void) { return paper_start && panel_display_is_epd && panel_display_is_epd(); }
+static bool on_paper(void) { return PAPER && panel_display_is_epd && panel_display_is_epd(); }
 
 static const char *screen(const char **end)
 {
     if (on_paper()) return *end = paper_end, paper_start;
     if (s_face == LANDSCAPE) return *end = landscape_end, landscape_start;
     if (s_face == DRUMS) return *end = drums_end, drums_start;
-    if (plaza_start) return *end = plaza_end, plaza_start;
-    return *end = plaza_small_end, plaza_small_start;
+    return *end = plaza_end, plaza_start;
 }
 
 static const char *view(void)
