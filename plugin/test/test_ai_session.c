@@ -226,6 +226,22 @@ static void check_send(void)
     CHECK(!memcmp(&panel, &NONE, sizeof panel));
 }
 
+/* A first part whose end never comes is kept only while its message may still be good: values.json's frame_expiry_max_s and clock_tolerance_s. */
+static void check_first_part(void)
+{
+    char payload[2001];
+    memset(payload, 'a', 2000);
+    payload[2000] = '\0';
+    for (uint32_t past = 0; past < 2; past++) {
+        session_t panel = {.max = 100, .live = true}, service = {.max = 8192, .live = true};
+        link_t link = {.other = &service, .broken = true};
+        CHECK(!session_send(&panel, NOW + 300 + 30 + past, "input", payload, deliver, &link) && link.parts == 1 && !link.taken);
+        CHECK((service.text == NULL) == past && service.gathering == !past);
+        session_end(&panel);
+        session_end(&service);
+    }
+}
+
 /* A `no`, a false welcome and a new hello leave the live session; one hello takes one welcome. */
 static void check_old_session(void)
 {
@@ -263,5 +279,6 @@ int main(void)
         else check_old_session();
     }
     check_send();
+    check_first_part();
     return s_failures != 0;
 }

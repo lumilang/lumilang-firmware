@@ -57,6 +57,10 @@ def noted(value):
 COMPILE = [os.environ.get("CC", "cc"), "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-O1", "-g", f"-I{PLUGIN / 'include'}"]
 
 
+EITHER = 8   # designs mcp-design.json refuses for a note that holds more than text; the panel may take them
+SERVICE_ONLY = 65   # cases of mcp-panel.json with no question for the panel's session: the service's half, and pairing until the panel has it
+
+
 def session_question(case):
     """A vector as test_ai_session.c reads it, and the answer it must print; None for the service's half."""
     ends = " ".join(case.get(name) or "-" for name in ("prologue", "link", "mcp_public", "once"))
@@ -77,6 +81,9 @@ def session_question(case):
 def session_check(interfaces, scratch):
     cases = json.loads((interfaces / "vectors" / "mcp-panel.json").read_text())["cases"]
     asked = [(case["shows"], *question) for case in cases if (question := session_question(case))]
+    print(f"test_ai_session: {len(cases) - len(asked)} of {len(cases)} cases are not the panel's session")
+    if len(cases) - len(asked) != SERVICE_ONLY:
+        return 1
     shown = {case["shows"]: case for case in cases}
     good, no = shown["the welcome, and the same keys on the panel"], shown["a welcome that says no"]
     own = "own " + " ".join((good["prologue"], good["link"], good["mcp_public"], good["once"], good["hello_payload"], good["noise"], no["out"]["noise"]))
@@ -107,6 +114,10 @@ def main():
         if sorted(mine) != sorted(design[name]):
             sys.exit(f"test_ai_panel: design_gate.c's {name} is not values.json's: {sorted(set(mine) ^ set(design[name]))}")
     cases = json.loads((interfaces / "vectors" / "mcp-design.json").read_text())["cases"]
+    either = sum(not case["ok"] and noted(case["document"]) for case in cases)
+    print(f"test_ai_panel: {either} of {len(cases)} designs may be taken or refused")
+    if either != EITHER:
+        return 1
     text = "".join(f"{'-' if not case['ok'] and noted(case['document']) else int(case['ok'])} {json.dumps(case['document'], ensure_ascii=False)}\n" for case in cases)
     lwjson = Path(fetchdep.source_dir(ROOT / "lumilang" / "engine" / "deps" / "lwjson.json")) / "lwjson" / "src"
     with tempfile.TemporaryDirectory(prefix="ai-panel-") as scratch:
