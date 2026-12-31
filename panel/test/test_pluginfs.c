@@ -447,19 +447,15 @@ static void test_defrag_recovery_partial_copies(void) {
     uint8_t b2[PLUGINFS_BLOCK_SIZE * 2];
     fill_pattern(b2, sizeof(b2), 18);
     CHECK_EQ(write_whole(&fs, "a", "a.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    b2[0] ^= 1; /* no two alike */
     CHECK_EQ(write_whole(&fs, "b", "b.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
+    b2[0] ^= 2;
     CHECK_EQ(write_whole(&fs, "c", "c.bin", b2, sizeof(b2), "1", NULL), PLUGINFS_OK);
     CHECK_EQ(pluginfs_remove(&fs, "a"), PLUGINFS_OK); /* gap before b and c */
 
-    /* Let the plan commit land, then die partway through the physical
-     * copies (after b's copy, before c's). Plan-commit is 3 ops
-     * (erase+write-entries+write-header). Each entry's copy is a per-block
-     * erase()+write() pair per PLUGINFS_BLOCK_SIZE chunk of its length
-     * (stream_copy_and_digest() erases just-in-time, one block ahead of its
-     * own write - see that function's own comment for why bulk-erasing the
-     * whole destination range up front is unsafe). b2 is exactly 2 blocks,
-     * so b's copy is 2 x (erase+write) = 4 ops. */
-    m.fail_after = (int32_t)m.op_count + 3 /* plan commit */ + 4 /* b's 2 x (erase+write) */ + 1 /* fail on c's first erase */;
+    /* Let the plan commit land (3 ops: erase, entries, header), then fail the first erase of c's copy:
+     * each block is one erase, its bytes in 256-byte writes and one mark. */
+    m.fail_after = (int32_t)m.op_count + 3 /* plan commit */ + 2 * (1 + 16 + 1) /* b's 2 blocks */ + 1 /* fail on c's first erase */;
     pluginfs_err_t err = pluginfs_defragment(&fs, NULL, NULL);
     CHECK(err != PLUGINFS_OK);
 
@@ -1321,6 +1317,267 @@ static void sweep_defrag_torn_writes(uint32_t total_blocks, uint32_t reserve_pct
 
 /* ================= main ================= */
 
+/* ---- compaction: every step can be the last one before the power goes ---- */
+
+#define MOVED_APPS 3u
+static const struct { const char *id; uint32_t length; } MOVED[MOVED_APPS] = {
+    { "big", PLUGINFS_BLOCK_SIZE * 5 - 100 }, /* longer than the gap */
+    { "same", PLUGINFS_BLOCK_SIZE * 4 },      /* every block alike */
+    { "end", PLUGINFS_BLOCK_SIZE + 7 },
+};
+
+static void moved_bytes(uint32_t index, uint8_t *out) {
+    if (index == 1) {
+        memset(out, 0x5A, MOVED[index].length);
+    } else {
+        for (uint32_t i = 0; i < MOVED[index].length; i++) {
+            out[i] = (uint8_t)(i * 7 + (i >> 12) * 31 + index);
+        }
+    }
+}
+
+static void gap_before_moved_apps(pluginfs_mock_t *m, pluginfs_t *fs) {
+    static uint8_t bytes[PLUGINFS_BLOCK_SIZE * 5];
+    fresh(m, fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    CHECK_EQ(write_whole(fs, "gap", "gap.bin", bytes, PLUGINFS_BLOCK_SIZE * 2, "1", NULL), PLUGINFS_OK);
+    for (uint32_t i = 0; i < MOVED_APPS; i++) {
+        moved_bytes(i, bytes);
+        CHECK_EQ(write_whole(fs, MOVED[i].id, "app.bin", bytes, MOVED[i].length, "1", NULL), PLUGINFS_OK);
+    }
+    CHECK_EQ(pluginfs_remove(fs, "gap"), PLUGINFS_OK);
+}
+
+static bool moved_app_intact(const pluginfs_t *fs, uint32_t index) {
+    static uint8_t expected[PLUGINFS_BLOCK_SIZE * 5], stored[PLUGINFS_BLOCK_SIZE * 5];
+    moved_bytes(index, expected);
+    return pluginfs_read(fs, MOVED[index].id, stored, sizeof(stored)) == PLUGINFS_OK &&
+           memcmp(stored, expected, MOVED[index].length) == 0;
+}
+
+static pluginfs_err_t mount_again(pluginfs_mock_t *m, pluginfs_t *fs) {
+    return pluginfs_mount(fs, &m->backend, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &pluginfs_mock_digest);
+}
+
+static void check_moved_apps(const pluginfs_t *fs, bool packed) {
+    for (uint32_t i = 0; i < MOVED_APPS; i++) {
+        CHECK(moved_app_intact(fs, i));
+    }
+    for (uint32_t i = 0; i < fs->entry_count; i++) {
+        CHECK(!(fs->entries[i].flags & PLUGINFS_FLAG_PENDING_RELOCATION));
+    }
+    if (packed) {
+        CHECK_EQ(pluginfs_find(fs, "big")->start_block, PLUGINFS_TABLE_PAGES);
+    }
+}
+
+/* The first cut stops the compaction, the second one the mount that resumes it. */
+static void sweep_compaction_cuts(bool tear) {
+    for (int32_t first = 1;; first++) {
+        bool completed = false;
+        for (int32_t second = 0;; second++) {
+            pluginfs_mock_t m;
+            pluginfs_t fs;
+            gap_before_moved_apps(&m, &fs);
+            m.tear = tear;
+            m.fail_after = (int32_t)m.op_count + first;
+            completed = pluginfs_defragment(&fs, NULL, NULL) == PLUGINFS_OK;
+            bool cut_again = false;
+            if (!completed && second > 0) {
+                m.fail_after = (int32_t)m.op_count + second;
+                uint32_t limit = (uint32_t)m.fail_after;
+                (void)mount_again(&m, &fs);
+                cut_again = m.op_count >= limit;
+            }
+            m.fail_after = -1;
+            CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+            check_moved_apps(&fs, completed);
+            g_torn_write_checks++;
+            pluginfs_mock_free(&m);
+            if (completed || g_failures > 20 || (second > 0 && !cut_again)) {
+                break;
+            }
+        }
+        if (completed || g_failures > 20) {
+            break;
+        }
+    }
+}
+
+/* The flash fails for a moment and the panel stays on: the next change finishes the moves first. */
+static void test_compaction_finishes_without_a_restart(void) {
+    for (int32_t cut = 1;; cut++) {
+        pluginfs_mock_t m;
+        pluginfs_t fs;
+        uint8_t block[PLUGINFS_BLOCK_SIZE];
+        fill_pattern(block, sizeof(block), 9);
+        gap_before_moved_apps(&m, &fs);
+        m.fail_after = (int32_t)m.op_count + cut;
+        bool completed = pluginfs_defragment(&fs, NULL, NULL) == PLUGINFS_OK;
+        m.fail_after = -1;
+        CHECK_EQ(write_whole(&fs, "new", "new.bin", block, sizeof(block), "1", NULL), PLUGINFS_OK);
+        check_moved_apps(&fs, false);
+        CHECK_EQ(pluginfs_verify(&fs, "new"), PLUGINFS_OK);
+        pluginfs_mock_free(&m);
+        if (completed || g_failures > 20) {
+            break;
+        }
+    }
+}
+
+/* An app whose stored bytes do not match its digest stays where it is; the others are packed around it. */
+static void test_compaction_leaves_a_mismatched_app_in_place(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    gap_before_moved_apps(&m, &fs);
+    uint16_t place = pluginfs_find(&fs, "same")->start_block;
+    m.storage[(size_t)place * PLUGINFS_BLOCK_SIZE + 9] ^= 1;
+    CHECK_EQ(pluginfs_defragment(&fs, NULL, NULL), PLUGINFS_OK);
+    CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_find(&fs, "same")->start_block, place);
+    CHECK_EQ(pluginfs_find(&fs, "big")->start_block, PLUGINFS_TABLE_PAGES);
+    CHECK(moved_app_intact(&fs, 0));
+    CHECK(moved_app_intact(&fs, 2));
+    CHECK_EQ(pluginfs_remove(&fs, "same"), PLUGINFS_OK);
+    pluginfs_mock_free(&m);
+}
+
+/* A planned move whose bytes are in neither place gives up that one app; the rest of the store stays usable. */
+static void test_mount_drops_only_the_unrecoverable_app(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    gap_before_moved_apps(&m, &fs);
+    m.fail_after = (int32_t)m.op_count + 4; /* the plan is stored, nothing is copied */
+    CHECK(pluginfs_defragment(&fs, NULL, NULL) != PLUGINFS_OK);
+    m.fail_after = -1;
+    m.storage[(size_t)fs.entries[0].start_block * PLUGINFS_BLOCK_SIZE + 9] ^= 1;
+    CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+    CHECK(pluginfs_find(&fs, "big") == NULL);
+    CHECK(moved_app_intact(&fs, 1));
+    CHECK(moved_app_intact(&fs, 2));
+    static uint8_t bytes[PLUGINFS_BLOCK_SIZE * 5];
+    moved_bytes(0, bytes);
+    CHECK_EQ(write_whole(&fs, "big", "app.bin", bytes, MOVED[0].length, "2", NULL), PLUGINFS_OK);
+    CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+    check_moved_apps(&fs, false);
+    pluginfs_mock_free(&m);
+}
+
+/* Space held for an app of a set that has not arrived yet is not given to a moved app. */
+static void test_compaction_keeps_reserved_space(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    static uint8_t bytes[PLUGINFS_BLOCK_SIZE * 2];
+    pluginfs_set_member_t member = { "later", "l.bin", sizeof(bytes), "1", NULL };
+    CHECK_EQ(write_whole(&fs, "x", "x.bin", bytes, PLUGINFS_BLOCK_SIZE, "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_write_begin_set(&fs, &member, 1, NULL, NULL), PLUGINFS_OK);
+    fill_pattern(bytes, sizeof(bytes), 3);
+    CHECK_EQ(write_whole(&fs, "y", "y.bin", bytes, sizeof(bytes), "1", NULL), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_remove(&fs, "x"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_defragment(&fs, NULL, NULL), PLUGINFS_OK);
+    pluginfs_write_handle_t *h = NULL;
+    CHECK_EQ(pluginfs_write_resume(&fs, "later", NULL, &h), PLUGINFS_OK);
+    CHECK_EQ(stream_whole(&fs, h, bytes, sizeof(bytes)), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "later"), PLUGINFS_OK);
+    CHECK_EQ(pluginfs_verify(&fs, "y"), PLUGINFS_OK);
+    CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+    CHECK_EQ(fs.entry_count, 2u);
+    pluginfs_mock_free(&m);
+}
+
+static int g_digests_left; /* the digest works this many times more, then has no memory */
+static bool short_digest_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
+    return pluginfs_mock_digest.final(state, out) && g_digests_left-- > 0;
+}
+
+/* Without a digest nothing is stored, moved or given up; once it works again all of it goes on. */
+static void test_a_failing_digest_loses_nothing(void) {
+    pluginfs_digest_ops_t digest = pluginfs_mock_digest;
+    digest.final = short_digest_final;
+    for (int works = 0; works < 10; works++) {
+        pluginfs_mock_t m;
+        pluginfs_t fs;
+        uint8_t block[PLUGINFS_BLOCK_SIZE];
+        fill_pattern(block, sizeof(block), 5);
+        gap_before_moved_apps(&m, &fs);
+        fs.digest = &digest;
+        g_digests_left = works;
+        (void)pluginfs_defragment(&fs, NULL, NULL);
+        g_digests_left = 0;
+        CHECK(write_whole(&fs, "new", "new.bin", block, sizeof(block), "1", NULL) != PLUGINFS_OK);
+        CHECK_EQ(pluginfs_mount(&fs, &m.backend, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, &digest), PLUGINFS_OK);
+        CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+        CHECK(pluginfs_find(&fs, "new") == NULL);
+        check_moved_apps(&fs, false);
+        pluginfs_mock_free(&m);
+    }
+}
+
+/* The marks are an aid only: with all of them erased, or every second one, the digest finds the same place. */
+static void test_marks_that_do_not_read_back(uint32_t step, bool tear) {
+    for (int32_t cut = 4;; cut++) {
+        pluginfs_mock_t m;
+        pluginfs_t fs;
+        gap_before_moved_apps(&m, &fs);
+        m.tear = tear;
+        m.fail_after = (int32_t)m.op_count + cut;
+        bool completed = pluginfs_defragment(&fs, NULL, NULL) == PLUGINFS_OK;
+        m.fail_after = -1;
+        uint8_t *marks = m.storage + (fs.table_active_page + 1u) * PLUGINFS_BLOCK_SIZE - PLUGINFS_MAX_BLOCKS;
+        for (uint32_t block = 0; block < PLUGINFS_MAX_BLOCKS; block += step) {
+            marks[block] = 0xFF;
+        }
+        CHECK_EQ(mount_again(&m, &fs), PLUGINFS_OK);
+        check_moved_apps(&fs, true);
+        pluginfs_mock_free(&m);
+        if (completed) {
+            break;
+        }
+    }
+}
+
+static int g_finals;
+static bool wrong_for_a_while_final(uint8_t state[PLUGINFS_DIGEST_STATE_LEN], uint8_t out[PLUGINFS_SHA256_LEN]) {
+    (void)pluginfs_mock_digest.final(state, out);
+    g_finals++;
+    out[0] ^= g_finals > (int)MOVED_APPS && g_finals <= (int)MOVED_APPS + 7; /* every split of the first app */
+    return true;
+}
+
+/* An update whose compaction drops another row still replaces its own old copy, and only that. */
+static void test_update_replaces_its_own_row_after_a_drop(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    static uint8_t bytes[PLUGINFS_BLOCK_SIZE * 3];
+    pluginfs_digest_ops_t digest = pluginfs_mock_digest;
+    digest.final = wrong_for_a_while_final;
+    gap_before_moved_apps(&m, &fs);
+    fs.digest = &digest;
+    g_finals = 0;
+    CHECK_EQ(write_whole(&fs, "end", "app.bin", bytes, sizeof(bytes), "2", NULL), PLUGINFS_OK);
+    CHECK(pluginfs_find(&fs, "big") == NULL);
+    CHECK(moved_app_intact(&fs, 1));
+    CHECK_EQ(fs.entry_count, 2u);
+    const struct plugstore_entry *updated = pluginfs_find(&fs, "end");
+    CHECK(updated != NULL && strcmp(updated->version, "2") == 0);
+    pluginfs_mock_free(&m);
+}
+
+/* A write that cannot be finished gives its blocks and its row back at once. */
+static void test_refused_end_frees_its_space(void) {
+    pluginfs_mock_t m;
+    pluginfs_t fs;
+    fresh(&m, &fs, TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+    uint8_t data[PLUGINFS_BLOCK_SIZE], wrong[PLUGINFS_SHA256_LEN] = { 1 };
+    fill_pattern(data, sizeof(data), 4);
+    uint32_t free_before = pluginfs_free_blocks(&fs);
+    for (uint32_t i = 0; i < PLUGINFS_MAX_ENTRIES + 2u; i++) {
+        CHECK_EQ(write_whole(&fs, "p", "p.bin", data, sizeof(data), "1", wrong), PLUGINFS_ERR_CORRUPT);
+    }
+    CHECK_EQ(pluginfs_free_blocks(&fs), free_before);
+    pluginfs_mock_free(&m);
+}
+
 int main(void) {
     test_install_contiguous_and_findable();
     test_reject_genuinely_full_even_after_defrag();
@@ -1364,6 +1621,19 @@ int main(void) {
     sweep_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT, op_streaming_multi_chunk, NULL, NULL, 0);
     sweep_update_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
     sweep_defrag_torn_writes(TEST_TOTAL_BLOCKS, PLUGINFS_RESERVE_PCT_DEFAULT);
+
+    test_refused_end_frees_its_space();
+    test_a_failing_digest_loses_nothing();
+    test_marks_that_do_not_read_back(1, false);
+    test_marks_that_do_not_read_back(1, true);
+    test_marks_that_do_not_read_back(2, true);
+    test_update_replaces_its_own_row_after_a_drop();
+    test_compaction_keeps_reserved_space();
+    test_compaction_leaves_a_mismatched_app_in_place();
+    test_mount_drops_only_the_unrecoverable_app();
+    test_compaction_finishes_without_a_restart();
+    sweep_compaction_cuts(false);
+    sweep_compaction_cuts(true);
 
     printf("pluginfs: %d checks, %d torn-write-injection sweep points, %d failures\n",
            g_checks, g_torn_write_checks, g_failures);

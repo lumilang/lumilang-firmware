@@ -3056,14 +3056,22 @@ def pool_bytes_in_dram(map_text):
 
 
 # A host, with or without user and port, after the scheme: format strings and scheme tests in the code carry none.
-BROKER_ADDRESS = re.compile(rb"mqtts?://(?:[^\0/@%\s]+@)?[0-9A-Za-z\[]")
+BROKER_ADDRESS = re.compile(rb"(?=(mqtts?://(?:[^\0/@%\s]+@)?[0-9A-Za-z\[][^\0]*))")
+
+
+def is_text(found):
+    """False for a scheme that stands without its zero right before other data, whose first byte happens to be a letter."""
+    try:
+        return found.decode().isprintable()
+    except UnicodeDecodeError:
+        return False
 
 
 def refuse_if_emulator_dials_a_broker(image, environment):
     """An emulator image names no broker unless PANEL_SIM_BROKER=1 asked for it. @req DEV-13"""
     if environment.get("PANEL_SIM") is None or environment.get("PANEL_SIM_BROKER") == "1":
         return
-    if BROKER_ADDRESS.search(image.read_bytes()):   # the address stays unprinted: a build log is read by others
+    if any(map(is_text, BROKER_ADDRESS.findall(image.read_bytes()))):   # the address stays unprinted: a build log is read by others
         raise Refused(f"{image.name} is an emulator image and carries a broker address, so a run with a network would "
                       f"connect to it. PANEL_SIM_BROKER=1 builds a broker in on purpose; tools/emulator_broker.cmake "
                       f"leaves it out otherwise.")

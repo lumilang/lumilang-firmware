@@ -6,7 +6,8 @@
 
 @lumilang/board-import (lumilang-tools) keeps its own copy of
 probe/main/logic.c's pl_pin_reserved, because a package cannot reach into
-main; this compiles logic.c and holds the copy to it. Then every fixture the
+main; this compiles logic.c and holds the copy to it. Its list of display and
+touch drivers is held to this checkout's sources the same way. Then every fixture the
 package ships is imported and put through what a board file meets here: the
 per-board checks of tools/test_boards.py, boardgen, boardnvs, the flashing
 page's own reader and setup line, and logic.c itself on every pin it names.
@@ -168,6 +169,10 @@ def main():
     js_table = node('const m = await import("@lumilang/board-import"); console.log(JSON.stringify(m.reservedTable()));')
     js_flat = {f"{chip}/{pkg}": pins for chip, by in js_table.items() for pkg, pins in by.items()}
     check(js_flat == c_table, f"the package's reserved pins differ from logic.c's: package {js_flat}, logic.c {c_table}")
+
+    # The package's list of the panel's display and touch drivers, against this checkout's sources.
+    drivers = subprocess.run(["node", "lumilang-tools/packages/board-import/scripts/drivers.mjs", ".", "--check"], cwd=ROOT, capture_output=True, text=True)
+    check(drivers.returncode == 0, f"the importer's driver list: {drivers.stderr[-600:].strip()}")
 
     cases = json.dumps([[f, o] for f, o, _, _ in CASES])
     results = node(

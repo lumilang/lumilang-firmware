@@ -108,7 +108,6 @@ static size_t s_next_bytes;
 #define CAMERA_RETRY_MS 500       /* the first wait after an answer with no new frame and no Retry-After; it doubles */
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
-#define CAM_SLOTS 4
 #define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
@@ -132,22 +131,27 @@ static bool camera_wants_jpeg(void)
 #endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
-typedef struct {
+/* One for each linked image on the glass, made when it is first wanted. @req PLG-195 */
+typedef struct cam {
+    struct cam *next;
     uint32_t slot;
     int64_t due_ms, done_ms;
-    uint32_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
-    bool changed;   /* the link or the box is new since the last fetch was submitted */
     uint32_t barred;   /* the hash of the link last refused for its address or its query, reported once */
+    uint16_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
+    bool changed : 1;   /* the link or the box is new since the last fetch was submitted */
+    bool seen : 1;      /* on the glass in this pass (cam_forget()) */
     char etag[72];
 } cam_t;
-static cam_t s_cam[CAM_SLOTS];   /* UI task */
+static cam_t *s_cams;   /* UI task */
+_Static_assert(CAMERA_NO_ROOM_MS <= UINT16_MAX, "wait_ms holds the longest wait");
+_Static_assert(sizeof(void *) != 4 || sizeof(cam_t) <= 112, "four, with their heap headers, take no more than the 480 bytes four fixed ones did");
 static struct {
     unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
     unsigned barred;     /* fetches refused for their address or their query, since boot */
     int64_t report_ms;
-    bool over;           /* more linked images on the glass than CAM_SLOTS, reported once */
+    bool over;           /* an image has no entry for want of memory, reported once */
 } s_cam_log;
 
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
@@ -1216,13 +1220,11 @@ static void cam_fetch(void *arg)
 
 static cam_t *cam_of(uint32_t slot, bool make)
 {
-    cam_t *free_one = NULL;
-    for (size_t i = 0; i < CAM_SLOTS; i++) {
-        if (s_cam[i].slot == slot) return &s_cam[i];
-        if (!s_cam[i].slot && !free_one) free_one = &s_cam[i];
-    }
-    if (make && free_one) *free_one = (cam_t) { .slot = slot, .changed = true };   /* an answer still out was asked before it */
-    return make ? free_one : NULL;
+    cam_t *camera = s_cams;
+    while (camera && camera->slot != slot) camera = camera->next;
+    if (camera || !make || !plug_heap_room(sizeof *camera) || !(camera = malloc(sizeof *camera))) return camera;
+    *camera = (cam_t) { .next = s_cams, .slot = slot, .changed = true };   /* an answer still out was asked before it */
+    return s_cams = camera;
 }
 
 /* A link refused for its address or its query: counted, reported once a link. */
@@ -1283,8 +1285,8 @@ static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole
         camera->wait_ms = 0;
         return now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
     }
-    camera->wait_ms = camera->wait_ms ? camera->wait_ms * 2 : CAMERA_RETRY_MS;
-    if (camera->wait_ms > CAMERA_NO_ROOM_MS) camera->wait_ms = CAMERA_NO_ROOM_MS;
+    uint32_t wait_ms = camera->wait_ms ? camera->wait_ms * 2u : CAMERA_RETRY_MS;
+    camera->wait_ms = wait_ms > CAMERA_NO_ROOM_MS ? CAMERA_NO_ROOM_MS : wait_ms;
     return now + camera->wait_ms;
 }
 
@@ -1312,21 +1314,29 @@ static uint32_t cam_hash(const char *s)
     return h ? h : 1;
 }
 
-/* Slots gone from the glass are forgotten, before anything is counted over
- * CAM_SLOTS, so a replaced document never looks over for a tick; the linked
- * images on the glass are returned. */
-static size_t cam_forget(void)
+/* The entries of images gone from the glass go; what is left is unseen until the next pass. */
+static void cam_drop_unseen(void)
 {
-    bool seen[CAM_SLOTS] = { false };
-    plug_image_want_t w;
-    size_t wanted = 0;
-    for (; plug_image_want(wanted, &w); wanted++) {
-        cam_t *c = cam_of(w.slot, false);
-        if (c) seen[c - s_cam] = true;
+    for (cam_t **at = &s_cams, *camera; (camera = *at);) {
+        if (camera->seen) {
+            camera->seen = false;
+            at = &camera->next;
+        } else {
+            *at = camera->next;
+            free(camera);
+        }
     }
-    for (size_t i = 0; i < CAM_SLOTS; i++)
-        if (!seen[i]) s_cam[i].slot = 0;
-    return wanted;
+}
+
+/* Images gone from the glass are forgotten, before one new to it needs the memory. */
+static void cam_forget(void)
+{
+    plug_image_want_t w;
+    for (size_t i = 0; plug_image_want(i, &w); i++) {
+        cam_t *c = cam_of(w.slot, false);
+        if (c) c->seen = true;
+    }
+    cam_drop_unseen();
 }
 
 /* A link or a drawn box that changed (a new view, a rotation, a layout) is due
@@ -1400,10 +1410,10 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
 }
 
 /* What the waits hid reaches up/lumilang/report: folded link changes every
- * CAM_REPORT_MS while there are any, more linked images than slots once. */
-static void cam_report(int64_t now, bool over, size_t wanted)
+ * CAM_REPORT_MS while there are any, an image with no memory for its entry once. */
+static void cam_report(int64_t now, bool over)
 {
-    if (over && !s_cam_log.over) refuse("image", "slots", wanted);
+    if (over && !s_cam_log.over) refuse("image", "no_room", sizeof(cam_t));
     s_cam_log.over = over;
     if (!s_cam_log.folded || now - s_cam_log.report_ms < CAM_REPORT_MS) return;
     char json[96];
@@ -1430,7 +1440,8 @@ static void cam_tick(void)
     bool idle = !plug_working();   /* hazard: asked before the take, so no result is published between them and lost */
     idle = !camera_collect() && idle;
     int64_t now = now_ms();
-    size_t wanted = cam_forget(), next = SIZE_MAX;
+    cam_forget();
+    size_t next = SIZE_MAX;
     cam_t *first = NULL;
     bool over = false;
     plug_image_want_t w;
@@ -1446,7 +1457,7 @@ static void cam_tick(void)
         }
     }
     if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
-    cam_report(now, over, wanted);
+    cam_report(now, over);
 }
 
 /* While another app has the screen (UI task): a live new document brings
@@ -1454,6 +1465,7 @@ static void cam_tick(void)
  * The doc stays in the box until this app is opened. @req PLG-94 */
 static void watch(void)
 {
+    cam_drop_unseen();   /* all of them: no image of this app is on the glass */
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
     follow_sources();
     if (!s_box_front) return;

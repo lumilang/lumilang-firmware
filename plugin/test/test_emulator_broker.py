@@ -70,6 +70,9 @@ check(refused(b"\0mqtts://broker.example\0", {"PANEL_SIM": "1"}) and refused(b"\
       "nor one without a port or with a user")
 check(not refused(carrying, {}), "nor a board's image")
 check(not refused(b"mqtt://%s:%d\0mqtts://\0mqtt://", {"PANEL_SIM": "1"}), "format strings and scheme tests are no address")
+check(not refused(b"\0mqtts://x\xb0\x16<\x90\0", {"PANEL_SIM": "1"}), "nor a scheme right before a pointer")
+check(refused(b"mqtts://x\xb0\x16<" + ADDRESS.encode() + b"\0", {"PANEL_SIM": "1"}) and refused("\0mqtt://küche.example/\0".encode(), {"PANEL_SIM": "1"}),
+      "an address after one is still found, and one with other letters")
 
 with tempfile.TemporaryDirectory() as folder:
     listfile = Path(folder) / "components/mqtt_link/CMakeLists.txt"
