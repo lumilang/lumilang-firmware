@@ -29,7 +29,8 @@ second hand passes behind it.
 
 ## Face 3 — Night
 
-The figures alone, dim on black, with no seconds and no date.
+The figures alone, dim on black, with no seconds and no date. Its colours are
+fixed, so it is as dim on a panel set to a light theme.
 
 ## E-paper
 
