@@ -158,6 +158,7 @@ static void every_face_can_show_no_time(void)
         hp_check(doc && strstr(doc, "\"text\":\"{note}\""), "face %d draws the sentence", page);
         hp_check(doc && strstr(doc, "\"hidden\":\"{lost != 0}\""), "face %d hides figures or hands with no time behind them", page);
         hp_check(doc && strstr(doc, "\"emit\":\"face.next\""), "face %d can be left", page);
+        hp_check(doc && !strstr(doc, "pressed"), "face %d is not redrawn by a finger: a slow panel would miss the swipe to Settings or home", page);
         hp_eq_str(shown("note"), "no answer from the time server", "the sentence does not depend on the face");
         hp_eq_int(shown_int("hm"), 0, "nothing holds a time it does not have");
         next(1);

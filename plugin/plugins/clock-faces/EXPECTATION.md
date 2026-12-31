@@ -8,7 +8,8 @@ on a board that starts light, e-paper among them, it is light.
 The whole glass is one target and a tap shows the next face. A row of small
 dots, one a face, the shown one brighter, says there are more. The face left
 up for five seconds is the one the panel comes back on after a restart.
-There is no title bar and no button.
+There is no title bar and no button. A touch tints nothing: redrawing the whole
+glass under a finger made a slow panel miss the swipe to Settings or home.
 
 ## Face 1 — Figures
 
@@ -53,3 +54,4 @@ German: "Do 31. Dez", "KW 53".
 - Show a time, a date or hands when the panel has none.
 - Tell the two kinds of no-time apart by anything but the words.
 - Redraw when nothing on the glass moved.
+- Keep a person from Settings or home: the edge swipes work over every face.
