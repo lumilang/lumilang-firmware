@@ -400,6 +400,7 @@ const char *fake_mqtt_will(int *qos, int *retain);
 
 int  fake_mqtt_subscribe_count(void);
 int  fake_mqtt_unsubscribe_count(void);
+void fake_mqtt_mid_subscribe(void (*once)(void));     /* what another task does during the next subscribe */
 const char *fake_mqtt_last_subscribe_topic(void);
 
 int  fake_mqtt_buffer_size(void);             /* config->buffer.size */
