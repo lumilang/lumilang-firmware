@@ -81,7 +81,10 @@ static void test_display_does_not_start(void)
         CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor do restarts after a first pass count, however slow it was");
         panel_boot_done();
     }
+}
 
+static void test_what_is_no_display_try(void)
+{
     for (int count = 0; count < 9; count++) {
         CHECK(starts(ESP_RST_PANIC, ESP_OK) == 'u', "a fault elsewhere in the start is not the display's");
     }
@@ -100,7 +103,10 @@ static void test_display_does_not_start(void)
         if (!setjmp(s_restarted)) panel_boot_overdue();
     }
     starts(ESP_RST_POWERON, ESP_OK);
+}
 
+static void test_display_not_tried_again(void)
+{
     s_unconfirmed = true;
     CHECK(starts(ESP_RST_POWERON, ESP_FAIL) == 'd', "an image on probation runs on at once: a restart would take it back unseen");
     panel_boot_done();
@@ -354,6 +360,8 @@ int main(void)
     test_wide_dsi_line_stores_the_old_default();
     test_coprocessor_needs_stated_pins();
     test_display_does_not_start();
+    test_what_is_no_display_try();
+    test_display_not_tried_again();
     test_unset_report_repeats();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
