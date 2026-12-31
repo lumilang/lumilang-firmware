@@ -42,6 +42,7 @@
 
 #include "panel_map.h"
 #include "logic.h"
+#include "board_io_init_driver.h"
 #include "probe.h"
 #include "board_io_display.h"
 #include "board_io_flush_cost.h"
@@ -386,6 +387,7 @@ static const board_io_panel_driver_t *choose_driver(const char *controller, prob
     bool named = controller_named(controller), lent = false;
     board_io_panel_kind_t kind = board_io_panel_kind(controller);
     const board_io_panel_driver_t *driver = board_io_panel_driver(kind);
+    driver = board_io_init_or(controller, driver);   /* @req HW-288 */
     if (!driver && named && borrow && board_io_lcd_choose(controller, &kind) == BOARD_IO_LCD_FALLTHROUGH) {   /* @req HW-164: the panel's own choice, only on the map's say */
         driver = board_io_panel_driver(kind);
         lent = driver != NULL;
@@ -1118,7 +1120,7 @@ static bool i80_panel_up(const probe_board_t *board, const board_io_panel_driver
     }
 
     int pclk_hz = BOARD_IO_I80_PCLK_HZ;
-    s_clock_hz = pl_picture_clock_hz(s_at, pclk_hz, 0);
+    s_clock_hz = pl_picture_clock_hz(s_at, board_io_init_clock_hz(board->controller, pclk_hz), 0);
     board_io_i80_io_t io_cfg = {
         .cs = lcd_pin(board->sig[3]),
         .pclk_hz = s_clock_hz,
@@ -1176,13 +1178,14 @@ static bool qspi_panel_up(const probe_board_t *board, const board_io_panel_drive
     }
     s_spi_bus_up = true;
     int pclk_hz = BOARD_IO_QSPI_PCLK_HZ;
-    s_clock_hz = pl_picture_clock_hz(s_at, pclk_hz, 0);
+    s_clock_hz = pl_picture_clock_hz(s_at, board_io_init_clock_hz(board->controller, pclk_hz), 0);
     board_io_qspi_io_t io_config = {
         .cs = lcd_pin(board->sig[5]),
         .pclk_hz = s_clock_hz,
         .spi_mode = board_io_qspi_mode(driver->kind),
         .queue_depth = 4,
     };
+    board_io_init_identify(board->controller, &io_config, lcd_pin(board->sig[6]));   /* @req HW-288 */
     if (!s_flushed) {
         s_flushed = xSemaphoreCreateCounting(16, 0);
     }
@@ -1255,7 +1258,7 @@ static bool spi_panel_up(const probe_board_t *b, const board_io_panel_driver_t *
         return false;
     }
     s_spi_bus_up = true;
-    s_clock_hz = spi_clock_hz(b);
+    s_clock_hz = board_io_init_clock_hz(b->controller, spi_clock_hz(b));
     board_io_spi_io_t io_cfg = {
         .cs = lcd_pin(b->sig[3]),
         .dc = lcd_pin(b->sig[4]),

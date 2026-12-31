@@ -15,6 +15,14 @@ menu "board_io display drivers"
             exists for boards nobody has listed; off in the panel unless a board class names one (panel/sdkconfig.defaults,
             then the class's own fragment).
 
+    config BOARD_IO_INIT_TABLE
+        bool "Start-up commands carried by the setup (lcdinit)"
+        default y
+        help
+            @req HW-288 @req HW-274. A record of start-up commands, sent over the console, drives the SPI, QSPI or i80
+            controller it names. On in the probe and the experimental images (panel/sdkconfig.experimental), off in the
+            proven ones.
+
     config BOARD_IO_DRIVER_ILI9341
         bool "ILI9341 and ILI9342"
         default y

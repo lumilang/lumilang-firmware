@@ -40,6 +40,7 @@
 
 #include "panel_map.h"
 #include "logic.h"
+#include "board_io_init_driver.h"
 #include "probe.h"
 
 #define CTRL_UART       UART_NUM_0
@@ -591,6 +592,9 @@ static const char *HELP[] = {
     "display_id   read the staged map's controller id on its pins, before any picture: one {t:tid} line",
     "xpt2046 [cs=G,...] [int=G,...] [sck=G mosi=G miso=G] [taps=1]   read an XPT2046 at rest, pressed and released; taps fit the glass",
     "touch spi cs=G[,G] [int=G,...] [sck=G mosi=G miso=G] | touch i2c sda=G scl=G [ctrl=NAME] [rst=G] [addr=0xNN]   the staged map up, four marks tapped in turn: one {t:touch} record (marks hit, ctrl, chip_id, identified); outcome absent when nothing ACKs",
+#if CONFIG_BOARD_IO_INIT_TABLE
+    "lcdinit <offset> <total> <hex> | clear   a panel start-up table (the lcdinit tool prints it), in lines of up to 32 bytes; held until a reset and used when the map names its controller",
+#endif
     "listen pins=auto|G,G,... [ms=500-60000]   passively watch free pins under the weak pull-up while the person presses every button or turns the knob once; one line per change, then which pins moved",
     "hello   which firmware and build this is: {\"t\":\"hello\",\"fwk\":\"probe\",...}",
     "rail [gpio [high|low]]   drive each candidate (or one pin) weakly and report which other pins idle differently; rail hold <gpio> [high|low] | rail release",
@@ -743,6 +747,18 @@ static void console_display_id(char *words) { probe_display_id_command(words); }
 static void console_xpt2046(char *words) { probe_xpt2046_command(words); }   /* @req HW-87 */
 static void console_touch(char *words) { probe_touch_command(words); }   /* @req HW-107 */
 static void console_listen(char *words) { probe_listen_command(words); }   /* @req HW-117 */
+#if CONFIG_BOARD_IO_INIT_TABLE
+/* @req HW-288. A start-up table, held in RAM only until a reset; a panel up on the old one is taken down first. */
+static void console_lcdinit(char *words)
+{
+    if (!strncmp(words, "0 ", 2) || !strcmp(words, "clear")) {
+        probe_panel_down();
+    }
+    char answer[160];
+    board_io_init_line(words, false, answer, sizeof answer);
+    probe_emitf("%s", answer);
+}
+#endif
 
 /* @req HW-52. Which firmware and build answers, for the page's gate (WEB-28). */
 static void console_hello(char *words)
@@ -776,6 +792,9 @@ static const struct {
     {"identify", c_identify}, {"board", c_board}, {"efuse", c_efuse}, {"fingerprint", c_fingerprint}, {"rail", c_rail},
     {"i2cscan", c_i2cscan}, {"step", c_step}, {"expander", c_expander}, {"touchrst", c_touchrst},
     {"lamp", console_lamp}, {"draw", console_draw}, {"display_id", console_display_id}, {"hello", console_hello}, {"xpt2046", console_xpt2046}, {"touch", console_touch}, {"boot", console_boot}, {"listen", console_listen},
+#if CONFIG_BOARD_IO_INIT_TABLE
+    {"lcdinit", console_lcdinit},
+#endif
 };
 
 static bool plain_command(const char *cmd, char *arg)

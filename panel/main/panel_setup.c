@@ -38,6 +38,9 @@
 #include "panel_outputs_esp.h"
 #include "panel_density.h"
 #include "pixel_fix.h"
+#if CONFIG_BOARD_IO_INIT_TABLE   /* a host build of this file has no esp_lcd headers */
+#include "board_io_init_driver.h"
+#endif
 #include "board_io_orient.h"
 #include "board_io_out.h"
 #include "board_io_part.h"
@@ -1679,6 +1682,10 @@ static void cmd_forget(char *args)
 {
     (void) args;
     esp_err_t err = panel_config_forget();
+#if CONFIG_BOARD_IO_INIT_TABLE
+    char said[160];
+    board_io_init_line("clear", true, said, sizeof said);   /* @req HW-288: a stored start-up table goes with the setup */
+#endif
     emit("{\"t\":\"forget\",\"ok\":%s,\"err\":\"%s\"}",
          err == ESP_OK ? "true" : "false", esp_err_to_name(err));
 }
@@ -1777,6 +1784,16 @@ static void cmd_help(char *args)
          "join Wi-Fi too (%%20 a space, %%25 a percent), absent keeps the stored one; share=0 stops screen reports\"}", keys);
 }
 
+#if CONFIG_BOARD_IO_INIT_TABLE
+/* @req HW-288. A start-up table for the controller a setup line names, kept in flash for the next start. */
+static void console_lcdinit(char *args)
+{
+    char answer[160];
+    board_io_init_line(args, true, answer, sizeof answer);
+    emit("%s", answer);
+}
+#endif
+
 static const struct {
     const char *name;
     void (*run)(char *args);
@@ -1788,6 +1805,9 @@ static const struct {
 #endif
     {"follow", cmd_follow}, {"restart", cmd_restart}, {"confirm", cmd_confirm}, {"help", cmd_help},
     {"screen", cmd_screen}, {"?", cmd_help}, {"hello", cmd_hello}, {"epd", cmd_epd},
+#if CONFIG_BOARD_IO_INIT_TABLE
+    {"lcdinit", console_lcdinit},
+#endif
 };
 
 /* The command whose name is the first `n` bytes of `word`, or NULL. */

@@ -24,7 +24,8 @@ exceptions:
   - id: P-05
     keys: [switch:BOARD_IO_DRIVER_SSD1677, switch:BOARD_IO_DRIVER_IT8951, switch:BOARD_IO_DRIVER_JD79676, switch:BOARD_IO_DRIVER_EPD_COLOUR,
            switch:BOARD_IO_DRIVER_SSD1683_CASCADE, switch:BOARD_IO_EXPANDER_CH32V003, switch:BOARD_IO_EXPANDER_M5STACK,
-           switch:BOARD_IO_EXPANDER_MCP23017, switch:BOARD_IO_EXPANDER_PCAL6416, switch:BOARD_IO_EXPANDER_STC8H1K28]
+           switch:BOARD_IO_EXPANDER_MCP23017, switch:BOARD_IO_EXPANDER_PCAL6416, switch:BOARD_IO_EXPANDER_STC8H1K28,
+           switch:BOARD_IO_INIT_TABLE]
     images: proven
     issue: lumilang-firmware#109
     why: drivers no board of ours has run ship in the experimental images alone (HW-274); a board installed without a pick is not offered one
