@@ -456,6 +456,10 @@ def power_chip_rails_by_record(support):
         check([each["node"] for each in result["blocked"]] == ["pmic:AXP2101"], f"a record naming {rails} is not blocked on its power chip: {result}")
     named = resolved("cores3bl")
     check(named["verdict"] == "supported" and named["experimental"] == ["pmic:AXP2101"], f"a named rail is not an experimental node: {named}")
+    small = copy.deepcopy(catalogue["m5stack_core_s3"])
+    small["module"]["flash_mb"] = 4
+    refused = support.result_of_entry(small)
+    check([each["node"] for each in refused["blocked"]] == ["pmic:AXP2101"], f"a board whose image lacks the rails driver is offered: {refused}")
     unneeded = resolved("none")
     check(unneeded["verdict"] == "supported" and unneeded["experimental"] == [], f"a display that needs no rail waits on one: {unneeded}")
     check(boardsite.untried_facts(["AXP2101"])["comparedWith"] > 0, "the AXP2101 row counts no comparison")

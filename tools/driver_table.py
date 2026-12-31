@@ -2,6 +2,7 @@
 # @req HW-97
 """What board_io's Kconfig and its driver table say: each switch and what it needs, which switches a firmware leaves on, and the table's rows.
 Shared by tools/lcdgolden.py, the board_io tests and tools/hwsupport.py."""
+import json
 import re
 import sys
 from pathlib import Path
@@ -42,6 +43,7 @@ def switches_on(firmware):
 
 
 EXPERIMENTAL_FRAGMENT = ROOT / "panel" / "sdkconfig.experimental"
+SWITCH_ON = re.compile(r"^CONFIG_(BOARD_IO_\w+)=y$", re.M)
 
 
 def experimental_names():
@@ -53,9 +55,20 @@ def experimental_names():
 
 
 def experimental_switches():
-    """The switches the experimental images turn on over the panel's own (panel/sdkconfig.experimental, HW-274)."""
+    """The switches the experimental images turn on over the panel's own: every image's (panel/sdkconfig.experimental, HW-274), then
+    those only some carry."""
     text = EXPERIMENTAL_FRAGMENT.read_text() if EXPERIMENTAL_FRAGMENT.is_file() else ""
-    return re.findall(r"^CONFIG_(BOARD_IO_\w+)=y$", text, re.M)
+    return SWITCH_ON.findall(text) + sorted(switches_of_some_images())
+
+
+def switches_of_some_images():
+    """{switch: the images whose experimental build alone carries it}, from targets.json `experimental_fragments`. @req HW-285"""
+    images = {}
+    for name, target in json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"].items():
+        for fragment in target.get("experimental_fragments", []):
+            for switch in SWITCH_ON.findall((ROOT / "panel" / fragment).read_text()):
+                images.setdefault(switch, set()).add(name)
+    return images
 
 
 def table_rows():

@@ -825,7 +825,7 @@ jobs:
             . "$IDF_PATH/export.sh" >/dev/null
             out="$GITHUB_WORKSPACE/panel/sets/$3/ship/build/classout"
             cd "panel/sets/$1/exp/build"
-            for want in $(grep -E '^CONFIG_BOARD_IO_[A-Z0-9_]+=y$' "$GITHUB_WORKSPACE/panel/sdkconfig.experimental"); do
+            for want in $(cat "$GITHUB_WORKSPACE/panel/sdkconfig.experimental" "$GITHUB_WORKSPACE/panel/sdkconfig.experimental-$1" 2>/dev/null | grep -E '^CONFIG_BOARD_IO_[A-Z0-9_]+=y$'); do
               grep -qxF "$want" ../sdkconfig || { echo "::error::the $1 experimental image lacks $want"; exit 1; }
             done
             mkdir -p "$out/flash-parts/panel-$1-exp" && board_parts "$out/flash-parts/panel-$1-exp"
@@ -2437,6 +2437,7 @@ jobs:
               ./test_board_io_epd_power
               cc -Wall -Wextra -Werror -o test_board_io_pmic test_board_io_pmic.c ../board_io_pmic.c ../board_io_part.c -I../include   # @req HW-285
               ./test_board_io_pmic
+              python3 ../../../tools/test_rail_images.py   # @req HW-285
               cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole test_board_io_part_hole.c ../board_io_part.c -I../include -Iepd_power_only   # @req HW-237
               ./test_board_io_part_hole
               cc -Wall -Wextra -Werror -DESP_PLATFORM -o test_board_io_part_hole_bar test_board_io_part_hole.c ../board_io_part.c -I../include -Itouch_bar_only   # @req HW-260

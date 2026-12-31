@@ -120,7 +120,7 @@ def test_a_qspi_board_with_a_driver_is_generated():
 def test_a_power_rail_reaches_the_line_only_on_its_makers_pins():
     """HW-285: `pmic.display_rails` becomes `part=` beside the clock's, only where the touch pair is the chip's maker's pair."""
     def board(ident, sda, scl, rails):
-        return entry(ident, f"https://example.org/{ident}", panel={"width": 410, "height": 502, "bus": "qspi", "controller": "CO5300"},
+        return entry(ident, f"https://example.org/{ident}", module={"flash_mb": 32}, panel={"width": 410, "height": 502, "bus": "qspi", "controller": "CO5300"},
                      pins={**QSPI_PINS, "cs": 45 if ident == "rail" else 38}, pmic={"chip": "AXP2101", "display_rails": rails},
                      touch={"controller": "FT3168", "bus": "i2c", "sda": sda, "scl": scl}, rtc={"chip": "PCF85063A", "addr": "0x51"},
                      i2c=[{"name": "main", "sda": sda, "scl": scl}])
@@ -128,6 +128,13 @@ def test_a_power_rail_reaches_the_line_only_on_its_makers_pins():
     line = line_of(offered["rail"]) if "rail" in offered else ""
     check("the rail and the clock are one part= word", line.split(" part=")[-1].split(" ")[0] == "pcf85063:touch:0x51:-,ws206pwr:touch:0x34:-", (line, why))
     check("another touch pair is refused and says why", "sda 15 scl 14" in why.get("elsewhere", ""), why)
+    small = board("small", 15, 14, "ws206pwr") | {"module": {"flash_mb": 4}}
+    c3 = board("c3", 15, 14, "ws206pwr") | {"mcu": "ESP32-C3"}
+    images = {each["id"]: generator.rails_of(each, each["touch"])[1] for each in (board("rail", 15, 14, "ws206pwr"), small, c3)}
+    check("a board whose image lacks the driver is refused and says which image", images["rail"] is None
+          and "esp32s3-4mb image" in str(images["small"]) and "esp32c3-4mb image" in str(images["c3"]), images)
+    offered, why = planned([small])
+    check("and is not offered", not offered and "does not carry" in why.get("small", ""), (list(offered), why))
 
 
 def test_a_relay_with_a_pin_and_a_level_reaches_the_line():

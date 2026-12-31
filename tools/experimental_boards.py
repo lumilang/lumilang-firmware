@@ -33,6 +33,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boardgen  # noqa: E402
 import derived_cache  # noqa: E402
+import driver_table  # noqa: E402
 
 # libyaml where the wheel has it: the pure-Python parser takes about 3 s over the catalogue, every call.
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -321,9 +322,14 @@ def init_on_gpio(entry):
         whole_pin(spi.get(line)) is not None for line in ("sck", "mosi"))
 
 
+def image_of(entry):
+    """The published image an entry's chip, flash and PSRAM take."""
+    return image_class_of({"chip": entry["mcu"], "flash_mb": flash_of(entry)[0], "psram_mode": psram_mode_of(entry)})
+
+
 def class_sets(entry, setting):
     """Whether the image class an entry's chip, flash and PSRAM take sets `setting` in its panel fragments."""
-    image = image_class_of({"chip": entry["mcu"], "flash_mb": flash_of(entry)[0], "psram_mode": psram_mode_of(entry)})
+    image = image_of(entry)
     fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
     return any(setting in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file())
 
@@ -590,16 +596,25 @@ def clock_of(entry, touch):
 PMIC_RAILS = {"cores3bl": (12, 11), "ws206pwr": (15, 14)}
 
 
+def rail_image_problem(entry):
+    """Why the image this entry's board takes does not carry the power chip rails, or None: only some do (targets.json
+    `experimental_fragments`). @req HW-285"""
+    image = image_of(entry)
+    carrying = driver_table.switches_of_some_images().get("BOARD_IO_PMIC_PANEL", set())
+    return None if image in carrying else f"the display needs a power chip rail, which the {image} image does not carry"
+
+
 def rails_of(entry, touch):
     """(the entry's rail part or None, why it cannot be reached or None): the chip is opened on the touch pair, which must be its
-    maker's. @req HW-285"""
+    maker's, by an image that carries the driver. @req HW-285"""
     pmic = entry.get("pmic") if isinstance(entry.get("pmic"), dict) else {}
     driver = pmic.get("display_rails")
     if driver not in PMIC_RAILS:
         return None, None
     if not touch or touch.get("bus") != "i2c" or (touch.get("sda"), touch.get("scl")) != PMIC_RAILS[driver]:
         return None, f"the power chip of {driver} sits on sda {PMIC_RAILS[driver][0]} scl {PMIC_RAILS[driver][1]}, not on this touch pair"
-    return {"driver": driver, "addr": "0x34"}, None
+    why = rail_image_problem(entry)
+    return (None, why) if why else ({"driver": driver, "addr": "0x34"}, None)
 
 
 def coprocessor_of(entry):
