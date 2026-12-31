@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "psa/crypto.h"
+#include "mqtt_link_pair.h"
 #include "session.h"
 
 static uint8_t s_once[SESSION_KEY];
@@ -21,7 +22,17 @@ static int s_failures;
 /* mqtt_link_join.c's, which pair_open() needs and nothing here calls. */
 bool join_same(const uint8_t one[32], const uint8_t other[32]) { return !memcmp(one, other, 32); }
 
-static void given_random(void *bytes, size_t count) { memcpy(bytes, s_once, count); }
+static bool given_random(void *bytes, size_t count)
+{
+    memcpy(bytes, s_once, count);
+    return true;
+}
+
+static bool no_random(void *bytes, size_t count)
+{
+    (void) bytes, (void) count;
+    return false;
+}
 
 static size_t unhex(const char *text, uint8_t *out)
 {
@@ -136,17 +147,52 @@ static bool deliver(void *context, const uint8_t *part, size_t length)
     return !link->broken;
 }
 
+/* The connection goes while a message leaves in parts, or a new session begins: nothing more leaves. */
+static bool ends_it(void *context, const uint8_t *part, size_t length)
+{
+    link_t *link = context;
+    (void) part, (void) length;
+    link->parts++;
+    if (link->broken) link->other->next_up = 0;
+    else session_end(link->other);
+    return true;
+}
+
+static bool sends_again(void *context, const uint8_t *part, size_t length)
+{
+    link_t *link = context;
+    (void) part, (void) length;
+    CHECK(!session_send(link->other, NOW + 60, "input", "b", sends_again, link));
+    link->parts++;
+    return true;
+}
+
+static void check_send_ends(const char *payload)
+{
+    session_t panel;
+    for (int again = 0; again < 2; again++) {
+        CHECK(session_begin(&panel, 100));
+        panel.live = true;
+        panel.next_up = 9;
+        link_t link = {.other = &panel, .broken = again};
+        CHECK(!session_send(&panel, NOW + 60, "input", payload, ends_it, &link) && link.parts == 1 && !panel.sending);
+        link = (link_t) {.other = &panel};
+        if (again) CHECK(session_send(&panel, NOW + 60, "input", "a", sends_again, &link) && link.parts == 1);
+        session_end(&panel);
+    }
+}
+
 static void check_send(void)
 {
     session_t panel, service;
-    char payload[8000];
+    static char payload[9000];
     CHECK(session_begin(&panel, 100) && session_begin(&service, 8192));
     link_t link = {.other = &service};
     CHECK(!session_send(&panel, NOW + 60, "input", "a", deliver, &link) && !link.parts);   /* no session */
     panel.live = service.live = true;
     memset(panel.up, 7, SESSION_KEY);
     memset(service.down, 7, SESSION_KEY);
-    for (size_t length = 0; length < sizeof payload; length += length > 990 && length < 1020 ? 1 : 331) {
+    for (size_t length = 0; length < 8100; length += length > 990 && length < 1020 ? 1 : 331) {
         memset(payload, 'a', length);
         payload[length] = '\0';
         uint64_t first = panel.next_up;
@@ -155,6 +201,13 @@ static void check_send(void)
         CHECK(link.taken == 1 && link.length == length && link.number == first && panel.next_up == first + (uint64_t) link.parts);
         CHECK((size_t) link.parts == (length + 17 + 1023) / 1024);
     }
+    check_send_ends(payload);
+    memset(payload, 'a', SESSION_MESSAGE_UP);
+    payload[SESSION_MESSAGE_UP - 16] = '\0';
+    link = (link_t) {.other = &service};
+    CHECK(!session_send(&panel, NOW + 60, "input", payload, deliver, &link) && !link.parts);   /* a byte too many */
+    payload[SESSION_MESSAGE_UP - 17] = '\0';
+    CHECK(session_send(&panel, NOW + 60, "input", payload, deliver, &link) && link.taken == 1);
     uint64_t before = panel.next_up;
     link = (link_t) {.other = &service, .broken = true};
     CHECK(!session_send(&panel, NOW + 60, "input", "aa", deliver, &link) && panel.next_up == before + 1);   /* a number is never used twice */
@@ -181,6 +234,7 @@ static void check_old_session(void)
     size_t length = 2 + unhex(word(), good + 2), refusal_length = 2 + unhex(word(), refusal + 2);
     CHECK(session_begin(&session, 100));
     CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED);   /* nothing was asked */
+    CHECK(!session_hello(&session, &ends, no_random, hello, out) && !session.opening);
     CHECK(session_hello(&session, &ends, given_random, hello, out) && session_welcome(&session, &ends, good, length, payload) == SESSION_LIVE);
     CHECK(session_welcome(&session, &ends, good, length, payload) == SESSION_DROPPED && session.live);
     memcpy(down, session.down, sizeof down);

@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "json_stream.h"
 #include "mqtt_link_join.h"
+#include "mqtt_link_pair.h"
 #include "psa/crypto.h"
 
 enum { TAG = 16, HEAD = 10, PROLOGUE_ROOM = 256, TOLERANCE = 30, EXPIRY_ROOM = 300 };   /* clock_tolerance_s, frame_expiry_max_s */
@@ -41,7 +43,7 @@ static bool mix_key(state_t *state, const uint8_t secret[SESSION_KEY], const uin
 {
     uint8_t shared[SESSION_KEY], chain[SESSION_KEY];
     bool good = pair_multiply(secret, public, shared) && derive(state->chain, shared, sizeof shared, chain, state->key);
-    memcpy(state->chain, chain, sizeof chain);
+    if (good) memcpy(state->chain, chain, sizeof chain);
     join_wipe(shared, sizeof shared);
     join_wipe(chain, sizeof chain);
     return good;
@@ -89,14 +91,14 @@ static void opening_wipe(session_t *session)
     session->opening = false;
 }
 
-size_t session_hello(session_t *session, const session_ends_t *ends, pair_random_t random_fill, const char *payload, uint8_t *out)
+size_t session_hello(session_t *session, const session_ends_t *ends, session_random_t random_fill, const char *payload, uint8_t *out)
 {
     static const char NAME[SESSION_KEY] = "Noise_KK_25519_AESGCM_SHA256";
     state_t state;
     uint8_t *own = out + 2, *sealed = own + SESSION_KEY;
     int made = -1;
     opening_wipe(session);
-    random_fill(session->once, sizeof session->once);
+    if (!random_fill(session->once, sizeof session->once)) return 0;
     memcpy(state.hash, NAME, sizeof state.hash);
     memcpy(state.chain, NAME, sizeof state.chain);
     out[0] = 3;
@@ -133,14 +135,32 @@ int session_welcome_open(const session_t *session, const session_ends_t *ends, c
     return made;
 }
 
+static void on_no(void *context, size_t path, const char *data, size_t length, bool truncated)
+{
+    (void) path, (void) data, (void) length, (void) truncated;
+    *(session_welcome_t *) context = SESSION_REFUSED;
+}
+
+/* A welcome's payload: an object, which refuses where it has a `no`. */
+static session_welcome_t payload_read(const char *payload)
+{
+    static const char *const PATHS[] = {"/no"};
+    char scratch[16];
+    session_welcome_t said = SESSION_LIVE;
+    json_stream_t *stream = payload[0] == '{' ? json_stream_open(PATHS, 1, scratch, sizeof scratch, on_no, &said) : NULL;
+    if (!stream) return SESSION_DROPPED;
+    json_stream_options(stream, JSON_STREAM_CONTAINERS);
+    if (!json_stream_feed(stream, payload, strlen(payload)) || !json_stream_end(stream)) said = SESSION_DROPPED;
+    json_stream_close(stream);
+    return said;
+}
+
 session_welcome_t session_welcome(session_t *session, const session_ends_t *ends, const uint8_t *message, size_t length, char *payload)
 {
     uint8_t up[SESSION_KEY], down[SESSION_KEY];
     session_welcome_t said = SESSION_DROPPED;
-    if (session_welcome_open(session, ends, message, length, payload, up, down) > 0 && payload[0] == '{') {
-        said = strstr(payload, "\"no\"") ? SESSION_REFUSED : SESSION_LIVE;
-        opening_wipe(session);
-    }
+    if (session_welcome_open(session, ends, message, length, payload, up, down) > 0) said = payload_read(payload);
+    if (said != SESSION_DROPPED) opening_wipe(session);
     if (said == SESSION_LIVE) {
         memcpy(session->up, up, SESSION_KEY);
         memcpy(session->down, down, SESSION_KEY);
@@ -202,11 +222,12 @@ bool session_send(session_t *session, uint32_t expiry, const char *kind, const c
 {
     enum { PLAIN = 1 + SESSION_PART_UP };
     uint8_t *plain = malloc(PLAIN + HEAD + PLAIN + TAG), *part = plain + PLAIN;
-    size_t left = strlen(payload), filled;
-    bool good = plain && session->live;
+    size_t left = strlen(payload), filled = 0;
+    bool good = plain && session->live && !session->sending;
     if (good) {
         filled = (size_t) snprintf((char *) plain + 1, SESSION_PART_UP, "%lu.%.16s.", (unsigned long) expiry, kind);
         plain[0] = 1;
+        good = session->sending = filled + left <= SESSION_MESSAGE_UP;
     }
     while (good) {
         size_t count = left < SESSION_PART_UP - filled ? left : SESSION_PART_UP - filled;
@@ -219,9 +240,15 @@ bool session_send(session_t *session, uint32_t expiry, const char *kind, const c
         for (size_t index = 0; index < 8; index++) part[2 + index] = (uint8_t) (n >> (56 - 8 * index));
         int made = n > UINT32_MAX ? -1 : crypt(true, session->up, n, NULL, 0, plain, 1 + filled + count, part + HEAD, PLAIN + TAG);
         good = made > 0 && send(context, part, HEAD + (size_t) made);
-        if (!left) break;
+        /* `send` may have ended this session or begun another, whose keys the rest is not for */
+        if (!good || !left || !session->live || session->next_up != n + 1) {
+            good = good && !left;
+            session->sending = false;
+            break;
+        }
         plain[0] = filled = 0;
     }
+    if (plain) join_wipe(plain, PLAIN);   /* it may hold what somebody typed */
     free(plain);
     return good;
 }

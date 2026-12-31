@@ -63,7 +63,7 @@ def session_question(case):
     return None
 
 
-def session_check(interfaces, scratch):
+def session_check(interfaces, scratch, lwjson):
     cases = json.loads((interfaces / "vectors" / "mcp-panel.json").read_text())["cases"]
     asked = [(case["shows"], *question) for case in cases if (question := session_question(case))]
     shown = {case["shows"]: case for case in cases}
@@ -71,8 +71,9 @@ def session_check(interfaces, scratch):
     own = "own " + " ".join((good["prologue"], good["link"], good["mcp_public"], good["once"], good["hello_payload"], good["noise"], no["out"]["noise"]))
     library, includes = test_plug_verify.crypto_library()
     binary = scratch / "test_ai_session"
-    subprocess.run([*COMPILE, "-o", str(binary), f"-I{LINK / 'include'}", *includes, str(HERE / "test_ai_session.c"), str(PLUGIN / "session.c"),
-                    str(LINK / "mqtt_link_pair.c"), str(LINK / "mqtt_link_mac.c"), str(library)], check=True)
+    subprocess.run([*COMPILE, "-o", str(binary), f"-I{LINK / 'include'}", f"-I{JSON_STREAM / 'include'}", f"-I{lwjson / 'include'}", *includes, str(HERE / "test_ai_session.c"), str(PLUGIN / "session.c"),
+                    str(LINK / "mqtt_link_pair.c"), str(LINK / "mqtt_link_mac.c"),
+                    str(JSON_STREAM / "json_stream.c"), str(lwjson / "lwjson" / "lwjson_stream.c"), str(library)], check=True)
     ran = subprocess.run([str(binary)], input="\n".join([question for _, question, _ in asked] + [own]), text=True, stdout=subprocess.PIPE)
     given = ran.stdout.splitlines()
     wrong = [shows for (shows, _, out), line in zip(asked, given) if line.strip() != out]
@@ -97,7 +98,7 @@ def main():
         subprocess.run([*COMPILE, "-o", str(binary), f"-I{JSON_STREAM / 'include'}", f"-I{lwjson / 'include'}",
                         str(HERE / "test_ai_panel.c"), str(PLUGIN / "design_gate.c"), str(PLUGIN / "grant.c"),
                         str(JSON_STREAM / "json_stream.c"), str(lwjson / "lwjson" / "lwjson_stream.c")], check=True)
-        return subprocess.run([str(binary)], input=text, text=True).returncode or session_check(interfaces, Path(scratch))
+        return subprocess.run([str(binary)], input=text, text=True).returncode or session_check(interfaces, Path(scratch), lwjson)
 
 
 if __name__ == "__main__":

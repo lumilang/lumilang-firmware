@@ -6,12 +6,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "mqtt_link_pair.h"
+/* Fills `count` bytes from the generator PSA uses, seeded while an entropy source was on; false: it could not. */
+typedef bool (*session_random_t)(void *bytes, size_t count);
 
 #define SESSION_KEY 32
 #define SESSION_PART_UP 1024      /* values.json: part_up_max */
 #define SESSION_PART_DOWN 4096    /* part_down_max */
 #define SESSION_HANDSHAKE 256     /* handshake_message_max */
+#define SESSION_MESSAGE_UP 8192   /* message_up_whole_max */
 #define SESSION_KIND 17
 #define SESSION_HELLO 128         /* room for a hello */
 
@@ -23,6 +25,7 @@ typedef struct {
 
 typedef struct {
     bool opening, live;
+    bool sending;                       /* inside session_send() */
     uint8_t once[SESSION_KEY], chain[SESSION_KEY], hash[SESSION_KEY];   /* while opening */
     uint8_t up[SESSION_KEY], down[SESSION_KEY];                         /* while live */
     uint64_t next_up, next_down;
@@ -35,7 +38,7 @@ typedef struct {
 typedef struct {
     uint32_t number;
     char kind[SESSION_KIND];
-    const char *payload;                /* in the session's text, with a NUL behind it, until the next part is taken */
+    const char *payload;                /* in the session's text, with a NUL behind it */
     size_t length;
 } session_message_t;
 
@@ -47,7 +50,7 @@ bool session_begin(session_t *session, size_t max);
 void session_end(session_t *session);
 
 /* A new hello into `out` (SESSION_HELLO); 0: it could not. The session that is live stays so. */
-size_t session_hello(session_t *session, const session_ends_t *ends, pair_random_t random_fill, const char *payload, uint8_t *out);
+size_t session_hello(session_t *session, const session_ends_t *ends, session_random_t random_fill, const char *payload, uint8_t *out);
 /* A welcome, its two first bytes too. SESSION_LIVE: the new session took the place of the old one, whose open questions end. SESSION_REFUSED:
  * `payload` says why, and nothing else changed. `payload` has SESSION_HANDSHAKE bytes. */
 session_welcome_t session_welcome(session_t *session, const session_ends_t *ends, const uint8_t *message, size_t length, char *payload);
@@ -55,8 +58,10 @@ session_welcome_t session_welcome(session_t *session, const session_ends_t *ends
 int session_welcome_open(const session_t *session, const session_ends_t *ends, const uint8_t *message, size_t length, char *payload,
                          uint8_t up[SESSION_KEY], uint8_t down[SESSION_KEY]);
 
-/* A part that came; true when it was the last of a good message. */
+/* A part that came; true when it was the last of a good message. The message lies where the next part is decrypted, also a forged one: what is
+ * kept beyond the next call, a design that waits for a press above all, is copied BEFORE it is judged, and the copy is judged and drawn. */
 bool session_take(session_t *session, const uint8_t *part, size_t length, uint32_t now, session_message_t *message);
-/* Sends a message in as many parts as it takes, each handed to `send`; false: no live session, or a part could not leave. */
+/* Sends a message in as many parts as it takes, each handed to `send`; false: no live session, a message too large, or a part
+ * could not leave. One task alone calls the functions of a session: two at once would use one number twice, which breaks AES-GCM. */
 bool session_send(session_t *session, uint32_t expiry, const char *kind, const char *payload,
                   bool (*send)(void *context, const uint8_t *part, size_t length), void *context);

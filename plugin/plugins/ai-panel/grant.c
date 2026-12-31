@@ -5,9 +5,10 @@
 
 enum { HOUR = 3600, TOLERANCE = 30 };   /* values.json: clock_tolerance_s */
 
-bool grant_give(grant_t *grant, grant_clock_t clock, uint32_t seconds, uint32_t not_after, grant_store_t store, void *context)
+bool grant_give(grant_t *grant, grant_clock_t clock, uint32_t seconds, const grant_t *within, grant_store_t store, void *context)
 {
-    if (not_after && not_after < clock.now + seconds) seconds = not_after > clock.now ? not_after - clock.now : 0;
+    if (within && (!within->until || within->until <= clock.now)) return false;
+    if (within && within->until - clock.now < seconds) seconds = within->until - clock.now;
     if (!clock.now || !seconds) return false;
     /* The hour that begins now is taken off here already. */
     grant_t given = {.until = clock.now + seconds, .latest = clock.now, .hours = (uint16_t) ((seconds - 1) / HOUR), .begun = true, .hour_s = clock.running_s};
@@ -16,10 +17,11 @@ bool grant_give(grant_t *grant, grant_clock_t clock, uint32_t seconds, uint32_t 
     return true;
 }
 
-void grant_end(grant_t *grant, grant_store_t store, void *context)
+bool grant_end(grant_t *grant, grant_store_t store, void *context)
 {
     *grant = (grant_t) {0};
     grant->unsaved = !store(context, grant);
+    return !grant->unsaved;
 }
 
 grant_state_t grant_step(grant_t *grant, grant_clock_t clock, grant_store_t store, void *context)
@@ -54,12 +56,23 @@ void grant_write(const grant_t *grant, char text[GRANT_TEXT])
     snprintf(text, GRANT_TEXT, "%lu.%lu.%u", (unsigned long) grant->until, (unsigned long) grant->latest, grant->hours);
 }
 
+/* A number of digits alone, up to `most`, with `end` behind it; `text` goes past both. */
+static bool number_read(const char **text, uint32_t most, char end, uint32_t *number)
+{
+    uint64_t value = 0;
+    const char *at = *text;
+    for (; *at >= '0' && *at <= '9' && value <= most; at++) value = value * 10 + (uint64_t) (*at - '0');
+    bool good = at != *text && value <= most && *at == end;
+    *number = (uint32_t) value;
+    *text = at + 1;
+    return good;
+}
+
 void grant_read(grant_t *grant, const char *text)
 {
-    unsigned long until, latest;
-    unsigned hours;
-    char more;
+    uint32_t until, latest, hours;
     *grant = (grant_t) {0};
-    if (sscanf(text, "%10lu.%10lu.%5u%c", &until, &latest, &hours, &more) != 3 || until > UINT32_MAX || latest > UINT32_MAX || hours > UINT16_MAX) return;
-    *grant = (grant_t) {.until = (uint32_t) until, .latest = (uint32_t) latest, .hours = (uint16_t) hours};
+    if (number_read(&text, UINT32_MAX, '.', &until) && number_read(&text, UINT32_MAX, '.', &latest) && number_read(&text, UINT16_MAX, '\0', &hours)) {
+        *grant = (grant_t) {.until = until, .latest = latest, .hours = (uint16_t) hours};
+    }
 }

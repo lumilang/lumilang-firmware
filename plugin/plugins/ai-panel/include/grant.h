@@ -25,13 +25,16 @@ typedef bool (*grant_store_t)(void *context, const grant_t *grant);
 
 typedef enum { GRANT_ENDED, GRANT_WAITS, GRANT_LIVE } grant_state_t;   /* waits: for network time, a clock that is right, or storage */
 
-/* From now for `seconds`, but never past `not_after` (0: no such end). False, and nothing changed, without network time or storage. */
-bool grant_give(grant_t *grant, grant_clock_t clock, uint32_t seconds, uint32_t not_after, grant_store_t store, void *context);
+/* From now for `seconds`; an approval ends with the access `within` at the latest, and is not given when that has ended. NULL: this is the access.
+ * False, and nothing changed, without network time or storage. */
+bool grant_give(grant_t *grant, grant_clock_t clock, uint32_t seconds, const grant_t *within, grant_store_t store, void *context);
 /* What it is worth now; takes the hour that begins out of storage first. */
 grant_state_t grant_step(grant_t *grant, grant_clock_t clock, grant_store_t store, void *context);
 /* A message of the service came whose expiry agrees with the clock. */
 void grant_seen(grant_t *grant, uint32_t now);
-void grant_end(grant_t *grant, grant_store_t store, void *context);
+/* It ends here at once. False: storage does not have the end yet, and a restart could bring it back; grant_step() tries again each time, and
+ * nobody is told that it ended while `unsaved` stands. */
+bool grant_end(grant_t *grant, grant_store_t store, void *context);
 /* `<until>.<latest>.<hours>`, as it is stored; a text that is none reads as no grant. */
 void grant_write(const grant_t *grant, char text[GRANT_TEXT]);
 void grant_read(grant_t *grant, const char *text);
