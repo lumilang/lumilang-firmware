@@ -3,14 +3,19 @@
 
     python3 tools/thirdparty_notices.py check                    every library dependencies.yml says ships has its section (CI)
     python3 tools/thirdparty_notices.py write IDF MANAGED...     write the file
+    python3 tools/thirdparty_notices.py from-list LIST OUT       write another product's file in the same form
 
 `write` needs an ESP-IDF tree at the version base.txt pins, the compilers under $IDF_TOOLS_PATH, and one or more
 managed_components folders of a build (between them they hold every registry component); it fetches the pins. Run it, and
 commit the file, when `check` names a library, a pin or an ESP-IDF version the file does not have. What NOTICE and the
 engine's NOTICE hold (start-up tables, fonts, icons) is not repeated.
 
+LIST is JSON: `intro` (the lines above the first section) and `items`, each with name, licence, source, texts (files, read
+from LIST's folder) and, where there is one, version. The website lists what its browser code holds (its scripts/notices.mjs).
+
 @req LIC-3
 """
+import json
 import os
 import re
 import sys
@@ -78,10 +83,20 @@ def findings(text, wanted):
     out += [f"{FILE} has a section for {name}, which no image holds" for name in sorted(set(held) - set(wanted))]
     out += [f"{FILE} has {name} at {held[name]}, the tree has {wanted[name][2]}" for name in sorted(set(held) & set(wanted))
             if held[name] != wanted[name][2]]
-    for section in text.split(f"{RULE}\n")[1:]:
-        if not COPYRIGHT.search(section) and not re.search("states no copyright line|states no year", section):
-            out.append(f"{FILE} gives neither a copyright line for {section.splitlines()[0]} nor says that none is stated")
-    return out
+    return out + [f"{FILE} {line}" for line in unstated(text)]
+
+
+def unstated(text):
+    return [f"gives neither a copyright line for {section.splitlines()[0]} nor says that none is stated" for section in text.split(f"{RULE}\n")[1:]
+            if not COPYRIGHT.search(section) and not re.search("states no copyright line|states no year", section)]
+
+
+def written(intro, items):
+    """The file's text; each item is (name, version or None, licence, source, body)."""
+    out = [*intro, ""]
+    for name, version, licence, source, text in sorted(items, key=lambda item: item[0].lower()):
+        out += [RULE, name, *([f"version: {version}"] if version else []), f"licence: {licence}", f"source: {source}", "", text, ""]
+    return "\n".join(line.rstrip() for line in "\n".join(out).splitlines()) + "\n"
 
 
 def stated(path, comment):
@@ -126,18 +141,31 @@ def body(name, kind, entry, sources, apache_text):
 def write(idf, managed):
     _, _, inventory, _ = depinventory.load(ROOT)
     apache_text = (ROOT / APACHE).read_text().strip()
-    out = ["Third-party software in LumiLang's firmware images: each library with its licence, its copyright lines and where its",
-           "source is. Not every image holds every one of them; docs/licences.md says which. Start-up tables, fonts and icons",
-           "are in NOTICE and lumilang-engine/NOTICE. Written by tools/thirdparty_notices.py; not edited by hand.", ""]
-    for name, (kind, entry, version) in sorted(sections(inventory).items(), key=lambda item: item[0].lower()):
-        out += [RULE, name, *([f"version: {version}"] if version else []), f"licence: {entry['license']}", f"source: {entry['source']}", "",
-                body(name, kind, entry, (idf, managed), apache_text), ""]
-    text = "\n".join(line.rstrip() for line in "\n".join(out).splitlines()) + "\n"
+    intro = ["Third-party software in LumiLang's firmware images: each library with its licence, its copyright lines and where its",
+             "source is. Not every image holds every one of them; docs/licences.md says which. Start-up tables, fonts and icons",
+             "are in NOTICE and lumilang-engine/NOTICE. Written by tools/thirdparty_notices.py; not edited by hand."]
+    text = written(intro, [(name, version, entry["license"], entry["source"], body(name, kind, entry, (idf, managed), apache_text))
+                           for name, (kind, entry, version) in sections(inventory).items()])
     (ROOT / FILE).write_text(text)
     print(f"{FILE}: {len(sections(inventory))} libraries, {len(text.encode())} bytes")
 
 
+def from_list(path, out):
+    listed = json.loads(path.read_text())
+    text = written(listed["intro"], [(item["name"], item.get("version"), item["licence"], item["source"],
+                                      "\n\n".join((path.parent / name).read_text().strip() for name in item["texts"])) for item in listed["items"]])
+    found = unstated(text)
+    for line in found:
+        print(f"FAIL {out} {line}")
+    if not found:
+        out.write_text(text)
+        print(f"{out}: {len(listed['items'])} sections, {len(text.encode())} bytes")
+    return 1 if found else 0
+
+
 def main(arguments):
+    if arguments[:1] == ["from-list"] and len(arguments) == 3:
+        return from_list(Path(arguments[1]), Path(arguments[2]))
     if arguments[:1] == ["write"] and len(arguments) > 2:
         write(Path(arguments[1]), [Path(path) for path in arguments[2:]])
     elif arguments != ["check"]:
