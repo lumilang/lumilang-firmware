@@ -141,6 +141,41 @@ static void a_refused_view_leaves_words(void)
     else passed();
 }
 
+/* The pill's words as drawn over the glass; "" while it is hidden. */
+static const char *pill(void)
+{
+    static char words[64];
+    lumilang_dump_record_t row;
+    rig_run(rig_now() + 40);
+    snprintf(words, sizeof words, "%s", rig_record_in(rig_overlay(), "sys_said", &row) && row.text ? row.text : "");
+    return words;
+}
+
+static void the_pill_waits_for_settings(void)
+{
+    panel_gesture_enable(true);
+    panel_gesture_say(PANEL_SAY_OPENING, 10000);
+    start("Settings waiting for memory says it is opening");
+    if (strcmp(pill(), "opening Settings")) broke("the pill says \"%s\".", pill());
+    else passed();
+    lumilang_sample_t touch = {.x = 240, .y = 160, .down = true};
+    read_cb(&touch);
+    panel_gesture_service();
+    start("a press takes that back");
+    if (panel_gesture_saying() != PANEL_SAY_NOTHING || pill()[0]) broke("the pill says \"%s\".", pill());
+    else passed();
+    touch.down = false;
+    read_cb(&touch);
+
+    panel_gesture_say(PANEL_SAY_OPENING, 10000);
+    panel_gesture_enable(false);   /* what a trial of board settings does as it begins to ask */
+    panel_gesture_say(PANEL_SAY_NO_ROOM, 4000);
+    start("a trial that asks the glass ends the wait, and nothing is said over it");
+    if (panel_gesture_saying() != PANEL_SAY_NOTHING || pill()[0]) broke("the pill says \"%s\".", pill());
+    else passed();
+    panel_gesture_enable(true);
+}
+
 int main(void)
 {
     (void) nothing_drawn_yet;   /* lvgl_task()'s, not asked here */
@@ -152,6 +187,7 @@ int main(void)
     panel_idle_start(0, 0, false);
     the_screen_left_goes_before_the_next_is_asked_for();
     a_refused_view_leaves_words();
+    the_pill_waits_for_settings();
     printf("screens free first: %d checks, %d failures\n", checks, fails);
     return fails != 0;
 }
