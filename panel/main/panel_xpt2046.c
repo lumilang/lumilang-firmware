@@ -61,6 +61,11 @@ xpt2046_touch_t panel_xpt2046_touch(void)
     return s_touch;
 }
 
+bool panel_xpt2046_lost(void)
+{
+    return s_press.gone > 0;
+}
+
 bool panel_xpt2046_counts(int *x, int *y)
 {
     int32_t samples = s_samples;

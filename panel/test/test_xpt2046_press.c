@@ -1,13 +1,16 @@
 /* @req HW-277. The press rule of an XPT2046 (xpt2046_press.h) on a modelled glass: every corner needs about the same press, noise
- * at rest never presses, a release ends at once and moves nothing. Plate resistances are assumed (250..850 ohm), never measured.
+ * at rest never presses, a release ends after XPT2046_LIFT_SAMPLES and moves
+ * nothing, and a drag that loses contact for a moment is no tap. Plate resistances are assumed (250..850 ohm), never measured.
  *
- *   cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c -I../../components/board_io/include -lm && ./test_xpt2046_press
+ *   cc -Wall -Wextra -Werror -o test_xpt2046_press test_xpt2046_press.c ../main/gesture.c ../main/wake_source.c \
+ *        -I../../components/board_io/include -I../main -I../../lumilang/include -lm && ./test_xpt2046_press
  *   ./test_xpt2046_press LOG    a real panel's `touch spi cs=G ... press=1` lines, and what the rule makes of them */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "gesture.h"
 #include "xpt2046_press.h"
 
 #define PLACES 5
@@ -112,6 +115,15 @@ static void test_rest_never_presses(void)
     check(xpt2046_floor(&loud) == XPT2046_STRONG, "however loud, the floor is no higher than what always was a press");
 }
 
+static int samples_to_lift(xpt2046_rule_t *press, reading_t reading)
+{
+    int samples = 1;
+    while (samples < 100 && judge(press, reading) != XPT2046_UP) {
+        samples++;
+    }
+    return samples;
+}
+
 static void test_edges_of_a_press(void)
 {
     const reading_t light = {150, 600, 3500}, strong = {900, 2000, 2000}, rest = {5, 4095, 0}, lost = {0, 4095, 0}, weak = {55, 500, 3700};
@@ -119,9 +131,9 @@ static void test_edges_of_a_press(void)
     judge(&press, rest);
     check(judge(&press, light) == XPT2046_UP && judge(&press, light) == XPT2046_DOWN, "a light press counts from its second sample");
     check(judge(&press, lost) == XPT2046_WEAK && judge(&press, light) == XPT2046_DOWN, "one lost sample does not lift it");
-    check(judge(&press, lost) == XPT2046_WEAK && judge(&press, lost) == XPT2046_UP, "two do");
+    check(samples_to_lift(&press, lost) == XPT2046_LIFT_SAMPLES, "a lasting loss lifts it");
     check(judge(&press, strong) == XPT2046_DOWN, "a strong press counts at once");
-    check(judge(&press, rest) == XPT2046_WEAK && judge(&press, rest) == XPT2046_UP, "and ends on the second sample at rest");
+    check(samples_to_lift(&press, rest) == XPT2046_LIFT_SAMPLES, "and ends after as many samples at rest");
     judge(&press, strong);
     int held = 0;
     while (held < 100 && judge(&press, weak) != XPT2046_UP) {
@@ -150,13 +162,90 @@ static void test_release_moves_nothing(void)
                 now = touch == XPT2046_DOWN ? fmax(now, off) : now;
                 before = !open && reading.z >= XPT2046_STRONG ? fmax(before, off) : before;
                 after += open;
-                late += open && touch != XPT2046_UP;
+                late += after >= XPT2046_LIFT_SAMPLES && touch != XPT2046_UP;
             }
         }
         printf("  release at %-6s worst point %3.0f counts off, by z >= 400 %3.0f\n", PLACE_NAMES[place], now, before);
         check(now < before + 60, "a lifting finger's point is as good as before");
         check(!late, "an open contact is up");
     }
+}
+
+/* A finger sliding up a list, as a light slide on a resistive glass reads: it touches, is lost for up to four samples now and
+ * then, and bounces once as it leaves. Each run of down samples is what the engine gets as one press; one that travelled less than
+ * its 2 mm (about 180 counts) is a tap. */
+typedef struct { int presses, taps; } heard_t;
+typedef struct { int down, lost; } run_t;   /* samples on the glass, then off it */
+
+static heard_t slid(const run_t *runs, size_t count, int step)
+{
+    xpt2046_rule_t press = {0};
+    heard_t heard = {0, 0};
+    bool down = false;
+    int y = 3000, from = 0, last = 0;
+    for (size_t run = 0; run < count; run++) {
+        for (int sample = 0; sample < runs[run].down + runs[run].lost; sample++, y -= step) {
+            bool touching = sample < runs[run].down;
+            xpt2046_touch_t touch = judge(&press, touching ? (reading_t) {900, 2000, y} : (reading_t) {0, 4095, 0});
+            if (touch == XPT2046_DOWN) {
+                from = down ? from : y;
+                last = y;
+                heard.presses += !down;
+                down = true;
+            } else if (touch == XPT2046_UP && down) {
+                heard.taps += abs(last - from) < 180;
+                down = false;
+            }
+        }
+    }
+    return heard;
+}
+
+static void test_a_noisy_drag_is_no_tap(void)
+{
+    const run_t drag[] = {{2, 3}, {12, 4}, {15, 2}, {10, 3}, {1, 100}};
+    heard_t heard = slid(drag, sizeof drag / sizeof drag[0], 20);
+    printf("  noisy drag: %d presses, %d of them taps\n", heard.presses, heard.taps);
+    check(heard.presses == 1 && !heard.taps, "a drag that loses contact is one drag and no tap");
+    const run_t tap[] = {{8, 100}};
+    heard = slid(tap, 1, 0);
+    check(heard.presses == 1 && heard.taps == 1, "a tap is a tap");
+    const run_t taps[] = {{8, XPT2046_LIFT_SAMPLES}, {8, 100}};
+    heard = slid(taps, 2, 0);
+    check(heard.presses == 2 && heard.taps == 2, "two taps 50 ms apart stay two");
+}
+
+/* A finger flicked in from the left edge of a 320x240 glass, 4 px a sample, and lifted: what the system gestures hear through
+ * the rule and what the pointer is told of it, and the release speed they read, px/s. */
+static int flicked(void)
+{
+    const gest_panel_t panel = {.w = 320, .h = 240, .dpi = 167};
+    gest_t gesture;
+    gest_init(&gesture, &panel);
+    xpt2046_rule_t press = {0};
+    bool down = false;
+    int x = 2;
+    uint32_t told_ms = 0;
+    for (int sample = 0; sample < 30; sample++) {
+        bool touching = sample < 8;
+        x += touching && sample ? 4 : 0;
+        xpt2046_touch_t touch = judge(&press, touching ? (reading_t) {900, 2000, 2000} : (reading_t) {0, 4095, 0});
+        uint32_t ms = 1000 + 10 * (uint32_t) sample;
+        bool now = touch != XPT2046_UP;
+        if ((now || down) && xpt2046_told(now, press.gone > 0, told_ms, &ms)) {
+            gest_feed(&gesture, x, 120, now, ms, false);
+            told_ms = ms;
+        }
+        down = now;
+    }
+    return (int) gesture.last_speed;
+}
+
+static void test_a_flick_keeps_its_speed(void)
+{
+    int speed = flicked();
+    printf("  flick at 400 px/s: released at %d px/s\n", speed);
+    check(speed >= 250, "waiting for the lift does not slow a flick");
 }
 
 /* ---- a recording ------------------------------------------------------------------------------------------------------------ */
@@ -254,6 +343,8 @@ int main(int count, char **words)
     test_rest_never_presses();
     test_edges_of_a_press();
     test_release_moves_nothing();
+    test_a_noisy_drag_is_no_tap();
+    test_a_flick_keeps_its_speed();
     printf("%d checks, %d failed\n", s_checked, s_failed);
     return s_failed != 0;
 }
