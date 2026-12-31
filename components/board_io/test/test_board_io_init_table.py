@@ -145,7 +145,8 @@ def printed(directory):
     entry, file = SAMPLES["two told apart by an id"], Path(directory) / "entry.json"
     file.write_text(json.dumps(entry))
     run = subprocess.run([sys.executable, str(COMPONENT.parent.parent / "tools" / "lcdinit.py"), str(file)], capture_output=True, text=True)
-    return [] if run.stdout.splitlines() == lcdinit.lines(lcdinit.record(entry)) else [f"lcdinit.py: {run.stdout[:80]!r}{run.stderr[:200]}"]
+    said = run.returncode == 0 and run.stdout.splitlines() == lcdinit.lines(lcdinit.record(entry))
+    return [] if said else [f"lcdinit.py: exit {run.returncode} {run.stdout[:80]!r}{run.stderr[:200]}"]
 
 
 def run_all():
