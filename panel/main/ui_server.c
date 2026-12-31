@@ -181,10 +181,15 @@ __attribute__((format(printf, 2, 3))) static void put(state_t *state, const char
     state->used += state->full ? 0 : (size_t) written;
 }
 
-static int language(void)
+bool ui_german(void)
 {
     const char *tag = plug_language ? plug_language() : NULL;
-    return tag && !strncmp(tag, "de", 2) ? GERMAN : ENGLISH;
+    return tag && !strncmp(tag, "de", 2);
+}
+
+static int language(void)
+{
+    return ui_german() ? GERMAN : ENGLISH;
 }
 
 static void put_button(state_t *state, const char *key, const button_t *button)
