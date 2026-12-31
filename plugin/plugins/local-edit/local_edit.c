@@ -46,6 +46,7 @@ static char s_address[16];
 static char s_state[sizeof STATE_FORMAT - 5 * 2 + 2 + 1   /* the gap in the code */
                     + (sizeof s_address - 1) + (sizeof s_code - 1) + (sizeof s_shown - 1)];
 static bool s_painted;                     /* the view's state is drawn; cleared to draw it again */
+static bool s_drawing;                     /* redraw() is asking view(): its state is on the way, no tick need follow */
 static bool s_own_view = true;             /* the page is this plugin's own, not a lent document (plug.h own_view) */
 static const uint8_t *s_lent;              /* a stored document on loan from the runtime, mapped, not copied */
 static size_t s_lent_bytes;
@@ -224,7 +225,7 @@ static const char *view(void)
 {
     char *own = s_lent ? NULL : plug_builtin("local_edit");
     if (!s_lent) {
-        s_painted = false;
+        if (!s_drawing) s_painted = false;
         if (!own) return BARE_VIEW;
     }
     plug_doc_reader_t *reader = plug_view_read_begin();   /* a stored document is parsed where it lies, in mapped flash */
@@ -241,7 +242,9 @@ static void redraw(void)
     char code[sizeof s_code + 1] = "";
     if (shown == 1) snprintf(code, sizeof code, "%.3s %s", s_code, s_code + 3);   /* two groups; the page drops the gap */
     snprintf(s_state, sizeof s_state, STATE_FORMAT, shown, cap_python_log != NULL, s_address, code, s_shown);
+    s_drawing = true;
     plug_refresh(s_state);
+    s_drawing = false;
 }
 
 /* The network came, went or gave another address since the last drawing: the glass names only one that answers. */

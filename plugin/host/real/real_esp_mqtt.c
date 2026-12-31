@@ -470,6 +470,12 @@ bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure)
     return false;
 }
 
+void guest_socket_cut(esp_mqtt_client_handle_t client, bool secure)
+{
+    (void) client;
+    (void) secure;
+}
+
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client) { (void) client; return ESP_OK; }
 
 esp_err_t esp_mqtt_client_reconnect(esp_mqtt_client_handle_t client)

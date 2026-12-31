@@ -210,7 +210,8 @@ static void address_and_code_show_only_when_the_page_answers(void)
     hp_tick();
 }
 
-static char *no_memory(const char *name) { (void) name; return NULL; }
+static int s_screen_reads;
+static char *no_memory(const char *name) { (void) name; s_screen_reads++; return NULL; }
 
 static void the_switch_stays_without_room_for_the_screen(void)
 {
@@ -219,6 +220,15 @@ static void the_switch_stays_without_room_for_the_screen(void)
     plug_set_builtin(no_memory);
     const char *bare = self->api->view();
     hp_check(bare != plug_view_doc && strstr(bare, "\"emit\":\"local.toggle\"") != NULL, "without memory the switch is still there");
+}
+
+/* Also what a refused screen meets: each read inflates and parses the page again. */
+static void the_screen_is_read_twice_not_at_every_tick(void)
+{
+    s_screen_reads = 0;
+    hp_open("local-edit");
+    for (int i = 0; i < 5; i++) hp_tick();
+    hp_eq_int(s_screen_reads, 2, "read when it opens and with its first state, then left alone");
 }
 
 static void a_plain_document_is_hosted_and_a_script_is_not(void)
@@ -251,6 +261,7 @@ int main(void)
     address_and_code_show_only_when_the_page_answers();
     a_plain_document_is_hosted_and_a_script_is_not();
     the_switch_stays_without_room_for_the_screen();
+    the_screen_is_read_twice_not_at_every_tick();
 
     return hp_done("local-edit");
 }

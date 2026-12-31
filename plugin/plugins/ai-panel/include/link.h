@@ -36,6 +36,7 @@ typedef struct {
     uint8_t welcomes;                       /* read for this hello */
     bool clock_wrong;                       /* the service said so: ask for network time */
     uint32_t due, since, call_deaf;         /* seconds the panel runs */
+    uint32_t started;                       /* when it began to run, by the clock of the last hello */
 } link_t;
 
 /* The connection to the entry stands, and the panel hears its topic. */
