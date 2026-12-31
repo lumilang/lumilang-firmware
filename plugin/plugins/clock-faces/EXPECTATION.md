@@ -35,7 +35,8 @@ minute turns. Weekday, day, month and seconds stand on small plates.
 The time as four large stone figures on a paved square seen from above, their
 shadows following the hour. A new figure rises out of the paving. A walker with
 an umbrella goes round the figures once a minute; people and trees stand about.
-On a chip without PSRAM there are fewer people, trees and paving lines.
+On a chip without PSRAM there are only the figures, the walker and fewer paving
+lines. Where memory is too short for a design, the landscape comes up instead.
 
 ## E-paper
 

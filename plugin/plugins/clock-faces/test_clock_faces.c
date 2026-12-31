@@ -154,6 +154,28 @@ static void a_tap_or_a_stroke_walks_the_faces_and_comes_back(void)
     hp_eq_int(hp_render_count(), 0, "a verb it does not own costs nothing");
 }
 
+/* A panel that has no room for the second render from now. */
+static int s_rendered;
+static void no_room(const plug_entry_t *app, const char *state_json)
+{
+    (void) state_json;
+    app->api->view();
+    if (++s_rendered == 2) plug_set_render_result(ESP_ERR_NO_MEM, "");
+}
+
+static void a_face_without_room_gives_way_to_the_first(void)
+{
+    fresh();
+    open_with_time();
+    s_rendered = 0;
+    hp_render_hook = no_room;
+    next(1);
+    hp_render_hook = NULL;
+    hp_eq_int(s_rendered, 4, "the drums were tried, then the landscape, each after the empty screen");
+    next(1);
+    hp_check(shows("drums"), "and the next tap goes on from the landscape");
+}
+
 static void every_face_can_show_no_time(void)
 {
     fresh();
@@ -274,6 +296,7 @@ int main(void)
     the_figures_and_the_date_are_one_instant();
     it_asks_for_the_time();
     a_tap_or_a_stroke_walks_the_faces_and_comes_back();
+    a_face_without_room_gives_way_to_the_first();
     every_face_can_show_no_time();
     a_face_is_read_once_while_it_stays_up();
     the_choice_outlives_a_restart();

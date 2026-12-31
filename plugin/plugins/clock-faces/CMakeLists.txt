@@ -7,7 +7,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_KEEP_ID="clock-faces")
 idf_component_get_property(plug_directory plug COMPONENT_DIR)
 include("${plug_directory}/plug_documents.cmake")
 plug_documents("landscape.lumi.json" "drums.lumi.json")
-# The whole plaza holds 63 KB of tree: a chip without PSRAM gets one with fewer people, trees and lines.
+# The whole plaza holds 63 KB of tree: a chip without PSRAM gets one of 34 KB without people and trees.
 if(CONFIG_SPIRAM)
     plug_documents("plaza.lumi.json")
 else()

@@ -78,7 +78,7 @@ static const char *screen(const char **end)
 }
 
 /* What stands in for a design while the next is read: without PSRAM there is no room for two. Never painted. */
-static const char EMPTY[] = "{\"lumilang\":1,\"root\":{\"type\":\"box\"}}";
+static const char EMPTY[] = "{\"lumilang\":1,\"id\":\"clock_none\",\"root\":{\"type\":\"box\"}}";
 static bool s_leaving;
 
 static const char *view(void)
@@ -183,6 +183,17 @@ static void tick(void)
     if (strcmp(s_state, s_drawn) != 0) draw();
 }
 
+/* From the design on the glass to s_face. */
+static void change(void)
+{
+    s_leaving = true;
+    plug_refresh("{}");
+    s_leaving = false;
+    s_shown = NULL;
+    build();
+    draw();
+}
+
 static void event(const char *verb)
 {
     if (!verb || on_paper()) return;
@@ -191,12 +202,12 @@ static void event(const char *verb)
     s_face = (s_face + step) % FACES;
     s_settling = KEEP_AFTER;
     s_rise = RISEN;
-    s_leaving = true;
-    plug_refresh("{}");
-    s_leaving = false;
-    s_shown = NULL;
-    build();
-    draw();
+    change();
+    /* No room for it: the first design came up when the app opened, so it does again. */
+    if (plug_render_result(NULL) != ESP_OK && s_face != LANDSCAPE) {
+        s_face = LANDSCAPE;
+        change();
+    }
 }
 
 static void stop(void)
