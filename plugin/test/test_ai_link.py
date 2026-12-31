@@ -263,12 +263,34 @@ def ends_inside(panel):
         panel.tell("in", f"{where} down")
         parts, _ = panel.made("welcome", f"B{number}", {}) if where in ("over", "status", "send") else panel.made("clear", f"A{number}", {})
         panel.tell("take", parts[0].hex())
+        if len(panel.came) != (where == "send"):   # the status itself is what was being sent
+            raise Wrong(f"{where}: {len(panel.came)} left in that call")
         panel.came.clear()
         if panel.step:
             raise Wrong(f"{where}: it is not down")
         panel.wait(200)
         if panel.came:
             raise Wrong(f"{where}: it sent something after it was switched off")
+
+
+def ends_in_parts(panel):
+    """Switched off while the first part of a long message leaves: the other parts stay."""
+    steps(panel, OPEN)
+    panel.tell("in", "send down")
+    panel.tell("say", "input " + "x" * 5000)
+    if len(panel.came) != 1 or panel.step:
+        raise Wrong(f"{len(panel.came)} parts left")
+    panel.came.clear()
+
+
+def ends_with_age(panel):
+    """Switched off by what the end of an old session calls: no hello follows."""
+    steps(panel, OPEN)
+    panel.tell("busy", 1)
+    panel.tell("in", "over down")
+    panel.wait(82800 + 3601)
+    if panel.came or panel.step:
+        raise Wrong("it goes on")
 
 
 def says_inside(panel):
@@ -316,7 +338,8 @@ def deaf(panel):
     steps(panel, [[">", "status", "A"], ["<", "heard", "A"]])
 
 
-OWN = {"switched off inside a callback": ends_inside, "nothing is said inside a callback": says_inside, "every good message is told": told_good,
+OWN = {"switched off inside a callback": ends_inside, "switched off between two parts": ends_in_parts,
+       "switched off as an old session ends": ends_with_age, "nothing is said inside a callback": says_inside, "every good message is told": told_good,
        "a status as long as it may be": full_status, "false welcomes cost little": false_welcomes, "what could not leave is said again": deaf,
        "a press on a question of the session before does nothing": question_replaced,
        "a call is answered also while the panel waits to try again": call_while_waiting,

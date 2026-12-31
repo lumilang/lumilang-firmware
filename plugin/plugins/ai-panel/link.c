@@ -15,6 +15,13 @@ static void wait(link_t *link, grant_clock_t clock, link_step_t step, uint32_t s
     link->due = clock.running_s + seconds;
 }
 
+/* The one way out: nothing leaves once link_down() was called. */
+static bool sends(void *context, const uint8_t *bytes, size_t length)
+{
+    link_t *link = context;
+    return !link->ends && link->calls->send(link->context, bytes, length);
+}
+
 static void hello(link_t *link, grant_clock_t clock)
 {
     char payload[48];
@@ -25,7 +32,7 @@ static void hello(link_t *link, grant_clock_t clock)
     if (link->tries + 1u < sizeof RETRY) link->tries++;
     snprintf(payload, sizeof payload, "{\"at\":%lu,\"max\":%u}", (unsigned long) clock.now, (unsigned) link->session.max);
     size_t length = session_hello(&link->session, link->known, link->calls->random_fill, payload, message);
-    if (length) link->calls->send(link->context, message, length);
+    if (length) sends(link, message, length);
 }
 
 static void anew(link_t *link, grant_clock_t clock)
@@ -36,8 +43,7 @@ static void anew(link_t *link, grant_clock_t clock)
 
 static bool say(link_t *link, grant_clock_t clock, const char *kind, const char *payload)
 {
-    if (link->ends) return false;
-    bool said = session_send(&link->session, clock.now + EXPIRY, kind, payload, link->calls->send, link->context);
+    bool said = session_send(&link->session, clock.now + EXPIRY, kind, payload, sends, link);
     if (!said && link->session.spent_up && link->step != LINK_ASKED) anew(link, clock);
     return said;
 }
