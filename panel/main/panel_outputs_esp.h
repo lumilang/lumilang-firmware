@@ -15,3 +15,5 @@ bool panel_outputs_apply(const char *name, const char *json, bool retained);
 void panel_outputs_watch(void (*watcher)(void));
 /* In place of esp_restart() on every path that is a restart the panel asked for: the state is kept, the restart marked. */
 void panel_restart_planned(void);
+/* The same without the writes before it, which take locks and memory: what was not stored yet is lost. */
+void panel_restart_now(void);

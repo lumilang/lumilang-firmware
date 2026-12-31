@@ -1850,10 +1850,14 @@ void panel_setup_console_seen(bool *u0, bool *usj)
     *usj = s_typed_usj;
 }
 
-/* One console: how it is read. */
+static const char RESTART[] = "restart";
+#define START_LOST ((uint8_t) sizeof RESTART)
+
+/* One console: how it is read, and of a line that arrives while no task reads: how much of RESTART it matches. */
 typedef struct {
     int (*read)(uint8_t *bytes, size_t count);
     volatile bool *typed;
+    uint8_t matched;   /* START_LOST: the line's start is gone, so its rest runs nothing */
 } console_t;
 
 /* A console's line in the making; it lives with the task, off its stack (DEV-21's `restore` bound). */
@@ -1879,7 +1883,7 @@ static portMUX_TYPE s_console_lock = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t s_console_task;      /* NULL while nobody types: the next byte starts it */
 static esp_timer_handle_t s_console_wake;
 
-static void console_feed(const console_t *console, console_line_t *line, uint8_t byte)
+static void console_feed(console_t *console, console_line_t *line, uint8_t byte)
 {
     if (byte == '\r') {
         return;
@@ -1887,7 +1891,9 @@ static void console_feed(const console_t *console, console_line_t *line, uint8_t
     if (byte == '\n') {
         line->line[line->length] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
         xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
-        if (line->too_long) {
+        if (console->matched) {
+            emit("{\"t\":\"err\",\"msg\":\"start of the line lost, nothing was run\"}");
+        } else if (line->too_long) {
             line_refused();
         } else {
             *console->typed |= bfp_line_looks_typed(line->line);   /* @req HW-34: con.u0 / con.usj */
@@ -1896,6 +1902,7 @@ static void console_feed(const console_t *console, console_line_t *line, uint8_t
         xSemaphoreGive(s_dispatch_lock);
         line->length = 0;
         line->too_long = false;
+        console->matched = 0;
     } else if (line->length < sizeof(line->line) - 1) {
         line->line[line->length++] = (char) byte;
     } else {
@@ -1950,8 +1957,9 @@ static bool consoles_read(console_line_t *lines)
 }
 
 /* The one task of both consoles, there only while somebody types; a line left unfinished that long goes with it. @req DEV-54 */
-static void setup_task(void *lines)
+static void setup_task(void *argument)
 {
+    console_line_t *lines = argument;
     uint32_t quiet = 0, limit = CONSOLE_FIRST_MS;
     while (quiet < limit) {
         if (consoles_read(lines)) {
@@ -1964,6 +1972,11 @@ static void setup_task(void *lines)
     if (plug_stack_unwatch) {
         plug_stack_unwatch(xTaskGetCurrentTaskHandle());
     }
+    for (size_t index = 0; index < s_consoles; index++) {
+        if (lines[index].length) {
+            s_console[index].matched = START_LOST;
+        }
+    }
     free(lines);
     portENTER_CRITICAL(&s_console_lock);
     s_console_task = NULL;
@@ -1974,24 +1987,23 @@ static void setup_task(void *lines)
     vTaskDelete(NULL);
 }
 
-/* A panel that stays full still answers: no allocation, and nothing of the line kept but how much of `restart` it matches. */
+/* A panel that stays full still answers: no allocation, and nothing of the line kept but how much of RESTART it matches. */
 static void console_full(void)
 {
-    static const char word[] = "restart";
-    static uint8_t matched;
     for (size_t index = 0; index < s_consoles; index++) {
+        uint8_t *matched = &s_console[index].matched;
         for (uint8_t byte; s_console[index].read(&byte, 1) == 1;) {
             if (byte == '\n') {
-                if (matched == sizeof word - 1) {
-                    esp_restart();   /* not the planned one: its flash writes may ask for memory */
+                if (*matched == START_LOST - 1) {
+                    panel_restart_now();
                 }
-                if (matched) {
+                if (*matched) {
                     fputs("{\"t\":\"err\",\"msg\":\"out of memory\",\"note\":\"only restart works\"}\n", stdout);
                     fflush(stdout);
                 }
-                matched = 0;
+                *matched = 0;
             } else if (byte != '\r') {
-                matched = matched < sizeof word && byte == word[matched] ? matched + 1 : (int) sizeof word;
+                *matched = *matched < START_LOST && byte == RESTART[*matched] ? *matched + 1 : START_LOST;
             }
         }
     }

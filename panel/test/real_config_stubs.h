@@ -7,6 +7,7 @@ static bool s_unconfirmed;
 static const char *s_firmware = "0.1.3+new";
 void esp_restart(void) { s_restarts++; }
 void panel_restart_planned(void) { s_restarts++; }
+void panel_restart_now(void) { s_restarts++; }
 void panel_confirm_command(char *args) { (void) args; }
 void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}

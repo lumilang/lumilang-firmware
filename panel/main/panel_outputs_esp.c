@@ -239,6 +239,11 @@ void panel_restart_planned(void)
         panel_outputs_flush(s_outputs, now_ms());
         xSemaphoreGiveRecursive(s_lock);
     }
+    panel_restart_now();
+}
+
+void panel_restart_now(void)
+{
     s_planned = PLANNED_MARKER;
     esp_restart();
 }
@@ -250,5 +255,6 @@ bool panel_outputs_json(char *out, size_t size) { (void) out; (void) size; retur
 bool panel_outputs_apply(const char *name, const char *json, bool retained) { (void) name; (void) json; (void) retained; return false; }
 void panel_outputs_watch(void (*watcher)(void)) { (void) watcher; }
 void panel_restart_planned(void) { panel_backlight_flush(); esp_restart(); }
+void panel_restart_now(void) { esp_restart(); }
 
 #endif

@@ -87,10 +87,10 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
     memset(mac, 0xAB, 6);
     return ESP_OK;
 }
-static int s_restarts;
-void esp_restart(void) { s_restarts++; }
-static int s_restarts;
+void esp_restart(void) {}
+static int s_restarts, s_restarts_now;
 void panel_restart_planned(void) { s_restarts++; }
+void panel_restart_now(void) { s_restarts_now++; }
 
 /* @req DEV-29 @req DEV-67: the sensors as part_attach.c sees them; the VEML7700's opens and closes are counted. */
 static int s_light_opens, s_light_closes;
@@ -1736,14 +1736,21 @@ static void test_console_on_demand(void)
     type("hello\n");
     CHECK(strstr(said_by(pass_two_seconds, NULL), "out of memory"), "two seconds without room: the line is refused, not left silent");
     CHECK(strstr(said_by(type, "id\n"), "out of memory"), "the next one at once");
-    int restarts = s_restarts;
     type("restar\nrestarted\nno restart\n");
-    CHECK(s_restarts == restarts, "only the whole word restarts");
+    CHECK(s_restarts_now == 0, "only the whole word restarts");
     type("rest");
     type("art\r\n");
-    CHECK(s_restarts == restarts + 1, "restart works on a full panel, typed in pieces");
+    CHECK(s_restarts_now == 1, "restart works on a full panel, typed in pieces");
+    type("no ");
     host_task_refuse(0);
-    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "with room again the next line starts the task");
+    said = said_by(type, "hello\n");
+    CHECK(strstr(said, "start of the line lost") && !strstr(said, "fwk"), "room comes back within a line: its rest is not run as a line");
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "the next line is answered by the task");
+    type("wifi ");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
+    said = said_by(type, "hello\n");
+    CHECK(strstr(said, "start of the line lost") && !strstr(said, "fwk"), "nor the rest of a line left for over a minute");
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "and the line after it is");
     pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
 }
 
