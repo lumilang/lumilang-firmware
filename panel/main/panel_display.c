@@ -24,6 +24,7 @@
 #include "board_io_backlight.h"
 #include "board_io_display.h"
 #include "board_io_expander_lines.h"
+#include "board_io_pmic.h"
 #include "board_io_flush_cost.h"
 #include "board_io_touch_spi.h"
 #include "board_io_i2c.h"
@@ -84,6 +85,11 @@ static bool s_backlight_on;
 
 static void backlight_drive(void)
 {
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    if (board_io_pmic_show(s_backlight_on)) {   /* @req HW-285 */
+        return;
+    }
+#endif
     if (s_backlight_command) {
         if (s_io) {   /* the command goes out once the bus is open; the first present sends the level then */
             board_io_backlight_command_send(s_io, s_backlight_on ? s_backlight_level : 0);
@@ -1575,7 +1581,14 @@ static const panel_config_t *pick_revision(void)
 /* The expander's rails (HW-67), then the backlight pin driven dark until there is something to show. */
 static esp_err_t rails_up(const panel_config_t *c)
 {
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    board_io_pmic_release_lines(c->parts, c->touch_sda, c->touch_scl);   /* @req HW-285 */
+#endif
     ESP_RETURN_ON_ERROR(expander_start(c), TAG, "the io expander");
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    /* @req HW-285. After the expander, before the panel's reset: a panel's supply enable may be a rail. */
+    ESP_RETURN_ON_ERROR(board_io_pmic_start(c->parts, c->touch_sda, c->touch_scl), TAG, "the panel's power chip");
+#endif
     int bl = c->sig[panel_backlight_slot(c->bus)];
     board_io_backlight_wiring_t wiring = {.kind = board_io_panel_kind(c->controller), .pin = bl, .pwm_hz = c->backlight_pwm_hz,
                                           .expander = c->expander[0] && c->expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] >= 0};
