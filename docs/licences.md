@@ -19,8 +19,8 @@ project; `holds` in `dependencies.yml` names every one.
 
 | Table | Licence | In | Boards |
 |---|---|---|---|
-| `HX8357D` | BSD-2-Clause | all | Adafruit 3.5" FeatherWing |
-| `SSD1963`, `SSD1351` | BSD-2-Clause | all | parallel SSD1963 and SPI SSD1351 modules |
+| `HX8357D` | BSD, version not stated | all | Adafruit 3.5" FeatherWing |
+| `SSD1963`, `SSD1351` | BSD-2-Clause; see the note below | all | parallel SSD1963 and SPI SSD1351 modules |
 | `GC9107` | Apache-2.0 | all | M5Stack AtomS3, LilyGO T-QT Pro, Waveshare ESP32-S3-LCD-0.85 |
 | `BOARD_IO_ST7701_INIT` | BSD-2-Clause | esp32s3, esp32p4 | RGB ST7701 boards without a table of their own: Guition 4848S040, Waveshare ESP32-S3-Touch-LCD-4, LilyGO T-RGB, Elecrow CrowPanel 2.1 and others |
 | `SMART_86_BOX` | Apache-2.0 | esp32s3, esp32p4 | Waveshare ESP32-S3-Touch-LCD-4B |
@@ -29,16 +29,19 @@ project; `holds` in `dependencies.yml` names every one.
 | `SEEED_RETERMINAL_D1001` | Apache-2.0 | esp32p4 | Seeed reTerminal D1001 |
 | `WAVESHARE_86_ST7703`, `WAVESHARE_86_JD9365` | Apache-2.0 | esp32p4 | Waveshare ESP32-P4-WIFI6-Touch-LCD-4B |
 | `WAVESHARE_P4_7B` | our own | esp32p4 | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B |
-| `ED2208_SEEED` | BSD-2-Clause | experimental, probe | Seeed reTerminal E1002 and EE04 7.3", OpenPaper 7 |
-| `T133A01_SEEED` | BSD-2-Clause | experimental, probe | Seeed reTerminal E1004, EE02 |
+| `ED2208_SEEED` | MIT AND BSD-2-Clause | experimental, probe | Seeed reTerminal E1002 and EE04 7.3", OpenPaper 7 |
+| `T133A01_SEEED` | MIT AND BSD-2-Clause | experimental, probe | Seeed reTerminal E1004, EE02 |
 | `T133_WAVESHARE` | Apache-2.0 | experimental, probe | Waveshare ESP32-S3-ePaper-13.3E6 |
 | `ACEP73_WAVESHARE` | MIT | experimental, probe | Waveshare 7.3" e-Paper (F) |
 | `PHOTOPAINTER` | MIT | experimental, probe | Waveshare PhotoPainter |
 | `UC8159_ACEP` | our own | experimental, probe | Soldered Inkplate 6COLOR |
-| `epd_uc8179.h`, four greys | BSD-2-Clause | experimental, probe | Seeed reTerminal E1001 |
+| `epd_uc8179.h`, four greys | MIT AND BSD-2-Clause | experimental, probe | Seeed reTerminal E1001 |
 | `epd_jd79676.h` | MIT | experimental, probe | Seeed EE05 2.13" |
 | `epd_ssd2677.h` | MIT | experimental, probe | Seeed reTerminal Sticky |
 | `epd_waveform.h` | Apache-2.0 | none; own builds only | raw parallel e-paper: LilyGO T5 4.7", M5Stack PaperS3, Inkplate 10 |
+
+TFT_eSPI publishes the `SSD1963` list under its own licence and notes that the list comes from Buy Display's example code,
+for which we found no licence.
 
 ## Everything else
 
@@ -65,8 +68,8 @@ The wake word model and its libraries are in no published image.
 There is no switch that builds by licence. These are the facts one would start from:
 
 - The Free Software Foundation lists MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0 and MPL-2.0 as compatible with version 3
-  of the GPL and the AGPL; OFL-1.1 lets a font be bundled with any software. No table is under the GPL or LGPL, and every
-  one has a stated licence.
+  of the GPL and the AGPL; OFL-1.1 lets a font be bundled with any software. No table is under the GPL or LGPL. A
+  build that takes no table with an open question about its origin leaves out `SSD1963`, and loses parallel SSD1963 modules.
 - Leaving out a table loses the boards beside it, and leaving out a driver every board with that controller.
 - Leaving out everything published only as a binary loses Wi-Fi, and with it every panel image on esp32, esp32c3 and
   esp32s3. The esp32p4 has no radio: its boards carry a second chip with firmware of its own, which is not in our image.

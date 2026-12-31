@@ -20,7 +20,8 @@ and refused when it is stale, does not.
   where `dependencies.yml` reads it; or a binary or byte-array source
   file (a converted font or picture) is covered by no `assets` entry
 - `check` also fails when a start-up table in `components/board_io` (a command or byte table, or a header with inline
-  values) is in no `asset` entry's `holds`, is in two, or is named there and gone; `docs/licences.md` says which board uses which
+  values) is in no `asset` entry's `holds`, is in two, or is named there and gone; `docs/licences.md` says which board uses which.
+  It reads file-level tables of the three element types in use; another type, or a table inside a function, is not seen
 - the generated file flags each licence that is copyleft, not an SPDX open
   licence, or unknown, and says which notices what ships carries
 - `depinventory.py selftest` shows each failure caught on a scratch tree
