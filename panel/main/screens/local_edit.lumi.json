@@ -1,0 +1,224 @@
+{
+  "lumilang": 1,
+  "id": "local_edit",
+  "classes": {
+    "screen": {
+      "background-color": "bg"
+    },
+    "title": {
+      "font": "title",
+      "color": "fg",
+      "when": {
+        "round": {
+          "font": "body"
+        }
+      }
+    },
+    "body": {
+      "font": "body",
+      "color": "fg",
+      "text-align": "center",
+      "text-overflow": "wrap",
+      "max-lines": 9,
+      "when": {
+        "wide": {
+          "font": "title"
+        },
+        "round": {
+          "font": "label"
+        }
+      }
+    },
+    "quiet": {
+      "font": "label",
+      "color": "muted",
+      "when": {
+        "wide": {
+          "font": "title"
+        }
+      }
+    },
+    "address": {
+      "font": "title",
+      "color": "fg",
+      "when": {
+        "regular": {
+          "font": "numeral"
+        },
+        "wide": {
+          "font": "display"
+        }
+      }
+    },
+    "code": {
+      "font": "numeral",
+      "color": "accent",
+      "when": {
+        "wide": {
+          "font": "display"
+        }
+      }
+    },
+    "btn": {
+      "border-radius": "2.4mm",
+      "font": "body",
+      "when": {
+        "wide": {
+          "font": "title"
+        },
+        "round": {
+          "border-radius": 512
+        }
+      }
+    },
+    "main": {
+      "background-color": "accent",
+      "color": "on-accent"
+    },
+    "side": {
+      "background-color": "surface-2",
+      "color": "fg"
+    }
+  },
+  "root": {
+    "type": "col",
+    "width": "fill",
+    "height": "fill",
+    "class": "screen",
+    "scroll": "y",
+    "when": {
+      "wide": {
+        "justify": "center"
+      }
+    },
+    "children": [
+      {
+        "type": "col",
+        "id": "local_page",
+        "width": "fill",
+        "margin-left": "2.5mm",
+        "padding": "2mm",
+        "gap": "1mm",
+        "align": "center",
+        "when": {
+          "compact": {
+            "padding": "1mm"
+          },
+          "wide": {
+            "gap": "2.5mm"
+          },
+          "round": {
+            "margin-top": "2.5mm",
+            "margin-bottom": "8mm",
+            "gap": "0.5mm"
+          }
+        },
+        "children": [
+          {
+            "type": "label",
+            "id": "local_title",
+            "class": "title",
+            "text": "Local editing{on == 1 ? ' is on' : ''}"
+          },
+          {
+            "type": "label",
+            "id": "local_off",
+            "class": "body",
+            "width": "fill",
+            "hidden": "{on != 0}",
+            "text": "The panel starts a small web server.\nChange its screens{apps ? ' and small apps' : ''} in a browser on the same Wi-Fi.\nNeeds no internet, no Home Assistant."
+          },
+          {
+            "type": "label",
+            "id": "local_wait",
+            "class": "body",
+            "width": "fill",
+            "hidden": "{on < 2}",
+            "text": "{on == 2 ? 'Turned on, but the panel has no network yet. Check Wi-Fi in Settings.' : 'The web server could not start. The panel may be short of memory: restart it to try again.'}"
+          },
+          {
+            "type": "col",
+            "id": "local_how",
+            "width": "fill",
+            "align": "center",
+            "hidden": "{on != 1}",
+            "children": [
+              {
+                "type": "label",
+                "class": [
+                  "body",
+                  "quiet"
+                ],
+                "width": "fill",
+                "text": "In a browser on this Wi-Fi:"
+              },
+              {
+                "type": "label",
+                "id": "local_address",
+                "class": "address",
+                "text": "{address}"
+              },
+              {
+                "type": "label",
+                "class": "quiet",
+                "text": "Code to type there:"
+              },
+              {
+                "type": "label",
+                "id": "local_code",
+                "class": "code",
+                "text": "{code}"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "local_toggle",
+            "class": [
+              "btn",
+              "{on == 0 ? 'main' : 'side'}"
+            ],
+            "width": "fill",
+            "height": "8mm",
+            "when": {
+              "wide": {
+                "width": "60%",
+                "height": "12mm"
+              },
+              "round": {
+                "width": "60%",
+                "height": "7mm"
+              }
+            },
+            "text": "{on == 0 ? 'Turn on' : 'Turn off'}",
+            "on": {
+              "tap": {
+                "emit": "local.toggle"
+              }
+            }
+          },
+          {
+            "type": "label",
+            "class": [
+              "body",
+              "quiet"
+            ],
+            "width": "fill",
+            "hidden": "{on != 0}",
+            "text": "You need the address and code shown here."
+          },
+          {
+            "type": "label",
+            "id": "local_plain",
+            "class": [
+              "body",
+              "quiet"
+            ],
+            "width": "fill",
+            "text": "Others on your network can open the page, but change nothing without the code. It is plain HTTP: they can read what is sent. It stays on, also after a restart, until you turn it off."
+          }
+        ]
+      }
+    ]
+  }
+}

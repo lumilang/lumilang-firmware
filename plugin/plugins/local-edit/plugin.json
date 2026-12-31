@@ -8,7 +8,7 @@
   "symbol": "local_edit_api",
   "icon": "",
   "shape": "any",
-  "summary": "The panel's own web page on the LAN, off until turned on at the panel: a browser that types the code shown on the glass stores screens and Python apps in this panel's plugin storage, shows one, stops it and removes it, with no server, broker or internet. Shows a stored plain document itself; one with a script is python-host's.",
+  "summary": "The panel starts a small web server, off until turned on at the panel: a browser on the same Wi-Fi that types the code shown on the glass stores screens and Python apps in this panel's plugin storage, shows one, stops it and removes it, with no server, broker or internet. Shows a stored plain document itself; one with a script is python-host's.",
   "requires": [
     {
       "cap": "plugins",
@@ -43,7 +43,7 @@
     },
     {
       "header": "esp_log.h",
-      "why": "One line when the server starts or cannot start."
+      "why": "One line when the server starts or cannot start; the glass says the second too."
     }
   ],
   "designed_for": {

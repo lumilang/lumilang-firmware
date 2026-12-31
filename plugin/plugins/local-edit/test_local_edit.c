@@ -143,12 +143,68 @@ static void the_screen_turns_it_on_and_shows_the_code(void)
 {
     hp_open("local-edit");
     hp_tick();
-    hp_eq_str(hp_state_str("code"), local_edit_code(), "the glass shows the code");
     bool was = local_edit_on();
     hp_emit("local.toggle");
     hp_check(local_edit_on() != was, "a tap turns it over");
     hp_eq_str(fake_keep_peek("local-edit", "on", NULL), local_edit_on() ? "1" : "0", "the choice is kept");
+    if (!local_edit_on()) hp_emit("local.toggle");
+    hp_eq_str(hp_state_str("code"), local_edit_code(), "the glass shows the code");
     hp_eq_str(hp_state_str("address"), "10.0.2.15", "the glass names the address to open");
+}
+
+extern bool local_edit_host_starts;
+extern const char *local_edit_host_address;
+
+/* What the glass says of the server: 0 off, 1 its address and code, 2 no network, 3 it did not start. */
+static void glass_says(int shown, const char *what)
+{
+    char key[12];
+    snprintf(key, sizeof key, "\"on\":%d,", shown);
+    hp_check(strstr(hp_state(), key) != NULL, "%s: %s", what, hp_state());
+}
+
+static void address_and_code_show_only_when_the_page_answers(void)
+{
+    hp_open("local-edit");
+    if (local_edit_on()) hp_emit("local.toggle");
+    hp_tick();
+    glass_says(0, "off");
+    hp_eq_str(hp_state_str("code"), "", "no code while off");
+
+    local_edit_host_starts = false;
+    hp_emit("local.toggle");
+    glass_says(3, "a server that did not start is said");
+    hp_eq_str(hp_state_str("code"), "", "with no code to type");
+    hp_check(local_edit_on(), "it stays turned on, so a restart tries again");
+    hp_emit("local.toggle");
+    glass_says(0, "and it can be turned off");
+
+    local_edit_host_starts = true;
+    local_edit_host_address = "";
+    hp_emit("local.toggle");
+    glass_says(2, "no network is said");
+    hp_eq_str(hp_state_str("code"), "", "with no code to type");
+    local_edit_host_address = "10.0.2.15";
+    hp_tick();
+    glass_says(1, "the network came");
+    hp_eq_str(hp_state_str("address"), "10.0.2.15", "its address is shown");
+    hp_eq_str(hp_state_str("code"), local_edit_code(), "and the code");
+    local_edit_host_address = "";
+    hp_tick();
+    glass_says(2, "the network went: the address is gone from the glass");
+    local_edit_host_address = "10.0.2.15";
+    hp_tick();
+}
+
+static char *no_memory(const char *name) { (void) name; return NULL; }
+
+static void the_switch_stays_without_room_for_the_screen(void)
+{
+    const plug_entry_t *self = hp_open("local-edit");
+    hp_check(self->api->view() == plug_view_doc, "the screen is inflated and parsed");
+    plug_set_builtin(no_memory);
+    const char *bare = self->api->view();
+    hp_check(bare != plug_view_doc && strstr(bare, "\"emit\":\"local.toggle\"") != NULL, "without memory the switch is still there");
 }
 
 static void a_plain_document_is_hosted_and_a_script_is_not(void)
@@ -178,7 +234,9 @@ int main(void)
     a_script_is_stored_as_a_python_app();
     show_and_stop_go_through_the_ui_task();
     the_screen_turns_it_on_and_shows_the_code();
+    address_and_code_show_only_when_the_page_answers();
     a_plain_document_is_hosted_and_a_script_is_not();
+    the_switch_stays_without_room_for_the_screen();
 
     return hp_done("local-edit");
 }
