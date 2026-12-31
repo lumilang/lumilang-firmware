@@ -392,8 +392,7 @@ def check_dcs(directory):
     check(dcs_run(directory, "dcs_library_bytes", sequences_source=library_bytes) != golden, "the library's B0 without OSC_EN is not caught")
     no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(step.pause_ms);\n", "")
     check(dcs_run(directory, "dcs_no_pause", panel_source=no_pause) != golden, "a lost pause is not caught")
-    skipped = mutated(directory, "dcs_panel.c", "*at = dcs->init, *end = at + dcs->init_size;",
-                      "*at = dcs->init + BOARD_IO_STEP_HEAD + dcs->init[1], *end = dcs->init + dcs->init_size;")
+    skipped = mutated(directory, "dcs_panel.c", "*at = steps; at < steps + size;", "*at = steps + BOARD_IO_STEP_HEAD + steps[1]; at < steps + size;")
     check("init_matches_table 0" in dcs_run(directory, "dcs_skipped", panel_source=skipped), "a skipped first step is not caught")
 
 MAP_TEST = COMPONENT / "test" / "test_board_io_expander_map.c"

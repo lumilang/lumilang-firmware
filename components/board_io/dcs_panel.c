@@ -211,10 +211,9 @@ static esp_err_t dcs_display(esp_lcd_panel_t *panel, bool on)
 
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
+    bool steps = config && config->init && config->init_size;
 #if CONFIG_BOARD_IO_INIT_TABLE
-    bool steps = config && (config->init_size || config->piece);
-#else
-    bool steps = config && config->init_size;
+    steps = steps || (config && config->piece && !config->init_size);
 #endif
     if (!io || !steps || !out || (unsigned) config->dialect >= sizeof DIALECTS / sizeof DIALECTS[0]) {
         return ESP_ERR_INVALID_ARG;
