@@ -228,6 +228,14 @@ def build_wasm(rebuild=True, depth=None, debug=False, density=False, python=Fals
 
 
 # What the virtual panel ships, and what render.wasm links besides the theme's fonts.
+ENGINES = ("wasi.js", "contexts.js")
+
+
+def harness_web(name):
+    """A browser-host script, from the engine that owns it. @req WEB-7"""
+    return ROOT / "lumilang-engine" / "web" / "js" / name
+
+
 BUNDLE = ("render.wasm", "wasi.js", "contexts.js", "pictures.js", "panel.js", "bundle.json", "LICENSES")
 SITE_ONLY = ("render-2x.wasm",)   # named in LICENSES because the docs site publishes it; the panel bundle does not
 LINKED = ("LVGL", "Montserrat", "LwJSON", "wasi-libc", "compiler-rt", "MicroPython")
@@ -278,8 +286,8 @@ def bundle(sim, fw):
         raise SystemExit("mkwebsim: LICENSES refuses this bundle:\n  " + "\n  ".join(problems))
     commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     files = {"render.wasm": (sim / "render.wasm").read_bytes(),
-             "wasi.js": (HERE / "wasi.js").read_bytes(),
-             "contexts.js": (HERE / "contexts.js").read_bytes(),
+             "wasi.js": (harness_web("wasi.js")).read_bytes(),
+             "contexts.js": (harness_web("contexts.js")).read_bytes(),
              "pictures.js": (HERE / "pictures.js").read_bytes(),
              "panel.js": (HERE / "panel.js").read_bytes(),
              "LICENSES": licences.encode()}
@@ -376,7 +384,7 @@ def main():
     debug.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built["debug"].result(), debug / "render-debug.wasm")
     for name in ("index.html", "sim.js", "theme_ui.js", "wasi.js", "contexts.js", "lumilang-widget.js", "widget.html"):
-        shutil.copy2(HERE / name, out / name)
+        shutil.copy2(harness_web(name) if name in ENGINES else HERE / name, out / name)   # the names in tools/websim re-export the engine's
     (out / "lumilang-theme").mkdir(exist_ok=True)
     for name in ("theme.js", "data.js"):   # @lumilang/theme, as a page imports it: no npm (UI-46)
         shutil.copy2(ROOT / "lumilang-tools" / "packages" / "lumilang-theme" / name, out / "lumilang-theme" / name)
@@ -413,6 +421,7 @@ def main():
         "documents": docs,
         "refused_by_wasm": refused,
     }
+    # The panels, themes and examples the documentation site offers, from the files the panel reads. @req WEB-8
     (out / "docs.json").write_text(json.dumps(index, indent=1) + "\n")
 
     total = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())

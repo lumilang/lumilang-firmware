@@ -14,6 +14,7 @@ line and the panel's `panel`, `setup` and `needcfg` lines printed the MAC.
 - every line the panel's serial door prints or sends over MQTT, the `panel` announce and the answers of `setup` (a stored line, a refusal of a `mac=` addressed to another board, a partial change), `id`, `ident` and `help`, matches no MAC (`panel/test/test_setup_door.c`, where a restored MAC print makes it fail)
 - the recorded probe consoles and the host captures under `probe/test` (`runs`, `fp_runs`, `lumip_host/captures`) hold no MAC (`probe/test/test_fp_console.py`)
 - the install page reads no MAC off a line a firmware prints and addresses its setup line only with the MAC the loader read (WEB-115); the panel accepts one without; `tools/panelsim.js` prints no MAC on the announce, `needcfg` or a stored `setup` answer
+- the panel compares `mac=` with its factory address, the one the ROM loader reads, on every chip: also on the ESP32-P4, which has no Wi-Fi address of its own; a board that cannot read its address refuses an addressed line (`panel/test/test_setup_door.c`, `test_addressed`)
 - no log line holds an IP address (not yet met: `panel_wifi.c` logs the joined address, and no test reads the logs); passwords are SEC-60's, and a network's name may be printed (owner decision 2026-12-26)
 
 ## note

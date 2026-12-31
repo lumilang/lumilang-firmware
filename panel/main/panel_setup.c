@@ -1187,15 +1187,19 @@ static bool setup_commit(panel_config_t *config, int field_count, const char *ar
     return setup_store(field_count > 0 ? config : NULL, args, changed, live);
 }
 
-/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. */
+/* @req SEC-24. False, said, when mac= names another board; neither MAC is printed. The factory address is what the page's ROM loader
+ * reads, and every chip has it: the P4 has no Wi-Fi station address. */
 static bool addressed_here(const char *args)
 {
     char *mac = arg(args, "mac");
     if (!mac) {
         return true;
     }
-    uint8_t mine[6] = {0};
-    esp_read_mac(mine, ESP_MAC_WIFI_STA);
+    uint8_t mine[6];
+    if (esp_read_mac(mine, ESP_MAC_EFUSE_FACTORY) != ESP_OK) {
+        emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"own address unread\"}");
+        return false;
+    }
     char mine_text[18];
     snprintf(mine_text, sizeof(mine_text), "%02X:%02X:%02X:%02X:%02X:%02X",
              mine[0], mine[1], mine[2], mine[3], mine[4], mine[5]);
