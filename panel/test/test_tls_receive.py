@@ -110,7 +110,7 @@ class Relay:
 def certificates(folder):
     openssl(folder, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-days", "3650", "-subj", "/CN=Test authority",
             "-addext", "basicConstraints=critical,CA:TRUE")
-    openssl(folder, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", "server.key")
+    openssl(folder, "genrsa", "-out", "server.key", "2048")   # its signatures all have one length, so a case ends the same way each time
     openssl(folder, "req", "-new", "-key", "server.key", "-out", "server.csr", "-subj", "/CN=localhost")
 
 
