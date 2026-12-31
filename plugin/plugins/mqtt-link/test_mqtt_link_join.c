@@ -517,6 +517,29 @@ static void slow_and_full(void)
     at(CAP_MQTT_JOIN_REFUSED, "one that turns the panel away is said so, not that the code comes back");
 }
 
+/* A server that still holds the panel's last session refuses the guest until that ends: the panel is still trying. */
+static void held_by_the_last_session(void)
+{
+    fresh_boot();
+    fake_join_answer("a1b2", "Home", HOME);
+    cap_mqtt_join_step("look", NULL);
+    ticks(4);
+    fake_mqtt_refuse(3);
+    fake_mqtt_disconnect();
+    ticks(4 * 30);
+    at(CAP_MQTT_JOIN_CONNECTING, "a refusal that ends by itself is not said as one that needs a new start");
+    fake_mqtt_transport_error();
+    fake_mqtt_disconnect();
+    ticks(1);
+    at(CAP_MQTT_JOIN_UNREACHABLE, "and a server gone since is said so");
+    fake_mqtt_refuse(3);
+    ticks(1);
+    at(CAP_MQTT_JOIN_CONNECTING, "back, and still busy");
+    fake_mqtt_connect();
+    ticks(1);
+    at(CAP_MQTT_JOIN_CODE, "the code is up at once when the server takes the panel");
+}
+
 /* Only the server that gave the login can end the wait for its word, and no login is kept that it cannot be told of. */
 static void last_word(void)
 {
@@ -612,7 +635,10 @@ static void closed(void)
     ticks(4);
     hp_eq_int(fake_join_browses(), browses, "nor browses again");
     hp_check(cap_mqtt_forgettable(), "a server a LAN join kept may be forgotten");
+    fake_mqtt_connect();
+    hp_eq_int(fake_mqtt_live_clients(), 1, "the panel is signed in");
     hp_check(cap_mqtt_forget(), "Forget server erases what was kept");
+    hp_eq_int(fake_mqtt_live_clients(), 0, "and says goodbye, or the server would refuse the guest until the old session ends");
     hp_check(fake_keep_peek("mqtt-link", "uri", NULL) == NULL && fake_keep_peek("mqtt-link", "pass", NULL) == NULL &&
              fake_keep_peek("mqtt-link", "server", NULL) == NULL && fake_keep_peek("mqtt-link", "pair", NULL) == NULL,
              "uri, password, server id and pairing key");
@@ -673,6 +699,7 @@ int main(void)
     updated();
     more_than_sessions();
     slow_and_full();
+    held_by_the_last_session();
     last_word();
     closed_elsewhere();
     flooded();
