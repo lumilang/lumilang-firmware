@@ -294,7 +294,7 @@ def main() -> int:
         arguments.save.write_text("[\n" + ",\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n]\n")
     fails, with_results, raised = compare(runs + made_up, answers)
     fails += not_refused(table["refused"], answers[len(runs) + len(made_up):])
-    print(f"{'FAIL' if fails else 'ok'}: {len(runs)} filters of the table and {len(made_up)} made up (seed {arguments.seed}) against {subprocess.run(['jq', '--version'], capture_output=True, text=True).stdout.strip()}, "
+    print(f"{'FAIL' if fails else 'ok'}: {len(runs)} filters of the table and {len(made_up)} made up (seed {arguments.seed}) against {subprocess.run(['jq', '--version'], capture_output=True, text=True, check=True).stdout.strip()}, "
           f"{with_results} with results, {raised} where both raise; {len(refused)} refused; {fails} wrong")
     return 1 if fails else 0
 
