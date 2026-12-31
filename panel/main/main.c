@@ -743,14 +743,11 @@ static void bench_connection_post(void)
 static bool probation_step(uint32_t loop_ms)
 {
     if (!panel_ota_unconfirmed()) return true;   /* kept at its first frame, or by a verdict or setup */
-    bool dark_handover = s_handover && panel_display_dark();   /* installed at a cable: kept once it reaches its origin, never sent back from here */
     static bool said;
-    ota_probation_t verdict = ota_probation_verdict(loop_ms, dark_handover || panel_wifi_have_creds(), panel_ota_origin_answered(), panel_broker_session_seen(),
-                                                    dark_handover || !panel_display_dark());
+    ota_probation_t verdict = ota_probation_verdict(loop_ms, panel_wifi_have_creds(), panel_ota_origin_answered(), panel_broker_session_seen(),
+                                                    !panel_display_dark());
     if (verdict == OTA_PROBATION_CONFIRM) {
         panel_ota_confirm();
-    } else if (dark_handover) {
-        return false;
     } else if (verdict == OTA_PROBATION_ROLL_BACK) {
         if (panel_ota_unconfirmed()) panel_ota_rollback();   /* setup may have confirmed it meanwhile */
     } else {
@@ -996,7 +993,7 @@ static void display_task_start(void)
         ESP_LOGE(TAG, "no memory for the display task: the largest free block is %u bytes",
                  (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         if (!panel_display_dark()) panel_boot_failed("no memory for the display task");
-        panel_boot_done();   /* no pass will end the start guard */
+        if (!panel_ota_unconfirmed()) panel_boot_done();   /* no pass will end the start guard; an image on probation is left to it */
     }
 }
 

@@ -90,6 +90,17 @@ static void test_display_does_not_start(void)
         panel_boot_draws();
     }
 
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor a start that another part held up past the guard");
+        if (!setjmp(s_restarted)) panel_boot_overdue();
+    }
+    for (int count = 0; count < 4; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == (count < 3 ? 'u' : 'd'), "a first screen past the guard is a try");
+        panel_boot_draws();
+        if (!setjmp(s_restarted)) panel_boot_overdue();
+    }
+    starts(ESP_RST_POWERON, ESP_OK);
+
     s_unconfirmed = true;
     CHECK(starts(ESP_RST_POWERON, ESP_FAIL) == 'd', "an image on probation runs on at once: a restart would take it back unseen");
     panel_boot_done();

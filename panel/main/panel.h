@@ -428,6 +428,8 @@ void panel_boot_draws(void);
 void panel_boot_done(void);
 /* Restarts as crash_report_restart() does, counted as a try of the display that failed. */
 void panel_boot_failed(const char *cause) __attribute__((noreturn));
+/* The start guard ran out: counted the same way only while the display was starting or on its first screen. */
+void panel_boot_overdue(void) __attribute__((noreturn));
 /* @req HW-88. Calls `link` with the seven stated SDIO pins; with any unstated it calls nothing and returns false with `why` set. */
 bool panel_coprocessor_bring_up(const panel_config_t *config, bool (*link)(const int pins[7]), const char **why);
 

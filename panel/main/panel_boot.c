@@ -27,6 +27,14 @@ void panel_boot_failed(const char *cause)
     crash_report_restart(cause);
 }
 
+void panel_boot_overdue(void)
+{
+    if (s_tries.phase == TRY_RUNS) {
+        s_tries.phase = TRY_FAILED;
+    }
+    crash_report_restart("the start did not finish");
+}
+
 /* Only the display's own part counts: not a fault elsewhere in the start, nor a restart somebody asked for. */
 static bool last_try_failed(void)
 {

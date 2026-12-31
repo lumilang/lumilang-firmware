@@ -111,7 +111,7 @@ static esp_timer_handle_t s_boot_guard;
 static void boot_overdue(void *unused)
 {
     (void) unused;
-    panel_boot_failed("the start did not finish");
+    panel_boot_overdue();
 }
 
 void panel_boot_guard_start(void)
