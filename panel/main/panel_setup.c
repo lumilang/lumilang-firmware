@@ -1678,9 +1678,9 @@ static void cmd_id(char *args)
     panel_setup_announce(&cur);
 }
 
-static void emit_outcome(const char *verb, esp_err_t err)
+static void emit_outcome(const char *verb, esp_err_t error)
 {
-    emit("{\"t\":\"%s\",\"ok\":%s,\"err\":\"%s\"}", verb, err == ESP_OK ? "true" : "false", esp_err_to_name(err));
+    emit("{\"t\":\"%s\",\"ok\":%s,\"err\":\"%s\"}", verb, error == ESP_OK ? "true" : "false", esp_err_to_name(error));
 }
 
 static void cmd_forget(char *args)

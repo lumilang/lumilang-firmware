@@ -1,14 +1,6 @@
-/* @req HW-288. board_io_init_driver.c and dcs_panel.c on the host, over a fake settings flash that can fill up and lose power at any write,
- * and a fake QSPI io, clock and GPIO. Each stdin line is one command:
- *   say WORDS      the words after `lcdinit`, as a console hands them over; prints ok or the error
- *   start REASON   a start after that reset reason
- *   open NAME ID   the panel NAME brought up, its id register answering ID (hex, "-": the read fails); prints what reaches the wire
- *   clock NAME HZ  the bus clock
- *   room N         the flash holds N items from now on
- *   cut N          the power goes before write N from now; the rest up to the next start is not run
- *   later MS       time passes
- *   items          how many items the flash holds
- * Nothing here ran on a display. */
+/* @req HW-288. board_io_init_driver.c and dcs_panel.c on the host, over a fake settings flash that can fill up and lose power before any
+ * write, and a fake QSPI io, clock and GPIO. Each stdin line is one command, run() and main() below; test_board_io_init_driver.py writes
+ * them. Nothing here ran on a display. */
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -209,6 +201,8 @@ static void open_panel(char *words)
     printf("%s, windows %s\n", error ? "init failed" : "up", board_io_init_even_windows() ? "even" : "any");
 }
 
+/* say: the words after `lcdinit`. open: NAME ID, the id register answering ID in hex ("-": the read fails). clock: NAME HZ. room: the flash
+ * holds that many items. cut: the power goes before that write from now, and only a start brings it back. later: milliseconds pass. */
 static void run(const char *verb, char *words)
 {
     if (!strcmp(verb, "say")) {

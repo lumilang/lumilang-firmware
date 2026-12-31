@@ -129,6 +129,15 @@ def check_kept(program):
     for bad in ("say", "say 0", "say 0 ", "say 0 zz", "say 0 123", "say 0 " + "00" * 129, "say 100 00", "say -1 00", "say end", "say end 1", "say hello"):
         if ran(program, *old, bad)[-1] != "error 102" or in_use(program, *old, bad) != kept:
             faults.append(f"{bad!r}: {ran(program, *old, bad)[-1]}")
+    if in_use(program, *new[:3], *new)[0] != "new" or in_use(program, *old, *new, *old) != kept:
+        faults.append("piece 0 does not start over, or a third record is not taken")
+    return faults
+
+
+def check_full(program):
+    """The settings flash fills up after any piece, or has no room for the mark: the old table stays, the new one leaves nothing behind."""
+    old, new, faults = says(OLD), says(NEW), []
+    kept = in_use(program, *old)
     items, needed = int(kept[1].split()[0]), len(new) - 1
     for room in range(items, items + needed):
         got = ran(program, *old, f"room {room}", *new)
@@ -139,8 +148,6 @@ def check_kept(program):
     first = ran(program, f"room {needed}", *new)   # no room for the mark
     if first[-1] != FULL or in_use(program, f"room {needed}", *new) != ("none", "0 items"):
         faults.append(f"no room for the mark: {first[-1]}, {in_use(program, f'room {needed}', *new)}")
-    if in_use(program, *new[:3], *new)[0] != "new" or in_use(program, *old, *new, *old) != kept:
-        faults.append("piece 0 does not start over, or a third record is not taken")
     return faults
 
 
@@ -174,7 +181,7 @@ def check_crash(program):
 
 
 def check(program):
-    return check_wire(program) + check_cut(program) + check_kept(program) + check_records(program) + check_crash(program)
+    return check_wire(program) + check_cut(program) + check_kept(program) + check_full(program) + check_records(program) + check_crash(program)
 
 
 # name, the check that sees it, source, what is broken
