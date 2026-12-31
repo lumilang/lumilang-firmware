@@ -21,10 +21,16 @@ with tempfile.TemporaryDirectory() as temporary:
     artifacts, out = folder / "artifacts", folder / "out"
     (artifacts / "probe-esp32s3").mkdir(parents=True)
     (artifacts / "probe-esp32s3" / "probe-esp32s3.bin").write_bytes(b"probe")
+    for dev in ("panel-esp32s3/panel-ota-esp32s3-dev.bin", "panel-esp32s3/flash-parts/panel-esp32s3-dev/panel.bin"):
+        (artifacts / dev).parent.mkdir(parents=True, exist_ok=True)
+        (artifacts / dev).write_bytes(b"dev")
+    (artifacts / "panel-esp32s3" / "panel-ota-esp32s3.bin").write_bytes(b"panel")
     release_parts.lay_out(artifacts, out)
     sums = (out / "SHA256SUMS").read_text()
     for name in ("LICENSE", "NOTICE", "LICENSES/GPL-3.0.txt", "lumilang-engine/NOTICE"):
         assert f"  {name}\n" in sums, f"SHA256SUMS lacks {name}"
+
+    assert "  panel-esp32s3/panel-ota-esp32s3.bin\n" in sums and "-dev" not in sums, "the release carries a dev channel's image"
 
     tree = folder / "tree"
     release_parts.copy_notices(release_parts.ROOT, tree)
