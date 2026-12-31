@@ -6,7 +6,6 @@ lumilang-interfaces/vectors/mcp-design.json, which the service reads too. Compar
 
     python3 plugin/test/test_ai_panel.py [--interfaces DIRECTORY]
 """
-# @req SEC-43 @req SEC-44 @req SEC-71
 import json
 import os
 import re
