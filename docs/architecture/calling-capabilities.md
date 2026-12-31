@@ -164,6 +164,9 @@ An app awaits the same request instead, so that its taps and timers go on meanwh
 `request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,
 `header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most), `async for one in r.each(filter)` or `async for chunk in r`,
 and `close()` for one not read to its end. Fetches wait their turn; a blocking `request()` still ends whichever transfer runs.
+A cancelled or closed fetch is over for the app at once, but the next one starts only when the network call returns: after
+4 s (http) or 12 s (https) from a server that sends nothing, and from one that goes on sending a little at a time when 1 KB
+or the body is full (7.5 s seen with a body of 10 s). So show the cancel at once and let the next request wait its turn.
 
 ```python
 import asyncio
