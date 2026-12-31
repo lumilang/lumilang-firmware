@@ -23,6 +23,7 @@ typedef struct {
     bool disable_auto_redirect;
     esp_err_t (*crt_bundle_attach)(void *conf);
     int timeout_ms;
+    int buffer_size;
     esp_err_t (*event_handler)(esp_http_client_event_t *event);
     void *user_data;
 } esp_http_client_config_t;
