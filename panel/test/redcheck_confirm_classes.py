@@ -19,25 +19,21 @@ TABLE = ROOT / "panel/main/setup_fields.inc"
 
 MUTANTS = [
     ("the digest hashes every field", CONFIRM,
-     "(whole || panel_setup_key_confirms(key)) && at <= length", "(whole || true) && at <= length"),
+     "panel_setup_key_confirms(key) && at <= length", "at <= length"),
     ("a space no longer ends the last word", CONFIRM,
      "(uint8_t) (at < length ? word[at] : ' ')", "(uint8_t) word[at]"),
     ("the digest hashes no field that asks", CONFIRM,
-     "(whole || panel_setup_key_confirms(key)) && at <= length", "(whole || !panel_setup_key_confirms(key)) && at <= length"),
+     "panel_setup_key_confirms(key) && at <= length", "!panel_setup_key_confirms(key) && at <= length"),
     ("a proposal always asks", CONFIRM,
-     "bool asks = changes_stored(config, false);", "bool asks = changes_stored(config, false) || true;"),
+     "bool asks = changes_asking_fields(config);", "bool asks = changes_asking_fields(config) || true;"),
     ("a proposal never asks", CONFIRM,
-     "bool asks = changes_stored(config, false);", "bool asks = changes_stored(config, false) && false;"),
-    ("the same line sent again on trial counts as a failed boot", CONFIRM,
-     "pending && !live && !changes_stored(config, true)", "false"),
-    ("any line on trial starts its boots again", CONFIRM,
-     "pending && !live && !changes_stored(config, true)", "pending && !live"),
+     "bool asks = changes_asking_fields(config);", "bool asks = changes_asking_fields(config) && false;"),
     ("a restore always asks", CONFIRM,
-     "!skipped && restore_asks();", "!skipped && (restore_asks() || true);"),
+     "bool asks = !pending && restore_asks();", "bool asks = !pending && (restore_asks() || true);"),
     ("a restore never asks", CONFIRM,
-     "!skipped && restore_asks();", "!skipped && restore_asks() && false;"),
+     "bool asks = !pending && restore_asks();", "bool asks = !pending && restore_asks() && false;"),
     ("nothing stored does not ask", CONFIRM,
-     "return !loaded_digest(panel_config_load, before, whole) || !line_digest(config, after, whole) ||", "return loaded_digest(panel_config_load, before, whole) && line_digest(config, after, whole) &&"),
+     "panel_config_load(stored) != ESP_OK ||", "(panel_config_load(stored) != ESP_OK && false) ||"),
     ("an unknown key does not ask", SETUP,
      "return !field || field->confirm;", "return field && field->confirm;"),
     ("no key keeps a later change", CONFIRM,
@@ -73,7 +69,7 @@ COMMANDS = [
     "../../$H/fakes/fake_cap_keep.c ../../$H/platform/fake_uart.c ../../$H/core/host_shim.c ../../$H/core/host_tasks.c "
     "../../$F/bfp_core.c -I../../$H/shim -I../../$H/core -I../../$H/fakes -I../../$H/platform -I../main "
     "-I../../$F/include -I../../components/board_io/include -I../components/plug/include -I../../plugin/caps/cap_keep/include "
-    "-I../../plugin/caps/cap_secret/include ../../plugin/caps/cap_secret/cap_secret.c -DCONFIG_BOARD_IO_ST7701_MIXED_BUS=1 && /tmp/redcheck_setup_door",
+    "&& /tmp/redcheck_setup_door",
 ]
 
 

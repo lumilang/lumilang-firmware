@@ -177,8 +177,6 @@ static void touch_shown(confirm_ask_t *ask, int count)
     }
 }
 
-static bool source_is(const char *want);
-
 static void test_boot_steps(void)
 {
     printf("the boot step\n");
@@ -311,22 +309,6 @@ static void test_second_proposal(void)
     screen_confirm_boot();
     screen_confirm_boot();
     CHECK(!strcmp(s_current.id, "confirmed-board"), "a revert reaches past both");
-}
-
-/* @req HW-73. The setup page sends its line again when the answer to the first was lost: the restart that line asks for is no failed trial. */
-static void test_same_line_on_trial(void)
-{
-    printf("the line on trial is sent again\n");
-    reset();
-    panel_config_t next = board("new-board");
-    panel_settings_propose(&next, "page", false);
-    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK, "the first boot asks");
-    CHECK(panel_settings_propose(&next, "serial", false) == ESP_OK && pending(), "sent again: still on trial");
-    CHECK(source_is("page"), "under the source it began with, so a key press does not come to keep it");
-    CHECK(screen_confirm_boot() == CONFIRM_BOOT_ASK && !strcmp(s_current.id, "new-board"), "its restart asks the glass, reverting nothing");
-    CHECK(screen_confirm_boot() == CONFIRM_BOOT_REVERT && !strcmp(s_current.id, "confirmed-board"),
-          "nobody answers: the next restart brings the confirmed one back");
-    CHECK(panel_settings_propose(&s_current, "serial", false) == ESP_OK && !pending(), "the confirmed one sent again needs no question");
 }
 
 static void test_no_previous(void)
@@ -1797,7 +1779,6 @@ int main(void)
     test_restart_mid_confirm();
     test_live();
     test_second_proposal();
-    test_same_line_on_trial();
     test_no_previous();
     test_digits_and_keys();
     test_restore();

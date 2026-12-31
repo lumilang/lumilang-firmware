@@ -92,8 +92,8 @@ static void trial_end(void)
 
 /* @req HW-143
  * FNV-1a over the words of the configuration's setup line whose field asks for confirmation, eight hex digits; false
- * when it has no line. A field that does not ask, added, defaulted or changed, never moves it; `whole` takes every word. */
-static bool line_digest(const panel_config_t *config, char digest[9], bool whole)
+ * when it has no line. A field that does not ask, added, defaulted or changed, never moves it. */
+static bool config_digest(const panel_config_t *config, char digest[9])
 {
     char *line = malloc(512);
     bool made = line && panel_setup_line(config, line, 512) > 0;
@@ -102,7 +102,7 @@ static bool line_digest(const panel_config_t *config, char digest[9], bool whole
         size_t length = strcspn(word, " ");
         char key[16];
         snprintf(key, sizeof(key), "%.*s", (int) strcspn(word, "= "), word);
-        for (size_t at = 0; (whole || panel_setup_key_confirms(key)) && at <= length; at++) {
+        for (size_t at = 0; panel_setup_key_confirms(key) && at <= length; at++) {
             hash = (hash ^ (uint8_t) (at < length ? word[at] : ' ')) * 16777619u;   /* a space ends every word, the last too */
         }
         word += length + (word[length] ? 1 : 0);
@@ -112,32 +112,26 @@ static bool line_digest(const panel_config_t *config, char digest[9], bool whole
     return made;
 }
 
-static bool config_digest(const panel_config_t *config, char digest[9])
+/* @req HW-143. Whether `config` differs from the stored configuration in a field that asks; nothing stored asks. */
+static bool changes_asking_fields(const panel_config_t *config)
 {
-    return line_digest(config, digest, false);
-}
-
-/* line_digest() of what `load` reads; false when there is none. */
-static bool loaded_digest(esp_err_t (*load)(panel_config_t *), char digest[9], bool whole)
-{
-    panel_config_t *config = malloc(sizeof(*config));   /* off the stack: the caller may be the broker's task */
-    bool made = config && load(config) == ESP_OK && line_digest(config, digest, whole);
-    free(config);
-    return made;
-}
-
-/* Whether `config` differs from the stored configuration: in a field that asks (@req HW-143), or in any (`whole`). True when nothing is stored. */
-static bool changes_stored(const panel_config_t *config, bool whole)
-{
+    panel_config_t *stored = malloc(sizeof(*stored));   /* off the stack: the caller may be the broker's task */
     char before[9], after[9];
-    return !loaded_digest(panel_config_load, before, whole) || !line_digest(config, after, whole) || strcmp(before, after);
+    bool asks = !stored || panel_config_load(stored) != ESP_OK || !config_digest(stored, before) ||
+                !config_digest(config, after) || strcmp(before, after);
+    free(stored);
+    return asks;
 }
 
 /* @req HW-143. Whether the previous configuration differs from the stored one in a field that asks; none asks. */
 static bool restore_asks(void)
 {
+    panel_config_t *config = malloc(sizeof(*config));
     char now[9], before[9];
-    return !loaded_digest(panel_config_load, now, false) || !loaded_digest(panel_config_previous, before, false) || strcmp(now, before);
+    bool asks = !config || panel_config_load(config) != ESP_OK || !config_digest(config, now) ||
+                panel_config_previous(config) != ESP_OK || !config_digest(config, before) || strcmp(now, before);
+    free(config);
+    return asks;
 }
 
 static bool digest_is(const char *key, const panel_config_t *config)
@@ -292,7 +286,7 @@ static void install_trial(bool fresh)
 esp_err_t panel_settings_propose(const panel_config_t *config, const char *source, bool live)
 {
     bool pending = trial_pending();
-    bool asks = changes_stored(config, false);   /* @req HW-143: a change of fields that cannot disable the panel is just stored */
+    bool asks = changes_asking_fields(config);   /* @req HW-143: a change of fields that cannot disable the panel is just stored */
     bool skipped = asks && screen_confirm_skipping();   /* @req DEV-29 */
     asks = asks && !skipped;
     /* On trial, panelprev already holds the last confirmed one: keeping the proposal there would lose it. */
@@ -302,8 +296,6 @@ esp_err_t panel_settings_propose(const panel_config_t *config, const char *sourc
     }
     if (asks) {
         trial_start(source, live);   /* before the store: a reset between the two must not leave it unconfirmed */
-    } else if (pending && !live && !changes_stored(config, true)) {
-        panel_nvs_byte_set(TRIAL, "boots", 0);   /* the same line again, its answer lost: the restart it asks for is no failed trial */
     }
     outcome = panel_config_store(config);
     if (outcome != ESP_OK) {
