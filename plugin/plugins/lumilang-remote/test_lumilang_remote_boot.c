@@ -6,8 +6,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include "plug.h"
 #include "fakes.h"
@@ -117,26 +115,18 @@ static void refused(void)
     holds(20, "remote.wait", "a refused panel says so at once");
 }
 
-static void alone(void (*one)(void))
-{
-    fflush(stdout);
-    pid_t child = fork();
-    if (!child) {
-        one();
-        exit(hp_done("lumilang-remote, one start (plugin)"));
-    }
-    int status = 1;
-    waitpid(child, &status, 0);
-    hp_check(child > 0 && !status, "the start above holds");
-}
+static void (*const starts[])(void) = {good_network, slow_network, no_network, no_server, nothing_to_show, refused};
 
-int main(void)
+int main(int argc, char **argv)
 {
-    alone(good_network);
-    alone(slow_network);
-    alone(no_network);
-    alone(no_server);
-    alone(nothing_to_show);
-    alone(refused);
+    if (argc > 1) {
+        starts[atoi(argv[1])]();
+        return hp_done("lumilang-remote, one start (plugin)");
+    }
+    for (size_t index = 0; index < sizeof starts / sizeof *starts; index++) {
+        char command[1100];
+        int length = snprintf(command, sizeof command, "'%s' %zu", argv[0], index);
+        hp_check(length > 0 && (size_t) length < sizeof command && !system(command), "start %zu holds", index);
+    }
     return hp_done("lumilang-remote boot screen (plugin)");
 }
