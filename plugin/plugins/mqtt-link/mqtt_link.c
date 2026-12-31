@@ -808,16 +808,16 @@ static int sub_qos(void)
 
 static void subscribe_all(void)
 {
-    for (int i = 0; i < CAP_MQTT_SUBS_MAX; i++) {
-        char leaf[CAP_MQTT_LEAF_MAX], topic[MQTT_LINK_TOPIC_MAX];
-        cap_control_critical_enter();
-        bool held = i < s_nsub;
-        if (held) memcpy(leaf, s_sub[i].leaf, sizeof(leaf));
-        cap_control_critical_exit();
-        if (!held) {
-            return;
-        }
-        snprintf(topic, sizeof(topic), DOWN_TOPIC, s_ns, leaf);
+    char leaves[CAP_MQTT_SUBS_MAX][CAP_MQTT_LEAF_MAX];   /* all at once: an unsubscribe meanwhile closes its gap in the table */
+    cap_control_critical_enter();
+    int count = s_nsub;
+    for (int i = 0; i < count; i++) {
+        memcpy(leaves[i], s_sub[i].leaf, sizeof(leaves[i]));
+    }
+    cap_control_critical_exit();
+    for (int i = 0; i < count; i++) {
+        char topic[MQTT_LINK_TOPIC_MAX];
+        snprintf(topic, sizeof(topic), DOWN_TOPIC, s_ns, leaves[i]);
         esp_mqtt_client_subscribe(s_client, topic, sub_qos());
     }
 }
