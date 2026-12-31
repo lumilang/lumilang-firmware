@@ -183,6 +183,45 @@ async def refresh():
 asyncio.create_task(refresh())
 ```
 
+A whole app of two buttons, `refresh` and `cancel` on its screen, with the keys `sentence` and `asking`; no timer and no tick
+(`test_cap_python_dev.py` runs it, case `async_example`):
+
+```python
+# One button asks a web service for a sentence, the other stops that while it runs.
+import asyncio
+
+ADDRESS = "https://api.github.com/zen"
+
+request = None                      # the task that asks, while it does
+
+
+async def refresh():
+    global request
+    request = asyncio.current_task()
+    lumilang.set(asking=1, sentence="Asking ...")
+    try:
+        answer = await lumilang.http.fetch("GET", ADDRESS, headers={"User-Agent": "lumilang-panel"})
+        sentence = await answer.text()
+        lumilang.set(sentence=sentence if answer.status == 200 else "Refused")
+    except asyncio.CancelledError:
+        lumilang.set(sentence="Cancelled")
+    except OSError:
+        lumilang.set(sentence="No answer")
+    finally:
+        request = None
+        lumilang.set(asking=0)
+
+
+def cancel():
+    if request:
+        request.cancel()
+
+
+lumilang.set(asking=0, sentence="Press Refresh")
+lumilang.on("refresh", refresh)     # a second press while it still asks does nothing
+lumilang.on("cancel", cancel)
+```
+
 `r.each(filter)` reads JSON of any length with a jq filter, one result at a time (PLG-193):
 
 ```python

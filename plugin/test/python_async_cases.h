@@ -285,6 +285,25 @@ static void case_async(void)
     }
 }
 
+/* calling-capabilities.md's app of two buttons as it stands there, its address the loopback server's. */
+static void case_async_example(void)
+{
+    char *begin = doc_example("# One button asks a web service");
+    static const char ADDRESS[] = "\"https://api.github.com/zen\"";
+    char *address = begin ? strstr(begin, ADDRESS) : NULL;
+    ok(address != NULL, "the example names its address as %s", ADDRESS);
+    if (!address) return;
+    static char source[4096];
+    snprintf(source, sizeof source, "%.*s'http://127.0.0.1:%d/after/500/yes'%s", (int) (address - begin), begin, s_port, address + strlen(ADDRESS));
+    fake_set("sentence", "\"\"");
+    fake_set("asking", "0");
+    ok(app_starts(source) && frames_until("sentence", "\"Press Refresh\"", 2000), "the documented app starts");
+    ok(cap_python_verb("refresh") && frames_until("sentence", "\"Asking ...\"", 300) && frames_until("asking", "1", 300), "a press asks");
+    ok(cap_python_verb("cancel") && frames_until("sentence", "\"Cancelled\"", 300) && frames_until("asking", "0", 300), "Cancel works while it asks");
+    ok(cap_python_verb("refresh") && frames_until("sentence", "\"yes\"", 4000), "and a new press gets its answer (%s)", literal_of("sentence"));
+    app_closed("example");
+}
+
 static void case_clock(void)
 {
     static const char ZONES[] =
