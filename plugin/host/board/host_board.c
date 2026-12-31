@@ -33,6 +33,7 @@
 #include "lvgl.h"
 
 #include "board.h"
+#include "crash_report.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "ctrl_channel.h"
@@ -291,6 +292,13 @@ esp_err_t panel_display_start(const panel_config_t *c)
                  c->width, c->height, c->diagonal_mm, lumilang_shape());
     }
     return ESP_OK;
+}
+
+/* crash_report.c is the chip's: here the restart keeps no record. */
+void crash_report_restart(const char *cause)
+{
+    ESP_LOGE(TAG, "restart: %s", cause);
+    esp_restart();
 }
 
 /* The harness's display cannot fail once it is made, so its panel without one still draws. @req OTA-4 */
