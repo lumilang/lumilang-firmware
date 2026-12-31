@@ -745,8 +745,12 @@ static int draw_buffer_lines(const panel_config_t *c, int span)
     int n = draw_buffer_budget() / (draw_buffer_count(c, span) * span * DRAW_BYTES_PER_PIXEL);
     /* A buffer is a whole number of PSRAM_DMA_ALIGN spans, so the PSRAM
      * fallback still cuts clean; round down until it is. */
+    int whole = n;
     while (n > 1 && ((size_t) n * span * DRAW_BYTES_PER_PIXEL) % PSRAM_DMA_ALIGN) {
         n--;
+    }
+    if (n < 2 && !psram_found()) {   /* 390 or 466 wide: one line is too thin to draw, and no PSRAM has to cut clean */
+        n = whole;
     }
     return n < 1 ? 1 : n;
 }
