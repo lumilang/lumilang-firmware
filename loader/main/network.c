@@ -97,7 +97,7 @@ static esp_err_t interface_start(void)
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_ip, NULL);
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
-    ESP_LOGI(TAG, "joining %s", (const char *) wifi_config.sta.ssid);
+    ESP_LOGI(TAG, "network join started");
     return esp_wifi_start();
 }
 #endif

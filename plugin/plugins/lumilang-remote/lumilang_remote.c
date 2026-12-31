@@ -86,6 +86,7 @@ static int64_t s_source_back_us;      /* when it came back; 0 once the stale sou
  * @req CAP-5 */
 static plug_doc_t *s_doc;  /* a document not yet handed to the renderer, or NULL */
 static bool  s_server;     /* a server document is up, or on its way up */
+static bool  s_not_drawn;  /* the renderer refused the server's last document: the setup screen says so */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static plug_doc_t *s_state;   /* the server's state, as the UI task has taken it */
 static bool  s_link, s_unreported, s_refreshing, s_dirty;
@@ -659,6 +660,7 @@ static bool take_mail(void)
         s_doc = doc;
         s_server = s_doc != NULL;
         s_repaint = true;
+        s_not_drawn = false;
         if (!s_doc) s_id[0] = '\0';   /* a cleared retain: back to the placeholder */
     }
     if (state) hold_state(state, whole);
@@ -712,6 +714,17 @@ static setup_words_t unset_words(void)
                            "Tap Pair for a code, then enter it in Home Assistant under Displays, Panels."};
 }
 
+/* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
+ * server. NULL: the reason is a login's (or unknown) and the caller's advice stands. @req SEC-40 */
+static const char *passing_fault_words(const char *why)
+{
+    if (!why) return NULL;
+    if (!strcmp(why, "broker unavailable")) return "The server is busy or restarting. The login is still good.";
+    if (!strcmp(why, "control topic")) return "The server does not let this panel use its control topic. Check its access rules.";
+    if (!strcmp(why, "protocol not supported")) return "The server does not speak the protocol this panel uses.";
+    return NULL;
+}
+
 static setup_words_t setup_words(cap_mqtt_state_t st)
 {
     switch (st) {
@@ -728,13 +741,17 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
             return (setup_words_t){"mdi:home-assistant", "Waiting for approval",
                                    "In Home Assistant, open Settings > Devices & services and add this panel."};
         }
+        if (s_not_drawn) {
+            return (setup_words_t){"mdi:alert-circle", "This screen could not be shown", "Give this panel another one in Home Assistant."};
+        }
         return (setup_words_t){"mdi:check-network-outline", "Nothing to show yet",
                                "Connected. In Home Assistant, open Displays and give this panel a screen."};
     case CAP_MQTT_REFUSED:
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
-                               cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
-                                                      : "In Home Assistant, open Displays and reinstall this panel."};
+                               passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
+                               : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
+                                                        : "In Home Assistant, open Displays and reinstall this panel."};
     default:
         return (setup_words_t){"mdi:alert-circle", "Can\u2019t reach Home Assistant",
                                "Restart the panel to try again."};
@@ -864,6 +881,7 @@ static void refresh(void)
 /* After a render of a new document: say what was built, or revert. */
 static void report(void)
 {
+    if (!s_unreported) return;
     const char *counts = "";
     esp_err_t err = plug_render_result(&counts);
     s_unreported = false;
@@ -874,9 +892,15 @@ static void report(void)
                  "{\"t\":\"refused\",\"what\":\"doc\",\"why\":\"render\",\"bytes\":%u,\"err\":\"%s\"%s%s}",
                  (unsigned) s_next_bytes, esp_err_to_name(err), counts[0] ? "," : "", counts);
         report_json(refusal);   /* the renderer put the last one back */
-        s_server = s_id[0] != '\0';
+        s_server = s_id[0] && plug_view_on_glass();
+        s_not_drawn = true;
+        if (!s_server) {
+            s_id[0] = '\0';   /* what is on the glass is no longer that document */
+            s_repaint = s_dirty = true;
+        }
         return;
     }
+    s_not_drawn = false;
     memcpy(s_id, s_next_id, sizeof(s_id));
     char json[224];
     snprintf(json, sizeof(json), "{\"t\":\"built\",\"id\":\"%s\"%s%s}", s_id,
@@ -1432,6 +1456,7 @@ static void follow_refusal(bool link)
 
 static void tick(void)
 {
+    report();   /* a render since the last pass, before this pass's own takes its result's place */
     bool link = cap_mqtt_connected();
     follow_refusal(link);
     const char *why = s_conn_why;
@@ -1453,9 +1478,7 @@ static void tick(void)
     if (changed) {
         refresh();
     }
-    if (s_unreported) {
-        report();
-    }
+    report();
     note_when_drawn();
     follow_revision();
     cam_tick();

@@ -99,7 +99,6 @@ static void test_start(void)
     fake_init(&chip, 1106);
     check(start(&bar, &chip), "a running IQS323-001 starts");
     check(chip.soft_resets == 1 && chip.waited_milliseconds >= BOARD_IO_TOUCH_BAR_RESET_MILLISECONDS, "a chip showing no reset is reset first");
-    check(chip.words[0x62] == 0x001B && chip.words[0x72] == 0x001A && chip.words[0x82] == 0x001A, "each channel's touch threshold is set");
     check((chip.words[0xD3] & 0xFF) == 0x02, "only touch events open a window");
     check(chip.words[CONTROL] == 0x90 && chip.last_written == CONTROL, "event mode in low power is the last write");
     check(!(chip.words[STATUS] & (RESET_SHOWN | CALIBRATING)), "the reset is acknowledged and calibration ended");

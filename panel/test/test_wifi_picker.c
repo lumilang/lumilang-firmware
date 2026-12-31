@@ -335,21 +335,21 @@ static const struct {
     const char *name;
     cap_mqtt_join_t join;
 } JOINS[] = {
-    {"01-looking", {CAP_MQTT_JOIN_LOOKING, "", "", 0}},
-    {"02-connecting", {CAP_MQTT_JOIN_CONNECTING, "Home", "", 0}},
-    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805", 581}},
-    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805", 581}},
-    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042", 581}},
-    {"06-paired", {CAP_MQTT_JOIN_JOINED, "Home", "", 0}},
-    {"07-contact-lost", {CAP_MQTT_JOIN_LOST, "", "", 0}},
-    {"08-expired", {CAP_MQTT_JOIN_EXPIRED, "Home", "", 0}},
-    {"09-not-finished", {CAP_MQTT_JOIN_REFUSED, "Home", "", 0}},
-    {"10-nothing-found", {CAP_MQTT_JOIN_NOTHING, "", "", 0}},
-    {"11-no-answer", {CAP_MQTT_JOIN_UNREACHABLE, "Home", "", 0}},
-    {"12-outdated", {CAP_MQTT_JOIN_OUTDATED, "Home", "", 0}},
-    {"13-by-hand", {CAP_MQTT_JOIN_TYPING, "", "", 0}},
-    {"14-no-address", {CAP_MQTT_JOIN_MISTYPED, "", "", 0}},
-    {"16-no-wifi", {CAP_MQTT_JOIN_NO_NETWORK, "", "", 0}},
+    {"01-looking", {CAP_MQTT_JOIN_LOOKING, "", "", 0, false}},
+    {"02-connecting", {CAP_MQTT_JOIN_CONNECTING, "Home", "", 0, false}},
+    {"03-code", {CAP_MQTT_JOIN_CODE, "Home", "026805", 581, false}},
+    {"04-wrong-code", {CAP_MQTT_JOIN_WRONG_CODE, "Home", "026805", 581, false}},
+    {"05-new-code", {CAP_MQTT_JOIN_NEW_CODE, "Home", "718042", 581, false}},
+    {"06-paired", {CAP_MQTT_JOIN_JOINED, "Home", "", 0, false}},
+    {"07-contact-lost", {CAP_MQTT_JOIN_LOST, "", "", 0, false}},
+    {"08-expired", {CAP_MQTT_JOIN_EXPIRED, "Home", "", 0, false}},
+    {"09-not-finished", {CAP_MQTT_JOIN_REFUSED, "Home", "", 0, false}},
+    {"10-nothing-found", {CAP_MQTT_JOIN_NOTHING, "", "", 0, false}},
+    {"11-no-answer", {CAP_MQTT_JOIN_UNREACHABLE, "Home", "", 0, false}},
+    {"12-outdated", {CAP_MQTT_JOIN_OUTDATED, "Home", "", 0, false}},
+    {"13-by-hand", {CAP_MQTT_JOIN_TYPING, "", "", 0, false}},
+    {"14-no-address", {CAP_MQTT_JOIN_MISTYPED, "", "", 0, false}},
+    {"16-no-wifi", {CAP_MQTT_JOIN_NO_NETWORK, "", "", 0, false}},
 };
 #define JOIN_COUNT (sizeof(JOINS) / sizeof(JOINS[0]))
 
@@ -414,10 +414,10 @@ static void server_join(void)
     CHECK(strstr(s_state, "Is Home Assistant running?"), "with several servers, none of them is named", of);
     join_shows(2);
     CHECK(strstr(s_state, "\"code\":26805,"), "the code is no JSON number", of);
-    CHECK(strstr(s_state, "open Designs, then Panels"), "the code screen does not name Home Assistant's menu", of);
+    CHECK(strstr(s_state, "open Displays, then Panels"), "the code screen does not name Home Assistant's menu", of);
     s_language = "de";
     join_shows(2);
-    CHECK(strstr(s_state, "Designs, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
+    CHECK(strstr(s_state, "Displays, dann Panels"), "the German code screen does not name Home Assistant's menu", of);
     s_language = "en";
     join_shows(2);
     int before = s_loads;

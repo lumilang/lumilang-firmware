@@ -227,7 +227,7 @@ bool chain_fetch_url(const esp_partition_t *slot, const chain_order_t *order,
     bool ok = false;
     esp_err_t result = esp_http_client_open(client, 0);
     if (result != ESP_OK) {
-        snprintf(why, why_size, "could not reach %.120s (%s)", order->url, esp_err_to_name(result));
+        snprintf(why, why_size, "could not reach <Redact>%.120s</Redact> (%s)", order->url, esp_err_to_name(result));
     } else {
         int64_t content_length = esp_http_client_fetch_headers(client);
         int status = esp_http_client_get_status_code(client);

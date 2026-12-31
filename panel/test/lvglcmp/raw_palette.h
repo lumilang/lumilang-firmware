@@ -10,11 +10,11 @@
  * Regenerate with:  cmp.lumilang --screen value --n 1 | grep @@TOKEN
  */
 #define TOK_BG          0x181008
-#define TOK_SURFACE1    0x211C18
-#define TOK_SURFACE2    0x312821
-#define TOK_SURFACE3    0x423831
+#define TOK_SURFACE1    0x292421
+#define TOK_SURFACE2    0x393029
+#define TOK_SURFACE3    0x524942
 #define TOK_FG          0xF7EFEF
 #define TOK_MUTED       0xCEB2A5
-#define TOK_OUTLINE     0x5A4942
+#define TOK_OUTLINE     0x63554A
 #define TOK_ACCENT      0xFFA66B
 #define TOK_ON_ACCENT   0x100800
