@@ -13,6 +13,8 @@ The bootloader and partition table have no second copy; an interrupted write lea
 - an image is confirmed only once the UI loop has run a minute and either the update origin it follows has answered or a broker session was accepted (OTA-20), not when the network gives it an address
 - an image that cannot demonstrate it is not confirmed, and on any panel an image unconfirmed after 10 minutes is rolled back on purpose
 - a board with nothing to connect to is not refused by a check it cannot pass
+- a panel whose display does not start stays reachable: it tries the display over three starts, then joins the network, takes updates and answers its console without it, and tries again at the next restart; an update installed over the air whose display does not start is not kept, whatever else answers, and the image before it boots (`panel/test/test_board_unset.c`, `panel/test/test_ota_probation.c`, `qemu_watchdog.py --only display`)
+- how long a healthy start takes never counts against an image: tries end at the first finished display pass, and a start may take five minutes (same tests)
 - no over-the-air path writes the bootloader or the partition table; a host check of every flash-write call site fails otherwise
 - an interrupted or truncated download leaves the running image untouched, by construction rather than by cleanup
 - the state after any single failure is reachable without physical access to the device

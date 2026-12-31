@@ -11,6 +11,7 @@ A panel whose display task stops making progress, in a wait that never ends or a
 - After the reset, up/health names it: reset is the task-watchdog reason, fault.cause is "ui stalled", and the fault record holds the task and the address where it was stuck
 - up/health carries the longest pass of that loop, since boot and over the last full minute and this one, so the timeout can be tightened from figures the boards report
 - Every panel image has it: every target and plugin set, dev and release. `app_main` starts it with no build option, Kconfig gate or plugin able to leave it out
+- The watchdog runs before the first screen is built, so a boot's first screen is held to the same 30 s (`panel/test/qemu_watchdog.py --only first`, QEMU esp32c3)
 - Proved in QEMU as far as QEMU can: a display task blocked in a wait, and one spinning, are each overdue after 30 s and the watchdog's own expiry path resets with the cause "ui stalled"; QEMU delivers no timer-group interrupt (esp32c3 and esp32s3), so the hardware reset is proved only on glass
 - A panel that sleeps passes the check from its ordinary loop, which a check and a transfer run beside (there is no separate lean path), and a transfer that reports nothing for two minutes is let go with its sleep lease (a real build; the stall rule has no host test)
 

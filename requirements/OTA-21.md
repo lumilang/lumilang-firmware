@@ -10,6 +10,7 @@ needs its own way out; an install from the page has a person at the board and no
 
 - an update that resets by panic or by the task, interrupt or other watchdog 3 times in a row, with no run of 10 minutes between, is marked invalid and refused, and the image before it boots (`panel/test/qemu_install_final.py` loop; on main it loops)
 - a brownout, a power cycle or a restart the panel makes leaves the count as it was, so a weak supply never refuses a good release; the rule is `reset_was_fault()`, which the crash record and the document guard use too (`test_ota_probation.c`, `redcheck_ota_probation.py`)
+- a failed LVGL check ends in a panic, so it is recorded, reported and counted as one (`qemu_watchdog.py --only first`)
 - the next health says `rolled_back` and `rolled_back_why` (`crash loop`, or `not confirmed in time` for the deadline) (`panel/test/qemu_install_final.py` loop)
 - an image the probe handed over stays through the loop and says `crash_loop` in health; it is never sent back to the probe (`qemu_install_final.py` handover loop)
 - a deadline rollback on an update whose manifest checks keep failing boots the image before it, and further power cycles do the same (`qemu_install_final.py` failing)
