@@ -34,6 +34,10 @@ void guest_close(void);
 /* Whether `client` is still dialing, which it is told to give up: destroying it would wait that dial out. */
 bool guest_dial_cut(esp_mqtt_client_handle_t client, bool secure);
 
+/* Ends the connection from outside, whatever `client` waits for on it: a message that comes a byte at a time holds the client's lock.
+ * From the client's own task: elsewhere its socket may be closed by now and its number another's. */
+void guest_socket_cut(esp_mqtt_client_handle_t client, bool secure);
+
 /* Each tick, guest or none: the worker ends those on their way out. */
 void guest_closing_step(void);
 

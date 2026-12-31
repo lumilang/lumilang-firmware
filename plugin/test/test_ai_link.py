@@ -353,7 +353,44 @@ def deaf(panel):
     steps(panel, [[">", "status", "A"], ["<", "heard", "A"]])
 
 
-OWN = {"switched off inside a callback": ends_inside, "switched off between two parts": ends_in_parts,
+def clock_set(panel):
+    """Set by more than the service lets pass, a session that stands drops every message: only a hello tells which side is wrong."""
+    def by(seconds):
+        panel.now += seconds
+        panel.tell("now", panel.now)
+        panel.wait(1)
+
+    steps(panel, OPEN)
+    by(30)
+    by(-60)
+    if panel.came:
+        raise Wrong("a hello though the messages are still good")
+    for at, seconds in enumerate((-1, 31, -31, 90000)):
+        by(seconds)
+        if at:
+            if panel.came:
+                raise Wrong("two hellos within ten seconds")
+            panel.wait(9)
+        steps(panel, [[">", "hello", f"B{at}"], ["<", "welcome", f"B{at}"], [">", "status", f"B{at}"], ["<", "heard", f"B{at}"]])
+    panel.tell("busy", 1)
+    by(31)
+    panel.wait(20)
+    if panel.came:
+        raise Wrong("an open question was ended")
+    panel.tell("busy", 0)
+    panel.wait(1)
+    steps(panel, [[">", "hello", "Q"], ["<", "welcome", "Q"], [">", "status", "Q"], ["<", "heard", "Q"]])
+    panel.wait(10)
+    by(5000)
+    steps(panel, [[">", "hello", "C"], ["<", "welcome", "C", {"no": "clock"}]])
+    panel.wait(10)
+    by(-5000)
+    steps(panel, [[">", "hello", "D"], ["<", "welcome", "D"], [">", "status", "D"], ["<", "heard", "D"]])
+    if panel.clock_wrong:
+        raise Wrong("it still asks for network time")
+
+
+OWN = {"a clock that is set brings a hello at once": clock_set, "switched off inside a callback": ends_inside, "switched off between two parts": ends_in_parts,
        "switched off as an old session ends": ends_with_age, "nothing is said inside a callback": says_inside, "every good message is told": told_good,
        "a status as long as it may be": full_status, "false welcomes cost little": false_welcomes, "what could not leave is said again": deaf,
        "a press on a question of the session before does nothing": question_replaced,

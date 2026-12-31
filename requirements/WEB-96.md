@@ -15,4 +15,6 @@ An owner who wants the development firmware flashes it over USB from the page, i
 
 ## note
 
+Withdrawn 2026-12-31, in favour of WEB-16: every setup installs the release firmware. A development image can restart a panel, is unreviewed and lets its developer's broker update it and read its log, which no person setting up a board should be led into. What it asked for is kept below as it was.
+
 The page already offers the choice (WEB-16, WEB-94) with a one-line warning only, and the written NVS carries no channel name; the dev image is `panel-ota-<chip>-dev.bin` signed with OTA_DEV_SIGNING_KEY (`docs/infrastructure/ota-channels.md`). Amends WEB-94's line that switching later needs USB, which holds only for the key. Built on the page: the choice and its consent show on the safety card and the board card, and no write happens before the tick. The `ota/ch` naming of the written panel does not exist yet.
