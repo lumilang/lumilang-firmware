@@ -26,6 +26,7 @@ typedef bool (*grant_store_t)(void *context, const grant_t *grant);
 typedef enum { GRANT_ENDED, GRANT_WAITS, GRANT_LIVE } grant_state_t;   /* waits: for network time, a clock that is right, or storage */
 
 /* From now for `seconds`; an approval ends with the access `within` at the latest, and is not given when that has ended. NULL: this is the access.
+ * The caller asks grant_step() about the access first and gives only when it is GRANT_LIVE; when the access ends, it ends the approval too.
  * False, and nothing changed, without network time or storage. */
 bool grant_give(grant_t *grant, grant_clock_t clock, uint32_t seconds, const grant_t *within, grant_store_t store, void *context);
 /* What it is worth now; takes the hour that begins out of storage first. */
