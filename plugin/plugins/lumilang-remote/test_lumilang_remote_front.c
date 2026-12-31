@@ -96,6 +96,15 @@ int main(void)
     sent(false, "doc", DOC("six"), "lumilang-remote", "a document while the panel was idle takes the front");
     hp_eq_str(hp_doc(), DOC("six"), "and it is the one built");
 
+    to("launcher", UINT32_MAX);
+    hp_refuse_next_render();
+    sent(false, "doc", DOC("bad"), "lumilang-remote", "a document the renderer refuses takes the front as any other");
+    reported("\"t\":\"refused\",\"what\":\"doc\",\"why\":\"render\"", "and is reported refused, not built");
+    hp_eq_str(hp_state_str("sys_title"), "This screen could not be shown", "and the panel's own screen says so");
+    sent(false, "doc", DOC("good"), "lumilang-remote", "the next one is drawn");
+    reported("\"t\":\"built\",\"id\":\"good\"", "and reported built");
+    hp_eq_str(hp_doc(), DOC("good"), "and is on the glass");
+
     to("calculator", 1000);
     sent(false, "doc", DOC("seven"), "calculator", "held again");
     hp_open("lumilang-remote");
