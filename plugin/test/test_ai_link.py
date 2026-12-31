@@ -37,7 +37,11 @@ class Panel:
             if what == "over":
                 self.open.clear()
             elif what == "asked":
-                self.asked = rest.split()
+                self.asked = rest.split()[:2]
+            elif what == "proved":
+                self.proved = int(rest)
+            elif what == "said":
+                self.said = rest
             else:
                 self.came.append(bytes.fromhex(rest))
         self.step, self.holds, self.clock_wrong = map(int, line.split()[1:])
@@ -246,7 +250,75 @@ def question_replaced(panel):
                   ["<", "heard", "B"], ["press"], ["<", "clear", "B", {"name": "r"}], [">", "answer", "B", {"re": "r"}]])
 
 
-OWN = {"a press on a question of the session before does nothing": question_replaced,
+def ends_inside(panel):
+    """AI switched off while a callback runs: nothing is sent later, and the message stays readable until the callback returns."""
+    for number, where in enumerate(["proved", "asked", "over", "status", "send"]):
+        panel.now += 100
+        panel.tell("now", panel.now)
+        panel.connect()
+        steps(panel, [[">", "hello", f"A{number}"], ["<", "welcome", f"A{number}"], [">", "status", f"A{number}"], ["<", "heard", f"A{number}"]])
+        if where in ("over", "status", "send"):
+            panel.wait(11)
+            steps(panel, [["<", "call"], [">", "hello", f"B{number}"]])
+        panel.tell("in", f"{where} down")
+        parts, _ = panel.made("welcome", f"B{number}", {}) if where in ("over", "status", "send") else panel.made("clear", f"A{number}", {})
+        panel.tell("take", parts[0].hex())
+        panel.came.clear()
+        if panel.step:
+            raise Wrong(f"{where}: it is not down")
+        panel.wait(200)
+        if panel.came:
+            raise Wrong(f"{where}: it sent something after it was switched off")
+
+
+def says_inside(panel):
+    steps(panel, [*OPEN, ["<", "call"], [">", "hello", "B"]])
+    panel.tell("in", "over say")
+    panel.said = None
+    steps(panel, [["<", "welcome", "B"], [">", "status", "B"], ["<", "heard", "B"]])
+    if panel.said != "0":
+        raise Wrong("something was said while the old session ended")
+
+
+def told_good(panel):
+    steps(panel, [*OPEN])
+    panel.wait(50)
+    steps(panel, [["<", "clear", "A", {"name": "q"}], [">", "answer", "A", {"re": "q"}]])
+    if panel.proved != panel.now:
+        raise Wrong("the caller did not hear of a good message")
+
+
+def false_welcomes(panel):
+    """Each costs the panel as much as a true one: eight for one hello."""
+    steps(panel, [["start"], [">", "hello", "A"], ["<", "welcome", "A", {"held": "w"}], *[["forge", "w"]] * 8, ["deliver", "w"]])
+    panel.wait(5)
+    steps(panel, [[">", "hello", "B"], ["<", "welcome", "B", {"held": "v"}], *[["forge", "v"]] * 7, ["deliver", "v"], [">", "status", "B"], ["<", "heard", "B"]])
+
+
+def full_status(panel):
+    steps(panel, [[">", "hello", "A"]])
+    panel.tell("full", 1)
+    steps(panel, [["<", "welcome", "A"]])
+    got = panel.tool.parts_take(bytes.fromhex(panel.sessions["A"]["up"]), 8192, [(panel.now, part) for part in panel.came])
+    panel.came.clear()
+    if len(got) != 1 or bytes.fromhex(got[0]["payload"]) != b" " * 1023:
+        raise Wrong("a status as long as it may be did not arrive")
+
+
+def deaf(panel):
+    """What could not leave is said again by the clock, as if it got lost."""
+    steps(panel, [["start"], [">", "hello", "A"]])
+    panel.tell("deaf", 1)
+    steps(panel, [["<", "welcome", "A"]])
+    panel.wait(19)
+    panel.tell("deaf", 0)
+    panel.wait(1)
+    steps(panel, [[">", "status", "A"], ["<", "heard", "A"]])
+
+
+OWN = {"switched off inside a callback": ends_inside, "nothing is said inside a callback": says_inside, "every good message is told": told_good,
+       "a status as long as it may be": full_status, "false welcomes cost little": false_welcomes, "what could not leave is said again": deaf,
+       "a press on a question of the session before does nothing": question_replaced,
        "a call is answered also while the panel waits to try again": call_while_waiting,
        "messages of version 2 and of no version do nothing": old_versions,
        "no hello without network time": without_time, "a hello again after 5, 10, 20, 40 and then each 60 seconds": retries,

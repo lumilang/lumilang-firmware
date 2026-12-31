@@ -10,6 +10,17 @@ bool join_same(const uint8_t one[32], const uint8_t other[32]) { return !memcmp(
 
 static link_t s_link;
 static grant_clock_t s_clock;
+static char s_where[8], s_what[8];   /* in this callback the caller does this, once */
+static bool s_deaf, s_full;          /* nothing leaves; a status as long as it may be */
+
+static void meanwhile(const char *here)
+{
+    if (strcmp(s_where, here)) return;
+    s_where[0] = '\0';
+    if (!strcmp(s_what, "down")) link_down(&s_link);
+    else if (!strcmp(s_what, "up")) link_up(&s_link, s_clock);
+    else printf("said %d\n", link_say(&s_link, s_clock, "input", "{}"));
+}
 
 static bool random_fill(void *bytes, size_t count)
 {
@@ -21,28 +32,45 @@ static bool random_fill(void *bytes, size_t count)
 static bool sends(void *context, const uint8_t *bytes, size_t length)
 {
     (void) context;
+    if (s_deaf) return false;
     printf("send ");
     for (size_t at = 0; at < length; at++) printf("%02x", bytes[at]);
     printf("\n");
+    meanwhile("send");
     return true;
 }
 
-static void status(void *context, char *payload)
+static void status(void *context, char *payload, size_t room)
 {
     (void) context;
-    strcpy(payload, "{}");
+    if (s_full) {
+        memset(payload, ' ', room);
+        payload[room - 1] = '\0';
+    } else {
+        strcpy(payload, "{}");
+    }
+    meanwhile("status");
+}
+
+static void proved(void *context, uint32_t now)
+{
+    (void) context;
+    printf("proved %lu\n", (unsigned long) now);
+    meanwhile("proved");
 }
 
 static void asked(void *context, const session_message_t *message)
 {
     (void) context;
-    printf("asked %s %lu\n", message->kind, (unsigned long) message->number);
+    meanwhile("asked");   /* the message must outlive it */
+    printf("asked %s %lu %s\n", message->kind, (unsigned long) message->number, message->payload);
 }
 
 static void over(void *context)
 {
     (void) context;
     printf("over\n");
+    meanwhile("over");
 }
 
 static size_t unhex(const char *text, uint8_t *bytes)
@@ -54,11 +82,11 @@ static size_t unhex(const char *text, uint8_t *bytes)
 
 int main(void)
 {
-    static const link_calls_t CALLS = {random_fill, sends, status, asked, over};
+    static const link_calls_t CALLS = {random_fill, sends, status, proved, asked, over};
     static char line[20000], prologue[1000];
     static session_ends_t ends = {.prologue = prologue};
     if (psa_crypto_init() != PSA_SUCCESS) return 3;
-    s_link = (link_t) {.calls = &CALLS, .ends = &ends, .session.max = 100000};
+    s_link = (link_t) {.calls = &CALLS, .known = &ends, .session.max = 100000};
     while (fgets(line, sizeof line, stdin)) {
         char *rest = line + strcspn(line, " \n");
         if (*rest) *rest++ = '\0';
@@ -71,6 +99,9 @@ int main(void)
         else if (!strcmp(line, "up")) link_up(&s_link, s_clock);
         else if (!strcmp(line, "down")) link_down(&s_link);
         else if (!strcmp(line, "busy")) s_link.busy = value;
+        else if (!strcmp(line, "deaf")) s_deaf = value;
+        else if (!strcmp(line, "full")) s_full = value;
+        else if (!strcmp(line, "in")) sscanf(rest, "%7s %7s", s_where, s_what);
         else if (!strcmp(line, "number")) s_link.session.next_up = (uint32_t) value;
         else if (!strcmp(line, "say")) {
             const char *kind = strtok(rest, " ");
