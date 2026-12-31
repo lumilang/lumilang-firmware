@@ -620,15 +620,29 @@
       }
      },
      {
-      "type": "label",
-      "class": "head",
-      "text": "{de ? 'Designs dieser KI immer zeigen für' : 'Always show designs of this AI for'}",
+      "type": "col",
+      "class": "text",
       "hidden": true,
       "when": {
        "regular": {
         "hidden": false
        }
-      }
+      },
+      "children": [
+       {
+        "type": "label",
+        "class": "head",
+        "text": "{de ? 'Designs dieser KI immer zeigen für' : 'Always show designs of this AI for'}"
+       },
+       {
+        "type": "label",
+        "class": [
+         "head",
+         "line"
+        ],
+        "text": "{de ? 'Taste eine Sekunde halten' : 'Hold a key for one second'}"
+       }
+      ]
      },
      {
       "type": "row",
