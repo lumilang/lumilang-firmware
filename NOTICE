@@ -181,11 +181,14 @@ Under the MIT licence:
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
-Young Serif: hearth_*; Phosphor Icons: icons_*), under these notices:
+Young Serif: hearth_*; Phosphor Icons: icons_*); the digits of Oswald
+and Outfit are drawn as outlines in plugin/plugins/clock-faces. Under these notices:
 
 ---------------------------------------------------------------------------------------------------------------------
 Figtree: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 Young Serif: Copyright 2023 The Young Serif Project Authors (https://github.com/noirblancrouge/YoungSerif)
+Oswald: Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+Outfit: Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
 Hanken Grotesk: Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
 Terminus Font: Copyright (C) 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font". The modified
 version here is named Terminus-DF and does not use the Reserved Font Name.

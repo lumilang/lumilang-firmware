@@ -6,7 +6,7 @@
   "kind": "app",
   "component": "clock_faces",
   "symbol": "clock_faces_api",
-  "summary": "The time in large figures, on a dial or dimmed for the night, a tap apart, with the date and week; without a time, which kind of not-having-it this is.",
+  "summary": "The time in a landscape, on number drums or as a plaza, a tap or a stroke apart, with the date; the light follows the hour; without a time, which kind of not-having-it this is.",
   "requires": [
     {
       "cap": "time",
@@ -40,7 +40,7 @@
       "plugin/test/test_boundaries.py",
       "plugin/test/test_qemu.py"
     ],
-    "note": "The figures are Young Serif 3.003's tabular lining digits (the panel's own digit typeface, OFL 1.1), its curves joined to within 2.5 of 1000 units and written as `path` outlines, so they are sharp at every size."
+    "note": "The figures are the digits of Oswald and Outfit (google/fonts, OFL 1.1), their curves joined to within 2.5 of 1000 units and written as `path` outlines, so they are sharp at every size."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
   "icon": ""

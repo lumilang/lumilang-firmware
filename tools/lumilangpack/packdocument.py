@@ -27,17 +27,17 @@ def packed(document: Path) -> bytes:
     return pack([Entry("view", "document", minified(json.loads(document.read_text(encoding="utf-8"))), "deflate4k")])
 
 
-def main() -> int:
-    if len(sys.argv) != 3:
+def main(argv: list[str]) -> int:
+    if len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        Path(sys.argv[2]).write_bytes(packed(Path(sys.argv[1])))
+        Path(argv[2]).write_bytes(packed(Path(argv[1])))
     except (OSError, ValueError) as error:
-        print(f"packdocument: {sys.argv[1]}: {error}", file=sys.stderr)
+        print(f"packdocument: {argv[1]}: {error}", file=sys.stderr)
         return 2
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv))

@@ -135,7 +135,7 @@ static void build(void)
         s_minute = -1;
         s_rise = RISEN;
     }
-    char date[4] = "";
+    char date[13] = "";
     if (day) snprintf(date, sizeof date, "%d%s", day, german ? "." : "");
     snprintf(s_state, sizeof s_state,
              "{\"hm\":%d,\"ss\":%d,\"rise\":%d.%02d,\"wd\":\"%s\",\"d\":%d,\"day\":\"%s\",\"mon\":\"%s\",\"short\":\"%.*s\","
