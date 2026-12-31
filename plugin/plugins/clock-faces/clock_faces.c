@@ -110,6 +110,7 @@ static esp_err_t init(void)
     if (!on_paper() && cap_keep_get(CAP_KEEP_ID, KEEP_FACE, kept, sizeof kept) == ESP_OK && kept[0] > '0' && kept[0] < '0' + FACES && !kept[1])
         s_face = kept[0] - '0';
     reset();
+    s_leaving = s_face != LANDSCAPE;   /* a panel sends an app whose very first screen has no room home: open on the empty one */
     return ESP_OK;
 }
 
@@ -174,10 +175,17 @@ static void build(void)
              shorter, now.month, now.note, lost);
 }
 
+static void change(void);
+
+/* A design without room, tapped to or remembered, gives way to the first: nothing on an empty glass takes a tap. */
 static void draw(void)
 {
     memcpy(s_drawn, s_state, sizeof s_drawn);
+    s_leaving = false;
     plug_refresh(s_state);
+    if (plug_render_result(NULL) == ESP_OK || on_paper() || s_face == LANDSCAPE) return;
+    s_face = LANDSCAPE;
+    change();
 }
 
 /* A wakeup a second, and a quicker one while figures rise. */
@@ -203,9 +211,9 @@ static void change(void)
 {
     s_leaving = true;
     plug_refresh("{}");
-    s_leaving = false;
     s_shown = NULL;
     build();
+    arm();
     draw();
 }
 
@@ -218,11 +226,6 @@ static void event(const char *verb)
     s_settling = KEEP_AFTER;
     s_rise = RISEN;
     change();
-    /* No room for it: the first design came up when the app opened, so it does again. */
-    if (plug_render_result(NULL) != ESP_OK && s_face != LANDSCAPE) {
-        s_face = LANDSCAPE;
-        change();
-    }
 }
 
 static void stop(void)

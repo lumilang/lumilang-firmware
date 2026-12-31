@@ -156,13 +156,13 @@ static void a_tap_or_a_stroke_walks_the_faces_and_comes_back(void)
 
 extern void (*hp_render_hook)(const plug_entry_t *app, const char *state_json);   /* host_plug.c */
 
-/* A panel that has no room for the second render from now. */
-static int s_rendered;
+/* A panel that has no room for the s_full-th render from now. */
+static int s_rendered, s_full;
 static void no_room(const plug_entry_t *app, const char *state_json)
 {
     (void) state_json;
     app->api->view();
-    if (++s_rendered == 2) plug_set_render_result(ESP_ERR_NO_MEM, "");
+    if (++s_rendered == s_full) plug_set_render_result(ESP_ERR_NO_MEM, "");
 }
 
 static void a_face_without_room_gives_way_to_the_first(void)
@@ -170,12 +170,40 @@ static void a_face_without_room_gives_way_to_the_first(void)
     fresh();
     open_with_time();
     s_rendered = 0;
+    s_full = 2;
     hp_render_hook = no_room;
     next(1);
     hp_render_hook = NULL;
     hp_eq_int(s_rendered, 4, "the drums were tried, then the landscape, each after the empty screen");
     next(1);
     hp_check(shows("drums"), "and the next tap goes on from the landscape");
+}
+
+static void a_kept_face_without_room_gives_way_too(void)
+{
+    fresh();
+    fake_keep_seed("clock-faces", "face", "2");
+    s_rendered = 0;
+    s_full = 2;
+    hp_render_hook = no_room;
+    open_with_time();
+    hp_render_hook = NULL;
+    hp_eq_int(s_rendered, 4, "it opens on the empty screen, tries the plaza once, then the landscape after the empty screen");
+    next(1);
+    hp_check(shows("drums"), "and a tap goes on from the landscape");
+}
+
+static void a_tap_as_the_minute_turns_raises_the_plaza_at_once(void)
+{
+    fresh();
+    fake_keep_seed("clock-faces", "face", "1");
+    open_with_time();
+    fake_captime_answers(AN_INSTANT + 60);
+    next(1);
+    hp_eq_str(shown("rise"), "0.12", "the tap met the turned minute first");
+    hp_advance_ms(100);
+    hp_tick();
+    hp_check(strcmp(shown("rise"), "0.12") != 0, "and the figures go on rising without waiting a second");
 }
 
 static void every_face_can_show_no_time(void)
@@ -299,6 +327,8 @@ int main(void)
     it_asks_for_the_time();
     a_tap_or_a_stroke_walks_the_faces_and_comes_back();
     a_face_without_room_gives_way_to_the_first();
+    a_kept_face_without_room_gives_way_too();
+    a_tap_as_the_minute_turns_raises_the_plaza_at_once();
     every_face_can_show_no_time();
     a_face_is_read_once_while_it_stays_up();
     the_choice_outlives_a_restart();
