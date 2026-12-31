@@ -159,14 +159,13 @@ const uint8_t *board_io_st7701_sequence(const char *board, size_t *size)
 
 /* @req HW-31. esp_lcd_st7701 (esp-iot-solution@4962410c80 esp_lcd_st7701_rgb.c lines 73-79, 218-220) sends MADCTL with bit 3 for BGR;
  * both tables end in the command set, where MADCTL is addressed, so it goes last. */
-static const uint8_t BGR_ORDER[] = {BOARD_IO_STEP(0x36, 0, 0x08)};
-
 int board_io_st7701_send_init(const st7701_port_t *port, const char *board, bool bgr)
 {
+    static const uint8_t bgr_order[] = {BOARD_IO_STEP(0x36, 0, 0x08)};
     size_t size = 0;
     const uint8_t *steps = board_io_st7701_sequence(board, &size);
     int sent = board_io_st7701_send(port, steps, size);
-    return bgr ? sent + board_io_st7701_send(port, BGR_ORDER, sizeof BGR_ORDER) : sent;
+    return bgr ? sent + board_io_st7701_send(port, bgr_order, sizeof bgr_order) : sent;
 }
 
 bool board_io_st7701_mirror(const st7701_port_t *port, board_io_flip_t flip, bool bgr)
