@@ -35,7 +35,7 @@ typedef struct {
     void (*answer)(void *context, const ask_design_t *design, const char *why);   /* NULL: it is shown */
     void (*asking)(void *context, const ask_design_t *design);
     void (*undone)(void *context, const ask_design_t *design);
-    void (*changed)(void *context, bool stored);                      /* the approval did; `status` goes out only when it is stored */
+    void (*changed)(void *context, bool stored);                      /* the approval did; no `status` at all goes out while `approval.unsaved` stands */
     bool (*store)(void *context, const grant_t *approval, const char *agent);   /* one value, with the pairing; false: the old one is there */
 } ask_calls_t;
 
@@ -65,7 +65,7 @@ void ask_screen(ask_t *ask, const ask_now_t *now, ask_design_t *design);
 bool ask_state(ask_t *ask, const ask_now_t *now, const char *agent);
 /* `clear`; false: nothing of it was shown. */
 bool ask_clear(ask_t *ask, const ask_now_t *now, const char *agent);
-/* `end-approval`; false: storage does not have the end yet. */
+/* `end-approval`; false: storage does not have the end yet, and it is not answered `ok`. */
 bool ask_end_approval(ask_t *ask, const ask_now_t *now, const char *agent);
 /* A press on the question's page whose finger came down on that same key at `began_ms`, and not to wake the glass; `days`: for ASK_ALWAYS. False: it does not count, and the question stands. */
 bool ask_press(ask_t *ask, const ask_now_t *now, ask_press_t press, uint8_t days, uint32_t began_ms);
