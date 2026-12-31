@@ -1310,6 +1310,9 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
  * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS. */
 static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
 {
+#ifdef IMAGE_DECODE_INTO
+    if (done->jpeg && done->refused) camera->raw = true;   /* asked for another way */
+#endif
     if (whole || done->retry_after >= 0) {
         camera->wait_ms = 0;
         return now + (done->retry_after > 0 ? (int64_t) done->retry_after * 1000 : whole ? 0 : CAMERA_GAP_MS);
@@ -1330,9 +1333,6 @@ static void cam_took(const cam_done_t *d)
         c->done_ms = answered_ms;
         c->due_ms = camera_next_due(c, d, whole, answered_ms);
     }
-#ifdef IMAGE_DECODE_INTO
-    if (c && d->jpeg && d->refused) c->raw = true;
-#endif
     if (whole && c) camera_draw(d, c);
     else cam_missed(d, c, answered_ms);
     /* hazard: last, after every wait an answer sets: a link that changed while it was out waits none of them */
@@ -1387,7 +1387,8 @@ static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64
 }
 
 /* `want`'s link with the size and format asked for: the drawn box, each side 1..CAMERA_SIDE_MAX and at most
- * CAMERA_AREA_MAX pixels, and whether it is `shared` with other links. Returns the bytes of the largest frame that box can bring. @req PLG-95 */
+ * CAMERA_AREA_MAX pixels, and whether it is `shared` with other links. Returns the bytes of the largest frame that
+ * box can bring. @req PLG-95 */
 static size_t camera_url(char *url, size_t room, const plug_image_want_t *want, bool jpeg, bool shared)
 {
     unsigned width = want->w ? want->w : 1, height = want->h ? want->h : 1;

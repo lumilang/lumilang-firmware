@@ -323,10 +323,18 @@ static int s_links_opened, s_links_open;
 int fake_https_links_opened(void) { return s_links_opened; }
 bool fake_https_link_open(void) { return s_links_open > 0; }
 
+/* The bytes of `url` that name what a connection can be kept for; 0 for none. */
+static size_t origin_length(const char *url)
+{
+    const char *host = strstr(url, "://");
+    size_t length = host ? (size_t) (host + 3 - url) + strcspn(host + 3, "/?#") : 0;
+    return length < sizeof(((cap_https_kept_t *) 0)->origin) && !memchr(url, '@', length) ? length : 0;
+}
+
 bool cap_https_kept_for(const cap_https_kept_t *kept, const char *url)
 {
-    size_t length = kept ? strlen(kept->origin) : 0;
-    return length && !strncmp(url, kept->origin, length) && strchr("/?#", url[length]);
+    size_t length = origin_length(url);
+    return kept && length && strlen(kept->origin) == length && !memcmp(kept->origin, url, length);
 }
 
 void cap_https_kept_close(cap_https_kept_t **kept)
@@ -341,10 +349,9 @@ void cap_https_kept_close(cap_https_kept_t **kept)
 static void keep(cap_https_kept_t **kept, const char *url)
 {
     cap_https_kept_close(kept);
-    const char *host = strstr(url, "://");
-    size_t length = host ? (size_t) (host + 3 - url) + strcspn(host + 3, "/?#") : 0;
+    size_t length = origin_length(url);
     s_links_opened++;
-    if (length == 0 || length >= sizeof((*kept)->origin) || memchr(url, '@', length)) {
+    if (length == 0) {
         return;
     }
     *kept = calloc(1, sizeof(**kept));

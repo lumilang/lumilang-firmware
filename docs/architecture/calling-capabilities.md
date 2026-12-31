@@ -68,6 +68,7 @@ static int read_banner(const char *host, int port, char *out, size_t room)
 | `cap_https_get(url, buf, cap, &len)`, `cap_https_post(url, content_type, extra_header, body, buf, cap, &len)` | the whole body into a buffer you own, at most `cap - 1` bytes and NUL-terminated, or a refusal: `ESP_ERR_INVALID_SIZE` when it does not fit, its length declared or not; `ESP_FAIL` when it ended before its declared length or last chunk. Never `ESP_OK` with part of a body; on a refusal `buf` holds none and `why` says the bytes |
 | `cap_https_get_stream(url, sink, ctx)`, `cap_https_post_stream(...)` | the body to `sink` in pieces of at most 512 bytes, any length |
 | `cap_https_get_stream_meta(url, &meta, sink, ctx)` | conditional GET: `If-None-Match` in, status, length and ETag out; `meta.address` connects to an address already checked (SEC-23) |
+| `cap_https_kept_for(kept, url)`, `cap_https_kept_close(&kept)` | only with `CAP_HTTPS_KEEPS` (PSRAM): `meta.kept` leaves the connection open in `kept` for the next `get_stream_meta` to the same origin; whether it serves `url`, and closing it (PLG-191). The caller owns `kept`: one task uses it, and closes it |
 | `cap_https_request_stream(&request, &reply, sink, ctx)` | any of GET POST PUT DELETE HEAD with up to 8 headers and a binary body; status and content type in `reply` |
 | `cap_https_why()` | the mechanism of the last failure (`"name did not resolve, 812ms"`), `""` after a success; valid until the next call |
 
