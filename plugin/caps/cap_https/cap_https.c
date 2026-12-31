@@ -147,7 +147,8 @@ typedef struct {
     bool                 keep;         /* in: leave the connection open after a whole answer */
     bool                 reused;       /* in: the connection was open already, so it may have ended since */
     bool                 open;         /* out: it is open still */
-    char                *piece;        /* in: the CAP_HTTPS_KEPT_PIECE bytes the body is read into */
+    bool                 answered;     /* out: some of an answer's header came */
+    char                *piece;        /* in: the CAP_HTTPS_KEPT_PIECE bytes the body is read into, or NULL */
 #endif
 } diag_t;
 
@@ -192,6 +193,9 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt)
         d->got_tls = true;
     }
     if (evt->event_id == HTTP_EVENT_ON_HEADER && d) {
+#ifdef CAP_HTTPS_KEEPS
+        d->answered = true;
+#endif
         on_header(d, evt->header_key, evt->header_value);
     }
     return ESP_OK;
@@ -558,6 +562,7 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
 #define CAP_HTTPS_STREAM_CHUNK 512
 /* A kept connection reads pictures: each read asks lwIP's select() first, which costs more than the 512 bytes it brings. */
 #define CAP_HTTPS_KEPT_PIECE 4096
+#define CAP_HTTPS_KEPT_BUFFER 2048   /* the client's own, which goes to internal RAM */
 
 /* A conditional GET's status and length into its meta; false when the body is not the sink's. */
 static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status, int64_t len)
@@ -610,12 +615,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     }
 #endif
     if (!meta_wants_body(cli, d, status, len) || d->head) {
-#ifdef CAP_HTTPS_KEEPS
-        if (d->keep) {
-            esp_http_client_read(cli, chunk, chunk_size);   /* an error's few words, else they lead the next answer */
-        }
-#endif
-        answer_end(cli, d, true);
+        answer_end(cli, d, true);   /* words nobody read, or that a 304 only announces, end the connection */
         ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
         return ESP_OK;
     }
@@ -821,7 +821,7 @@ struct cap_https_kept {
     char name[64];      /* SNI and the certificate's name, where `address` is one */
 #ifdef CAP_HTTPS_KEEPS
     char address[16];   /* the checked address it is open to, or "" */
-    char piece[CAP_HTTPS_KEPT_PIECE];
+    char *piece;        /* CAP_HTTPS_KEPT_PIECE bytes in PSRAM, or NULL; not in here: this is on the 8 KB worker stack too */
     char origin[88];    /* scheme://host[:port]; "" for a url that is not kept: its user and password stay with the client */
 #endif
 };
@@ -837,6 +837,7 @@ void cap_https_kept_close(cap_https_kept_t **kept)
 {
     if (*kept) {
         esp_http_client_cleanup((*kept)->client);
+        free((*kept)->piece);
         free(*kept);
         *kept = NULL;
     }
@@ -880,7 +881,7 @@ static esp_http_client_handle_t link_client(cap_https_kept_t *link, const char *
             .event_handler = on_http_event,
             .user_data = diagnostics,
 #ifdef CAP_HTTPS_KEEPS
-            .buffer_size = diagnostics->piece ? CAP_HTTPS_KEPT_PIECE : 0,   /* 0: the client's own 512 */
+            .buffer_size = diagnostics->piece ? CAP_HTTPS_KEPT_BUFFER : 0,   /* 0: the client's own 512 */
 #endif
         };
         link->client = esp_http_client_init(&cfg);
@@ -929,20 +930,23 @@ static esp_err_t kept_get(const char *url, cap_https_meta_t *meta, cap_https_sin
     bool reused = cap_https_kept_for(*meta->kept, url);
     if (!reused) {
         cap_https_kept_close(meta->kept);
-        *meta->kept = heap_caps_calloc(1, sizeof(**meta->kept), MALLOC_CAP_SPIRAM);
+        *meta->kept = calloc(1, sizeof(**meta->kept));
         if (!*meta->kept) {
             snprintf(s_why, sizeof(s_why), "no memory for a client");
             return ESP_ERR_NO_MEM;
         }
         keep_for(*meta->kept, url, meta->address);
+        (*meta->kept)->piece = heap_caps_malloc(CAP_HTTPS_KEPT_PIECE, MALLOC_CAP_SPIRAM);
     }
     cap_https_kept_t *link = *meta->kept;
     const char *address = link->address[0] ? link->address : NULL;
     diag_t diagnostics = {.meta = meta, .keep = link->origin[0], .reused = reused, .piece = link->piece};
     int64_t began = esp_timer_get_time();
     esp_err_t err = link_get(link, url, address, meta, sink, ctx, &diagnostics);
-    if (err != ESP_OK && reused && !meta->status && link->client && since(began) < CAP_HTTPS_STALE_MS) {
+    if (err != ESP_OK && reused && !diagnostics.answered && link->client && since(began) < CAP_HTTPS_STALE_MS) {
         ESP_LOGI(TAG, "net again ms=%u", since(began));
+        esp_http_client_cleanup(link->client);   /* with what its parser holds of a status line */
+        link->client = NULL;
         diagnostics = (diag_t) {.meta = meta, .keep = true, .piece = link->piece};
         err = link_get(link, url, address, meta, sink, ctx, &diagnostics);
     }

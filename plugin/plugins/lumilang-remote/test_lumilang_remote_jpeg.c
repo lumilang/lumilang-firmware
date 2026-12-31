@@ -149,6 +149,13 @@ int main(void)
     fetch_round(70000);
     hp_eq_int(s_puts, 1, "a body that is no JPEG is not put");
     s_slot++;
+    fake_https_reset();
+    fake_https_reply_of_size("/api/lumilang/camera/", 300000);
+    fetch_round(70000);
+    hp_check(strstr(fake_https_last_url(), "&fmt=jpeg") != NULL, "another camera is asked for JPEG");
+    fetch_round(70000);
+    hp_check(strstr(fake_https_last_url(), "&fmt=raw") != NULL, "and for raw once its JPEG was over 256 KiB");
+    s_slot++;
 
     /* One frame's room: the one on the glass is written in place, and dropped when the decoder fails in it. */
     s_glass_bytes = 12 + 96 * 64 * 2;
@@ -165,11 +172,11 @@ int main(void)
     s_decoder_starved = false;
     hp_eq_int(s_puts, 2, "no memory for the decoder leaves the lent frame on the glass");
     hp_check(fake_mqtt_publish_count() > publishes && strstr(last(), "\"why\":\"no_room\""), "and says no_room (%s)", last());
-    s_slot++;
     serve("\"f\"");
     s_decoder_refuses = true;
     fetch_round(70000);
     s_decoder_refuses = false;
+    hp_check(strstr(fake_https_last_url(), "&fmt=jpeg") != NULL, "a decoder short of memory once is asked again as JPEG");
     hp_eq_int(s_puts, 3, "a failed decode in place hands the frame back");
     hp_eq_int((long) s_put_bytes, 0, "as no picture");
     hp_eq_int(s_held, 0, "every frame begun was put or given back");

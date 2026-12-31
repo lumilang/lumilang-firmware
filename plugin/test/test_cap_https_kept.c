@@ -35,6 +35,8 @@ static struct {
     const char *body;
     bool closes;          /* Connection: close */
     bool cut;             /* the body ends early */
+    bool halts;           /* the connection ends after one header */
+    size_t announced;     /* a Content-Length with no body behind it */
     bool deaf;            /* takes a request, answers nothing */
     int64_t deaf_us;
     int write_fails;      /* opens that find the socket reset */
@@ -69,7 +71,7 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length
         client->open = true;
     } else if (s_server.write_fails) {
         s_server.write_fails--;
-        return 0x7003;   /* ESP_ERR_HTTP_WRITE_DATA: the client leaves it open */
+        return 0x7003;   /* ESP_ERR_HTTP_WRITE_DATA */
     }
     s_server.requests++;
     client->read = 0;
@@ -86,6 +88,11 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
     }
     esp_http_client_event_t event = { .event_id = HTTP_EVENT_ON_HEADER, .user_data = client->user_data, .header_key = "ETag", .header_value = "\"e\"" };
     client->events(&event);
+    if (s_server.halts) {
+        s_server.halts = false;
+        return ESP_FAIL;
+    }
+    if (s_server.announced) return (int64_t) s_server.announced;
     return (int64_t) strlen(s_server.body);
 }
 int esp_http_client_get_status_code(esp_http_client_handle_t client) { (void) client; return s_server.status; }
@@ -93,6 +100,7 @@ int esp_http_client_get_errno(esp_http_client_handle_t client) { (void) client; 
 int esp_http_client_read(esp_http_client_handle_t client, char *out, int length)
 {
     size_t left = strlen(s_server.body) - client->read, room = (size_t) length;
+    if (s_server.announced) s_now += 4000000;   /* waits for what does not come */
     if (s_server.cut) return 0;
     if (left > room) left = room;
     memcpy(out, s_server.body + client->read, left);
@@ -101,7 +109,7 @@ int esp_http_client_read(esp_http_client_handle_t client, char *out, int length)
 }
 int esp_http_client_read_response(esp_http_client_handle_t client, char *out, int length) { return esp_http_client_read(client, out, length); }
 bool esp_http_client_is_chunked_response(esp_http_client_handle_t client) { (void) client; return false; }
-bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { return client->read == strlen(s_server.body); }
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { return client->read == strlen(s_server.body) + s_server.announced; }
 bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client) { (void) client; return !s_server.closes; }
 esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->open = false; return ESP_OK; }
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { s_server.freed++; free(client); return ESP_OK; }
@@ -128,7 +136,8 @@ static void serve(int status, const char *body)
 {
     s_server.status = status;
     s_server.body = body;
-    s_server.closes = s_server.cut = s_server.deaf = s_enough = false;
+    s_server.closes = s_server.cut = s_server.deaf = s_server.halts = s_enough = false;
+    s_server.announced = 0;
 }
 
 #define ONE "https://ha.lan:8123/api/camera/one?w=8"
@@ -149,13 +158,25 @@ static void one_connection(void)
     ok(!strcmp(s_last.url, "https://" LAN ":8123/api/camera/two?w=8") && !strcmp(s_last.host, "ha.lan:8123") && !strcmp(s_last.common_name, "ha.lan"),
        "to the address that was checked, under the link's name");
     ok(!strcmp(s_last.match, "\"a\""), "with its own ETag");
+}
+
+static void no_picture(void)
+{
+    int connects = s_server.connects;
     serve(304, "");
     ok(get(TWO, NULL, NULL) == ESP_OK && s_meta.status == 304 && !s_got[0] && !s_last.match[0], "an ETag is not sent again unasked");
-    serve(410, "gone");
-    ok(get(TWO, NULL, NULL) == ESP_OK && s_meta.status == 410 && !s_got[0], "an error's words are no picture");
     serve(200, "third");
-    ok(get(TWO, NULL, NULL) == ESP_OK && !strcmp(s_got, "third"), "nor the beginning of the next");
-    ok(s_server.connects == 1, "all over one connection");
+    ok(get(TWO, NULL, NULL) == ESP_OK && !strcmp(s_got, "third") && s_server.connects == connects, "and the next picture comes over the same connection");
+    serve(410, "gone");
+    ok(get(TWO, NULL, NULL) == ESP_OK && s_meta.status == 410 && !s_got[0] && !s_kept, "an error's words are read by nobody: that connection ends");
+    serve(200, "fourth");
+    ok(get(TWO, LAN, NULL) == ESP_OK && !strcmp(s_got, "fourth"), "and they do not begin the next picture");
+    serve(304, "");
+    s_server.announced = 48211;
+    int64_t began = s_now;
+    ok(get(TWO, NULL, NULL) == ESP_OK && s_meta.status == 304 && !s_kept && s_now - began < 1000000, "the length a 304 announces is not waited for");
+    serve(200, "fifth");
+    ok(get(TWO, LAN, NULL) == ESP_OK && !strcmp(s_got, "fifth"), "and the next picture arrives");
 }
 
 static void it_ended(void)
@@ -174,6 +195,10 @@ static void it_ended(void)
     ok(get(ONE, NULL, NULL) != ESP_OK && !s_kept && s_server.requests == requests + 1, "a server that is silent for its whole time is not asked twice");
     ok(s_meta.status == 0 && !strncmp(cap_https_why(), "no answer after ", 16), "and the reason is said");
     ok(s_server.freed == s_server.clients, "and nothing is left open");
+    ok(get(ONE, LAN, NULL) == ESP_OK && s_kept, "the next is asked over a new one");
+    s_server.halts = true;
+    requests = s_server.requests;
+    ok(get(ONE, NULL, NULL) != ESP_OK && !s_kept && s_server.requests == requests + 1, "a request whose answer began is not sent twice");
 }
 
 static void not_kept(void)
@@ -213,6 +238,7 @@ int main(void)
 {
     fake_tcp_set_up(ESP_OK);
     one_connection();
+    no_picture();
     it_ended();
     not_kept();
     printf("test_cap_https_kept: %d checks, %d failed\n", s_checks, s_fails);

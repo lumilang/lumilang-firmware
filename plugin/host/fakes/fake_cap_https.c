@@ -51,7 +51,7 @@
 
 #define MAX_RULES  8
 #define MAX_CALLS  16
-#define BODY_MAX   65536
+#define BODY_MAX   (512 * 1024)
 
 typedef struct {
     char      match[128];

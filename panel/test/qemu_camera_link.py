@@ -82,6 +82,18 @@ class Camera:
                 return self.serial, self.pictures[width, height]
         return int((time.monotonic() - self.began) * self.args.fps), self.pictures[width, height]
 
+    def answer(self, query, held):
+        """The number and the body for an ask, held up while the panel has the picture of the moment."""
+        width, height = int(query["w"]), int(query["h"])
+        until = time.monotonic() + min(1000, int(query.get("hold", 1000))) / 1000
+        number, bodies = self.picture(width, height)
+        while self.args.fps and held == f'"{number}"' and time.monotonic() < until:
+            time.sleep(0.002)
+            number, bodies = self.picture(width, height)
+        if not self.args.raw:
+            return number, bodies[number % len(bodies)]
+        return number, b"no picture" * 100 if query["fmt"] == "jpeg" else raw(width, height, number)
+
     def handler(camera):
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -104,18 +116,11 @@ class Camera:
 
             def do_GET(self):
                 query = {key: values[-1] for key, values in parse_qs(self.path.partition("?")[2]).items()}
-                width, height, held = int(query["w"]), int(query["h"]), self.headers.get("If-None-Match")
+                held = self.headers.get("If-None-Match")
                 if self.sent:
                     camera.turns.append(time.monotonic() - self.sent)
                 camera.asked.add((query["fmt"], query.get("hold")))
-                until = time.monotonic() + min(1000, int(query.get("hold", 1000))) / 1000
-                number, bodies = camera.picture(width, height)
-                while camera.args.fps and held == f'"{number}"' and time.monotonic() < until:
-                    time.sleep(0.002)
-                    number, bodies = camera.picture(width, height)
-                body = bodies[number % len(bodies)]
-                if camera.args.raw:
-                    body = b"no picture" * 100 if query["fmt"] == "jpeg" else raw(width, height, number)
+                number, body = camera.answer(query, held)
                 code = 304 if held == f'"{number}"' else 200
                 began = time.monotonic()
                 self.send_response(code)
@@ -218,7 +223,7 @@ def health(panel):
     return panel.wait(r"@@HEALTH", 30) or ""
 
 
-def main():
+def arguments():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--size", default="320x240", type=lambda text: tuple(int(side) for side in text.split("x")))
@@ -229,15 +234,63 @@ def main():
     parser.add_argument("--raw", action="store_true")
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--icount", action="store_true")
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def middle(values):
+    return sorted(values)[len(values) // 2] if values else -1
+
+
+def watch(panel, camera, args):
+    """Pictures for `--seconds`: what came, how fast, over how many connections, and what the panel says of itself."""
+    since, seen, already = time.monotonic(), len(panel.log), camera.connections
+    health(panel)
+    panel.drain(args.seconds)
+    took = time.monotonic() - since
+    new, opened = [size for at, size in camera.times if at >= since], camera.connections - already
+    fetches = [int(found[1]) for line in panel.log[seen:] if (found := re.search(r"net done=ok bytes=\d+ ms=(\d+)", line))]
+    print(f"  {len(new) / took:.1f} pictures a second of {middle(new)} bytes; {opened} connections opened in {took:.0f} s; answers {camera.answers}")
+    print(f"  a fetch takes {middle(fetches)} ms by the panel's clock; from the first byte sent to the next ask, the picture "
+          f"drawn, {middle(camera.turns[len(camera.turns) // 4:]) * 1000:.0f} ms")
+    said = health(panel)
+    print("  " + said[:600])
+    check(len(new) >= 3, "and go on")
+    if args.server == "keep":
+        check(opened == 0 and camera.live == 1, f"one connection carries them ({opened} more opened, {camera.live} open)")
+    stacks = lambda: [found for line in panel.log if (found := re.search(r'"stk":.*?"plug":\[(\d+),(\d+)\]', line))]
+    if not stacks():
+        panel.wait(r'"stk":', 40)   # the panel says it twice a minute
+    used = max((int(found[1]) for found in stacks()), default=0)
+    check(used and used + 1536 <= int(stacks()[0][2]), f"the worker's stack has room ({used} bytes used)")
+
+
+def judge(panel, camera, broker, args):
+    """What was asked for, and that all of it ends with the last camera on the glass."""
+    hold = "60" if args.cameras > 1 else None
+    check(all(asked[1] == hold for asked in camera.asked), f"held as long as others allow ({sorted(camera.asked, key=str)})")
+    if args.raw:
+        check(("raw", hold) in camera.asked, "after a JPEG it cannot unpack it asks for raw pixels")
+    broker.retained["lumilang/doc"] = document(args, 0, "none")
+    topic = next(topic for topic in broker.topics() if topic.endswith("/dn/lumilang/doc"))
+    broker.deliver(topic, broker.retained["lumilang/doc"])
+    panel.drain(5)
+    count = sum(camera.answers.values())
+    panel.drain(3)
+    check(camera.live == 0 and sum(camera.answers.values()) == count,
+          f"with no camera on the glass nothing is asked and nothing is open ({camera.live} open)")
+    check(not [line for line in panel.log if "Guru Meditation" in line or "abort()" in line], "nothing restarts the panel")
+
+
+def main():
+    args = arguments()
     if not args.no_build:
         build(args)
     camera, broker = Camera(args), Broker(BROKER_PORT)
     camera.picture(*args.size)
     server = Server(("0.0.0.0", CAMERA_PORT), camera.handler())
     base = f"http{'s' if args.tls else ''}://10.0.2.2:{CAMERA_PORT}/api/lumilang/camera/"
-    broker.retained = {"lumilang/doc": document(args, args.cameras, "cameras"),
-                       "lumilang/state": json.dumps({f"camera{index}": base + f"token{index}" for index in range(args.cameras)}).encode()}
+    links = {f"camera{index}": base + f"token{index}" for index in range(args.cameras)}
+    broker.retained = {"lumilang/doc": document(args, args.cameras, "cameras"), "lumilang/state": json.dumps(links).encode()}
     panel = Panel(merged(BUILD), icount="shift=3,sleep=off" if args.icount else None)
     try:
         check(panel.wait(r"@@READY", 120) is not None, "the panel boots")
@@ -249,31 +302,8 @@ def main():
         while len(camera.times) < 5 and time.monotonic() < limit:
             panel.drain(0.5)
         check(len(camera.times) >= 5, "pictures are fetched")
-        since, seen, already = time.monotonic(), len(panel.log), camera.connections
-        health(panel)
-        panel.drain(args.seconds)
-        took = time.monotonic() - since
-        new = [size for at, size in camera.times if at >= since]
-        opened, answered = camera.connections - already, dict(camera.answers)
-        print(f"  {len(new) / took:.1f} pictures a second of {sum(new) // max(1, len(new))} bytes; {opened} connections opened in {took:.0f} s; answers {answered}")
-        fetch = sorted(int(found[1]) for line in panel.log[seen:] if (found := re.search(r"net done=ok bytes=\d+ ms=(\d+)", line)))
-        print(f"  a fetch, ms by the panel's clock: median {fetch[len(fetch) // 2] if fetch else '-'}, most {fetch[-1] if fetch else '-'}")
-        turns = sorted(camera.turns[len(camera.turns) // 4:])
-        print(f"  from the first byte sent to the next ask, the picture drawn: median {turns[len(turns) // 2] * 1000 if turns else -1:.0f} ms")
-        print("  " + health(panel)[:600])
-        check(len(new) >= 3, "and go on")
-        if args.server == "keep":
-            check(opened == 0 and camera.live == 1, f"one connection carries them ({opened} more opened, {camera.live} open)")
-        check(all((hold == "60") == (args.cameras > 1) for _, hold in camera.asked), f"held as long as others allow ({sorted(camera.asked, key=str)})")
-        check(not args.raw or ("raw", "60" if args.cameras > 1 else None) in camera.asked, "after a JPEG it cannot unpack it asks for raw pixels")
-        check(not [line for line in panel.log if "Guru Meditation" in line or "abort()" in line], "nothing restarts the panel")
-        broker.retained["lumilang/doc"] = document(args, 0, "none")
-        topic = next(topic for topic in broker.topics() if topic.endswith("/dn/lumilang/doc"))
-        broker.deliver(topic, broker.retained["lumilang/doc"])
-        panel.drain(5)
-        count = sum(camera.answers.values())
-        panel.drain(3)
-        check(camera.live == 0 and sum(camera.answers.values()) == count, f"with no camera on the glass nothing is asked and nothing is open ({camera.live} open)")
+        watch(panel, camera, args)
+        judge(panel, camera, broker, args)
     finally:
         panel.stop()
         broker.stop()

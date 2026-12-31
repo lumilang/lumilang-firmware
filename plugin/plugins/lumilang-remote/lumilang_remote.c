@@ -186,8 +186,7 @@ typedef struct {
     int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
 #ifdef IMAGE_DECODE_INTO
-    bool jpeg;           /* asked for as JPEG */
-    bool bad_picture;    /* a whole JPEG body that is no picture for the box */
+    bool bad_picture;    /* a JPEG that is no picture for the box, or too long: raw is asked for next, not for want of memory */
 #endif
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
@@ -1060,6 +1059,7 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
 {
     bool whole = camera_body_whole(j, done);
     done->len = 0;
+    done->bad_picture = j->meta.length > CAMERA_JPEG_MAX;
     if (!whole) return;
     image_jpeg_info_t info;
     bool picture = image_decode_probe(j->packed, j->len, &info) == IMAGE_DECODE_OK
@@ -1080,8 +1080,8 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
                                                           (uint16_t *) (void *) (frame + CAMERA_HEADER));
     if (status != IMAGE_DECODE_OK) {
         done->refused = true;
-        if (status == IMAGE_DECODE_NO_MEMORY) done->len = 0;   /* nothing written: a lent frame stays on the glass */
-        else done->bad_picture = true;
+        if (status == IMAGE_DECODE_NO_MEMORY || status == IMAGE_DECODE_HARDWARE) done->len = 0;   /* nothing written: a lent frame stays on the glass */
+        done->bad_picture = status != IMAGE_DECODE_NO_MEMORY;
         return;
     }
     unsigned w = info.width, h = info.height, stride = w * 2;
@@ -1218,7 +1218,6 @@ static void cam_fetch(void *arg)
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
 #ifdef IMAGE_DECODE_INTO
-    done.jpeg = j->jpeg;
     if (j->jpeg) cam_unpack(j, &done);
     free(j->packed);
 #endif
@@ -1311,7 +1310,7 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
 static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
 {
 #ifdef IMAGE_DECODE_INTO
-    if (done->jpeg && done->refused) camera->raw = true;   /* asked for another way */
+    if (done->bad_picture) camera->raw = true;
 #endif
     if (whole || done->retry_after >= 0) {
         camera->wait_ms = 0;
