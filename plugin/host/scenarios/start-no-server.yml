@@ -4,27 +4,7 @@
 
 scenario: start-no-server
 title: A Home Assistant that does not answer is named, then has a screen of its own; a tap opens the settings before that
-
-panel:
-  size: 320x240
-  shape: rect
-  dpi: 143        # boards: esp32-2432s028 (diag 71 mm)
-  nav: gesture
-
-time:
-  tick: 33
-  settle: 1000
-
-wifi:
-  join: true
-  address: true
-  paired: true
-
-images:
-  - name: remote
-    set: [mqtt-link, lumilang-remote]
-    version: 0.1.3
-    boots: true
+like: start-quiet.yml
 
 steps:
   - name: second-7

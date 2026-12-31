@@ -27,6 +27,7 @@ line number instead of guessing.
 ```yaml
 scenario: first-run           # its name, in the summary line
 title: ...                    # what it is for, for a person
+like: start-quiet.yml         # optional: takes panel, time, wifi and images from the scenario beside it, except those given here
 
 panel:
   size: 480x320               # the panel a scenario says this board has

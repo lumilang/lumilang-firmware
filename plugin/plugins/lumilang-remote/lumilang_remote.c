@@ -970,11 +970,12 @@ static cap_mqtt_state_t link_told(const char **why)
 {
     static cap_mqtt_state_t s_seen;
     static int64_t s_reaching_us;   /* when the link was last seen on its way up, or first seen up */
+    int64_t now = esp_timer_get_time();
     cap_mqtt_state_t link = cap_mqtt_state(why);
-    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) s_reaching_us = esp_timer_get_time();
+    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) s_reaching_us = now;
     s_seen = link;
     bool waits = link == CAP_MQTT_UP || (link == CAP_MQTT_LOST && !plug_boot_ended());
-    return waits && esp_timer_get_time() - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
+    return waits && now - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
 }
 
 /* From a start until its first screen: the panel's boot screen stays while the network and the server are reached.

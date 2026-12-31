@@ -220,6 +220,9 @@ def read_document(path):
     if i != len(lines):
         raise Refused(f"line {lines[i][2]}: `{lines[i][1]}` is indented "
                       f"differently from the block it belongs to")
+    if "like" in value:   # the other scenario's panel, time, wifi and images, under this one's own
+        base = read_document(Path(path).parent / value.pop("like"))
+        value = {**{key: base[key] for key in ("panel", "time", "wifi", "images") if key in base}, **value}
     return value
 
 
