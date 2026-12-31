@@ -14,6 +14,8 @@ and Pages with none.
   `dependencies.yml` says ships, with its copyright and licence text (`tools/thirdparty_notices.py write`)
 - `tools/test_release_notices.py`, in CI, fails when a shipping library has no section in it, a section names none, or
   the version of a pin or of ESP-IDF moved; a release without the file is not laid out
+- each section has a copyright line or says that none is stated; a registry component floats, so a new version of one is not
+  noticed: the file is written again with each ESP-IDF or pin change
 - `NOTICE` and the engine's hold start-up tables, fonts and icons; the file does not repeat them
 
 ## note

@@ -38,9 +38,11 @@ with tempfile.TemporaryDirectory() as temporary:
         shutil.rmtree(target) if target.is_dir() else target.unlink()
         assert refused(broken, folder / f"out{count}"), f"a release without {missing} was laid out"
 assert thirdparty_notices.main(["check"]) == 0, "LICENSES/third-party.txt is not this tree's"
-held = f"{thirdparty_notices.RULE}\nlwip\nversion: v1\nlicence: BSD-3-Clause\n"
+held = f"{thirdparty_notices.RULE}\nlwip\nversion: v1\nlicence: BSD-3-Clause\n\nCopyright (c) 2001 Someone\n"
 for wanted, said in (({"lwip": ("part", {}, "v1")}, []), ({"lwip": ("part", {}, "v2")}, ["lwip at v1"]), ({}, ["no image holds"]),
                      ({"lwip": ("part", {}, "v1"), "acme": ("component", {}, None)}, ["no section for acme"])):
     found = thirdparty_notices.findings(held, wanted)
     assert len(found) == len(said) and all(text in line for text, line in zip(said, found)), (said, found)
+bare = thirdparty_notices.findings(held.replace("Copyright", ""), {"lwip": ("part", {}, "v1")})
+assert len(bare) == 1 and "neither a copyright line for lwip" in bare[0], bare
 print("release notices: ok")

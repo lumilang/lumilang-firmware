@@ -64,6 +64,8 @@ source: https://github.com/espressif/esp-idf/tree/master/components/bt
 
 The text is LICENSES/Apache-2.0.txt.
 
+Published by Espressif as binaries only; the folder states no copyright line.
+
 ====================================================================================================
 esp-idf
 version: v6.1.1
@@ -498,7 +500,7 @@ source: https://github.com/espressif/esp32-wifi-lib
 The text is LICENSES/Apache-2.0.txt.
 
 Holds FreeBSD's net80211, Copyright (C) 2004-2008 Sam Leffler, Errno Consulting, under the BSD 2-clause licence, whose
-text stands in NOTICE. Espressif publishes these libraries as binaries only.
+text stands in NOTICE under Seeed_GFX. Espressif publishes these libraries as binaries only.
 
 ====================================================================================================
 esp_crt_bundle
@@ -506,14 +508,19 @@ version: v6.1.1
 licence: MPL-2.0
 source: https://github.com/espressif/esp-idf/tree/master/components/mbedtls/esp_crt_bundle
 
-The certificate list is Mozilla's, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/), unmodified;
+The certificate list is Mozilla's, under MPL-2.0 (https://mozilla.org/MPL/2.0/), unmodified;
 its source form is components/mbedtls/esp_crt_bundle/cacrt_all.pem of ESP-IDF at the version above.
+The list states no copyright line.
 
 ====================================================================================================
 esp_http_server
 version: v6.1.1
 licence: Apache-2.0
 source: https://github.com/espressif/esp-idf/tree/master/components/esp_http_server
+
+SPDX-FileCopyrightText: 2018-2026 Espressif Systems (Shanghai) CO LTD
+
+SPDX-License-Identifier: Apache-2.0
 
 The text is LICENSES/Apache-2.0.txt.
 
@@ -1341,6 +1348,35 @@ version: v6.1.1
 licence: MIT
 source: https://github.com/espressif/esp-idf/tree/master/components/freertos
 
+FreeRTOS Kernel V10.5.1 (ESP-IDF SMP modified)
+Copyright (C) 2021 Amazon.com, Inc. or its affiliates.  All Rights Reserved.
+
+SPDX-FileCopyrightText: 2021 Amazon.com, Inc. or its affiliates
+
+SPDX-License-Identifier: MIT
+
+SPDX-FileContributor: 2023-2025 Espressif Systems (Shanghai) CO LTD
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+https://www.FreeRTOS.org
+https://github.com/FreeRTOS
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -1413,6 +1449,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
+
+Copyright Igor Sysoev; copyright Joyent, Inc. and other Node contributors (the source states no year).
 
 ====================================================================================================
 jpegdec
@@ -1788,7 +1826,7 @@ version: v6.1.1
 licence: Apache-2.0 OR GPL-2.0-or-later
 source: https://github.com/espressif/mbedtls
 
-Copyright The Mbed TLS Contributors. Offered under two licences and used under the first; its text is LICENSES/Apache-2.0.txt.
+Copyright The Mbed TLS Contributors (the source states no year). Offered under two licences and used under the first; its text is LICENSES/Apache-2.0.txt.
 
 ====================================================================================================
 micropython
@@ -8282,7 +8320,7 @@ version: v6.1.1
 licence: Apache-2.0 OR GPL-2.0-or-later
 source: https://github.com/espressif/esp-idf/tree/master/components/mbedtls
 
-Copyright The Mbed TLS Contributors. Offered under two licences and used under the first; its text is LICENSES/Apache-2.0.txt.
+Copyright The Mbed TLS Contributors (the source states no year). Offered under two licences and used under the first; its text is LICENSES/Apache-2.0.txt.
 
 ====================================================================================================
 tlsf
@@ -8304,6 +8342,7 @@ source: https://github.com/waveshareteam/Waveshare-ESP32-components
 The text is LICENSES/Apache-2.0.txt.
 
 The component has no licence file: its manifest says MIT, its files and its repository Apache-2.0.
+It states no copyright line for what is linked.
 
 ====================================================================================================
 waveshare/esp_lcd_touch_cst328
@@ -8344,7 +8383,7 @@ terms. However, such copyright and license notifications are maintained
 only for attribution purposes and any distribution of this software
 after February 11, 2012 is no longer under the GPL v2 option.
 
-The conditions and the disclaimer are those of the BSD 3-clause licence, whose text stands in NOTICE.
+The conditions and the disclaimer are those of the BSD 3-clause licence, whose text stands in NOTICE under the BMI270 configuration.
 
 ====================================================================================================
 xtensa hal

@@ -26,7 +26,7 @@ RULE = "=" * 100
 HEADING = re.compile(rf"^{RULE}\n(.+)\n(?:version: (.+)\n)?licence: ", re.M)
 # The libraries inside ESP-IDF, and where each states its licence; "#" takes only the comment that states it.
 PARTS = {
-    "esp-idf": ["docs/en/COPYRIGHT.rst"], "freertos": ["components/freertos/FreeRTOS-Kernel/LICENSE.md"],
+    "esp-idf": ["docs/en/COPYRIGHT.rst"], "freertos": ["components/freertos/FreeRTOS-Kernel/tasks.c#", "components/freertos/FreeRTOS-Kernel/LICENSE.md"],
     "fatfs": ["components/fatfs/src/ff.c#"], "lwip": ["components/lwip/lwip/COPYING"],
     "mbedtls": [], "esp_crt_bundle": [], "tlsf": ["components/heap/tlsf/tlsf.c#"],
     "http_parser": ["components/http_parser/LICENSE.txt", "components/http_parser/http_parser.c#"],
@@ -37,18 +37,22 @@ PARTS = {
     "libgcc": [], "esp-nimble": ["components/bt/host/nimble/nimble/LICENSE", "components/bt/host/nimble/nimble/NOTICE"],
     "Bluetooth controller libraries": ["components/bt/controller/lib_esp32c3_family/LICENSE"],
     "tf-psa-crypto": [],
-    "protobuf-c": ["components/protobuf-c/protobuf-c/LICENSE"], "esp_http_server": ["LICENSE"],
+    "protobuf-c": ["components/protobuf-c/protobuf-c/LICENSE"], "esp_http_server": ["components/esp_http_server/src/httpd_main.c#", "LICENSE"],
     "miniz (ROM tinfl)": ["components/esp_rom/include/miniz.h#"],
 }
-BSD_3 = "The conditions and the disclaimer are those of the BSD 3-clause licence, whose text stands in NOTICE."
-MBEDTLS = f"Copyright The Mbed TLS Contributors. Offered under two licences and used under the first; its text is {APACHE}."
+BSD_3 = "The conditions and the disclaimer are those of the BSD 3-clause licence, whose text stands in NOTICE under the BMI270 configuration."
+MBEDTLS = f"Copyright The Mbed TLS Contributors (the source states no year). Offered under two licences and used under the first; its text is {APACHE}."
 SAID = {
     "mbedtls": MBEDTLS, "tf-psa-crypto": MBEDTLS, "wpa_supplicant": BSD_3,
     "esp-wifi-phy-blobs": "Holds FreeBSD's net80211, Copyright (C) 2004-2008 Sam Leffler, Errno Consulting, under the BSD 2-clause licence, whose\n"
-                          "text stands in NOTICE. Espressif publishes these libraries as binaries only.",
-    "waveshare/esp_lcd_st7735": "The component has no licence file: its manifest says MIT, its files and its repository Apache-2.0.",
-    "esp_crt_bundle": "The certificate list is Mozilla's, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/), unmodified;\n"
-                      "its source form is components/mbedtls/esp_crt_bundle/cacrt_all.pem of ESP-IDF at the version above.",
+                          "text stands in NOTICE under Seeed_GFX. Espressif publishes these libraries as binaries only.",
+    "waveshare/esp_lcd_st7735": "The component has no licence file: its manifest says MIT, its files and its repository Apache-2.0.\n"
+                                "It states no copyright line for what is linked.",
+    "Bluetooth controller libraries": "Published by Espressif as binaries only; the folder states no copyright line.",
+    "esp_crt_bundle": "The certificate list is Mozilla's, under MPL-2.0 (https://mozilla.org/MPL/2.0/), unmodified;\n"
+                      "its source form is components/mbedtls/esp_crt_bundle/cacrt_all.pem of ESP-IDF at the version above.\n"
+                      "The list states no copyright line.",
+    "http_parser": "Copyright Igor Sysoev; copyright Joyent, Inc. and other Node contributors (the source states no year).",
     "tlsf": "The text of the BSD 3-clause licence stands in lumilang-engine/NOTICE, under TLSF.",
     "miniz (ROM tinfl)": "miniz by Rich Geldreich is in the chip's own ROM; an image holds only ESP-IDF's header for it.",
 }
@@ -74,6 +78,9 @@ def findings(text, wanted):
     out += [f"{FILE} has a section for {name}, which no image holds" for name in sorted(set(held) - set(wanted))]
     out += [f"{FILE} has {name} at {held[name]}, the tree has {wanted[name][2]}" for name in sorted(set(held) & set(wanted))
             if held[name] != wanted[name][2]]
+    for section in text.split(f"{RULE}\n")[1:]:
+        if not COPYRIGHT.search(section) and not re.search("states no copyright line|states no year", section):
+            out.append(f"{FILE} gives neither a copyright line for {section.splitlines()[0]} nor says that none is stated")
     return out
 
 
