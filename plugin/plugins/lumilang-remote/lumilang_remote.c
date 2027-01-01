@@ -108,26 +108,31 @@ static size_t s_next_bytes;
 #define CAMERA_RETRY_MS 500       /* the first wait after an answer with no new frame and no Retry-After; it doubles */
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
+#define CAMERA_SHARED "&hold=60"   /* ms the server may hold an ask with several cameras on the glass, which wait for it; it holds 1 s else */
+#define CAMERA_GAP_MS 20           /* after an answer with nothing new that says ask at once: asks do not spin the worker */
+#define CAMERA_REST_MS 5000        /* with no frame due sooner the kept connection is closed: a slow camera does not hold it */
 #define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
                "camera_url() halves an oversized box once");
-/* The frame format asked for, always at the drawn box's size: jpeg where image_decode unpacks it in software and the
- * board has PSRAM for the body, the decoder and the picture (HW-282), else raw (one LVGL RGB565 binary). Asked at run
- * time: one S3 image boots boards with PSRAM and without (HW-94). */
-#ifdef IMAGE_DECODE_SOFTWARE
+/* The frame format asked for, always at the drawn box's size: jpeg where image_decode unpacks it (HW-185, HW-282) and the
+ * board has PSRAM for the body, the decoder and the picture, else raw (one LVGL RGB565 binary). */
+#ifdef IMAGE_DECODE_INTO
 #define CAMERA_JPEG_MAX (256 * 1024)   /* a body over this is refused before a byte is kept */
-#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=jpeg"
-static bool camera_wants_jpeg(void)
+#define CAMERA_QUERY "?w=2048&h=2048&fmt=jpeg"
+#else
+#define CAMERA_QUERY "?w=2048&h=2048&fmt=raw"
+#endif
+#define CAMERA_QUERY_ROOM sizeof CAMERA_QUERY CAMERA_SHARED
+#ifdef CAP_HTTPS_KEEPS
+/* Asked at run time: one S3 image boots boards with PSRAM and without (HW-94). */
+static bool camera_has_psram(void)
 {
     return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
 }
-#else
-#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=raw"
-static bool camera_wants_jpeg(void)
-{
-    return false;
-}
+/* The connection the links share, left open from one frame to the next: the worker's while a fetch is out, else the UI
+ * task's. One: Home Assistant serves every link. @req PLG-194 */
+static cap_https_kept_t *s_cam_link;
 #endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
@@ -142,6 +147,9 @@ typedef struct cam {
     uint16_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
     bool changed : 1;   /* the link or the box is new since the last fetch was submitted */
     bool seen : 1;      /* on the glass in this pass (cam_forget()) */
+#ifdef IMAGE_DECODE_INTO
+    bool raw : 1;       /* a JPEG for it could not be unpacked: asked for as raw until its box changes */
+#endif
     char etag[72];
 } cam_t;
 static cam_t *s_cams;   /* UI task */
@@ -163,7 +171,7 @@ typedef struct {
     uint8_t *buf, *lent;
     size_t len, lent_len;
     bool refused;
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     bool jpeg;         /* asked for as JPEG */
     uint8_t *packed;   /* the JPEG body, unpacked on the worker once whole */
     size_t most;       /* the largest frame the box asked for can bring */
@@ -181,8 +189,8 @@ typedef struct {
     int64_t expect;   /* Content-Length */
     int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
-#ifdef IMAGE_DECODE_SOFTWARE
-    bool bad_picture;    /* a whole JPEG body that is no picture for the box */
+#ifdef IMAGE_DECODE_INTO
+    bool bad_picture;    /* a JPEG that is no picture for the box, or too long: raw is asked for next, not for want of memory */
 #endif
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
@@ -1044,7 +1052,7 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     return true;
 }
 
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
 /* Pieces of a JPEG body into its PSRAM buffer, sized once from Content-Length. */
 static bool cam_sink_jpeg(const void *data, size_t n, void *ctx)
 {
@@ -1074,6 +1082,7 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
 {
     bool whole = camera_body_whole(j, done);
     done->len = 0;
+    done->bad_picture = j->meta.length > CAMERA_JPEG_MAX;
     if (!whole) return;
     image_jpeg_info_t info;
     bool picture = image_decode_probe(j->packed, j->len, &info) == IMAGE_DECODE_OK
@@ -1094,8 +1103,8 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
                                                           (uint16_t *) (void *) (frame + CAMERA_HEADER));
     if (status != IMAGE_DECODE_OK) {
         done->refused = true;
-        if (status == IMAGE_DECODE_NO_MEMORY) done->len = 0;   /* nothing written: a lent frame stays on the glass */
-        else done->bad_picture = true;
+        if (status == IMAGE_DECODE_NO_MEMORY || status == IMAGE_DECODE_HARDWARE) done->len = 0;   /* nothing written: a lent frame stays on the glass */
+        done->bad_picture = status != IMAGE_DECODE_NO_MEMORY;
         return;
     }
     unsigned w = info.width, h = info.height, stride = w * 2;
@@ -1213,11 +1222,16 @@ static void cam_fetch(void *arg)
 {
     cam_job_t *j = arg;
     char address[16];
-    const char *barred;
-    esp_err_t outcome = link_address(j->url, address, &barred);
+    const char *barred = NULL;
+    esp_err_t outcome = ESP_OK;
+#ifdef CAP_HTTPS_KEEPS
+    if (camera_has_psram()) j->meta.kept = &s_cam_link;
+    if (!cap_https_kept_for(s_cam_link, j->url))   /* open, it goes where this check sent it */
+#endif
+    outcome = link_address(j->url, address, &barred);
     j->meta.address = address[0] ? address : NULL;   /* the checked address: no second DNS answer */
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     else if (outcome == ESP_OK && j->jpeg) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink_jpeg, j);
 #endif
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
@@ -1226,7 +1240,7 @@ static void cam_fetch(void *arg)
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     if (j->jpeg) cam_unpack(j, &done);
     free(j->packed);
 #endif
@@ -1236,6 +1250,22 @@ static void cam_fetch(void *arg)
     }
     free(j);
 }
+
+#ifdef CAP_HTTPS_KEEPS
+static void camera_hang_up(void *unused)
+{
+    (void) unused;
+    cap_https_kept_close(&s_cam_link);
+}
+
+/* No frame wanted soon: the connection is closed, on the worker. UI task. */
+static void camera_rest(void)
+{
+    if (!plug_working() && s_cam_link) plug_submit(camera_hang_up, NULL);
+}
+#else
+static void camera_rest(void) {}
+#endif
 
 static cam_t *cam_of(uint32_t slot, bool make)
 {
@@ -1271,7 +1301,7 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         cam_barred(d, c, soonest);
         return;
     }
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     if (d->bad_picture) {   /* the next one may be sound: asked for as after any answer with no frame */
         refuse("image", "jpeg", (size_t) d->expect);
         return;
@@ -1300,9 +1330,12 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
  * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS. */
 static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
 {
+#ifdef IMAGE_DECODE_INTO
+    if (done->bad_picture) camera->raw = true;
+#endif
     if (whole || done->retry_after >= 0) {
         camera->wait_ms = 0;
-        return now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
+        return now + (done->retry_after > 0 ? (int64_t) done->retry_after * 1000 : whole ? 0 : CAMERA_GAP_MS);
     }
     uint32_t wait_ms = camera->wait_ms ? camera->wait_ms * 2u : CAMERA_RETRY_MS;
     camera->wait_ms = wait_ms > CAMERA_NO_ROOM_MS ? CAMERA_NO_ROOM_MS : wait_ms;
@@ -1368,6 +1401,9 @@ static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64
     uint32_t link = cam_hash(want->src), box = (uint32_t) want->w << 16 | want->h;
     bool resized = camera->src && box != camera->box;
     if (resized) camera->etag[0] = '\0';
+#ifdef IMAGE_DECODE_INTO
+    if (resized) camera->raw = false;
+#endif
     if (resized || (camera->src && link != camera->src)) {
         int64_t due = camera->done_ms + CAM_CHANGE_GAP_MS;
         if (now < due || plug_working()) s_cam_log.folded++;
@@ -1379,8 +1415,9 @@ static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64
 }
 
 /* `want`'s link with the size and format asked for: the drawn box, each side 1..CAMERA_SIDE_MAX and at most
- * CAMERA_AREA_MAX pixels. Returns the bytes of the largest frame that box can bring. @req PLG-95 */
-static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
+ * CAMERA_AREA_MAX pixels, and whether it is `shared` with other links. Returns the bytes of the largest frame that
+ * box can bring. @req PLG-95 */
+static size_t camera_url(char *url, size_t room, const plug_image_want_t *want, bool jpeg, bool shared)
 {
     unsigned width = want->w ? want->w : 1, height = want->h ? want->h : 1;
     if (width > CAMERA_SIDE_MAX) width = CAMERA_SIDE_MAX;
@@ -1390,20 +1427,25 @@ static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
         height /= 2;
     }
     char joint = strchr(want->src, '?') ? '&' : '?';
-    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s", want->src, joint, width, height, camera_wants_jpeg() ? "jpeg" : "raw");
+    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s%s", want->src, joint, width, height, jpeg ? "jpeg" : "raw",
+             shared ? CAMERA_SHARED : "");
     return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
 /* A fetch for `w`, started only when the largest frame its box can bring fits in free memory or in the frame on
  * the glass; else refused and asked for again after CAMERA_NO_ROOM_MS. */
-static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
+static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now, bool shared)
 {
     size_t room = strlen(w->src) + CAMERA_QUERY_ROOM;
     cam_job_t *job = plug_heap_room(sizeof *job + room) ? malloc(sizeof *job + room) : NULL;
     if (!job) return;
     *job = (cam_job_t) { .slot = w->slot, .box = c->box };
     job->lent = plug_image_lend(w->slot, &job->lent_len);
-    size_t most = camera_url(job->url, room, w);
+    bool jpeg = false;
+#ifdef IMAGE_DECODE_INTO
+    jpeg = job->jpeg = camera_has_psram() && !c->raw;
+#endif
+    size_t most = camera_url(job->url, room, w, jpeg, shared);
     bool lent_fits = job->lent && job->lent_len >= most;
     void *probe = lent_fits ? NULL : plug_image_begin(most);
     plug_image_abandon(probe);
@@ -1414,9 +1456,8 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
         refuse("image", "no_room", most);
         return;
     }
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     job->most = most;
-    job->jpeg = camera_wants_jpeg();
 #endif
     memcpy(job->inm, c->etag, sizeof job->inm);
     job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
@@ -1460,22 +1501,25 @@ static void cam_tick(void)
     idle = !camera_collect() && idle;
     int64_t now = now_ms();
     cam_forget();
-    size_t next = SIZE_MAX;
+    size_t wanted = 0, next = SIZE_MAX;
     cam_t *first = NULL;
+    int64_t soonest = INT64_MAX;
     bool over = false;
     plug_image_want_t w;
-    for (size_t i = 0; plug_image_want(i, &w); i++) {
+    for (; plug_image_want(wanted, &w); wanted++) {
         cam_t *c = cam_of(w.slot, true);
         if (!c) over = true;
         else {
             camera_note_link(c, &w, now);
+            if (c->due_ms < soonest) soonest = c->due_ms;
             if (now >= c->due_ms && (!first || c->done_ms < first->done_ms)) {
                 first = c;
-                next = i;
+                next = wanted;
             }
         }
     }
-    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
+    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now, wanted > 1);
+    if (idle && soonest - now > CAMERA_REST_MS) camera_rest();
     cam_report(now, over);
 }
 
@@ -1484,6 +1528,7 @@ static void cam_tick(void)
  * The doc stays in the box until this app is opened. @req PLG-94 */
 static void watch(void)
 {
+    camera_rest();
     cam_drop_unseen();   /* all of them: no image of this app is on the glass */
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
     follow_sources();
