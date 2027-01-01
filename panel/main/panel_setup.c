@@ -10,13 +10,13 @@
 #include <strings.h>
 
 #include "driver/uart.h"
+#include "driver/uart_select.h"
 #ifdef ESP_PLATFORM
 #include "soc/soc_caps.h"
 #endif
 #if defined(ESP_PLATFORM) && SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_select.h"
-#include "driver/uart_select.h"
 #include "esp_private/esp_gpio_reserve.h"
 #include "esp_rom_gpio.h"
 #include "soc/uart_pins.h"
@@ -26,6 +26,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -56,6 +57,7 @@
 #include "plug.h"
 
 extern void plug_stack_watch(const char *label, void *task, uint32_t size) __attribute__((weak));
+extern void plug_stack_unwatch(void *task) __attribute__((weak));
 
 /* A secret is for an app with the network: only an image that can ask for that has the door's `secret`. @req SEC-67 */
 #if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
@@ -1431,13 +1433,16 @@ static void cmd_wifi(char *args)
              "line. 'wifi forget' erases what is stored.\"}");
         return;
     }
+    esp_err_t err = panel_wifi_store(args, pass ? pass : "");
+    if (err != ESP_OK) {
+        emit("{\"t\":\"wifi\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
+        return;
+    }
     emit("{\"t\":\"wifi\",\"stored\":true,\"ssid\":\"%s\",\"note\":\"saved. "
          "Restarting into it - the same path the on-screen setup and the "
          "access point take, so there is one way this is stored and not "
          "three.\"}", printable(args));
-    panel_ota_confirm();   /* the provision restarts: on probation that is a rollback */
-    /* Does not return. */
-    panel_wifi_provision(args, pass);
+    restart_confirmed();
 }
 
 /* What is neither kept as an ordinary value nor read back: a value named for a secret, and an address that carries a login,
@@ -1828,15 +1833,15 @@ bool panel_setup_feed(const char *line)
     return true;
 }
 
-static int read_uart(uint8_t *bytes, size_t count, TickType_t wait)
+static int read_uart(uint8_t *bytes, size_t count)
 {
-    return uart_read_bytes(SETUP_UART, bytes, count, wait);
+    return uart_read_bytes(SETUP_UART, bytes, count, 0);
 }
 
 #ifdef SETUP_NATIVE_USB
-static int read_usb(uint8_t *bytes, size_t count, TickType_t wait)
+static int read_usb(uint8_t *bytes, size_t count)
 {
-    return usb_serial_jtag_read_bytes(bytes, count, wait);
+    return usb_serial_jtag_read_bytes(bytes, count, 0);
 }
 #endif
 
@@ -1848,106 +1853,194 @@ void panel_setup_console_seen(bool *u0, bool *usj)
     *usj = s_typed_usj;
 }
 
-/* One console's line in the making; static so one task's stack holds a line for neither (DEV-21's `restore` bound). */
+static const char RESTART[] = "restart";
+#define START_LOST ((uint8_t) sizeof RESTART)
+
+/* One console: how it is read, and of a line that arrives while no task reads: how much of RESTART it matches. */
 typedef struct {
-    int (*read)(uint8_t *bytes, size_t count, TickType_t wait);
+    int (*read)(uint8_t *bytes, size_t count);
     volatile bool *typed;
+    uint8_t matched;   /* START_LOST: the line's start is gone, so its rest runs nothing */
+} console_t;
+
+/* A console's line in the making; it lives with the task, off its stack (DEV-21's `restore` bound). */
+typedef struct {
     char line[SETUP_LINE_MAX];
     size_t length;
     bool too_long;
-} console_t;
+} console_line_t;
 
 #ifdef SETUP_NATIVE_USB
 #define CONSOLES 2   /* UART0 and the chip's own USB */
 #else
 #define CONSOLES 1
 #endif
+#define CONSOLE_STACK    6144     /* tools/stackbound.json's `restore` holds `setup restore` to it with 25% spare (DEV-21) */
+#define CONSOLE_IDLE_MS  60000    /* a page or a person between two lines */
+#define CONSOLE_FIRST_MS 1000     /* a start that brought no byte: the look at boot */
+#define CONSOLE_RETRY_US 250000   /* no room for the task: the bytes wait in the driver's ring */
+#define CONSOLE_TRIES    8        /* then each line is refused, and only `restart` works */
 static console_t s_console[CONSOLES];
 static size_t s_consoles;
-static TaskHandle_t s_console_task;
+static portMUX_TYPE s_console_lock = portMUX_INITIALIZER_UNLOCKED;
+static TaskHandle_t s_console_task;      /* NULL while nobody types: the next byte starts it */
+static esp_timer_handle_t s_console_wake;
 
-static void console_feed(console_t *console, uint8_t byte)
+/* From static text: a full panel says it too. */
+static void line_not_run(void)
+{
+    fputs("{\"t\":\"err\",\"msg\":\"not run: out of memory or the line's start was lost\",\"note\":\"restart works\"}\n", stdout);
+    fflush(stdout);
+}
+
+static void console_feed(console_t *console, console_line_t *line, uint8_t byte)
 {
     if (byte == '\r') {
         return;
     }
-    if (byte == '\n' && console->too_long) {
+    if (byte == '\n') {
+        line->line[line->length] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
         xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
-        line_refused();
-        xSemaphoreGive(s_dispatch_lock);
-        console->length = 0;
-        console->too_long = false;
-    } else if (byte == '\n') {
-        console->line[console->length] = '\0';     /* a value keeps its trailing spaces (WEB-16) */
-        if (bfp_line_looks_typed(console->line)) {   /* @req HW-34: con.u0 / con.usj */
-            *console->typed = true;
+        if (console->matched) {
+            line_not_run();
+        } else if (line->too_long) {
+            line_refused();
+        } else {
+            *console->typed |= bfp_line_looks_typed(line->line);   /* @req HW-34: con.u0 / con.usj */
+            dispatch(line->line);
         }
-        xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
-        dispatch(console->line);
         xSemaphoreGive(s_dispatch_lock);
-        console->length = 0;
-    } else if (console->length < sizeof(console->line) - 1) {
-        console->line[console->length++] = (char) byte;
+        line->length = 0;
+        line->too_long = false;
+        console->matched = 0;
+    } else if (line->length < sizeof(line->line) - 1) {
+        line->line[line->length++] = (char) byte;
     } else {
-        console->too_long = true;
+        line->too_long = true;
+    }
+}
+
+/* From either driver's receive interrupt: the task is told, or started when there is none. @req DEV-54 */
+static void console_byte(BaseType_t *woken)
+{
+    portENTER_CRITICAL_ISR(&s_console_lock);
+    if (s_console_task) {
+        vTaskNotifyGiveFromISR(s_console_task, woken);
+    } else {
+        esp_timer_start_once(s_console_wake, 0);   /* already armed: that start reads this byte too */
+    }
+    portEXIT_CRITICAL_ISR(&s_console_lock);
+}
+
+static void wake_on_uart(uart_port_t port, uart_select_notif_t what, BaseType_t *woken)
+{
+    (void) port;
+    if (what == UART_SELECT_READ_NOTIF) {
+        console_byte(woken);
     }
 }
 
 #ifdef SETUP_NATIVE_USB
-static void wake_on_uart(uart_port_t port, uart_select_notif_t what, BaseType_t *woken)
-{
-    (void) port;
-    if (what == UART_SELECT_READ_NOTIF && s_console_task) {
-        vTaskNotifyGiveFromISR(s_console_task, woken);
-    }
-}
-
 static void wake_on_usb(usj_select_notif_t what, int *woken)
 {
     BaseType_t higher = pdFALSE;
-    if (what == USJ_SELECT_READ_NOTIF && s_console_task) {
-        vTaskNotifyGiveFromISR(s_console_task, &higher);
+    if (what == USJ_SELECT_READ_NOTIF) {
+        console_byte(&higher);
     }
     *woken |= higher;
 }
 #endif
 
-/* Both consoles on one task: one blocks in its read, two are woken by either driver's receive interrupt. @req DEV-54 */
-static void setup_task(void *arg)
+/* What every console has now, fed to its line; whether there was any. */
+static bool consoles_read(console_line_t *lines)
 {
-    (void) arg;
-    TickType_t wait = s_consoles == 1 ? portMAX_DELAY : 0;
-    for (;;) {
-        bool got = false;
-        for (size_t index = 0; index < s_consoles; index++) {
-            uint8_t bytes[32];
-            int got_now = s_console[index].read(bytes, sizeof(bytes), wait);
-            for (int at = 0; at < got_now; at++) {
-                console_feed(&s_console[index], bytes[at]);
-            }
-            got |= got_now > 0;
+    bool got = false;
+    for (size_t index = 0; index < s_consoles; index++) {
+        uint8_t bytes[32];
+        int count = s_console[index].read(bytes, sizeof(bytes));
+        for (int at = 0; at < count; at++) {
+            console_feed(&s_console[index], &lines[index], bytes[at]);
         }
-        if (!got && wait == 0) {
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));   /* the timeout only covers a lost wake */
+        got |= count > 0;
+    }
+    return got;
+}
+
+/* The one task of both consoles, there only while somebody types; a line left unfinished that long goes with it. @req DEV-54 */
+static void setup_task(void *argument)
+{
+    console_line_t *lines = argument;
+    uint32_t quiet = 0, limit = CONSOLE_FIRST_MS;
+    while (quiet < limit) {
+        if (consoles_read(lines)) {
+            quiet = 0;
+            limit = CONSOLE_IDLE_MS;
+        } else if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000))) {
+            quiet += 1000;
+        }
+    }
+    if (plug_stack_unwatch) {
+        plug_stack_unwatch(xTaskGetCurrentTaskHandle());
+    }
+    for (size_t index = 0; index < s_consoles; index++) {
+        if (lines[index].length) {
+            s_console[index].matched = START_LOST;
+        }
+    }
+    free(lines);
+    portENTER_CRITICAL(&s_console_lock);
+    s_console_task = NULL;
+    portEXIT_CRITICAL(&s_console_lock);
+    if (ulTaskNotifyTake(pdTRUE, 0)) {
+        esp_timer_start_once(s_console_wake, 0);   /* a byte that came while this one was leaving */
+    }
+    vTaskDelete(NULL);
+}
+
+/* A panel that stays full still answers: no allocation, and nothing of the line kept but how much of RESTART it matches. */
+static void console_full(void)
+{
+    for (size_t index = 0; index < s_consoles; index++) {
+        uint8_t *matched = &s_console[index].matched;
+        for (uint8_t byte; s_console[index].read(&byte, 1) == 1;) {
+            if (byte == '\n') {
+                if (*matched == START_LOST - 1) {
+                    panel_restart_now();
+                }
+                if (*matched) {
+                    line_not_run();
+                }
+                *matched = 0;
+            } else if (byte != '\r') {
+                *matched = *matched < START_LOST && byte == RESTART[*matched] ? *matched + 1 : START_LOST;
+            }
         }
     }
 }
 
-/* The one console task, once the consoles are known. */
-static void console_start(void)
+/* On the esp_timer task: no download, server or drawing holds it. */
+static void console_start(void *unused)
 {
-    if (!s_consoles || xTaskCreate(setup_task, "panel_setup", 6144, NULL, 4, &s_console_task) != pdPASS) {
+    static uint8_t tries;
+    (void) unused;
+    if (s_console_task) {
         return;
     }
+    console_line_t *lines = calloc(s_consoles, sizeof(*lines));
+    if (!lines || xTaskCreate(setup_task, "panel_setup", CONSOLE_STACK, lines, 4, &s_console_task) != pdPASS) {
+        free(lines);
+        if (tries == CONSOLE_TRIES) {
+            console_full();
+        } else {
+            tries++;
+            esp_timer_start_once(s_console_wake, CONSOLE_RETRY_US);
+        }
+        return;
+    }
+    tries = 0;
     if (plug_stack_watch) {   /* weak: a host test links this file without the plug runtime */
-        plug_stack_watch("setup", s_console_task, 6144);
+        plug_stack_watch("setup", s_console_task, CONSOLE_STACK);
     }
-#ifdef SETUP_NATIVE_USB
-    if (s_consoles == 2) {
-        uart_set_select_notif_callback(SETUP_UART, wake_on_uart);
-        usb_serial_jtag_set_select_notif_callback(wake_on_usb);
-    }
-#endif
 }
 
 void panel_setup_start(const panel_config_t *config)
@@ -1969,9 +2062,11 @@ void panel_setup_start(const panel_config_t *config)
 #else
     (void) config;
 #endif
-    /* 6144: tools/stackbound.json's `restore` holds `setup restore` to it with 25% spare (DEV-21). */
+    const esp_timer_create_args_t wake = {.callback = console_start, .name = "setup"};
+    ESP_ERROR_CHECK(esp_timer_create(&wake, &s_console_wake));
     if (uart_console && uart_driver_install(SETUP_UART, 1024, 0, 0, NULL, 0) == ESP_OK) {
         s_console[s_consoles++] = (console_t) {.read = read_uart, .typed = &s_typed_u0};
+        uart_set_select_notif_callback(SETUP_UART, wake_on_uart);
     } else if (uart_console) {
         ESP_LOGW(TAG, "console uart install failed");
     }
@@ -1980,11 +2075,14 @@ void panel_setup_start(const panel_config_t *config)
     usb_serial_jtag_driver_config_t usb = {.tx_buffer_size = 256, .rx_buffer_size = 2 * SETUP_LINE_MAX};
     if (usb_serial_jtag_is_driver_installed() || usb_serial_jtag_driver_install(&usb) == ESP_OK) {
         s_console[s_consoles++] = (console_t) {.read = read_usb, .typed = &s_typed_usj};
+        usb_serial_jtag_set_select_notif_callback(wake_on_usb);
     } else {
         ESP_LOGW(TAG, "native USB input unavailable - setup lines must come over UART0");
     }
 #endif
-    console_start();
+    if (s_consoles) {
+        esp_timer_start_once(s_console_wake, 0);   /* what came before the callbacks were in place */
+    }
 }
 
 #define UNSET_PERIOD_MS 5000

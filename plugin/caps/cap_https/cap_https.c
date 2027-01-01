@@ -52,6 +52,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
+#include "http_parser.h"
 #include "mbedtls/x509.h"
 #include "whole_body.h"
 #include "retry_after.h"
@@ -143,6 +144,13 @@ typedef struct {
     cap_https_reply_t   *reply;        /* cap_https_request_stream()'s, or NULL */
     const cap_https_request_t *request;   /* its request, for the headers it asked for, or NULL */
     bool                 head;         /* HEAD: the answer has no body to read */
+#ifdef CAP_HTTPS_KEEPS
+    bool                 keep;         /* in: leave the connection open after a whole answer */
+    bool                 reused;       /* in: the connection was open already, so it may have ended since */
+    bool                 open;         /* out: it is open still */
+    bool                 answered;     /* out: an answer's status line came */
+    char                *piece;        /* in: the CAP_HTTPS_KEPT_PIECE bytes the body is read into, or NULL */
+#endif
 } diag_t;
 
 /* Elapsed milliseconds since `t0`, from the monotonic clock and not the wall
@@ -185,6 +193,12 @@ static esp_err_t on_http_event(esp_http_client_event_t *evt)
         d->tls = *(const esp_tls_last_error_t *) evt->data;
         d->got_tls = true;
     }
+#ifdef CAP_HTTPS_KEEPS
+    /* hazard: the parser tells no status line without a reason phrase ("200 "), so a header counts too */
+    if (d && (evt->event_id == HTTP_EVENT_ON_STATUS_CODE || evt->event_id == HTTP_EVENT_ON_HEADER)) {
+        d->answered = true;
+    }
+#endif
     if (evt->event_id == HTTP_EVENT_ON_HEADER && d) {
         on_header(d, evt->header_key, evt->header_value);
     }
@@ -478,6 +492,11 @@ static esp_err_t answer_begin(esp_http_client_handle_t cli, const char *url, con
     ESP_LOGI(TAG, "net open=begin heap=%u blk=%u", d->heap_free, d->heap_block);
 
     esp_err_t opened = esp_http_client_open(cli, body_bytes);
+#ifdef CAP_HTTPS_KEEPS
+    if (opened != ESP_OK && d->reused) {   /* it ended while unused: the caller opens another, nothing to take apart */
+        return unanswered(cli, began);
+    }
+#endif
     if (opened != ESP_OK) {
         return classify(cli, url, opened, since(began), d);
     }
@@ -545,6 +564,9 @@ static esp_err_t run(esp_http_client_handle_t cli, const char *url,
 
 /* @req PLG-58, issue #456. run_stream() is not a branch of run(): they share answer_begin() and read the body differently. */
 #define CAP_HTTPS_STREAM_CHUNK 512
+/* A kept connection reads pictures: each read asks lwIP's select() first, which costs more than the 512 bytes it brings. */
+#define CAP_HTTPS_KEPT_PIECE 4096
+#define CAP_HTTPS_KEPT_BUFFER 2048   /* the client's own, which goes to internal RAM */
 
 /* A conditional GET's status and length into its meta; false when the body is not the sink's. */
 static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status, int64_t len)
@@ -562,6 +584,20 @@ static bool meta_wants_body(esp_http_client_handle_t cli, diag_t *d, int status,
     return status >= 200 && status <= 299;
 }
 
+/* The answer is over: a connection to keep stays open when all of the answer was read and the server lets it. */
+static void answer_end(esp_http_client_handle_t cli, diag_t *d, bool read_whole)
+{
+#ifdef CAP_HTTPS_KEEPS
+    d->open = d->keep && read_whole && esp_http_client_is_complete_data_received(cli) && esp_http_client_is_persistent_connection(cli);
+    if (d->open) {
+        return;
+    }
+#else
+    (void) d, (void) read_whole;
+#endif
+    esp_http_client_close(cli);
+}
+
 static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
                             const void *body, size_t body_length, cap_https_sink_t sink, void *sink_context,
                             diag_t *d)
@@ -574,8 +610,16 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
     if (begun != ESP_OK) {
         return begun;
     }
+    char small[CAP_HTTPS_STREAM_CHUNK], *chunk = small;
+    int chunk_size = sizeof(small);
+#ifdef CAP_HTTPS_KEEPS
+    if (d->piece) {
+        chunk = d->piece;
+        chunk_size = CAP_HTTPS_KEPT_PIECE;
+    }
+#endif
     if (!meta_wants_body(cli, d, status, len) || d->head) {
-        esp_http_client_close(cli);
+        answer_end(cli, d, status == 304);   /* hazard: an error's words, unread in the client, would begin the next answer */
         ESP_LOGI(TAG, "net done=status-%d ms=%u", status, since(t0));
         return ESP_OK;
     }
@@ -590,11 +634,10 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
      * same primitive esp_http_client_read_response() loops over internally
      * - and hand each to the sink as it arrives, regardless of what the
      * far end claimed its total would be. */
-    char chunk[CAP_HTTPS_STREAM_CHUNK];
     size_t total = 0;
     bool stopped_by_sink = false;
     for (;;) {
-        int got = esp_http_client_read(cli, chunk, sizeof(chunk));
+        int got = esp_http_client_read(cli, chunk, chunk_size);
         if (got < 0) {
             esp_http_client_close(cli);
             snprintf(s_why, sizeof(s_why), "the answer stopped part way, errno %d",
@@ -619,7 +662,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
      * body framed by connection close is identity-until-EOF, which its FIN
      * path completes explicitly, so that shape is not refused here.) */
     bool whole = stopped_by_sink || esp_http_client_is_complete_data_received(cli);
-    esp_http_client_close(cli);
+    answer_end(cli, d, !stopped_by_sink);
     if (!whole) {
         snprintf(s_why, sizeof(s_why),
                  "the answer stopped part way, %u bytes in", (unsigned) total);
@@ -643,7 +686,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
  * a panel that has not associated yet there is nothing wrong, the answer is
  * "not yet", and it is the only one of these worth waiting through. So it is
  * passed on rather than flattened. */
-static esp_err_t gate(void)
+static esp_err_t gate(const char *url)
 {
     s_why[0] = '\0';
     esp_err_t err = cap_tcp_up();
@@ -654,28 +697,47 @@ static esp_err_t gate(void)
         snprintf(s_why, sizeof(s_why), "the IP stack would not start (%s)",
                  esp_err_to_name(err));
         ESP_LOGW(TAG, "net verdict=no-stack why=\"%s\"", s_why);
+    } else {
+        struct http_parser_url parts;   /* read as the client will read it */
+        if (!url || http_parser_parse_url(url, strlen(url), 0, &parts)) {
+            snprintf(s_why, sizeof(s_why), "the link cannot be read");
+            ESP_LOGW(TAG, "net verdict=bad-link why=\"%s\"", s_why);
+            err = ESP_ERR_INVALID_ARG;
+        }
     }
     return err;
 }
 
-esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
+/* A client for `url` whose answer goes to `d`; no memory and a refused link are said in s_why. Inlined: most images link one of its callers. */
+static inline __attribute__((always_inline)) esp_err_t start(const char *url, esp_http_client_method_t method, diag_t *d, esp_http_client_handle_t *cli)
 {
-    esp_err_t err = gate();
+    esp_err_t err = gate(url);
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
     esp_http_client_config_t cfg = {
         .url = url,
+        .method = method,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = timeout_for(url),
         .event_handler = on_http_event,
-        .user_data = &d,
+        .user_data = d,
     };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
+    *cli = esp_http_client_init(&cfg);
+    if (!*cli) {
         snprintf(s_why, sizeof(s_why), "no memory for a client");
         return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
+{
+    diag_t d = {0};
+    esp_http_client_handle_t cli;
+    esp_err_t err = start(url, HTTP_METHOD_GET, &d, &cli);
+    if (err != ESP_OK) {
+        return err;
     }
     err = run(cli, url, NULL, buf, cap, out_len, &d);
     esp_http_client_cleanup(cli);
@@ -704,30 +766,27 @@ static void apply_extra_header(esp_http_client_handle_t cli, const char *extra_h
     }
 }
 
+static __attribute__((noinline)) esp_err_t start_post(const char *url, const char *content_type, const char *extra_header, diag_t *d,
+                            esp_http_client_handle_t *cli)
+{
+    esp_err_t err = start(url, HTTP_METHOD_POST, d, cli);
+    if (err == ESP_OK) {
+        esp_http_client_set_header(*cli, "Content-Type", content_type);
+        apply_extra_header(*cli, extra_header);
+    }
+    return err;
+}
+
 esp_err_t cap_https_post(const char *url, const char *content_type,
                          const char *extra_header, const char *body,
                          char *buf, size_t cap, size_t *out_len)
 {
-    esp_err_t err = gate();
+    diag_t d = {0};
+    esp_http_client_handle_t cli;
+    esp_err_t err = start_post(url, content_type, extra_header, &d, &cli);
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_for(url),
-        .event_handler = on_http_event,
-        .user_data = &d,
-    };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-    esp_http_client_set_header(cli, "Content-Type", content_type);
-    apply_extra_header(cli, extra_header);
     err = run(cli, url, body, buf, cap, out_len, &d);
     esp_http_client_cleanup(cli);
     return err;
@@ -776,50 +835,175 @@ static char *pin_url(const char *url, const char *address, char name[64],
     return pinned;
 }
 
+/* A connection to one origin. The client points at `name` for as long as it lives. */
+struct cap_https_kept {
+    esp_http_client_handle_t client;
+    char name[64];      /* SNI and the certificate's name, where `address` is one */
+#ifdef CAP_HTTPS_KEEPS
+    char address[16];   /* the checked address it is open to, or "" */
+    char *piece;        /* CAP_HTTPS_KEPT_PIECE bytes in PSRAM, or NULL; not in here: this is on the 8 KB worker stack too */
+    char origin[88];    /* scheme://host[:port]; "" for a url that is not kept: its user and password stay with the client */
+#endif
+};
+
+#ifdef CAP_HTTPS_KEEPS
+bool cap_https_kept_for(const cap_https_kept_t *kept, const char *url)
+{
+    size_t length = kept ? strlen(kept->origin) : 0;
+    return length && !strncmp(url, kept->origin, length) && strchr("/?#", url[length]);   /* or the url's end */
+}
+
+void cap_https_kept_close(cap_https_kept_t **kept)
+{
+    if (*kept) {
+        esp_http_client_cleanup((*kept)->client);
+        free((*kept)->piece);
+        free(*kept);
+        *kept = NULL;
+    }
+}
+
+static void keep_for(cap_https_kept_t *link, const char *url, const char *address)
+{
+    const char *host = strstr(url, "://");
+    size_t length = host ? (size_t) (host + 3 - url) + strcspn(host + 3, "/?#") : 0;
+    if (length < sizeof(link->origin) && !memchr(url, '@', length)) {
+        memcpy(link->origin, url, length);   /* the rest is zeroed */
+    }
+    if (address) {
+        snprintf(link->address, sizeof(link->address), "%s", address);
+    }
+}
+
+/* A kept connection that ended while unused says so at once; a server that takes this long is not one. */
+#define CAP_HTTPS_STALE_MS 2000
+#endif
+
+/* `link`'s client for `url` (pinned already), new or the open one, with this request's headers; NULL, why said, without memory. */
+static esp_http_client_handle_t link_client(cap_https_kept_t *link, const char *url, const char *authority,
+                                            const char *if_none_match, diag_t *diagnostics)
+{
+    if (link->client) {
+        esp_http_client_set_user_data(link->client, diagnostics);
+        if (esp_http_client_set_url(link->client, url) != ESP_OK) {
+            snprintf(s_why, sizeof(s_why), "no memory for the url");
+            return NULL;
+        }
+        if (!if_none_match) {
+            esp_http_client_delete_header(link->client, "If-None-Match");
+        }
+    } else {
+        esp_http_client_config_t cfg = {
+            .url = url,
+            .common_name = authority ? link->name : NULL,   /* SNI and the certificate's name */
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .timeout_ms = timeout_for(url),
+            .event_handler = on_http_event,
+            .user_data = diagnostics,
+#ifdef CAP_HTTPS_KEEPS
+            .buffer_size = diagnostics->piece ? CAP_HTTPS_KEPT_BUFFER : 0,   /* 0: the client's own 512 */
+#endif
+        };
+        link->client = esp_http_client_init(&cfg);
+        if (!link->client) {
+            snprintf(s_why, sizeof(s_why), "no memory for a client");
+            return NULL;
+        }
+        if (authority) {
+            esp_http_client_set_header(link->client, "Host", authority);
+        }
+    }
+    if (if_none_match) {
+        esp_http_client_set_header(link->client, "If-None-Match", if_none_match);
+    }
+    return link->client;
+}
+
+/* One conditional GET over `link`, which keeps its client; `address` pins the host (SEC-23). */
+static esp_err_t link_get(cap_https_kept_t *link, const char *url, const char *address, cap_https_meta_t *meta,
+                          cap_https_sink_t sink, void *ctx, diag_t *diagnostics)
+{
+    char authority[72];
+    char *pinned = address ? pin_url(url, address, link->name, authority) : NULL;
+    if (address && !pinned) {
+        snprintf(s_why, sizeof(s_why), "no host to connect by address");
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = gate(pinned ? pinned : url);   /* the link as the client gets it */
+    if (err != ESP_OK) {
+        free(pinned);
+        esp_http_client_cleanup(link->client);   /* refused is not worth a second try */
+        link->client = NULL;
+        return err;
+    }
+    err = ESP_ERR_NO_MEM;
+    esp_http_client_handle_t cli = link_client(link, pinned ? pinned : url, pinned ? authority : NULL,
+                                               meta ? meta->if_none_match : NULL, diagnostics);
+    if (cli) {
+        if (pinned) {
+            ESP_LOGI(TAG, "net pin name=<Redact>%s</Redact> addr=<Redact>%s</Redact>", link->name, address);
+        }
+        err = run_stream(cli, pinned ? pinned : url, NULL, 0, sink, ctx, diagnostics);
+    }
+    free(pinned);
+    return err;
+}
+
+#ifdef CAP_HTTPS_KEEPS
+/* link_get() over the connection in `*meta->kept`, or a new one left there. One that ended while unused is opened once more,
+ * to the same address, before the caller hears of it. @req PLG-194 */
+static esp_err_t kept_get(const char *url, cap_https_meta_t *meta, cap_https_sink_t sink, void *ctx)
+{
+    bool reused = cap_https_kept_for(*meta->kept, url);
+    if (!reused) {
+        cap_https_kept_close(meta->kept);
+        *meta->kept = calloc(1, sizeof(**meta->kept));
+        if (!*meta->kept) {
+            snprintf(s_why, sizeof(s_why), "no memory for a client");
+            return ESP_ERR_NO_MEM;
+        }
+        keep_for(*meta->kept, url, meta->address);
+        (*meta->kept)->piece = heap_caps_malloc(CAP_HTTPS_KEPT_PIECE, MALLOC_CAP_SPIRAM);
+    }
+    cap_https_kept_t *link = *meta->kept;
+    const char *address = link->address[0] ? link->address : NULL;
+    diag_t diagnostics = {.meta = meta, .keep = link->origin[0], .reused = reused, .piece = link->piece};
+    int64_t began = esp_timer_get_time();
+    esp_err_t err = link_get(link, url, address, meta, sink, ctx, &diagnostics);
+    if (err != ESP_OK && reused && !diagnostics.answered && !meta->status && link->client && since(began) < CAP_HTTPS_STALE_MS) {
+        ESP_LOGI(TAG, "net again ms=%u", since(began));
+        esp_http_client_cleanup(link->client);   /* with what its parser holds of a status line */
+        link->client = NULL;
+        diagnostics = (diag_t) {.meta = meta, .keep = true, .piece = link->piece};
+        err = link_get(link, url, address, meta, sink, ctx, &diagnostics);
+    }
+    if (diagnostics.open) {
+        esp_http_client_set_user_data(link->client, NULL);   /* it was this call's */
+    } else {
+        cap_https_kept_close(meta->kept);
+    }
+    return err;
+}
+#endif
+
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx)
 {
-    esp_err_t err = gate();
-    if (err != ESP_OK) {
-        return err;
-    }
-    diag_t d = {.meta = meta};
     if (meta) {
         meta->status = 0;
         meta->length = -1;
         meta->etag[0] = '\0';
         meta->retry_after = -1;
     }
-    char name[64], authority[72];
-    char *pinned = meta && meta->address ? pin_url(url, meta->address, name, authority) : NULL;
-    if (meta && meta->address && !pinned) {
-        snprintf(s_why, sizeof(s_why), "no host to connect by address");
-        return ESP_ERR_INVALID_ARG;
+#ifdef CAP_HTTPS_KEEPS
+    if (meta && meta->kept) {
+        return kept_get(url, meta, sink, ctx);
     }
-    esp_http_client_config_t cfg = {
-        .url = pinned ? pinned : url,
-        .common_name = pinned ? name : NULL,   /* SNI and the certificate's name */
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_for(url),
-        .event_handler = on_http_event,
-        .user_data = &d,
-    };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
-        free(pinned);
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-    if (pinned) {
-        ESP_LOGI(TAG, "net pin name=<Redact>%s</Redact> addr=<Redact>%s</Redact>", name, meta->address);
-        esp_http_client_set_header(cli, "Host", authority);
-    }
-    if (meta && meta->if_none_match) {
-        esp_http_client_set_header(cli, "If-None-Match", meta->if_none_match);
-    }
-    err = run_stream(cli, cfg.url, NULL, 0, sink, ctx, &d);
-    esp_http_client_cleanup(cli);
-    free(pinned);
+#endif
+    diag_t d = {.meta = meta};
+    cap_https_kept_t link = {0};
+    esp_err_t err = link_get(&link, url, meta ? meta->address : NULL, meta, sink, ctx, &d);
+    esp_http_client_cleanup(link.client);
     return err;
 }
 
@@ -827,26 +1011,12 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx)
 {
-    esp_err_t err = gate();
+    diag_t d = {0};
+    esp_http_client_handle_t cli;
+    esp_err_t err = start_post(url, content_type, extra_header, &d, &cli);
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_for(url),
-        .event_handler = on_http_event,
-        .user_data = &d,
-    };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-    esp_http_client_set_header(cli, "Content-Type", content_type);
-    apply_extra_header(cli, extra_header);
     err = run_stream(cli, url, body, body ? strlen(body) : 0, sink, ctx, &d);
     esp_http_client_cleanup(cli);
     return err;
@@ -944,16 +1114,13 @@ static esp_http_client_handle_t client_for(const cap_https_request_t *request, e
 esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
                                    cap_https_sink_t sink, void *sink_context)
 {
-    if (reply) {
-        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
-    }
     esp_http_client_method_t method = HTTP_METHOD_GET;
-    https_answer_none(request);
+    https_answer_none(request, reply);
     esp_err_t result = request_ok(request, &method);
     if (result != ESP_OK) {
         return result;
     }
-    result = gate();
+    result = gate(request->url);
     if (result != ESP_OK) {
         return result;
     }
@@ -1035,7 +1202,6 @@ static esp_err_t sink_answer(esp_http_client_handle_t cli, cap_https_sink_t sink
 /* A streamed request's method, and that it is let out at all; why said otherwise. */
 static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source, esp_http_client_method_t *method)
 {
-    https_answer_none(request);
     esp_err_t result = request_ok(request, method);
     if (result != ESP_OK) {
         return result;
@@ -1044,16 +1210,14 @@ static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_so
         snprintf(s_why, sizeof(s_why), "a streamed body is POST, PUT or DELETE, and the only body");
         return ESP_ERR_INVALID_ARG;
     }
-    return gate();
+    return gate(request->url);
 }
 
 esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_https_source_t source,
                                         void *source_context, cap_https_reply_t *reply,
                                         cap_https_sink_t sink, void *sink_context)
 {
-    if (reply) {
-        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
-    }
+    https_answer_none(request, reply);
     esp_http_client_method_t method = HTTP_METHOD_GET;
     esp_err_t result = stream_from_ok(request, source, &method);
     if (result != ESP_OK) {

@@ -11,6 +11,7 @@ static bool s_unconfirmed;
 static const char *s_firmware = "0.1.3+new";
 void esp_restart(void) { s_restarts++; }
 void panel_restart_planned(void) { s_restarts++; }
+void panel_restart_now(void) { s_restarts++; }
 void panel_confirm_command(char *args) { (void) args; }
 void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
@@ -43,7 +44,7 @@ const char *panel_ota_source_name(void) { return "lumilang"; }
 void panel_ota_confirm_by_hand(char *reply, size_t size) { (void) reply; (void) size; }
 void panel_confirm_random(uint8_t *out, size_t size) { memset(out, 7, size); }
 #include "store_stubs.h"
-void panel_wifi_provision(const char *ssid, const char *pass) { (void) ssid; (void) pass; }
+esp_err_t panel_wifi_provision(const char *ssid, const char *pass) { (void) ssid; (void) pass; return ESP_OK; }
 static bool s_network_stored;
 bool panel_wifi_have_creds(void) { return s_network_stored; }   // namecheck: ok the name panel_setup.c links against
 esp_err_t panel_wifi_store(const char *ssid, const char *pass) { (void) ssid; (void) pass; s_network_stored = true; return ESP_OK; }

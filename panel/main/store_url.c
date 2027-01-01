@@ -68,6 +68,17 @@ bool store_url_host(const char *url, char *out, size_t out_size)
     return true;
 }
 
+const char *store_url_shown(const char *url, char out[STORE_URL_SHOWN])
+{
+    const char *scheme = strstr(url, "://");
+    const char *server = scheme ? scheme + 3 : url;
+    size_t length = strcspn(server, "/?#");
+    const char *end = server + strcspn(server, "?#"), *file = end;
+    while (file > server + length && file[-1] != '/') file--;
+    snprintf(out, STORE_URL_SHOWN, "%.*s/.../%.*s", (int) length, server, (int) (end - file), file);
+    return out;
+}
+
 bool store_url_ok(const char *url, char *why, size_t whyn)
 {
     if (!url_basics(url, PANEL_STORE_ORIGIN, why, whyn)) {

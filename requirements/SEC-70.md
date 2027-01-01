@@ -11,6 +11,7 @@ the firmware knows. So it marks, and the log stays whole until it is shared (own
 - a private value in a log line stands between `<Redact>` and `</Redact>`, on one line
 - private are a board's hardware id (MAC, chip id, serial number, a name ending in one), an IP address, a host name, a server's or broker's URL
   and a person's account
+- an update link is named by its server and its file, between the marks; the folders between them and what follows a `?` are left out
 - a board's name in the catalogue (`dis03024h`) is never marked
 - the panel's own id on its server (SEC-10) is not marked: it is made from a key the panel draws for itself and names no hardware
 - what is only drawn on the glass (the network console's strip) carries no marks
@@ -21,7 +22,7 @@ the firmware knows. So it marks, and the log stays whole until it is shared (own
 - an opening mark without its closing one hides to the end of the line, a closing one without its opening from its start; inner marks add nothing
 - what the firmware cannot mark (ESP-IDF's lines, other firmware, older images) is marked by whoever keeps the log (WEB-37, SRV-70)
 
-**Test:** `panel/test/test_no_secret_printed.py`.
+**Test:** `panel/test/test_no_secret_printed.py`, `panel/test/test_store_url.c`.
 
 ## note
 

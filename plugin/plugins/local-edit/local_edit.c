@@ -5,7 +5,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "cap_keep.h"
@@ -29,7 +28,7 @@
 __attribute__((weak)) size_t cap_python_log(char *out, size_t room);
 __attribute__((weak)) const char *cap_python_report(void);
 
-/* Shown when the screen local_edit has no room to inflate: what is on can still be turned off. */
+/* Shown when the screen local_edit has no room to be read: what is on can still be turned off. */
 static const char BARE_VIEW[] =
     "{\"lumilang\":1,\"id\":\"local_edit\",\"root\":{\"type\":\"button\",\"id\":\"local_toggle\",\"width\":\"fill\",\"height\":\"fill\","
     "\"text\":\"Local editing: {on == 0 ? 'turn on' : 'turn off'}\",\"on\":{\"tap\":{\"emit\":\"local.toggle\"}}}}";
@@ -223,14 +222,14 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
-    char *own = s_lent ? NULL : plug_builtin("local_edit");
+    plug_doc_reader_t *reader = plug_view_read_begin();
     if (!s_lent) {
         if (!s_drawing) s_painted = false;
-        if (!own) return BARE_VIEW;
+        plug_builtin("local_edit", plug_doc_sink, reader);
+        const char *own = plug_view_read(reader);
+        return own ? own : BARE_VIEW;
     }
-    plug_doc_reader_t *reader = plug_view_read_begin();   /* a stored document is parsed where it lies, in mapped flash */
-    plug_doc_read(reader, own ? own : (const char *) s_lent, own ? strlen(own) : s_lent_bytes);
-    free(own);
+    plug_doc_read(reader, (const char *) s_lent, s_lent_bytes);   /* a stored document is parsed where it lies, in mapped flash */
     return plug_view_read(reader);
 }
 

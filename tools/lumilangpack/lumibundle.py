@@ -67,8 +67,8 @@ def encode(data: bytes, codec: str) -> bytes:
     if codec == "none":
         return data
     if codec in WINDOW_BITS:
-        packer = zlib.compressobj(9, zlib.DEFLATED, -WINDOW_BITS[codec])
-        return packer.compress(data) + packer.flush()
+        packers = [zlib.compressobj(9, zlib.DEFLATED, -WINDOW_BITS[codec], level) for level in range(8, 4, -1)]   # its memory decides where blocks end
+        return min((packer.compress(data) + packer.flush() for packer in packers), key=len)
     raise BundleError("bundle-codec", f"unknown codec '{codec}'")
 
 

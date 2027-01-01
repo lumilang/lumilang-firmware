@@ -18,6 +18,10 @@
 #define IMAGE_DECODE_SOFTWARE 1   /* HW-282: no codec, unpacked by the CPU and its vector unit */
 #endif
 
+#if defined(IMAGE_DECODE_SOFTWARE) || defined(CONFIG_SOC_JPEG_DECODE_SUPPORTED)
+#define IMAGE_DECODE_INTO 1   /* this chip unpacks a JPEG into a caller's buffer */
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -64,7 +68,7 @@ void image_decode_release(image_decoded_t *decoded);
 /* One short phrase for a status, for a log line or a placeholder's reason. */
 const char *image_decode_status_text(image_decode_status_t status);
 
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
 /* The picture into the caller's `pixels`: `info->width` x `info->height`, rows unpadded, `info` as probe() gave it for
  * these bytes. A cut or unusual picture is refused; `pixels` may then be written in part. */
 image_decode_status_t image_decode_jpeg_into(const uint8_t *jpeg, size_t length, const image_jpeg_info_t *info,

@@ -13,7 +13,9 @@
 #include <unistd.h>
 
 #include "fakes.h"
+#include "platform.h"
 
+void host_timers_run(void);     /* host_shim.c */
 void fake_keep_reset(void);   /* fake_cap_keep.c; fake_reset.c calls it */
 
 static int fails;
@@ -44,17 +46,12 @@ esp_err_t cap_ident_self(uint8_t *out, size_t cap, size_t *len)
 /* ---- what panel_setup.c reaches outside itself ------------------------- */
 
 static char s_ssid[64], s_pass[96];
-static int s_provisioned;
-void panel_wifi_provision(const char *ssid, const char *pass)
-{
-    strlcpy(s_ssid, ssid, sizeof(s_ssid));
-    strlcpy(s_pass, pass, sizeof(s_pass));
-    s_provisioned++;
-}
-bool panel_wifi_have_creds(void) { return s_provisioned > 0; }
-static int s_wifi_stores;
+static int s_wifi_stores, s_restarts;
+static esp_err_t s_wifi_store_result = ESP_OK;
+bool panel_wifi_have_creds(void) { return s_wifi_stores > 0; }
 esp_err_t panel_wifi_store(const char *ssid, const char *pass)
 {
+    if (s_wifi_store_result != ESP_OK) return s_wifi_store_result;
     strlcpy(s_ssid, ssid, sizeof(s_ssid));
     strlcpy(s_pass, pass, sizeof(s_pass));
     s_wifi_stores++;
@@ -86,8 +83,9 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
     return ESP_OK;
 }
 void esp_restart(void) {}
-static int s_restarts;
+static int s_restarts_now;
 void panel_restart_planned(void) { s_restarts++; }
+void panel_restart_now(void) { s_restarts_now++; }
 
 /* @req DEV-29 @req DEV-67: the sensors as part_attach.c sees them; the VEML7700's opens and closes are counted. */
 static int s_light_opens, s_light_closes;
@@ -327,11 +325,11 @@ static void test_chip_name(void)
 
 static void test_announce(void)
 {
-    s_provisioned = 0;
+    s_wifi_stores = 0;
     panel_config_t c = {.width = 480, .height = 320, .from_nvs = true};
     strlcpy(c.id, "dlc35010r", sizeof(c.id));
     CHECK(strstr(said_by(announce, &c), "\"wifi\":false"), "the announce says no network is kept");
-    s_provisioned = 1;
+    s_wifi_stores = 1;
     CHECK(strstr(said_by(announce, &c), "\"wifi\":true"), "and that one is");
     CHECK(!strstr(said_by(announce, &c), "pwr_refused"), "a configuration with nothing refused says nothing of pwr");
     CHECK(!strstr(said_by(announce, &c), "\"mac\""), "the announce names no MAC; the chip and the id say what this is");
@@ -341,23 +339,26 @@ static void test_announce(void)
 
 static void test_wifi(void)
 {
-    s_provisioned = 0;
-    door("wifi Home%20Net%25 pa ss");
-    CHECK(s_provisioned == 1 && !strcmp(s_ssid, "Home Net%") && !strcmp(s_pass, "pa ss"),
+    s_wifi_stores = s_restarts = 0;
+    s_wifi_store_result = ESP_ERR_NO_MEM;
+    CHECK(strstr(door("wifi Home%20Net%25 pa ss"), "\"stored\":false") && s_restarts == 0, "a network that is not stored is said, with no restart");
+    s_wifi_store_result = ESP_OK;
+    CHECK(strstr(door("wifi Home%20Net%25 pa ss"), "\"stored\":true") && s_restarts == 1, "a stored one is said and restarted into");
+    CHECK(s_wifi_stores == 1 && !strcmp(s_ssid, "Home Net%") && !strcmp(s_pass, "pa ss"),
           "a %XX ssid is decoded and the password is the rest of the line");
 
     static const char *const bad[] = {"wifi Net%2 pw", "wifi Net%00 pw", "wifi %zz pw", "wifi"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
-        s_provisioned = 0;
+        s_wifi_stores = 0;
         const char *said = door(bad[i]);
-        CHECK(s_provisioned == 0 && strstr(said, "no network name"), bad[i]);
+        CHECK(s_wifi_stores == 0 && strstr(said, "no network name"), bad[i]);
     }
 }
 
 static void test_scan(void)
 {
     s_scans = 0;
-    s_provisioned = 0;
+    s_wifi_stores = 0;
     const char *said = door("wifi scan");
     const char *strong = strstr(said, "\"ap\":\"Home%20Net%20%225G%22\",\"rssi\":-41");
     const char *mid = strstr(said, "\"ap\":\"Caf%C3%A9\",\"rssi\":-60,\"open\":true");
@@ -365,12 +366,12 @@ static void test_scan(void)
     CHECK(strong && mid && weak, "every network heard is a line, its name one escaped word");
     CHECK(strong && mid && weak && strong < mid && mid < weak, "strongest first");
     CHECK(strstr(said, "\"scan\":3}"), "and the count closes the list");
-    CHECK(s_provisioned == 0, "a scan stores nothing");
+    CHECK(s_wifi_stores == 0, "a scan stores nothing");
     s_scans = 5;
     CHECK(strstr(door("wifi scan"), "already running"), "a scan that cannot start says so");
-    s_provisioned = 0;
+    s_wifi_stores = 0;
     door("wifi Home%20Net%20%225G%22 pw");
-    CHECK(s_provisioned == 1 && !strcmp(s_ssid, "Home Net \"5G\""), "and the listed word joins as it is");
+    CHECK(s_wifi_stores == 1 && !strcmp(s_ssid, "Home Net \"5G\""), "and the listed word joins as it is");
 }
 
 static void test_ident(void)
@@ -1627,9 +1628,8 @@ static void test_line_too_long(void)
 
 static const char *s_script;
 static size_t s_script_at;
-static int script_read(uint8_t *bytes, size_t count, TickType_t wait)
+static int script_read(uint8_t *bytes, size_t count)
 {
-    (void) wait;
     if (count && s_script[s_script_at]) {
         bytes[0] = (uint8_t) s_script[s_script_at++];
         return 1;
@@ -1642,7 +1642,7 @@ static void *script_reader(void *argument)
     (void) argument;
     s_console[0] = (console_t) {.read = script_read, .typed = &typed};   /* the one console, as a board with UART0 only */
     s_consoles = 1;
-    setup_task(NULL);
+    setup_task(calloc(1, sizeof(console_line_t)));
     return NULL;
 }
 
@@ -1673,6 +1673,83 @@ static void test_serial_too_long(void)
     const char *refused = strstr(s_said, "line too long");
     CHECK(refused && !strstr(refused + 1, "line too long") && strstr(refused, "\"fwk\":\"panel\"") && !s_config_stores,
           "a serial line over the limit is refused once, stores nothing, and the next line is read");
+}
+
+/* Time passes: due timers run, then the tasks. */
+static void pass_ms(int ms)
+{
+    host_clock_advance_us((int64_t) ms * 1000);
+    host_timers_run();
+    host_task_pump();
+}
+
+static void pass_seconds(int seconds)
+{
+    for (int second = 0; second < seconds; second++) {
+        pass_ms(1000);
+    }
+}
+static void pass_two_seconds(void *unused)
+{
+    (void) unused;
+    for (int step = 0; step < 9; step++) {   /* a timer fires once a step */
+        pass_ms(CONSOLE_RETRY_US / 1000);
+    }
+}
+
+static void type(void *text)
+{
+    fake_uart_feed(text);
+    pass_ms(1);   /* the start is a timer's */
+}
+
+/* @req DEV-54. The console's task is there while somebody types and gone after; the next byte starts it, also when there was
+ * no room for it at first. */
+static void test_console_on_demand(void)
+{
+    host_task_reset();
+    fake_uart_reset();
+    s_consoles = 0;
+    panel_setup_start(NULL);
+    pass_ms(1);
+    CHECK(host_task_pending() == 1, "the start looks once at what came before it");
+    pass_seconds(3);
+    CHECK(host_task_pending() == 0 && !s_console_task, "nobody typed: no task holds a stack");
+
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\"") && host_task_pending() == 1, "a line starts the task and is answered");
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\"") && host_task_pending() == 1, "the next line has the same task");
+    type("hel");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 - 2);
+    CHECK(strstr(said_by(type, "lo\n"), "\"fwk\":\"panel\""), "a line typed slowly is one line");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
+    CHECK(host_task_pending() == 0 && !s_console_task, "a quiet minute ends it");
+
+    host_task_refuse(2);
+    CHECK(!strstr(said_by(type, "hello\n"), "fwk") && !s_console_task, "no room for the task: nothing is answered yet");
+    const char *said = said_by(pass_two_seconds, NULL);
+    CHECK(strstr(said, "\"fwk\":\"panel\""), "the line waited in the driver and is answered once there is room");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
+
+    host_task_refuse(100);
+    type("hello\n");
+    CHECK(strstr(said_by(pass_two_seconds, NULL), "out of memory"), "two seconds without room: the line is refused, not left silent");
+    CHECK(strstr(said_by(type, "id\n"), "out of memory"), "the next one at once");
+    type("restar\nrestarted\nno restart\n");
+    CHECK(s_restarts_now == 0, "only the whole word restarts");
+    type("rest");
+    type("art\r\n");
+    CHECK(s_restarts_now == 1, "restart works on a full panel, typed in pieces");
+    type("no ");
+    host_task_refuse(0);
+    said = said_by(type, "hello\n");
+    CHECK(strstr(said, "start was lost") && !strstr(said, "fwk"), "room comes back within a line: its rest is not run as a line");
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "the next line is answered by the task");
+    type("wifi ");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
+    said = said_by(type, "hello\n");
+    CHECK(strstr(said, "start was lost") && !strstr(said, "fwk"), "nor the rest of a line left for over a minute");
+    CHECK(strstr(said_by(type, "hello\n"), "\"fwk\":\"panel\""), "and the line after it is");
+    pass_seconds(CONSOLE_IDLE_MS / 1000 + 1);
 }
 
 /* @req HW-147. A long line with no len= is the one a hole would go unnamed in. */
@@ -1745,6 +1822,7 @@ int main(void)
     test_announce();
     test_line_too_long();
     test_serial_too_long();
+    test_console_on_demand();
     test_unsealed_warning();
     test_wifi();
     test_scan();

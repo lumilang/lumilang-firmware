@@ -91,6 +91,7 @@ static int64_t s_deadline_us;
 /* The panel's restart-loop guard (doc_guard.c); a build without one lets every script run and counts nothing. */
 __attribute__((weak)) bool doc_guard_script_allowed(void) { return true; }
 __attribute__((weak)) void doc_guard_script_stalled(void) {}
+__attribute__((weak)) bool plug_script_barred(void);   /* plug.h */
 static bool s_stalled;   /* a job outlived its budget inside C: its task is suspended, so no script runs again */
 
 #ifndef ESP_PLATFORM
@@ -329,7 +330,7 @@ static void python_task(void *unused)
     }
 }
 
-/* A budget stops the interpreter between its steps only: inside a built-in call it ends the task, never the call. */
+/* Runs the job and waits for it: a script ends at its budget (PLG-197), and a task still at work after `wait_ms` is suspended. */
 static bool dispatch(uint32_t wait_ms)
 {
     UBaseType_t priority = uxTaskPriorityGet(NULL);
@@ -617,7 +618,7 @@ static bool dispatch_or_stop(void)
     python_vm_abandon();
     doc_guard_script_stalled();
     s_job.result = false;
-    python_say("the interpreter stalled in a call: script off");
+    python_say("the interpreter stalled in a call: no script runs until the panel restarts");
     return false;
 }
 
@@ -782,7 +783,7 @@ void cap_python_lend_secrets(const char *app) { python_app_secrets(app); }
 /* The lent grant's script, byte for byte: a server document's script, or any other, is not it. */
 static bool network_granted(const char *source, size_t length)
 {
-    if (!s_network_lent) return false;
+    if (!s_network_lent || (plug_script_barred && plug_script_barred())) return false;   /* a typed server's copy of it is not it @req SEC-72 */
     uint8_t digest[32];
     python_dev_sha256(source, length, digest);
     return !memcmp(digest, s_network_digest, sizeof digest);

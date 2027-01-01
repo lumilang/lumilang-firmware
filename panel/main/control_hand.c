@@ -9,6 +9,7 @@ static const char *const NEEDS_HAND[] = {
     "sys.server.forget",      /* asks 'Forget server?': a question a remote party opened would wait for one press by hand */
     "sys.server.forget_go",   /* erases the login and the server, then restarts */
     "sys.server.hand",        /* opens the address field, likewise */
+    "sys.server.own",         /* opens the address field of a person's own MQTT server, likewise */
     "sys.server.type",        /* a typed address: the server this panel will follow */
     "sys.wifi.pick.",         /* a network chosen from the scan */
     "sys.wifi.other",         /* opens the name field of a hidden network, likewise */
@@ -17,6 +18,7 @@ static const char *const NEEDS_HAND[] = {
     "sys.source",             /* where firmware updates come from */
     "sys.channel_dev",        /* the developer release channel */
     "sys.channel_unpin",      /* leaves the pinned image */
+    "remote.server",          /* opens the address field of a person's own MQTT server, as sys.server.own */
     "network.allow",          /* an app's network access */
     "local.toggle",           /* the panel's own web page */
     "local.again",            /* the same page, after it did not start */

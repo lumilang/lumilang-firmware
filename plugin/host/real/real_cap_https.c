@@ -496,6 +496,18 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
     return run_stream("GET", url, NULL, meta->if_none_match ? inm : NULL, NULL, meta, sink, ctx);
 }
 
+/* This backend opens a connection for each request and leaves `meta->kept` empty, as an answer that closes it does. */
+bool cap_https_kept_for(const cap_https_kept_t *kept, const char *url)
+{
+    (void) kept, (void) url;
+    return false;
+}
+
+void cap_https_kept_close(cap_https_kept_t **kept)
+{
+    (void) kept;
+}
+
 esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx)
@@ -637,10 +649,7 @@ static void reply_settle(esp_err_t result, CURL *cli, cap_https_reply_t *reply)
 esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
                                    cap_https_sink_t sink, void *context)
 {
-    if (reply) {
-        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
-    }
-    https_answer_none(request);
+    https_answer_none(request, reply);
     esp_err_t result = request_ok(request);
     if (result != ESP_OK) {
         return result;
@@ -697,7 +706,6 @@ static size_t on_read_body(char *buffer, size_t item_size, size_t item_count, vo
 /* A streamed request's checks, as the ESP half makes them; why said otherwise. */
 static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source)
 {
-    https_answer_none(request);
     esp_err_t result = request_ok(request);
     if (result != ESP_OK) {
         return result;
@@ -713,9 +721,7 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
                                         void *source_context, cap_https_reply_t *reply,
                                         cap_https_sink_t sink, void *sink_context)
 {
-    if (reply) {
-        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
-    }
+    https_answer_none(request, reply);
     esp_err_t result = stream_from_ok(request, source);
     if (result != ESP_OK) {
         return result;

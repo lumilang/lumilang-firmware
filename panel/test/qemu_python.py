@@ -22,7 +22,7 @@ network-granted app after a yes, and one tap removes it. The no-PSRAM boot lists
 -icount shift=3 a microsecond is 125 instructions; a board's time is not measured here. `--cycles N` runs only this
 instead: the Sonos app installed, then opened and closed N times, HEALTH's internal and PSRAM free read before the first
 open and after each close: the first close gives back what the open took, and the later closes hold steady (PLG-124).
-`--stall` (a PANEL_CRASH_TEST=1 image; PLG-140) boots one document per boot that makes a built-in call no budget reaches, from its top
+`--stall` (a PANEL_CRASH_TEST=1 image; PLG-140) boots one document per boot that makes one long built-in call, which its budget ends (PLG-197), from its top
 level, a timer or a tap: the display loop keeps passing and nothing restarts the panel; where it froze, `WDOG fire` ends the stall
 and the same document is put up again, as a retained one is, to show whether it loops (this QEMU keeps no RTC memory across the reset: the guard's strikes are unseen).
 `--faults` boots only PLG-136's proof: a failed MicroPython check in a top level, then in a handler, each stops its script
@@ -323,7 +323,7 @@ def watch_after_call(panel, where, start):
     while time.monotonic() < deadline:
         panel.drain(3)
         age = display_pass_age_ms(panel)
-        if any("interpreter stalled" in line for line in panel.log[start:]):
+        if any("interpreter stalled" in line or "ms budget" in line for line in panel.log[start:]):
             panel.drain(3)
             age = display_pass_age_ms(panel)
             print(f"  {where}: stall said; the display loop last passed {age} ms ago")
@@ -358,7 +358,7 @@ def stall_once(panel, where):
 
 
 def stall_proofs(flash, only):
-    """PLG-140 on its own boots, one document each: what a call no budget reaches does to the screen; a document that
+    """PLG-140 on its own boots, one document each: what one long built-in call does to the screen; a document that
     froze it is put up again, as a retained one is, up to three times."""
     for where in [only] if only else STALLS:
         panel = Panel(flash)
@@ -848,7 +848,7 @@ def main():
     parser.add_argument("--cycles", type=int, default=0, help="only open and close the Sonos app this many times")
     parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
     parser.add_argument("--stall", nargs="?", const="all", choices=["all", *STALLS],
-                        help="only the proof that a call no budget reaches does not freeze the screen (PLG-140; PANEL_CRASH_TEST=1 image)")
+                        help="only the proof that one long built-in call does not freeze the screen (PLG-140; PANEL_CRASH_TEST=1 image)")
     parser.add_argument("--redraw", action="store_true", help="only the proof that a tap on a handler that redraws still arrives (SEC-28)")
     arguments = parser.parse_args()
     if not arguments.no_build:

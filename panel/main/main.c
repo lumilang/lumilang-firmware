@@ -29,6 +29,7 @@
 #include "lumilang_imath.h"
 #include "lumilang_icons.h"
 #include "lumilang_assets.h"
+#include "lvhook/pool_hook.h"
 #include "lumilang_theme.h"
 #include "panel_theme.h"
 #include "images/icons_compiled.h"
@@ -489,7 +490,7 @@ static void patch(const plug_entry_t *app, const char *state_json)
 static bool image_want(size_t i, plug_image_want_t *out)
 {
     lumilang_image_want_t w;
-    if (!lumilang_image_want(i, &w)) return false;
+    if (!panel_updating() || !lumilang_image_want(i, &w)) return false;   /* a dark panel fetches no picture. @req PLG-194 */
     *out = (plug_image_want_t) { .slot = w.slot, .src = w.src, .w = w.w, .h = w.h };
     return true;
 }
@@ -622,7 +623,7 @@ static void plug_hooks(void)
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);
-    plug_set_builtin(builtin_doc);
+    plug_set_builtin(builtin_read);
     plug_set_quiet(panel_quiet_ms);
     plug_set_theme(lumilang_theme_view);
     plug_set_front(on_front);
@@ -983,7 +984,7 @@ static void display_task_start(void)
      * document with one virtualised list, taking the panel down in a reboot
      * loop; 12288 held through repeated drags to both ends of the same
      * list. */
-    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, (TaskHandle_t *) &panel_lvgl_task, 0) != pdPASS) {
         ESP_LOGE(TAG, "no memory for the display task: the largest free block is %u bytes",
                  (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         if (!panel_display_dark()) panel_boot_failed("no memory for the display task");

@@ -55,6 +55,12 @@ drivers:
     look_for:
       en: whether the picture stands upright, whether a line shows where the two halves meet, and how long a full and a partial refresh take.
       de: ob das Bild richtig herum steht, ob in der Mitte ein Streifen zu sehen ist, wo die beiden Hälften aneinanderstoßen, und wie lange ein volles und ein teilweises Neuzeichnen dauert.
+  - switch: BOARD_IO_DRIVER_ILI9488_SPI
+    names: [ILI9488 over SPI]
+    compared_with: 5
+    look_for:
+      en: whether white, black, red, green and blue each show as that colour, whether the picture stands upright, whether touch still answers while the screen is drawn, and how fast a whole screen changes.
+      de: ob Weiß, Schwarz, Rot, Grün und Blau jeweils als diese Farbe erscheinen, ob das Bild richtig herum steht, ob die Touch-Bedienung während des Zeichnens reagiert und wie schnell der ganze Bildschirm wechselt.
   - switch: BOARD_IO_DRIVER_JD79676
     names: [JD79676]
     compared_with: 3

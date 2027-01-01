@@ -4,6 +4,7 @@
 # size. The flashing page offers such an image only to a board that needs one of these drivers, marked experimental.
 # A driver leaves this file for its board's own class once that board is verified on glass.
 CONFIG_BOARD_IO_DRIVER_SSD1677=y
+CONFIG_BOARD_IO_DRIVER_ILI9488_SPI=y
 CONFIG_BOARD_IO_EPD_GREY4=y
 CONFIG_BOARD_IO_EXPANDER_CH32V003=y
 CONFIG_BOARD_IO_EXPANDER_MCP23017=y

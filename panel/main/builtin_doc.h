@@ -3,14 +3,18 @@
 #pragma once
 
 #include <stdbool.h>
-#include <stdint.h>
+#include <stddef.h>
 
 #include "lumilang.h"
 
-/* Entry `name`'s text inflated into a heap buffer the caller frees; NULL, logged with the reason, when it cannot be.
- * The inflate borrows about 11 KB of heap for as long as it runs. @req FMT-31 */
-char *builtin_doc(const char *name);
+/* Screen `name`, a literal, as the `doc_json` of one lumilang load, whichever: a plain one's text, an entry read from flash a
+ * piece at a time as the load parses it, so its text stands nowhere whole; one already up is not read. LVGL task. @req FMT-31 */
+const char *builtin_document(const char *name);
 
-/* Document `name` loaded into the layer of the same name as lumilang_layer_load(): a plain one as it is, an entry
- * inflated into LVGL's pool (idle while a layer builds), or the heap when the pool has no room, and freed after. LVGL task. @req FMT-31 */
-lumilang_err_t builtin_layer_load(const char *name, const char *state_json, lumilang_report_t *report);
+/* Screen `name` loaded into the system layer of its name over `state` (NULL: there was no memory to write it). Refused, whatever
+ * for, the layer is closed: what the caller remembers of it is this answer alone. LVGL task. @req FMT-31 */
+lumilang_err_t builtin_layer(const char *name, const char *state);
+
+/* Entry `name` into `sink` a piece at a time, for a plugin that parses it itself; false when it was cut short, by
+ * `sink` or, logged, by the bundle. Any task. */
+bool builtin_read(const char *name, bool (*sink)(void *user, const char *text, size_t length), void *user);

@@ -40,7 +40,11 @@ static int spi_clock_hz(const board_io_screen_config_t *config, bool epd)
 #else
     (void) config;
 #endif
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI   /* @req HW-283; behind the switch so a proven image is unchanged */
+    return epd ? BOARD_IO_EPD_PCLK_HZ : board_io_spi_pclk_hz(board_io_panel_kind(config->controller));
+#else
     return epd ? BOARD_IO_EPD_PCLK_HZ : BOARD_IO_SPI_PCLK_HZ;
+#endif
 }
 
 /* @req HW-65. A controller with no driver here is refused, said, before its bus opens; one the corpus has always sent the ILI9341
@@ -154,6 +158,7 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
         .ssd1677_part = board_io_ssd1677_part(config->controller),
 #endif
     };
+    BOARD_IO_SAY_SERIAL(args, bus == BOARD_IO_SCREEN_SPI);
     error = board_io_panel_driver(screen->kind)->create(&args, &screen->panel);
     if (error) {
         return error;

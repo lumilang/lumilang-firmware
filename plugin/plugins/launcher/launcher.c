@@ -53,23 +53,48 @@ static bool can_open_stored(void)
     return false;
 }
 
-/* Entry `i` of what the home screen offers: the set's apps, then `stored`.
- * False when that entry gets no tile. */
-static bool app_at(size_t i, const cap_plugins_entry_t *stored,
-                   const char **id, const char **icon, const char **title)
+__attribute__((weak)) bool plug_inks_only(void);   /* plug.h */
+
+/* A tile opens `id`, with `number` ("_1"; "" the first) that one of an app's several. An icon is a glyph or an `mdi:` name. */
+static void tile(plug_doc_writer_t *w, const char *id, const char *number, const char *icon, const char *title)
 {
-    if (i >= g_plug_count) {
-        *id = *title = stored[i - g_plug_count].id;
-        *icon = NULL;
-        return !plug_find(*id) && strspn(*id, PLAIN_ID) == strlen(*id);
+    /* min_width decides the count a line holds; a round panel's inscribed
+     * square cannot take 12 mm plus a gap. A `button` lays out no children,
+     * so the inner row's `h: fill` is what centres them vertically. */
+    plug_doc_writef(w,
+                  "{\"type\":\"button\",\"id\":\"open_%s%s\",\"width\":\"fill\","
+                  "\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
+                  "\"when\":{\"round\":{\"min-width\":\"7mm\"},"
+                  "\"regular\":{\"min-width\":\"28mm\",\"height\":\"12mm\"}},"
+                  "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s%s\"}},"
+                  "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
+                  "\"justify\":\"center\",\"align\":\"center\","
+                  "\"gap\":\"1.5mm\",\"children\":[",
+                  id, number, id, number);
+    if (icon && icon[0]) {
+        plug_doc_writef(w, strncmp(icon, "mdi:", 4) ? "{\"type\":\"label\",\"text\":\"%s\",\"class\":\"icon\"},"
+                           : "{\"type\":\"image\",\"src\":\"%s\",\"tint\":\"accent\",\"width\":\"4mm\",\"height\":\"4mm\"},", icon);
     }
-    const plug_entry_t *p = &g_plug_set[i];
-    *id = p->id;
-    *icon = p->icon;
-    *title = p->title;
-    /* A stopped app is not offered: opening it would be refused. @req PLG-37 */
-    return p->kind == PLUG_APP && p->api->view && !p->home &&
-           plug_state(p) == PLUG_RUNNING;
+    plug_doc_writef(w,
+                  "{\"type\":\"label\",\"text\":\"%s\","
+                  "\"class\":\"name\"}]}]},", title);
+}
+
+/* The tiles of a running app; false when it has none. A stopped app is not offered: opening it would be refused, nor is a
+ * tile that leads nowhere now. @req PLG-37 @req PLG-196 */
+static bool app_tiles(plug_doc_writer_t *w, const plug_entry_t *p)
+{
+    if (p->kind != PLUG_APP || !p->api->view || p->home || plug_state(p) != PLUG_RUNNING) {
+        return false;
+    }
+    if (!p->tiles) tile(w, p->id, "", p->icon, p->title);
+    bool inks = plug_inks_only && plug_inks_only();   /* there the app's glyph, which its font draws whole. @req UI-96 */
+    char number[] = "_0";
+    for (const plug_tile_t *at = p->tiles; at && at->title; at++, number[1]++) {
+        if (p->api->offers && !p->api->offers(number[1] - '0')) continue;
+        tile(w, p->id, at == p->tiles ? "" : number, inks ? p->icon : at->icon, at->title);
+    }
+    return true;
 }
 
 /* What the drawn home screen offers from storage: a hash of the stored ids, in their order. @req PLG-49 */
@@ -100,8 +125,8 @@ static void build(plug_doc_writer_t *w)
                   "\"tile\":{\"background-color\":\"surface-1\",\"border-radius\":\"1.5mm\","
                   "\"color\":\"fg\",\"padding\":\"1mm\"},"
                   "\"icon\":{\"font\":\"body\",\"color\":\"accent\"},"
-                  "\"name\":{\"font\":\"body\",\"color\":\"fg\",\"width\":\"fill\",\"text-align\":\"center\","
-                  "\"when\":{\"regular\":{\"max-lines\":2}}},"
+                  "\"name\":{\"font\":\"label\",\"max-lines\":2,\"color\":\"fg\",\"width\":\"fill\",\"text-align\":\"center\","
+                  "\"when\":{\"regular\":{\"font\":\"body\"}}},"
                   "\"none\":{\"font\":\"body\",\"color\":\"muted\"},"
                   "\"cell\":{\"padding\":\"0.3mm\",\"border-width\":\"0.3mm\",\"border-color\":\"muted\","
                   "\"border-radius\":\"0.4mm\"},"
@@ -145,33 +170,15 @@ static void build(plug_doc_writer_t *w)
     size_t held = stored_apps(stored, &s_drawn);
 
     int shown = 0;
-    for (size_t i = 0; i < g_plug_count + held; i++) {
-        const char *id, *icon, *title;
-        if (!app_at(i, stored, &id, &icon, &title)) {
-            continue;
+    for (size_t i = 0; i < g_plug_count; i++) {
+        shown += app_tiles(w, &g_plug_set[i]);
+    }
+    for (size_t i = 0; i < held; i++) {
+        const char *id = stored[i].id;
+        if (!plug_find(id) && strspn(id, PLAIN_ID) == strlen(id)) {
+            tile(w, id, "", NULL, id);
+            shown++;
         }
-        /* min_width decides the count a line holds; a round panel's inscribed
-         * square cannot take 12 mm plus a gap. A `button` lays out no children,
-         * so the inner row's `h: fill` is what centres them vertically. */
-        plug_doc_writef(w,
-                      "{\"type\":\"button\",\"id\":\"open_%s\",\"width\":\"fill\","
-                      "\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
-                      "\"when\":{\"round\":{\"min-width\":\"7mm\"},"
-                      "\"regular\":{\"min-width\":\"28mm\",\"height\":\"12mm\"}},"
-                      "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
-                      "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
-                      "\"justify\":\"center\",\"align\":\"center\","
-                      "\"gap\":\"1.5mm\",\"children\":[",
-                      id, id);
-        if (icon && icon[0]) {
-            plug_doc_writef(w,
-                          "{\"type\":\"label\",\"text\":\"%s\","
-                          "\"class\":\"icon\"},", icon);
-        }
-        plug_doc_writef(w,
-                      "{\"type\":\"label\",\"text\":\"%s\","
-                      "\"class\":\"name\"}]}]},", title);
-        shown++;
     }
 
     if (!shown) {
