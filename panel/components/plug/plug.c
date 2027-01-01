@@ -460,7 +460,7 @@ static const plug_entry_t *open_stored(const char *id)
 
 static const char *s_start;   /* the tile that opened the active app, from its table */
 
-const char *plug_start(void) { return s_start; }
+const char *plug_opened_by(void) { return s_start; }
 
 /* The start of `p`'s tile that `id` names as `<app>/<start>`, or NULL. */
 static const char *tile_start(const plug_entry_t *p, const char *id)

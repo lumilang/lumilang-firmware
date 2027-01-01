@@ -131,7 +131,7 @@ typedef struct {
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
 
-/* One of the several tiles an app has on the home screen, from the manifest's `tiles`: what plug_start() says once it
+/* One of the several tiles an app has on the home screen, from the manifest's `tiles`: what plug_opened_by() says once it
  * opened the app, and the title and icon a person sees. @req PLG-196 */
 typedef struct {
     const char *start, *title, *icon;
@@ -238,7 +238,7 @@ void plug_set_render(plug_render_fn fn);
 const plug_entry_t *plug_open(const char *id);
 
 /* `id` may be `<app>/<start>`, a tile's: then this is that start while the app has the screen, else NULL. @req PLG-196 */
-const char *plug_start(void);
+const char *plug_opened_by(void);
 
 /* Where plug_open() looks when the set has no app by that id. @req PLG-49
  *
@@ -600,7 +600,7 @@ void plug_tick(void);
 
 typedef enum {
     PLUG_RUNNING,    /* init() answered ESP_OK and nothing has stopped it */
-    PLUG_STOPPED,    /* stopped after it ran; plug_start() puts it back */
+    PLUG_STOPPED,    /* stopped after it ran; plug_opened_by() puts it back */
     PLUG_FAILED,     /* init() refused, so it never joined the running set */
 } plug_state_t;
 

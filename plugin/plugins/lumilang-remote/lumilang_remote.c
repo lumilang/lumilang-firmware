@@ -779,7 +779,7 @@ static const char *passing_fault_words(const char *why)
 /* Whether the setup screen speaks of a person's own MQTT server: one is kept, or none yet and the MQTT tile opened this. */
 static bool own_server(void)
 {
-    const char *start = plug_start();
+    const char *start = plug_opened_by();
     return cap_mqtt_own() || (s_conn == CAP_MQTT_UNSET && start && !strcmp(start, START_MQTT));
 }
 

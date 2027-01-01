@@ -81,7 +81,7 @@
              "description": "One codepoint, in a face this project ships. glyphcheck.py is what makes that safe to claim."},
 
     "tiles": {"type": "array", "minItems": 2,
-              "description": "Several tiles on the home screen in place of one: each opens this app and says which it was (plug_start()); the app may hide one that leads nowhere (plug_api_t.offers). @req PLG-196",
+              "description": "Several tiles on the home screen in place of one: each opens this app and says which it was (plug_opened_by()); the app may hide one that leads nowhere (plug_api_t.offers). @req PLG-196",
               "items": {"type": "object", "required": ["start", "title"], "additionalProperties": false,
                         "properties": {"start": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
                                        "title": {"type": "string", "minLength": 1},
