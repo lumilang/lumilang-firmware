@@ -1,6 +1,10 @@
 #pragma once
 /* @req HW-1. What panel_setup.c and screen_confirm.c link against beyond the panel's own sources, for a host test that runs the real
  * panel_config.c: test_update_keeps_config.c and test_board_unset.c. */
+#include <setjmp.h>
+
+#include "crash_report.h"
+
 esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type) { (void) type; memset(mac, 0xAB, 6); return ESP_OK; }
 static int s_restarts, s_wakes;
 static bool s_unconfirmed;
@@ -11,6 +15,13 @@ void panel_restart_now(void) { s_restarts++; }
 void panel_confirm_command(char *args) { (void) args; }
 void panel_trial_guard_start(int seconds) { (void) seconds; }
 void panel_trial_guard_stop(void) {}
+static esp_reset_reason_t s_reset_reason = ESP_RST_POWERON;
+esp_reset_reason_t esp_reset_reason(void) { return s_reset_reason; }
+void panel_wdog_start(void) {}
+void panel_boot_guard_start(void) {}
+void panel_boot_guard_stop(void) {}
+static jmp_buf s_restarted;   /* crash_report_restart() does not return: a test that expects it waits here */
+void crash_report_restart(const char *cause) { (void) cause; s_restarts++; longjmp(s_restarted, 1); }
 void panel_confirm_wake(void) { s_wakes++; }
 void panel_confirm_restart(void) { s_restarts++; }
 void panel_setup_mqtt_connected(void) {}

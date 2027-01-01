@@ -2,9 +2,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* @req DEV-27 @req DEV-41 - the display loop must keep passing (DEV-27); an agent that took control must keep controlling (DEV-41). */
+/* @req DEV-27 @req DEV-41 @req OTA-4 - the display loop must keep passing (DEV-27); an agent that took control must keep controlling (DEV-41). */
 
-/* Once, from the display task, before its loop: 30 s task watchdog with panic, this task subscribed. */
+/* From the display's start to the loop's first pass: a start that takes five minutes, ten times the slowest, restarts. */
+void panel_boot_guard_start(void);
+void panel_boot_guard_stop(void);
+
+/* Once, from the display task, before its first screen: 30 s task watchdog with panic, this task subscribed. */
 void panel_wdog_start(void);
 
 /* @req HW-196. A trial asking the glass: until a verdict stops it, a timer restarts the panel 30 s after the asked

@@ -16,10 +16,9 @@ static int fails;
 #define CHECK(condition, what) do { if (!(condition)) { printf("  FAIL  %s\n", what); fails++; } else { printf("  ok    %s\n", what); } } while (0)
 
 /* ---- what the two reach outside themselves -------------------------------------------------------------------- */
-uint32_t panel_lv_assert_restarted;   // namecheck: ok lv_assert_hook.c owns the name
-esp_log_level_t host_log_level = ESP_LOG_ERROR;
 static esp_reset_reason_t s_reason;
 esp_reset_reason_t esp_reset_reason(void) { return s_reason; }
+esp_log_level_t host_log_level = ESP_LOG_ERROR;
 
 static panel_config_t s_current, s_previous;
 static bool s_have_previous, s_restart_asked;

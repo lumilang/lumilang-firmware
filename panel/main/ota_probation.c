@@ -6,11 +6,22 @@
 
 #include "crash_report.h"
 
-ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen)
+ota_probation_t ota_probation_verdict(uint32_t loop_ms, bool has_credentials, bool origin_answered, bool broker_seen, bool screen_shown)
 {
     if (loop_ms < OTA_PROBATION_MINIMUM_MS) return OTA_PROBATION_WAIT;
+    if (!screen_shown) return OTA_PROBATION_ROLL_BACK;
     if (!has_credentials || origin_answered || broker_seen) return OTA_PROBATION_CONFIRM;
     return loop_ms >= OTA_PROBATION_DEADLINE_MS ? OTA_PROBATION_ROLL_BACK : OTA_PROBATION_WAIT;
+}
+
+bool ota_wake_decides(bool sleeps, bool screen_shown)
+{
+    return sleeps && screen_shown;
+}
+
+bool ota_handover_keeps(bool handover, bool sleeps, bool screen_shown)
+{
+    return handover && !ota_wake_decides(sleeps, screen_shown);
 }
 
 uint8_t ota_tries_after(const char *tried, uint8_t count, const char *version)
