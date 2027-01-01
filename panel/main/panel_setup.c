@@ -906,8 +906,7 @@ static int read_pins_add(const panel_config_t *config, int *out, int count)
     out[count++] = config->battery[2];
     out[count++] = config->light_sensor[0];   /* its ADC pin and its power pin, as panel_fp.c owns them */
     out[count++] = config->light_sensor[4];
-    out[count++] = config->knob[0];
-    out[count++] = config->knob[1];
+    for (int contact = 0; BOARD_KNOB && contact < 2; contact++) out[count++] = config->knob[contact];
     return count;
 }
 

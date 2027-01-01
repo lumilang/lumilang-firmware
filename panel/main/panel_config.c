@@ -521,15 +521,26 @@ static bool bus_scans(panel_bus_t b)
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
-/* @req HW-42. The board file's keys (with `keyless`) and, where the keys are then the file's, its knob; both untouched for a
- * board that declares none. */
-static void board_keys_of(panel_config_t *config, bool keyless, bool knobless)
+/* @req HW-42. The board file's keys for `id`; false, keys untouched, for a board that declares none. */
+static bool board_keys_of(const char *id, int keys[6])
 {
     for (const board_keys_t *row = BOARD_KEYS; row->board; row++) {
-        if (strcmp(row->board, config->id)) continue;
-        if (keyless) memcpy(config->keys, row->keys, sizeof row->keys);
-        bool same = !memcmp(config->keys, row->keys, sizeof row->keys);   /* keys a person moved may be on the knob's pins */
-        for (int field = 0; BOARD_KNOB && knobless && same && field < 3; field++) config->knob[field] = row->knob[field];
+        if (!strcmp(row->board, id)) {
+            memcpy(keys, row->keys, sizeof row->keys);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* @req HW-42. The board file's knob where the keys are the file's too: keys a person moved may be on its pins. */
+static void board_knob_of(panel_config_t *config)
+{
+    int keys[6];
+    for (const board_knob_t *row = BOARD_KNOBS; row->board; row++) {
+        if (!strcmp(row->board, config->id) && board_keys_of(row->board, keys) && !memcmp(config->keys, keys, sizeof keys)) {
+            memcpy(config->knob, row->knob, sizeof row->knob);
+        }
     }
 }
 
@@ -720,9 +731,11 @@ static inline __attribute__((always_inline)) esp_err_t read_fields(const config_
         }
     }
     /* @req HW-42. With no k0 (set up before the setup line carried keys) the board file's: an update never writes NVS. */
-    bool keyless = !number_stored(source, "k0");
-    if (keyless) memset(out->keys, -1, sizeof out->keys);
-    board_keys_of(out, keyless, BOARD_KNOB && !number_stored(source, "kn0"));   /* a knob alike: one set up before the line carried it */
+    if (!number_stored(source, "k0")) {
+        memset(out->keys, -1, sizeof out->keys);
+        board_keys_of(out->id, out->keys);
+    }
+    if (BOARD_KNOB && !number_stored(source, "kn0")) board_knob_of(out);   /* a knob alike: one set up before the line carried it */
     /* @req HW-172 @req PWR-8. With no `part` (set up before the line carried it) the board file's, as the keys. */
     if (!text_stored(source, "part")) {
         strlcpy(out->parts, panel_config_board_parts(out->id), sizeof out->parts);

@@ -1,5 +1,6 @@
 /* @req UI-100 @req UI-116 */
 #include "keyscheme.h"
+#include "knob.h"
 
 ks_scheme_t ks_pick(int n, bool touch)
 {
@@ -25,12 +26,14 @@ static const ks_role_t ROLES[][KS_MAX_KEYS][2] = {
     [KS_DPAD]   = {{KR_UP}, {KR_DOWN}, {KR_LEFT}, {KR_RIGHT}, {KR_ACT, KR_BACK}},
     [KS_DPAD_BACK] = {{KR_UP}, {KR_DOWN}, {KR_LEFT}, {KR_RIGHT}, {KR_ACT}, {KR_BACK, KR_HOME}},
     [KS_SYSTEM] = {{KR_BACK, KR_HOME}},
+#if BOARD_KNOB
     [KS_KNOB]   = {{KR_ACT, KR_BACK}, {KR_BACK, KR_HOME}},
+#endif
 };
 
 ks_role_t ks_role(ks_scheme_t s, int k, gkey_event_t e)
 {
-    if ((e != GKEY_SHORT && e != GKEY_LONG) || s <= KS_NONE || s > KS_KNOB || k < 0 || k >= KS_MAX_KEYS) {
+    if ((e != GKEY_SHORT && e != GKEY_LONG) || s <= KS_NONE || s > (BOARD_KNOB ? KS_KNOB : KS_SYSTEM) || k < 0 || k >= KS_MAX_KEYS) {
         return KR_NONE;
     }
     return ROLES[s][k][e == GKEY_LONG];
