@@ -227,6 +227,8 @@ const plug_entry_t *plug_open(const char *id);
 int plug_opened_tile(void);
 /* Whether the document on the glass may run no script; the app that shows a server's documents defines it, its reader has it weak. @req SEC-72 */
 bool plug_script_barred(void);
+/* Whether the glass has its inks and nothing between, as e-paper: an image's soft edge cannot be drawn there. Weak in who asks. @req UI-96 */
+bool plug_inks_only(void);
 
 /* Where plug_open() looks when the set has no app by that id. @req PLG-49
  *

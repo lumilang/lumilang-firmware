@@ -21,6 +21,8 @@
 #include "esp_log.h"
 #include "theme_choice.h"
 
+bool plug_inks_only(void) { return lumilang_theme_inks_only(); }
+
 /* A state as the render hook got it, as the renderer takes it. */
 static const char *state_in(const char *state_json)
 {

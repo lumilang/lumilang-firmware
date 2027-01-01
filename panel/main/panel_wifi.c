@@ -329,7 +329,7 @@ static esp_err_t post_save(httpd_req_t *r)
     }
     if (server && server[0] && (!percent_decode(server) || !cap_mqtt_server_line_keep || !cap_mqtt_server_line_keep(server))) {
         free(body);
-        return httpd_resp_send(r, "<p>The server line needs the server's address, with a login as in mqtt://name:password@192.168.1.20:1883. "
+        return httpd_resp_send(r, "<p>The server line needs the server's address, such as 192.168.1.20. If it asks for a login, leave the line empty and tap MQTT on the panel. "
                                   "<a href=/>Back</a>", HTTPD_RESP_USE_STRLEN);
     }
     panel_wifi_store(ssid, pass);
