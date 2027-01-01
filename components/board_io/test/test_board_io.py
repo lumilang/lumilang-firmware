@@ -384,6 +384,11 @@ def check_driver_bytes(program, directory, entries):
     fresh = subprocess.run([str(Path(directory) / "dcs_trace"), str(GOLDEN / "drivers.tsv")], capture_output=True, text=True, check=True).stdout.splitlines()
     rows = [line.rsplit("\t", 1) for line in golden.splitlines() if not line.startswith("#")]
     check(rows and [line.rsplit("\t", 2)[0::2] for line in fresh] == rows, "dcs_panel.c sends other bytes than golden/drivers.tsv holds")
+    for old, new in ((" && (table->traits & DCS_LIVE_ORIENT) ? send_madctl", " && false ? send_madctl"), ("0x32u << 24", "0x02u << 24"), ("&& first_row ?", "&& false ?")):
+        slip = mutated(directory, "dcs_panel.c", old, new)
+        dcs_run(directory, "driver_slip", panel_source=slip)
+        said = subprocess.run([str(Path(directory) / "driver_slip"), str(GOLDEN / "drivers.tsv")], capture_output=True, text=True, check=True).stdout.splitlines()
+        check(said != fresh, f"golden/drivers.tsv does not see {old!r} go")
     held, boards = {row for row, _ in rows}, driver_rows(program, entries)
     new = [name for row, names in boards.items() if row not in held for name in names]
     print(f"display drivers: {sum(map(len, boards.values())) - len(new)} boards in {len(rows)} settings send the vendor driver's bytes"

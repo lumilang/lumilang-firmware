@@ -775,8 +775,8 @@ static int draw_buffer_lines(const panel_config_t *c, int span)
 
 /* Headroom the colour data does not account for, in descriptors. Two are CASET and RASET, which `dcs_panel.c` sends right before the
  * pixels and which mount into the same pool: sized for the colours alone, it has none left and the window is never set. The third
- * covers rounding: esp_dma_calculate_node_count() ceil-divides once, gdma_link_mount_buffers() each mount. A refused transfer is one
- * error line of `dcs_panel.c`, and its completion callback never fires (HW-13's `flushes`). @req HW-15 */
+ * covers rounding: esp_dma_calculate_node_count() ceil-divides once, gdma_link_mount_buffers() each mount. A refused transfer is an
+ * error line of `dcs_panel.c` only if the io returns it, and its completion callback never fires (HW-13's `flushes`). @req HW-15 */
 #define POOL_SPARE_DESCRIPTORS 3
 
 #if SOC_LCD_RGB_SUPPORTED || SOC_MIPI_DSI_SUPPORTED
