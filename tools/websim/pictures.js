@@ -176,10 +176,11 @@ function pictureStore(fetcher, clock, visible, guarded) {
         failed(view, code, text, after);
     }
 
-    /* What the server answered: a 304 is the frame held. */
+    /* What the server answered: a 304 is the frame held, handed over once more (a new view of the same bytes), as the
+     * engine starts the image's `age` again with each frame it is given. */
     async function took(view, r) {
         const after = paceOf(r);
-        if (r.status === 304) Object.assign(view, { error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? RETRY_MS, FLOOR_MS) });
+        if (r.status === 304) Object.assign(view, { bytes: view.bytes?.subarray() ?? null, error: null, wait: RETRY_MS, due: clock() + Math.max(after ?? RETRY_MS, FLOOR_MS) });
         else if (r.ok) await accepted(view, r, after);
         else await refused(view, r, after);
     }
