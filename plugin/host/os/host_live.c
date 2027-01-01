@@ -87,6 +87,21 @@ static void pair(char *step)
     printf("@@PAIR {\"open\":%s,\"phase\":%d,\"code\":\"%s\",\"server\":\"%s\"}\n", read ? "true" : "false", join.phase, join.code, join.server);
 }
 
+/* What a person or the setup page does about the server; false for another command. */
+static bool server_command(char *line)
+{
+    if (!strncmp(line, "enter", 5) && (!line[5] || line[5] == ' ')) {   /* the server screen's field, sent with this text */
+        if (!ui_server_verb("sys.server.type", line + 5 + (line[5] == ' '))) printf("@@ERR no field is up\n");
+    } else if (!strcmp(line, "forget")) {
+        if (!cap_mqtt_forget()) printf("@@ERR nothing to forget\n");
+    } else if (!strncmp(line, "server ", 7)) {   /* what the setup page's server line keeps, for the next start */
+        if (!cap_mqtt_server_line_keep(line + 7)) printf("@@ERR no server in that line\n");
+    } else {
+        return false;
+    }
+    return true;
+}
+
 /* False: quit. */
 static bool command(char *line)
 {
@@ -105,12 +120,8 @@ static bool command(char *line)
         lumilang_dump_tree();
     } else if (!strncmp(line, "pair", 4) && (!line[4] || line[4] == ' ')) {
         pair(line + 4 + (line[4] == ' '));
-    } else if (!strncmp(line, "enter", 5) && (!line[5] || line[5] == ' ')) {   /* the server screen's field, sent with this text */
-        if (!ui_server_verb("sys.server.type", line + 5 + (line[5] == ' '))) printf("@@ERR no field is up\n");
-    } else if (!strcmp(line, "forget")) {
-        if (!cap_mqtt_forget()) printf("@@ERR nothing to forget\n");
-    } else if (!strncmp(line, "server ", 7)) {   /* what the setup page's server line keeps, for the next start */
-        if (!cap_mqtt_server_line_keep(line + 7)) printf("@@ERR no server in that line\n");
+    } else if (server_command(line)) {
+        /* answered there */
     } else if (!strncmp(line, "shot ", 5)) {
         lumilang_refresh_now();
         if (!png_write_rgb(line + 5, host_board_rgb(), host_board_width(), host_board_height())) printf("@@ERR no picture\n");

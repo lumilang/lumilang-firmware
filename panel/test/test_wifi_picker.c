@@ -607,6 +607,24 @@ static void own_server(void)
     s_own_server = NULL;
 }
 
+static int own_states_write(const char *directory)
+{
+    char path[512];
+    static const char *const OWN[] = {"20-own-address", "21-own-mistyped", "22-own-user", "23-own-password", "24-own-not-kept"};
+    static const char *const TYPED[] = {NULL, "nonsense", "192.168.1.20", "kitchen", "s3cret"};
+    for (int german = 0; german < 2; german++) {
+        s_language = german ? "de" : "en";
+        join_shows(0);
+        for (size_t index = 0; index < sizeof OWN / sizeof OWN[0]; index++) {
+            ui_server_verb(index ? "sys.server.type" : "sys.server.own", TYPED[index]);
+            snprintf(path, sizeof(path), "%s/%s.%s.%s.json", directory, OWN[index], s_language, s_document);
+            FILE *file = fopen(path, "w");
+            if (!file || fputs(s_state, file) < 0 || fclose(file)) return 1;
+        }
+    }
+    return 0;
+}
+
 static int join_states_write(const char *directory)
 {
     char path[512];
@@ -621,19 +639,7 @@ static int join_states_write(const char *directory)
             if (!file || fputs(s_state, file) < 0 || fclose(file)) return 1;
         }
     }
-    static const char *const OWN[] = {"20-own-address", "21-own-mistyped", "22-own-user", "23-own-password", "24-own-not-kept"};
-    static const char *const TYPED[] = {NULL, "nonsense", "192.168.1.20", "kitchen", "s3cret"};
-    for (int german = 0; german < 2; german++) {
-        s_language = german ? "de" : "en";
-        join_shows(0);
-        for (size_t index = 0; index < sizeof OWN / sizeof OWN[0]; index++) {
-            ui_server_verb(index ? "sys.server.type" : "sys.server.own", TYPED[index]);
-            snprintf(path, sizeof(path), "%s/%s.%s.%s.json", directory, OWN[index], s_language, s_document);
-            FILE *file = fopen(path, "w");
-            if (!file || fputs(s_state, file) < 0 || fclose(file)) return 1;
-        }
-    }
-    return 0;
+    return own_states_write(directory);
 }
 
 /* Forget server only for a server the capability lets go, and only after its confirm. */

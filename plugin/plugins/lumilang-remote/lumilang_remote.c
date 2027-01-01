@@ -872,6 +872,23 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     }
 }
 
+static setup_words_t own_setup_words(int row)
+{
+    const char *passing = row == OWN_REFUSED ? passing_fault_words(s_conn_why) : NULL;
+    const char *const *said = own_words[row][german()];
+    return (setup_words_t){row >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing ? passing : said[1]};
+}
+
+/* The key under the words: to the pairing, or to the fields of a person's own server, one that fails too, since it may be mistyped. */
+static void write_key(plug_doc_writer_t *w, int own)
+{
+    static const char *const words[][2] = {{"Set up", "Einrichten"}, {"Change", "Ändern"}};
+    bool none = s_conn == CAP_MQTT_UNSET;
+    bool shown = none ? s_net && cap_mqtt_join_open() : own >= 0 && s_conn != CAP_MQTT_UP;
+    plug_doc_writef(w, "\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", shown,
+                    own < 0 ? "Pair" : words[!none][german()], own < 0 ? VERB_PAIR : VERB_SERVER);
+}
+
 /* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
  * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
 static void write_setup(plug_doc_writer_t *w)
@@ -886,9 +903,7 @@ static void write_setup(plug_doc_writer_t *w)
     } else {
         words = setup_words(s_conn);
         if (own >= 0) {
-            const char *passing = s_conn == CAP_MQTT_REFUSED ? passing_fault_words(s_conn_why) : NULL;
-            const char *const *said = own_words[own][german()];
-            words = (setup_words_t){own >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing ? passing : said[1]};
+            words = own_setup_words(own);
             own_tail(own, tail, sizeof tail);
         }
         if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
@@ -897,11 +912,7 @@ static void write_setup(plug_doc_writer_t *w)
     plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s%s\",\"sys_more\":%d,",
                     words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail, tail,
                     why[0] || words.detail[0]);
-    bool pairs = s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open();
-    bool changes = own >= 0 && s_conn != CAP_MQTT_UNSET && s_conn != CAP_MQTT_UP;   /* an own server that fails may be mistyped */
-    plug_doc_writef(w, "\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", pairs || changes,
-                    changes ? (german() ? "Ändern" : "Change") : own < 0 ? "Pair" : german() ? "Einrichten" : "Set up",
-                    own < 0 ? VERB_PAIR : VERB_SERVER);
+    write_key(w, own);
 }
 
 /* The demo's sample values, parsed again for each render; NULL when there is no room. */
