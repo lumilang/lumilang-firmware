@@ -243,7 +243,7 @@ WAITS = (("approval", "Waiting for approval", "In Home Assistant, open Settings 
          ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Designs and give this panel a screen."),
          ("own server's empty", "Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein.", "Einrichten"),
          ("own server's topic", "Wartet auf ein Design", "Sende es mit Retain an disp/f5747a74/dn/lumilang/doc (nicht verschlüsselt)"),
-         ("own server's refusal", "Vom Server abgelehnt", "Not authorized. Prüfe Benutzername und Passwort.", "Ändern"),
+         ("own server's refusal", "Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern.", "Ändern"),
          ("own server's silence", "Verbinde mit MQTT…", "Das Panel versucht es weiter: mqtt://192.168.100.200:1883", "Ändern"))
 
 

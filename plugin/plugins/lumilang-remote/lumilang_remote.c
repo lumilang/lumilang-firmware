@@ -800,8 +800,8 @@ static const char *const own_words[][2][2] = {
                      {"Wartet auf ein Design", "Sende es mit Retain an "}},
     [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in "},
                        {"Dieses Design geht nicht", "Der Grund steht in "}},
-    [OWN_REFUSED] = {{"Refused by the server", "Tap Change to type it again."},
-                     {"Vom Server abgelehnt", "Tippe auf Ändern und gib es neu ein."}},
+    [OWN_REFUSED] = {{"Refused by the server", "Wrong user name or password. Tap Change."},
+                     {"Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern."}},
     [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
                     {"Server nicht erreichbar", "Starte das Panel neu."}},
 };
@@ -904,7 +904,7 @@ static void write_setup(plug_doc_writer_t *w)
             words = own_setup_words(own);
             own_tail(own, tail, sizeof tail);
         }
-        if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
+        if (s_conn_why && own != OWN_REFUSED) cap_control_json_safe(why, sizeof why, s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
     plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s%s\",\"sys_more\":%d,",
