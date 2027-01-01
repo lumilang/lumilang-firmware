@@ -25,8 +25,8 @@
       { "type": "label", "id": "wait_title", "text": "{sys_title}", "class": "big" },
       { "type": "label", "id": "wait_detail", "text": "{sys_detail}", "class": "sub",
         "hidden": "{sys_more == 0}" },
-      { "type": "button", "id": "wait_pair", "class": "pair", "text": "Pair", "hidden": "{sys_pair == 0}",
-        "on": { "tap": { "emit": "remote.pair" } } },
+      { "type": "button", "id": "wait_pair", "class": "pair", "text": "{sys_key}", "hidden": "{sys_pair == 0}",
+        "on": { "tap": { "emit": { "$": "sys_verb" } } } },
       { "type": "label", "id": "wait_id", "text": "{sys_id}", "class": "id", "when": { "round": { "hidden": true } } }
     ]
   }

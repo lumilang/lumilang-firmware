@@ -1435,7 +1435,52 @@
       "max-length": 63,
       "width": "fill",
       "placeholder": "192.168.1.20",
-      "hidden": "{typing == 0}",
+      "hidden": "{typing != 1}",
+      "on": {
+       "submit": "sys.server.type"
+      },
+      "when": {
+       "wide": {
+        "width": "80mm"
+       },
+       "round": {
+        "width": "19mm"
+       },
+       "portrait": {
+        "width": "fill"
+       }
+      }
+     },
+     {
+      "type": "input",
+      "id": "pair_user",
+      "class": "field",
+      "max-length": 31,
+      "width": "fill",
+      "hidden": "{typing != 2}",
+      "on": {
+       "submit": "sys.server.type"
+      },
+      "when": {
+       "wide": {
+        "width": "80mm"
+       },
+       "round": {
+        "width": "19mm"
+       },
+       "portrait": {
+        "width": "fill"
+       }
+      }
+     },
+     {
+      "type": "input",
+      "id": "pair_password",
+      "class": "field",
+      "kind": "password",
+      "max-length": 63,
+      "width": "fill",
+      "hidden": "{typing != 3}",
       "on": {
        "submit": "sys.server.type"
       },

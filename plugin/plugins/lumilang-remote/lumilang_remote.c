@@ -86,6 +86,7 @@ static int64_t s_source_back_us;      /* when it came back; 0 once the stale sou
  * @req CAP-5 */
 static plug_doc_t *s_doc;  /* a document not yet handed to the renderer, or NULL */
 static bool  s_server;     /* a server document is up, or on its way up */
+static bool  s_own_view;   /* the setup screen or the demo is up, no document of a server (plug.h own_view) */
 static bool  s_not_drawn;  /* the renderer refused the server's last document: the setup screen says so */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static plug_doc_t *s_state;   /* the server's state, as the UI task has taken it */
@@ -702,6 +703,8 @@ static void follow_sources(void)
     }
 }
 
+#define START_MQTT "mqtt"   /* the second tile in plugin.json */
+
 /* The setup screen's words for where the link is: an icon, a title, a line
  * under it. @req WEB-16 */
 typedef struct {
@@ -711,6 +714,9 @@ typedef struct {
 /* The verb of the setup screen's Pair key: the core's setup screen opens, which finds Home Assistant and shows the code.
  * Its own, because a plugin's screen may not send a `sys.` verb (SEC-20). @req PROV-2 */
 #define VERB_PAIR "remote.pair"
+/* The same key on a person's own MQTT server's screens: the core's screen that types its address and login. It changes the
+ * server, so only a press by hand completes it. @req UI-216 @req SEC-63 */
+#define VERB_SERVER "remote.server"
 
 /* No server kept: the way to one is the panel's own pairing, which needs a network first. @req PROV-2 @req WEB-16 */
 static setup_words_t unset_words(void)
@@ -770,6 +776,67 @@ static const char *passing_fault_words(const char *why)
     return NULL;
 }
 
+/* Whether the setup screen speaks of a person's own MQTT server: one is kept, or none yet and the MQTT tile opened this. */
+static bool own_server(void)
+{
+    const char *start = plug_start();
+    return cap_mqtt_own() || (s_conn == CAP_MQTT_UNSET && start && !strcmp(start, START_MQTT));
+}
+
+/* Which of the two tiles leads somewhere: both with no server, then the kept one's. @req PLG-196 */
+static bool offers(const char *start)
+{
+    return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || !strcmp(start, START_MQTT) == (cap_mqtt_own() != NULL);
+}
+
+/* An own server's words, English and German. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
+enum { OWN_NONE, OWN_JOINED_BEFORE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
+static const char *const own_words[][2][2] = {
+    [OWN_NONE] = {{"No MQTT server yet", "Tap Set up and type the server's address."},
+                  {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
+    [OWN_JOINED_BEFORE] = {{"No MQTT server yet", "Restart the panel to set one up."},
+                           {"Noch kein MQTT-Server", "Starte das Panel neu, um einen einzurichten."}},
+    [OWN_REACHING] = {{"Connecting to the MQTT server\u2026", "The panel keeps trying: "},
+                      {"Verbinde mit dem MQTT-Server\u2026", "Das Panel versucht es weiter: "}},
+    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to "},
+                     {"Wartet auf ein Design", "Sende es mit Retain an "}},
+    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in "},
+                       {"Dieses Design geht nicht", "Der Grund steht in "}},
+    [OWN_REFUSED] = {{"The MQTT server refused this panel", "Check the user name and password."},
+                     {"Der MQTT-Server lehnt das Panel ab", "Prüfe Benutzername und Passwort."}},
+    [OWN_FAILED] = {{"Can\u2019t reach the MQTT server", "Restart the panel to try again."},
+                    {"MQTT-Server nicht erreichbar", "Starte das Panel neu."}},
+};
+
+/* The row for where the link is; -1 where the words are the network's, the same for any server. */
+static int own_row(void)
+{
+    switch (s_conn) {
+    case CAP_MQTT_UNSET:    return !s_net ? -1 : cap_mqtt_join_open() ? OWN_NONE : OWN_JOINED_BEFORE;
+    case CAP_MQTT_JOINING:
+    case CAP_MQTT_LOST:     return -1;
+    case CAP_MQTT_REACHING: return OWN_REACHING;
+    case CAP_MQTT_UP:       return s_not_drawn ? OWN_NOT_DRAWN : OWN_WAITING;
+    case CAP_MQTT_REFUSED:  return OWN_REFUSED;
+    default:                return OWN_FAILED;
+    }
+}
+
+/* What follows a row's line: the address the panel tries, or the topic. */
+static void own_tail(int row, char *out, size_t room)
+{
+    const char *address = cap_mqtt_own();
+    out[0] = '\0';
+    if (row == OWN_REACHING && address) {
+        cap_control_json_safe(out, room, address);
+    } else if (row == OWN_WAITING) {
+        snprintf(out, room, "disp/%s/dn/lumilang/doc%s", cap_mqtt_id(), !address || !strncmp(address, "mqtts:", 6) ? ""
+                 : german() ? " (nicht verschlüsselt)" : " (not encrypted)");
+    } else if (row == OWN_NOT_DRAWN) {
+        snprintf(out, room, "disp/%s/up/lumilang/report", cap_mqtt_id());
+    }
+}
+
 static setup_words_t setup_words(cap_mqtt_state_t st)
 {
     switch (st) {
@@ -810,20 +877,31 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
 static void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words;
-    char why[48] = "";
-    int row = certificate_row();
+    char why[48] = "", tail[CAP_MQTT_ADDRESS_MAX + 32] = "";
+    int row = certificate_row(), own = own_server() ? own_row() : -1;
     if (row >= 0) {
         const char *const *said = certificate_words[row][german()];
         words = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
         if (row <= NOT_YET) cap_time_format(why, sizeof why, german() ? "Datum des Panels: %Y-%m-%d" : "Panel's date: %Y-%m-%d");
     } else {
         words = setup_words(s_conn);
+        if (own >= 0) {
+            const char *passing = s_conn == CAP_MQTT_REFUSED ? passing_fault_words(s_conn_why) : NULL;
+            const char *const *said = own_words[own][german()];
+            words = (setup_words_t){own >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing ? passing : said[1]};
+            own_tail(own, tail, sizeof tail);
+        }
         if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
-    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",
-                    words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,
-                    why[0] || words.detail[0], s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open());
+    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s%s\",\"sys_more\":%d,",
+                    words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail, tail,
+                    why[0] || words.detail[0]);
+    bool pairs = s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open();
+    bool changes = own >= 0 && s_conn != CAP_MQTT_UNSET && s_conn != CAP_MQTT_UP;   /* an own server that fails may be mistyped */
+    plug_doc_writef(w, "\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", pairs || changes,
+                    changes ? (german() ? "Ändern" : "Change") : own < 0 ? "Pair" : german() ? "Einrichten" : "Set up",
+                    own < 0 ? VERB_PAIR : VERB_SERVER);
 }
 
 /* The demo's sample values, parsed again for each render; NULL when there is no room. */
@@ -1014,6 +1092,7 @@ static const char *view(void)
         ask_again();
     }
     if (booting()) return plug_view_boot;
+    s_own_view = !s_doc;
     if (!s_doc) return s_demo ? demo_view : wait_view;
     /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
     (void) doc_id(s_doc, s_next_id, sizeof(s_next_id));   /* took_doc refused one that does not fit */
@@ -1651,6 +1730,10 @@ static void event(const char *verb)
         cap_mqtt_join_ask();
         return;
     }
+    if (!s_server && verb && !strcmp(verb, VERB_SERVER)) {
+        cap_mqtt_own_ask();
+        return;
+    }
     emit(verb, NULL, NULL);
 }
 
@@ -1795,7 +1878,12 @@ static void stop(void)
     s_dirty = true;   /* the next open paints with state again */
 }
 
+static const char *const hand_verbs[] = {VERB_SERVER, NULL};
+
 const plug_api_t lumilang_remote_api = {
+    .hand_verbs  = hand_verbs,
+    .own_view    = &s_own_view,
+    .offers      = offers,
     .init        = init,
     .view        = view,
     .event       = event,

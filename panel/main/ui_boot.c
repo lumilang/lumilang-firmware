@@ -38,9 +38,12 @@ static uint32_t now_ms(void)
     return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
+/* The MQTT capability's (cap_mqtt.h 1.9); weak so an image without it links. */
+__attribute__((weak)) const char *cap_mqtt_own(void);
+
 static const char *status_now(void)
 {
-    return boot_screen_status(now_ms() - s_start_ms, panel_wifi_is_connected(), ui_german());
+    return boot_screen_status(now_ms() - s_start_ms, panel_wifi_is_connected(), cap_mqtt_own && cap_mqtt_own(), ui_german());
 }
 
 static bool holds(void)
