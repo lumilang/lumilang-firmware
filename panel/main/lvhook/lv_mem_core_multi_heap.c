@@ -71,18 +71,11 @@ void lv_free_core(void *block)   /* never NULL: lv_free() returns first */
     multi_heap_free(pool, block);
 }
 
-static TaskHandle_t lvgl_task;
+void *panel_lvgl_task;
 
-void panel_scratch_start(void) { lvgl_task = xTaskGetCurrentTaskHandle(); }
+void *lumibundle_borrow(size_t bytes) { return xTaskGetCurrentTaskHandle() == panel_lvgl_task ? lv_malloc_core(bytes) : NULL; }
 
-void *panel_scratch_take(size_t bytes) { return xTaskGetCurrentTaskHandle() == lvgl_task ? lv_malloc_core(bytes) : NULL; }
-
-bool panel_scratch_give(void *block)
-{
-    if ((uintptr_t) block - (uintptr_t) pool >= POOL_BYTES) return false;
-    lv_free_core(block);
-    return true;
-}
+void lumibundle_return(void *block) { lv_free_core(block); }
 
 static bool count_block(void *block, size_t size, int used, void *user)
 {

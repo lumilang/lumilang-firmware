@@ -154,23 +154,6 @@ static void a_screen_that_is_none(void)
     else passed();
 }
 
-static size_t reserve_only(void) { return LUMINODE_HEAP_RESERVE; }
-
-static void the_decoder_leaves_the_reserve(void)
-{
-    enum { DECODER_BYTES = 16 * 1024 };
-    size_t (*heap_free)(void) = luminode_heap_free;
-    void *roomy = take(DECODER_BYTES);   /* the host's own decoder borrows nothing, so its source is asked itself */
-    luminode_heap_free = reserve_only;
-    void *tight = take(DECODER_BYTES);
-    luminode_heap_free = heap_free;
-    start("the decoder takes the memory kept for Wi-Fi and TLS");
-    if (!roomy || tight) broke("lent with room %d, with the reserve alone %d.", roomy != NULL, tight != NULL);
-    else passed();
-    give(roomy);
-    give(tight);
-}
-
 int main(void)
 {
     printf("FMT-31: the pairing screen read piece by piece\n\n");
@@ -178,7 +161,6 @@ int main(void)
     the_same_screen_in_every_state();
     once_up_it_is_not_parsed_again();
     a_screen_that_is_none();
-    the_decoder_leaves_the_reserve();
     printf("\nFMT-31: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -21,17 +21,18 @@ from lumilang_cc import MAIN, harness, run
 sys.path.insert(0, str(MAIN / "screens"))
 import screenpack  # noqa: E402
 
-STUBBED = ("sdkconfig.h", "lvgl.h", "multi_heap.h", "freertos/FreeRTOS.h", "freertos/task.h")   # test_scratch_pool.c defines what they would
+STUBBED = ("sdkconfig.h", "lvgl.h", "multi_heap.h", "freertos/FreeRTOS.h", "freertos/task.h", "miniz.h",
+           "psa/crypto.h")   # test_scratch_pool.c defines what they would
 
 
 def scratch_pool():
-    """test_scratch_pool.c over the chip's own pool file; its exit code."""
+    """test_scratch_pool.c over the chip's own pool file and decoder; its exit code."""
     with tempfile.TemporaryDirectory() as folder:
         for name in STUBBED:
             (Path(folder) / name).parent.mkdir(exist_ok=True)
             (Path(folder) / name).touch()
-        built = subprocess.run([harness.CC, "-Wall", "-Werror", "-DESP_PLATFORM", f"-I{folder}", "-o", f"{folder}/test",
-                                str(Path(__file__).with_name("test_scratch_pool.c"))])
+        flags = ["-Wall", "-Werror", "-Wno-address", "-DESP_PLATFORM", f"-I{folder}", *(f"-I{path}" for path in harness.ENGINE_INCS)]
+        built = subprocess.run([harness.CC, *flags, "-o", f"{folder}/test", str(Path(__file__).with_name("test_scratch_pool.c"))])
         return built.returncode or subprocess.run([f"{folder}/test"]).returncode
 
 

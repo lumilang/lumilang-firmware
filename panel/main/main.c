@@ -280,7 +280,6 @@ static void apply_fps_overlay(void)
  * neither grows past complexcheck's own gate. */
 static void apply_boot_prefs(void)
 {
-    panel_scratch_start();   /* before the first built-in screen, on LVGL's task */
     apply_nav();
     apply_fps_overlay();
     panel_backlight_boot();   /* @req UI-120: the stored level is on before the first frame is */
@@ -1057,7 +1056,7 @@ void app_main(void)
      * document with one virtualised list, taking the panel down in a reboot
      * loop; 12288 held through repeated drags to both ends of the same
      * list. */
-    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, (TaskHandle_t *) &panel_lvgl_task, 0);
 
 #if !PANEL_SIM
     /* After the UI, so the first connection callback has something to draw on. Absent on the bench: the QEMU
