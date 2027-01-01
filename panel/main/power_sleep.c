@@ -636,7 +636,7 @@ static void follow_update(uint32_t now, bool retained)
     settle_check(now, moving);
     if (s_check_asked && !s_check_over) power_lease_take(&s_state, POWER_LEASE_TRANSFER, s_progress_ms);
     else if (!panel_ota_in_progress()) power_lease_release(&s_state, POWER_LEASE_TRANSFER);
-    if (s_check_result == 1 && s_state.work_done) panel_ota_confirm();   /* one full cycle that also reached the source */
+    if (s_check_result == 1 && s_state.work_done && !panel_display_dark()) panel_ota_confirm();   /* one full cycle that also reached the source */
 }
 
 /* A wake past LONG_WAKE_MS says once which leases hold it and what else is unfinished; the report names every one seen. */

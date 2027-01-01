@@ -26,16 +26,94 @@ static panel_config_t s_started;
 static void note_console(const panel_config_t *config) { (void) config; s_console_calls++; }
 static void note_wait(const char *why) { s_wait_calls++; snprintf(s_why, sizeof(s_why), "%s", why); }
 static int s_outputs_at_display;
-static esp_err_t note_display(const panel_config_t *config) { s_display_calls++; s_outputs_at_display = s_outputs_calls; s_started = *config; return ESP_OK; }
+static esp_err_t s_display_result = ESP_OK;
+static esp_err_t note_display(const panel_config_t *config) { s_display_calls++; s_outputs_at_display = s_outputs_calls; s_started = *config; return s_display_result; }
 static bool note_coprocessor(const panel_config_t *config) { (void) config; s_coprocessor_calls++; return true; }
 static void note_outputs(const panel_config_t *config) { (void) config; s_outputs_calls++; }
-static const panel_boot_steps_t NOTED = {panel_config_load, note_console, note_wait, note_display, note_coprocessor, note_outputs};
+static int s_dark_calls;
+static void note_dark(const panel_config_t *config) { (void) config; s_dark_calls++; }
+static const panel_boot_steps_t NOTED = {panel_config_load, note_console, note_wait, note_display, note_coprocessor, note_outputs, note_dark};
 
 static bool boots(panel_config_t *config)
 {
     s_console_calls = s_wait_calls = s_display_calls = s_coprocessor_calls = s_outputs_calls = 0;
     s_why[0] = '\0';
     return panel_boot_board(&NOTED, config);
+}
+
+/* One start after `why` whose display answers `result`: 'r' it restarted, 'd' it runs on without a display, 'u' with one. */
+static char starts(esp_reset_reason_t why, esp_err_t result)
+{
+    static panel_config_t config;
+    s_reset_reason = why;
+    s_display_result = result;
+    s_dark_calls = 0;
+    if (setjmp(s_restarted)) {
+        return 'r';
+    }
+    bool started = boots(&config);
+    CHECK(started && s_coprocessor_calls == 1, "the network's steps follow, display or none");
+    return s_dark_calls ? 'd' : 'u';
+}
+
+static void test_display_does_not_start(void)
+{
+    CHECK(starts(ESP_RST_POWERON, ESP_OK) == 'u' && !panel_display_dark(), "a display that starts");
+    panel_boot_done();
+    CHECK(starts(ESP_RST_POWERON, ESP_ERR_TIMEOUT) == 'r' && starts(ESP_RST_SW, ESP_OK) == 'u', "one that misses its first answer starts on the next try");
+    panel_boot_done();
+
+    CHECK(starts(ESP_RST_POWERON, ESP_FAIL) == 'r' && starts(ESP_RST_SW, ESP_FAIL) == 'r' && starts(ESP_RST_SW, ESP_FAIL) == 'r', "tried three times");
+    CHECK(starts(ESP_RST_SW, ESP_FAIL) == 'd' && s_display_calls == 0 && panel_display_dark(), "then the panel runs on without it");
+    panel_boot_done();
+    CHECK(starts(ESP_RST_SW, ESP_FAIL) == 'r' && s_display_calls == 1, "a later restart tries the display again");
+
+    for (int count = 0; count < 3; count++) {   /* three starts that a watchdog ended in the first screen */
+        CHECK(starts(count ? ESP_RST_TASK_WDT : ESP_RST_POWERON, ESP_OK) == 'u', "tried again");
+        panel_boot_draws();
+    }
+    CHECK(starts(ESP_RST_TASK_WDT, ESP_OK) == 'd' && s_display_calls == 0, "a display that never lets the start finish is left out too");
+    panel_boot_done();
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_POWERON, ESP_OK) == 'u', "a panel switched off and on before its first pass keeps its display");
+    }
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor do restarts after a first pass count, however slow it was");
+        panel_boot_done();
+    }
+}
+
+static void test_what_is_no_display_try(void)
+{
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_PANIC, ESP_OK) == 'u', "a fault elsewhere in the start is not the display's");
+    }
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor is a restart asked for while the first screen is still drawn");
+        panel_boot_draws();
+    }
+
+    for (int count = 0; count < 9; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == 'u', "nor a start that another part held up past the guard");
+        if (!setjmp(s_restarted)) panel_boot_overdue();
+    }
+    for (int count = 0; count < 4; count++) {
+        CHECK(starts(ESP_RST_SW, ESP_OK) == (count < 3 ? 'u' : 'd'), "a first screen past the guard is a try");
+        panel_boot_draws();
+        if (!setjmp(s_restarted)) panel_boot_overdue();
+    }
+    starts(ESP_RST_POWERON, ESP_OK);
+}
+
+static void test_display_not_tried_again(void)
+{
+    s_unconfirmed = true;
+    CHECK(starts(ESP_RST_POWERON, ESP_FAIL) == 'd', "an image on probation runs on at once: a restart would take it back unseen");
+    panel_boot_done();
+    s_unconfirmed = false;
+    CHECK(starts(ESP_RST_POWERON, ESP_ERR_NOT_SUPPORTED) == 'd', "a setting this image cannot drive is not tried again");
+    panel_boot_done();
+    s_display_result = ESP_OK;
 }
 
 static bool all_off(const int *pins, int count)
@@ -281,6 +359,9 @@ int main(void)
     test_exact_values_survive();
     test_wide_dsi_line_stores_the_old_default();
     test_coprocessor_needs_stated_pins();
+    test_display_does_not_start();
+    test_what_is_no_display_try();
+    test_display_not_tried_again();
     test_unset_report_repeats();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;

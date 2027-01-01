@@ -14,6 +14,7 @@
 
 #include "builtin_doc.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -577,6 +578,11 @@ static void apps_start(void)
 /* Out of line: its report stays off lvgl_task's frame. */
 static __attribute__((noinline)) void bench_first_screen(void)
 {
+#ifdef PANEL_CRASH_TEST
+    while (panel_nvs_byte_get("crash", "display", 0) == 3) {   /* a first screen that never ends (WDOG display 3) */
+        vTaskDelay(portMAX_DELAY);
+    }
+#endif
     if (panel_nvs_error() != ESP_OK) {
         lumilang_report_t report;
         lumilang_load_local(NVS_DOWN_VIEW, NULL, &report);   /* @req DEV-21: the bench has no setup mode to wait in */
@@ -602,6 +608,7 @@ static void board_first_screen(void)
 {
     ui_boot_show();
     if (ui_boot_up()) light_after_frame();
+    panel_wdog_tick();   /* the app's screen has a pass's time of its own */
     if (!first_screen_open()) panel_home();
     notice_if_nothing_drawn();
     light_after_frame();
@@ -686,10 +693,13 @@ static void image_step(void)
     static int64_t first_us;
     static bool stable;
     uint32_t now_ms = (uint32_t) (esp_timer_get_time() / 1000);
-    if (!first_us) first_us = esp_timer_get_time();
+    if (!first_us) {
+        first_us = esp_timer_get_time();
+        panel_boot_done();
+    }
     doc_guard_passed(now_ms);
     if (pass_hold_over(&s_front_hold, now_ms, FRONT_HOLD_MS) && s_front) last_put(true, s_front);
-    if (s_handover && !power_confirm_deferred()) {
+    if (ota_handover_keeps(s_handover, power_confirm_deferred(), !panel_display_dark())) {
         s_handover = false;
         panel_ota_keep_handover();
     }
@@ -729,7 +739,8 @@ static bool probation_step(uint32_t loop_ms)
 {
     if (!panel_ota_unconfirmed()) return true;   /* kept at its first frame, or by a verdict or setup */
     static bool said;
-    ota_probation_t verdict = ota_probation_verdict(loop_ms, panel_wifi_have_creds(), panel_ota_origin_answered(), panel_broker_session_seen());
+    ota_probation_t verdict = ota_probation_verdict(loop_ms, panel_wifi_have_creds(), panel_ota_origin_answered(), panel_broker_session_seen(),
+                                                    !panel_display_dark());
     if (verdict == OTA_PROBATION_CONFIRM) {
         panel_ota_confirm();
     } else if (verdict == OTA_PROBATION_ROLL_BACK) {
@@ -749,6 +760,7 @@ static bool probation_step(uint32_t loop_ms)
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
 {
+    panel_boot_draws();   /* @req DEV-27: the first screen is watched like every later pass */
 #if PANEL_SIM
     /* The bench boots straight into the set. Provisioning screens want a radio
      * and a person standing at the glass, and the emulator models neither. */
@@ -805,7 +817,6 @@ static void lvgl_task(void *arg)
 #endif
 
     /* An update is kept once its origin answers or a broker session is accepted (an address is not reachability), else rolled back at the deadline. @req OTA-4 @req OTA-20 */
-    panel_wdog_start();   /* @req DEV-27 */
     bool settled = !panel_ota_unconfirmed();
     int64_t loop_start_us = esp_timer_get_time();
 #if PANEL_SIM
@@ -847,7 +858,7 @@ static void lvgl_task(void *arg)
         }
 #endif
         vTaskDelay(pdMS_TO_TICKS(wait ? wait : 5));
-        if (settled || power_confirm_deferred()) {
+        if (settled || ota_wake_decides(power_confirm_deferred(), !panel_display_dark())) {
             continue;
         }
         settled = probation_step((uint32_t) ((esp_timer_get_time() - loop_start_us) / 1000));
@@ -915,7 +926,7 @@ static void console_up(const panel_config_t *config)
 
 static const panel_boot_steps_t BOOT_STEPS = {
     panel_config_load, console_up, panel_setup_wait, panel_display_start, panel_wifi_coprocessor,   /* @req HW-88: before any plugin reaches for the network */
-    panel_outputs_boot,
+    panel_outputs_boot, panel_display_none,
 };
 #endif
 
@@ -933,6 +944,53 @@ static int drawn_dpi(panel_config_t *config)
     return dpi;
 }
 #endif
+
+#if PANEL_SIM
+/* A test build stores what its display does at the next starts: 1 fails, 2 never returns; 3 is bench_first_screen()'s (WDOG display). */
+static esp_err_t bench_display_start(const panel_config_t *config)
+{
+    (void) config;
+#ifdef PANEL_CRASH_TEST
+    int fault = panel_nvs_byte_get("crash", "display", 0);
+    while (fault == 2) {
+        vTaskDelay(portMAX_DELAY);
+    }
+    if (fault) {
+        return ESP_FAIL;
+    }
+#endif
+    lv_display_t *display = NULL;
+    esp_err_t err = board_display_init(&display);
+    return err == ESP_OK ? board_touch_init() : err;
+}
+
+static void bench_display_none(const panel_config_t *config)
+{
+    (void) config;
+    if (!lv_display_get_default()) {
+        lv_display_create(BOARD_LCD_H_RES, BOARD_LCD_V_RES);
+    }
+}
+#endif
+
+/* Counted by panel_display_boot(): without memory for the task, the start that leaves the display out has more. */
+static void display_task_start(void)
+{
+    /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
+     * its realised window from inside LVGL's own scroll-event dispatch - a
+     * live drag, not just the deterministic render --scroll path - which is
+     * deeper on this task's stack than a render ever was. Measured on the
+     * QEMU C3 target: 8192 overflowed within the first live scroll of a
+     * document with one virtualised list, taking the panel down in a reboot
+     * loop; 12288 held through repeated drags to both ends of the same
+     * list. */
+    if (xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, (TaskHandle_t *) &panel_lvgl_task, 0) != pdPASS) {
+        ESP_LOGE(TAG, "no memory for the display task: the largest free block is %u bytes",
+                 (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (!panel_display_dark()) panel_boot_failed("no memory for the display task");
+        if (!panel_ota_unconfirmed()) panel_boot_done();   /* no pass will end the start guard; an image on probation is left to it */
+    }
+}
 
 void app_main(void)
 {
@@ -953,9 +1011,7 @@ void app_main(void)
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
 
-    lv_display_t *disp = NULL;
-    ESP_ERROR_CHECK(board_display_init(&disp));
-    ESP_ERROR_CHECK(board_touch_init());
+    panel_display_boot(bench_display_start, bench_display_none, NULL);
 #else
     panel_config_t cfg;
     if (!panel_boot_board(&BOOT_STEPS, &cfg)) {
@@ -1048,15 +1104,7 @@ void app_main(void)
     panel_lumip_start();   /* @req HW-37 @req HW-39 */
     panel_confirm_start();   /* @req HW-73: the board-settings test, on this task's timers */
 
-    /* 8192 -> 12288 (@req UI-15): a virtualised `each` container rebuilds
-     * its realised window from inside LVGL's own scroll-event dispatch - a
-     * live drag, not just the deterministic render --scroll path - which is
-     * deeper on this task's stack than a render ever was. Measured on the
-     * QEMU C3 target: 8192 overflowed within the first live scroll of a
-     * document with one virtualised list, taking the panel down in a reboot
-     * loop; 12288 held through repeated drags to both ends of the same
-     * list. */
-    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, (TaskHandle_t *) &panel_lvgl_task, 0);
+    display_task_start();
 
 #if !PANEL_SIM
     /* After the UI, so the first connection callback has something to draw on. Absent on the bench: the QEMU

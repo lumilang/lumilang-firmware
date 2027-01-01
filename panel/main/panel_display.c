@@ -136,7 +136,7 @@ bool panel_display_dims(void)
 static void dark_draw(void *context, bool black)
 {
     (void) context;
-    if (!s_lv_disp) {
+    if (!s_lv_disp || !s_panel) {
         return;
     }
     if (!black) {
@@ -1528,11 +1528,7 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     choose_epd_ink(c);
     const board_io_screen_config_t config = screen_config(c, span);
     board_io_screen_t screen;
-    esp_err_t error = board_io_screen_open(&config, &screen);
-    if (error == ESP_ERR_NOT_SUPPORTED) {   /* a controller with no driver here: said, and the setup line replaces it */
-        return error;
-    }
-    ESP_ERROR_CHECK(error);
+    ESP_RETURN_ON_ERROR(board_io_screen_open(&config, &screen), TAG, "the controller");
     s_kind = screen.kind;
     /* Kept for the transfer-done callback, which cannot be registered until LVGL has a display to be told about. @req HW-13 */
     s_io = screen.io;
@@ -1721,3 +1717,16 @@ esp_err_t panel_display_start(const panel_config_t *c)
     return ESP_OK;
 }
 
+void panel_display_none(const panel_config_t *c)
+{
+    if (!s_cfg.width) {   /* panel_display_start() did not run */
+        s_cfg = *c;
+        apply_board_holds(c);
+        choose_epd_ink(c);
+    }
+    if (!s_lv_disp) {
+        lv_init();
+        s_lv_disp = lv_display_create(c->width, c->height);
+    }
+    lv_tick_set_cb(tick_ms);
+}

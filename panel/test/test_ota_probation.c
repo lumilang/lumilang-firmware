@@ -27,19 +27,31 @@ static void ok(int cond, const char *what)
 
 static void verdicts(void)
 {
-    ok(ota_probation_verdict(MINUTE - 1, true, true, false) == OTA_PROBATION_WAIT, "an answer in the first minute waits for it");
-    ok(ota_probation_verdict(MINUTE, true, true, false) == OTA_PROBATION_CONFIRM, "the origin answered and a minute ran: kept");
-    ok(ota_probation_verdict(MINUTE, false, false, false) == OTA_PROBATION_CONFIRM, "no credentials: nothing to answer with, kept");
-    ok(ota_probation_verdict(MINUTE, true, false, false) == OTA_PROBATION_WAIT, "an address alone is not an answer");
-    ok(ota_probation_verdict(10 * MINUTE - 1, true, false, false) == OTA_PROBATION_WAIT, "no answer yet, before the deadline: wait");
-    ok(ota_probation_verdict(10 * MINUTE, true, false, false) == OTA_PROBATION_ROLL_BACK, "no answer at ten minutes: rolled back");
-    ok(ota_probation_verdict(10 * MINUTE - 1, true, true, false) == OTA_PROBATION_CONFIRM, "an answer at the last second still keeps it");
-    ok(ota_probation_verdict(UINT32_MAX, true, true, false) == OTA_PROBATION_CONFIRM, "an answer always outranks the deadline");
+    ok(ota_probation_verdict(MINUTE - 1, true, true, false, true) == OTA_PROBATION_WAIT, "an answer in the first minute waits for it");
+    ok(ota_probation_verdict(MINUTE, true, true, false, true) == OTA_PROBATION_CONFIRM, "the origin answered and a minute ran: kept");
+    ok(ota_probation_verdict(MINUTE, false, false, false, true) == OTA_PROBATION_CONFIRM, "no credentials: nothing to answer with, kept");
+    ok(ota_probation_verdict(MINUTE, true, false, false, true) == OTA_PROBATION_WAIT, "an address alone is not an answer");
+    ok(ota_probation_verdict(10 * MINUTE - 1, true, false, false, true) == OTA_PROBATION_WAIT, "no answer yet, before the deadline: wait");
+    ok(ota_probation_verdict(10 * MINUTE, true, false, false, true) == OTA_PROBATION_ROLL_BACK, "no answer at ten minutes: rolled back");
+    ok(ota_probation_verdict(10 * MINUTE - 1, true, true, false, true) == OTA_PROBATION_CONFIRM, "an answer at the last second still keeps it");
+    ok(ota_probation_verdict(UINT32_MAX, true, true, false, true) == OTA_PROBATION_CONFIRM, "an answer always outranks the deadline");
+    ok(ota_probation_verdict(MINUTE - 1, true, true, true, false) == OTA_PROBATION_WAIT, "a display that did not start waits for the minute too");
+    ok(ota_probation_verdict(MINUTE, true, true, true, false) == OTA_PROBATION_ROLL_BACK, "a display that did not start is rolled back, whatever answered");
+    ok(ota_probation_verdict(MINUTE, false, false, false, false) == OTA_PROBATION_ROLL_BACK, "...and with no credentials");
     /* OTA-20: the store answers 404 or nothing, a broker session was accepted */
-    ok(ota_probation_verdict(MINUTE - 1, true, false, true) == OTA_PROBATION_WAIT, "a broker session in the first minute waits for the minute");
-    ok(ota_probation_verdict(MINUTE, true, false, true) == OTA_PROBATION_CONFIRM, "no store answer, a broker session and a minute: kept");
-    ok(ota_probation_verdict(10 * MINUTE, true, false, true) == OTA_PROBATION_CONFIRM, "a broker session outranks the deadline too");
-    ok(ota_probation_verdict(20 * SECOND, true, false, false) == OTA_PROBATION_WAIT, "a reset at 20 s with no network is still a rollback");
+    ok(ota_probation_verdict(MINUTE - 1, true, false, true, true) == OTA_PROBATION_WAIT, "a broker session in the first minute waits for the minute");
+    ok(ota_probation_verdict(MINUTE, true, false, true, true) == OTA_PROBATION_CONFIRM, "no store answer, a broker session and a minute: kept");
+    ok(ota_probation_verdict(10 * MINUTE, true, false, true, true) == OTA_PROBATION_CONFIRM, "a broker session outranks the deadline too");
+    ok(ota_probation_verdict(20 * SECOND, true, false, false, true) == OTA_PROBATION_WAIT, "a reset at 20 s with no network is still a rollback");
+}
+
+static void who_decides(void)
+{
+    ok(ota_handover_keeps(true, false, true) && ota_handover_keeps(true, false, false), "installed at a cable: kept at a pass, its display started or not");
+    ok(ota_handover_keeps(true, true, false), "...a sleeper without its display too");
+    ok(!ota_handover_keeps(true, true, true) && ota_wake_decides(true, true), "a sleeper with its display decides at the end of its wake");
+    ok(!ota_handover_keeps(false, false, true) && !ota_handover_keeps(false, true, false), "an update is never kept as an install at a cable");
+    ok(!ota_wake_decides(true, false) && !ota_wake_decides(false, true), "a sleeper without its display goes by the minute, like a panel that stays awake");
 }
 
 static void crashes(void)
@@ -115,7 +127,7 @@ static void probation(board_t *board, uint32_t answers_ms, uint32_t cut_ms)
             bootloader_returns(board);
             return;
         }
-        ota_probation_t verdict = ota_probation_verdict(now, true, now >= answers_ms, false);
+        ota_probation_t verdict = ota_probation_verdict(now, true, now >= answers_ms, false, true);
         if (verdict == OTA_PROBATION_CONFIRM) {
             board->pending = 0;
             board->tried[0] = 0;
@@ -200,6 +212,7 @@ static void receive_restarts(void)
 int main(void)
 {
     verdicts();
+    who_decides();
     tries();
     crashes();
     power_cut_at_each_step();

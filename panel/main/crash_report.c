@@ -259,7 +259,7 @@ static bool fault_line(char *out, size_t n)
 }
 
 #ifdef PANEL_CRASH_TEST
-/* Test builds only (PANEL_CRASH_TEST): CRASH fault|abort|overflow|twdt resets the panel on purpose. */
+/* Test builds only (PANEL_CRASH_TEST): CRASH fault|abort|assert|overflow|twdt resets the panel on purpose. */
 #include "esp_task_wdt.h"
 
 /* Weak: cap_control is in an image only when its set composes it (any set with a transport does). */
@@ -297,6 +297,9 @@ static bool crash_verb(const char *line)
         *(volatile int *) 0 = 1;
     } else if (!strcmp(how, "abort")) {
         abort();
+    } else if (!strcmp(how, "assert")) {
+        extern void panel_lv_assert_fail(void);   /* lvhook/lv_assert_hook.c */
+        panel_lv_assert_fail();
     } else if (!strcmp(how, "twdt")) {
         esp_task_wdt_config_t c = { .timeout_ms = 2000, .idle_core_mask = (1 << CONFIG_FREERTOS_NUMBER_OF_CORES) - 1,
                                     .trigger_panic = true };

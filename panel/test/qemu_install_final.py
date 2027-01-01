@@ -6,6 +6,7 @@
 Two kinds of image on probation, one flash file each, ended by a power cycle or by a restart the panel makes itself:
   handover   the probe's `boot panel` (a person at the cable): the first frame confirms it, so
              cycle     a power cycle once the first frame is drawn boots the panel,
+             darkhand  the same with a display that does not start: still kept, and its console answers,
              restart   the settings sheet's Restart (a restart the panel makes for setup) boots the panel;
   pushed     the same image with otadata on probation and no handover mark, as an update leaves it: it still needs the network,
              owner     store 404 on the pinned manifest, broker up, past the minute: confirmed, the cycle boots the panel,
@@ -17,6 +18,7 @@ Two kinds of image on probation, one flash file each, ended by a power cycle or 
              hold      FOLLOW HOLD: the manifest checks stop reaching the store,
              badsig    the store answers a manifest that does not verify: still kept by the broker session,
              failing   an update whose manifest check 404s: rolled back at the deadline, and the power cycles after it boot the image before it,
+             dark      an update whose display does not start: rolled back after its minute, whatever else would keep it,
              confirm   broker only (the panel has its identity, the minute not ended); `confirm` on the console at the cable says "confirmed <version>", then "already confirmed",
                        and the cycle boots the panel (RESTART names CONFIRM as the way out first).
 `--panel` runs a build made elsewhere (a control: main's, where the expectations that need OTA-20 fail). Exit 0 when
@@ -52,6 +54,7 @@ KEEPING = r"cancelling the rollback"
 WAITING = r"has not reached its update origin yet"
 BROKER_UP = r'@@MQTT \{"up":true'
 ASKING = r'"t":"confirm","state":"asking"'
+WITHOUT_DISPLAY = r"running on without it"
 LOADED = "Loaded app from partition at offset 0x{:x}"
 
 
@@ -88,25 +91,27 @@ class NetworkedBoard(Panel):
         return [json.loads(line[4:]) for line in self.tree() if line.startswith("@@W {")]
 
 
-def nvs_image(trial, network):
-    """What the page's install leaves: the configuration, its trial when `trial`, and Wi-Fi and the pinned manifest when `network`."""
+def nvs_image(trial, network, display=True):
+    """What the page's install leaves: the configuration, its trial when `trial`, and Wi-Fi and the pinned manifest when `network`; without
+    `display`, the bench's display does not start (WDOG display 1)."""
     script = ("const N = require(process.argv[1]); const rows = [...N.panelcfg(process.argv[2]), ...(process.argv[3] === '1' ? N.trial() : []),"
-              "...(process.argv[4] === '1' ? [...N.wifi('bench-net', 'not-a-password'), ['ota', 'url', 'string', process.argv[5]]] : [])];"
+              "...(process.argv[4] === '1' ? [...N.wifi('bench-net', 'not-a-password'), ['ota', 'url', 'string', process.argv[5]]] : []),"
+              "...(process.argv[6] === '1' ? [] : [['crash', 'display', 'u8', 1]])];"
               f"process.stdout.write(Buffer.from(N.image(rows, {base.NVS_LEN})))")
-    return subprocess.run(["node", "-e", script, str(ROOT / "tools" / "nvsimage.js"), CONFIG, "1" if trial else "0", "1" if network else "0", PINNED],
+    return subprocess.run(["node", "-e", script, str(ROOT / "tools" / "nvsimage.js"), CONFIG, "1" if trial else "0", "1" if network else "0", PINNED, "1" if display else "0"],
                           check=True, capture_output=True).stdout
 
 
-def install_image(name, work, trial, network):
+def install_image(name, work, trial, network, display=True):
     """The first-flash image (the probe in ota_1, the panel in ota_0) with the page's NVS."""
     flash = work / f"first-{name}.bin"
     subprocess.run([sys.executable, "tools/firstflash.py", "image", str(PANEL), str(PROBE), "--flash", "8", "-o", str(flash)],
                    cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    seeded(flash, nvs_image(trial, network))
+    seeded(flash, nvs_image(trial, network, display))
     return flash
 
 
-def pushed_image(name, work, network=True):
+def pushed_image(name, work, network=True, display=True):
     """The same flash as an update leaves it: the probe hands over (otadata on probation), and the handover mark is wiped."""
     flash = install_image(name, work, trial=False, network=network)
     board = NetworkedBoard(flash, reboot=False)   # the restart ends QEMU: a panel the bootloader started once would roll back
@@ -117,7 +122,7 @@ def pushed_image(name, work, network=True):
         board.process.wait(timeout=60)
     finally:
         board.stop()
-    seeded(flash, nvs_image(trial=False, network=network))   # no `setuprvt/fresh`: nobody was at the cable
+    seeded(flash, nvs_image(trial=False, network=network, display=display))   # no `setuprvt/fresh`: nobody was at the cable
     return flash
 
 
@@ -382,7 +387,41 @@ def failing_manifest(work):
     after_cycle(flash, False, "failing: the second")
 
 
+def pushed_without_display(work):
+    """An update that would be kept at its minute (no credentials to answer for), but whose display does not start."""
+    flash = pushed_image("dark", work, network=False, display=False)
+    board = NetworkedBoard(flash)
+    try:
+        check(board.wait(WITHOUT_DISPLAY, 300) is not None and board.wait(r"@@READY", 60) is not None, "dark: the update runs on without its display")
+        check(board.wait(first.PROBE_UP, 400) is not None, "dark: the image before it boots after the minute")
+        check(not board.seen("cancelling the rollback"), "dark: the update was never kept")
+    finally:
+        board.stop()
+        keep_log(board, work, "dark")
+    after_cycle(flash, False, "dark: after the rollback")
+
+
+def handover_without_display(work):
+    """A USB install whose display does not start: it stays, so a corrected setup line can follow, its trial's deadline or not."""
+    flash = install_image("darkhand", work, trial=True, network=False, display=False)
+    board = NetworkedBoard(flash)
+    try:
+        check(board.wait(first.PROBE_UP, 240) is not None, "darkhand: the install boots the probe first")
+        board.send("boot panel")
+        check(board.wait(WITHOUT_DISPLAY, 300) is not None and board.wait(KEEPING, 60) is not None, "darkhand: the panel runs on without its display and is kept")
+        board.drain(120)
+        check(not board.seen("did not confirm in time") and booted_since(board, 0) == "panel", "darkhand: two minutes on it is still the panel")
+        board.send("HEALTH")
+        check(board.wait(r"^@@HEALTH ", 60) is not None, "darkhand: its console answers")
+    finally:
+        board.stop()
+        keep_log(board, work, "darkhand")
+    after_cycle(flash, True, "darkhand: a power cycle later")
+
+
 SCENARIOS = {
+    "dark": pushed_without_display,
+    "darkhand": handover_without_display,
     "creds": stored_wifi,
     "loop": crash_loop,
     "hold": hold,
