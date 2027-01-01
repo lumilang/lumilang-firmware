@@ -57,7 +57,7 @@ def main() -> int:
                 return 1
             objects.append(str(object_file))
         binary = Path(out) / "peripherals_python"
-        wraps = ["-Wl,--wrap=mp_compile,--wrap=mp_seq_multiply", "-Wl,--wrap=__assert_fail"]   # as CMakeLists.txt links cap_python
+        wraps = ["-Wl,--wrap=mp_compile,--wrap=mp_seq_multiply,--wrap=mp_cstack_check,--wrap=mp_obj_equal,--wrap=mp_unary_op,--wrap=mp_call_function_n_kw,--wrap=mp_call_method_n_kw,--wrap=m_malloc_maybe", "-Wl,--wrap=__assert_fail"]   # as CMakeLists.txt links cap_python
         linked = subprocess.run(["cc", *sanitizer_flags, "-o", str(binary), *objects, "-lm", *wraps], capture_output=True, text=True)
         if linked.returncode:
             print(linked.stderr, file=sys.stderr)
