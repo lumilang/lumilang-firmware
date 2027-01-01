@@ -413,7 +413,7 @@ static void refuse_nesting_past(mp_parse_node_t node, size_t room, size_t allowe
     const mp_parse_node_struct_t *parent = (const mp_parse_node_struct_t *) node;
     unsigned kind = MP_PARSE_NODE_STRUCT_KIND(parent);
     if (kind == RULE_const_object) return;   /* its `nodes` hold an object, not parse nodes */
-    if (kind == RULE_dotted_name) {   /* joined on the stack before its length is asked */
+    if (kind == RULE_dotted_name) {   /* Held to the script's stack bound. @req PLG-197 */
         size_t bytes = 0;
         for (size_t index = 0; index < MP_PARSE_NODE_STRUCT_NUM_NODES(parent); index++) bytes += qstr_len(MP_PARSE_NODE_LEAF_ARG(parent->nodes[index])) + 1;
         if (bytes > 256) mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("name too long"));
@@ -481,7 +481,7 @@ void __wrap_mp_cstack_check(void)   // namecheck: ok ld's --wrap
     if (++s_asked % PYTHON_CHECKS_PER_ASK == 0) ask_budget();
 }
 
-/* Where the heap has no room for a call's arguments or locals, MicroPython puts them on the stack instead: refused when they do not fit there. */
+/* Held to the script's stack bound. @req PLG-197 */
 void *__wrap_m_malloc_maybe(size_t bytes)   // namecheck: ok ld's --wrap
 {
     void *block = __real_m_malloc_maybe(bytes);   // namecheck: ok ld's --wrap

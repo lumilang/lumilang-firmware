@@ -62,7 +62,7 @@ A capability's `internal_dram` (cap_ble on esp32) makes plugc refuse a set befor
   - Fails: `test/test_cap_python.py` (call sites, results, refusal, the image's flag); `panel/test/qemu_python.py --faults` (the image's call sites).
 - `mp_cstack_check`, `mp_obj_equal`, `mp_unary_op`, `mp_call_function_n_kw`, `mp_call_method_n_kw`, `m_malloc_maybe` (`python_vm.c`)
   - Changes: each asks the script's bounds first.
-  - Why: PLG-197.
+  - Why: script limits are applied the same way everywhere (PLG-197).
   - At an upgrade: the build holds the signatures; read `py/runtime.c` and `py/malloc.c` for renamed or new entries.
   - Fails: `test/test_cap_python.py` (built-in calls, the image's flags).
 - The C library's assert entry (`cap_python.c`): `__assert_func` on chips, `__assert_fail` on the host and in wasm, `__assert2` on Android
