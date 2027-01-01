@@ -69,8 +69,8 @@ steps:
   - name: a-finger-sends-the-same
     do: drag
     x: 60
-    y: 55
-    dx: 90
-    dy: -5
+    y: 75
+    dx: 60
+    dy: 90
     expect:
       dispatched: [thermostat.setpoint]

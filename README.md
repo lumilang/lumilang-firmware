@@ -65,6 +65,7 @@ or Edge on a computer.
 | Change a screen, an app or the panel and try it | [DEVELOPING.md](DEVELOPING.md) |
 | See how the running firmware fits together | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Drive a panel over its control channel | [panel/CONTROL.md](panel/CONTROL.md) |
+| Add a knob to a board, or design for one | [docs/knob.md](docs/knob.md) |
 | Understand how a change is specified and traced | [REGISTER.md](REGISTER.md) |
 | Know what a pull request has to pass | [TESTING.md](TESTING.md), [QUALITY-GATES.md](QUALITY-GATES.md) |
 
