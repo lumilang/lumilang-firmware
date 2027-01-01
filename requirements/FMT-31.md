@@ -1,4 +1,4 @@
-# FMT-31 — The panel's own screen documents are packed into one FMT-14 bundle and read piece by piece as they are parsed; no document's decoded text is held whole
+# FMT-31 — The panel's own screens are packed into one FMT-14 bundle and read piece by piece as they are parsed; no document's decoded text is held whole
 
 ## need
 
