@@ -8,8 +8,8 @@
  * capability by name and version, and the composer either satisfies that at
  * build time or refuses the build.
  *
- * Eight entry points, deliberately (`reload` @req PLG-50, `event_value`
- * @req PLG-92, `event_text` @req UI-106 came later).
+ * Nine entry points, deliberately (`reload` @req PLG-50, `event_value`
+ * @req PLG-92, `event_text` @req UI-106, `offers` @req PLG-196 came later).
  * PLUG_API_ENTRY_POINTS below is asserted against the struct by
  * plugin/test/test_boundaries.py, so a seventh costs an edit to a test's
  * expected number: the integration surface can still grow, but only by
