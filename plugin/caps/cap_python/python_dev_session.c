@@ -149,6 +149,7 @@ static int64_t now_us(void)
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (int64_t) now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
+static __thread host_task_t *s_self;   /* a task is handed NULL, as on a chip: one that uses its argument as its handle fails here too */
 static void wake(session_task_t task)
 {
     pthread_mutex_lock(&task->mutex);
@@ -157,8 +158,10 @@ static void wake(session_task_t task)
     pthread_mutex_unlock(&task->mutex);
 }
 /* False once task_end() asked the thread to return. */
-static bool sleep_until_woken(session_task_t self)
+static bool sleep_until_woken(session_task_t unused)
 {
+    (void) unused;
+    host_task_t *self = s_self;
     pthread_mutex_lock(&self->mutex);
     while (!self->given && !self->quit) pthread_cond_wait(&self->cond, &self->mutex);
     self->given = false;
@@ -183,8 +186,8 @@ void python_dev_free(void *memory)
 }
 static void *thread_body(void *task)
 {
-    host_task_t *self = task;
-    self->body(self);   /* the worker frees `self` before it returns (task_end_self) */
+    s_self = task;
+    s_self->body(NULL);   /* the worker frees its task before it returns (task_end_self) */
     return NULL;
 }
 static unsigned stack_least(session_task_t task) { (void) task; return 0; }   /* a host thread's is not asked */
@@ -222,10 +225,11 @@ static void task_end(session_task_t task)
     task_gone(task);
 }
 static bool task_end_affordable(void) { return true; }
-static void task_end_self(session_task_t self)
+static void task_end_self(session_task_t unused)
 {
+    (void) unused;
     pthread_detach(pthread_self());
-    task_gone(self);
+    task_gone(s_self);
 }
 #endif
 
@@ -1138,7 +1142,7 @@ static bool workers_end(session_task_t self)   /* @req PLG-124 @req DEV-49 */
         lock_take(&own->lock);
         end = end_of_locked(own);
         if (end == WORKER_ENDS_NOW) ending = end_take_locked(own, &http, &literals);
-        if (own->go || own->app_go) wake(self);   /* asked for during the last run, which may have taken its wake */
+        if (own->go || own->app_go) wake(own->worker);   /* asked for during the last run, which may have taken its wake; `self` is NULL on a chip */
         lock_give(&own->lock);
         if (end != WORKER_ENDS_LATER) break;
         python_dev_sleep_ms(5);
