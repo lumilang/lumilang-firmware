@@ -151,7 +151,10 @@ static esp_err_t axs15231b_display(esp_lcd_panel_t *panel, bool on)
 
 static esp_err_t create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
-    axs15231b_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
+    if (!args->quad) {
+        return ESP_ERR_NOT_SUPPORTED;   /* the row names QSPI only, and axs15231b_display sends its form */
+    }
+    axs15231b_vendor_config_t vendor = {.flags.use_qspi_interface = true};
     esp_lcd_panel_dev_config_t device = device_config(args);
     device.vendor_config = &vendor;
     esp_err_t error = esp_lcd_new_panel_axs15231b(args->io, &device, out);

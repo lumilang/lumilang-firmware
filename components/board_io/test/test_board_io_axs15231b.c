@@ -55,5 +55,7 @@ int main(void)
         failed |= started != 0x02002900 || s_last != 0x02002800;
         printf("component flag means %s: start ends %08X, off sends %08X\n", off_sense ? "off" : "on", (unsigned) started, (unsigned) s_last);
     }
+    board_io_panel_args_t spi = {.io = (esp_lcd_panel_io_handle_t) &s_io_object, .reset_gpio = -1};
+    failed |= board_io_panel_driver(BOARD_IO_PANEL_AXS15231B)->create(&spi, &(esp_lcd_panel_handle_t) {NULL}) != ESP_ERR_NOT_SUPPORTED;
     return failed;
 }
