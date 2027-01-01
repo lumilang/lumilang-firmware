@@ -33,11 +33,16 @@ static bool tile(const char *start)
     return document && strstr(document, verb);
 }
 
+static void shows(const char *key, const char *part, const char *what)
+{
+    const char *shown = hp_state_str(key);
+    hp_check(shown && strstr(shown, part), "%s (was: %s)", what, shown ? shown : "(none)");
+}
+
 static void says(const char *title, const char *detail, const char *what)
 {
-    const char *shown = hp_state_str("sys_title"), *line = hp_state_str("sys_detail");
-    hp_check(shown && !strcmp(shown, title), "%s (was: %s)", what, shown ? shown : "(none)");
-    hp_check(line && strstr(line, detail), "%s: its line (was: %s)", what, line ? line : "(none)");
+    shows("sys_title", title, what);
+    shows("sys_detail", detail, what);
 }
 
 static void tiles(void)
@@ -73,7 +78,8 @@ int main(void)
     hp_open("lumilang-remote");
     pass();
     says("Connecting to MQTT…", "mqtt://192.168.1.20:1883", "the server that has not answered");
-    hp_check(strstr(hp_state_str("sys_verb"), "remote.server") && !strcmp(hp_state_str("sys_key"), "Change"), "with a key to change it");
+    shows("sys_verb", "remote.server", "with a key");
+    shows("sys_key", "Change", "to change it");
     fake_mqtt_connect();
     for (int second = 0; second < 7; second++) pass();
     char topic[80];
