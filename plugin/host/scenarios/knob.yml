@@ -1,0 +1,70 @@
+# A 240x240 round panel with a knob and touch shows a thermostat made for touch: a turn sets the value and reports it once
+# at rest, as the finger's drag does; after a press it moves the focus to the buttons, and a press there acts.
+#
+# the knob's contacts, and what a turn and a press do:
+# @req HW-42 @req UI-100
+# a scenario is a file, not a script:
+# @req LAB-6
+#
+#     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/knob.yml --out /tmp/knob
+
+scenario: knob
+title: A thermostat made for touch, turned with the knob
+
+panel:
+  size: 240x240
+  shape: round
+  nav: gesture
+  knob: [45, 42, 4]
+  keys: {act: 41}
+  dpi: 188
+time:
+  tick: 33
+  settle: 3000
+
+wifi:
+  creds: true
+  join: false
+
+images:
+  - name: knob
+    set: [launcher, plugin-manager, calculator, clock-faces]
+    version: 0.1.0
+    boots: true
+
+# `hit` on a key step is the node focused after it; turn+3 is three clicks clockwise.
+steps:
+  - name: show
+    do: doc
+    doc: lumilang/examples/composites/composites-thermostat-c3.lumi.json
+    state: {setpoint: 21}
+  - name: turned
+    do: key
+    target: turn+3
+    after_ms: 300
+    expect:
+      dispatched: []
+  - name: at-rest
+    do: wait
+    ms: 1000
+    expect:
+      dispatched: [thermostat.setpoint]
+  - name: back-two
+    do: key
+    target: turn-2
+    after_ms: 1200
+    expect:
+      dispatched: [thermostat.setpoint]
+  - name: let-go
+    do: key
+    target: act
+  - name: to-a-button
+    do: key
+    target: turn+1
+    expect:
+      hit: down
+  - name: pressed
+    do: key
+    target: act
+    expect:
+      dispatched: [thermostat.setpoint]
