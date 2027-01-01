@@ -636,6 +636,32 @@ static void case_http(void)
     ok(!any_event_has("tok-SECRET-1") && !any_event_has("pw-SECRET-2"), "no event carries a secret");
 }
 
+/* Arguments of the panel's modules given values of other types: a TypeError or ValueError. */
+static void case_argument_types(void)
+{
+    static const char SCRIPT[] =
+        "import lumilang\nL = lumilang\nclass D(dict):\n    pass\nclass T(tuple):\n    pass\nclass O:\n    pass\n"
+        "WRONG = (5, -1, 0x3ffffffe, 1.5, True, 'ab', b'\\x00\\x01', [1], [None] * 3, (1, 2), ('basic', 1, 2), ('bearer', O()), {}, {1: 2}, {'a': 5}, {'a': None}, D(), D(a='b'), T((1, 2)), O(), O, print, L, dict)\n"
+        "U = 'http://127.0.0.1:9/'\nask = L.http.request\nstream = L.json.stream(['/a'])\ntold = tries = 0\n"
+        "def give(name, call, values=WRONG):\n    global tries\n    for value in values:\n        tries += 1\n        try:\n            call(value)\n"
+        "        except (TypeError, ValueError, AttributeError, OSError, RuntimeError):\n            pass\n"
+        "for value in WRONG:\n    if type(value) is not dict:\n        try:\n            ask('GET', U, headers=value)\n        except TypeError as error:\n            told += str(error) == 'http: headers is a dict'\n"
+        "print('headers', told == sum(type(value) is not dict for value in WRONG))\n"
+        "give('method', lambda v: ask(v, U))\ngive('url', lambda v: ask('GET', v))\ngive('headers', lambda v: ask('GET', U, headers=v))\n"
+        "give('value', lambda v: ask('GET', U, headers={'X-A': v}))\ngive('body', lambda v: ask('POST', U, body=v))\ngive('auth', lambda v: ask('GET', U, auth=v))\n"
+        "give('token', lambda v: ask('GET', U, auth=('bearer', v)))\ngive('password', lambda v: ask('GET', U, auth=('basic', 'a', v)))\ngive('user', lambda v: ask('GET', U, auth=('basic', v, 'a')))\n"
+        "give('timeout', lambda v: ask('GET', U, timeout_ms=v))\ngive('secret', L.secret)\ngive('ssdp', lambda v: L.ssdp.search(v, 5))\ngive('ssdp time', lambda v: L.ssdp.search('', v))\n"
+        "for kind in (L.json, L.xml):\n    give('paths', lambda v: kind.stream(v).close())\n    give('path', lambda v: kind.stream([v]).close())\n    give('scratch', lambda v: kind.stream(['/a'], scratch=v).close())\n"
+        "give('feed', stream.feed)\ngive('get', L.get)\ngive('key', lambda v: L.set(v, 1))\ngive('verb', L.emit)\ngive('value', lambda v: L.emit('a', v))\n"
+        "give('on', lambda v: L.on(v, 5))\ngive('handler', lambda v: L.on('a', v), (5, 'a', None, [1]))\ngive('every', lambda v: L.every(v, 5))\n"
+        "give('write', L.write, (5, None, [1], O(), {}))\ngive('read', L.stdin.read, ('a', None, [1], O(), {}))\n"
+        "give('i2c', lambda v: L.i2c.write(v, v, v))\ngive('i2c read', lambda v: L.i2c.write_read(v, v, v, v))\n"
+        "print('tries', tries > 600)\n";
+    run_script("t1", SCRIPT, NULL, 1, 60000);
+    ok(!strcmp(c.done, "ok") && out_has("tries True\n"), "arguments of other types are refused (%s: %s)", c.done, c.done_detail);
+    ok(out_has("headers True\n"), "request() says what its headers are");
+}
+
 /* The ```python block of calling-capabilities.md (EXAMPLE_DOC) that opens with `opening`, its closing fence cut off;
  * NULL, said, when it is not there. Each call reloads the one buffer. */
 static char *doc_example(const char *opening)
@@ -1909,7 +1935,7 @@ static const case_t CASES[] = {
     {"unarmed", case_unarmed}, {"remote_arm", case_remote_arm}, {"hello", case_hello}, {"traceback", case_traceback}, {"sha", case_sha},
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
-    {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"http_later", case_http_later}, {"http_example", case_http_example},
+    {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"argument_types", case_argument_types}, {"http_later", case_http_later}, {"http_example", case_http_example},
     {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
     {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check}, {"one_call", case_one_call},
