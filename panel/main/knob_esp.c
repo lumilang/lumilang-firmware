@@ -48,13 +48,5 @@ int board_knob_clicks(void)
     s_knob.told = turned;
     return clicks;
 }
-#else
-esp_err_t board_knob_open(int a, int b, int edges)
-{
-    (void) a, (void) b, (void) edges;
-    return ESP_ERR_NOT_SUPPORTED;
-}
-
-int board_knob_clicks(void) { return 0; }
 #endif
 #endif
