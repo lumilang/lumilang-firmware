@@ -209,9 +209,12 @@ static char s_line[704];
 #else
 #define MQTT_LINK_RECEIVE_FIELD ""
 #endif
+/* The oldest and newest number of the contract home-panel this firmware speaks (lumilang-interfaces contracts/README.md): a
+ * change a released server cannot survive takes the next one, and both are spoken until the old may end. @req PRO-1 */
+#define MQTT_LINK_HOME_FIELD ",\"home\":[1,1]"
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
 static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1 + MQTT_LINK_CHANNEL_MAX
-                       + sizeof(MQTT_LINK_RECEIVE_FIELD) - 1];
+                       + sizeof(MQTT_LINK_RECEIVE_FIELD) - 1 + sizeof(MQTT_LINK_HOME_FIELD) - 1];
 /* up/device: the object as last published, then a scratch the UI task builds
  * the next one in; one allocation, PSRAM where there is some (asm_alloc).
  * The published half is written on the UI task and copied out on the MQTT
@@ -1687,7 +1690,7 @@ static void snapshot_announce(void)
     const char *caps = cap_control_caps();
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
-                     "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
+                     "\"lumilang\":1" MQTT_LINK_HOME_FIELD ",\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
                      s_ns, account_told(), s_ns,
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
