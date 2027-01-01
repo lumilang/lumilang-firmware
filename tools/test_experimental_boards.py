@@ -223,6 +223,7 @@ def test_the_light_driver_is_on_exactly_where_a_board_carries_one():
 def test_the_knob_driver_is_on_exactly_for_a_chip_a_board_with_one_has():
     """HW-42: CONFIG_PANEL_KNOB is on in the image classes of a chip only when a hand-written or experimental board of that chip has an encoder."""
     import test_boards
+    import boardgen
     import yaml
     offered, _ = generator.plan(SUPPORT, ROOT)
     needed = {generator.image_class_of(record) for record in offered.values() if record.get("knob")}
