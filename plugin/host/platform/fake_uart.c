@@ -6,6 +6,7 @@
  * semaphore over the baton.
  *
  * @mirrors components/esp_driver_uart/include/driver/uart.h
+ * @mirrors components/esp_driver_uart/include/driver/uart_select.h
  * @mirrors components/esp_hw_support/include/esp_chip_info.h
  * @mirrors components/freertos/FreeRTOS-Kernel/include/freertos/semphr.h
  *   refuse  uart_read_bytes() with nothing to read  -> blocks, giving the
@@ -19,21 +20,11 @@
  *           thread                                     has moved to the end of
  *                                                      the timeout
  *   accept  uart_driver_install()                   -> ESP_OK, recorded
+ *   accept  uart_set_select_notif_callback()        -> called at every feed
  *
- * The semaphore refusal is the interesting one and it is a statement about
- * this harness rather than about FreeRTOS. panel_setup_wait() blocks the boot
- * for ever waiting for a configuration to arrive on the console.
- * When it is called from a *task*, something else can still run and give the
- * semaphore, so the wait yields in slices and re-checks. When it is called
- * from the thread driving the harness - which is where app_main() runs -
- * nothing can run while it is inside the call, so nothing can arrive, and the
- * only true answer is to move the clock to the end of the timeout and report
- * that nothing came. Pretending otherwise would make a boot that waits for a
- * person look like a boot that got one.
- *
- * That wait costs no wall time at all, because the clock is
- * the harness's. That is the whole reason a boot through the "this board has
- * no stored configuration" path ends here and waits for ever on a bench.
+ * xSemaphoreTake() from a task yields in slices, so another can still give it. From the thread driving the harness, where
+ * app_main() runs, nothing else can run meanwhile: the clock moves to the end of the timeout and nothing came, at no wall
+ * time, so a boot that waits for a person never looks like one that got one.
  *
  * What this cannot see: baud rates, framing errors, a buffer overrun, the
  * ring the driver keeps, and the fact that on a real board this UART is also
@@ -45,6 +36,7 @@
 #include <string.h>
 
 #include "driver/uart.h"
+#include "driver/uart_select.h"
 #include "esp_chip_info.h"
 #include "esp_timer.h"
 #include "freertos/semphr.h"
@@ -58,6 +50,7 @@ static int       s_len, s_at;
 static bool      s_installed;
 static esp_err_t s_install_err;
 static int       s_model;
+static uart_select_notif_callback_t s_on_byte;
 
 /* ---------------------------------------------------------------- the UART */
 
@@ -109,6 +102,12 @@ int uart_read_bytes(uart_port_t uart_num, void *buf, uint32_t length,
     }
 }
 
+void uart_set_select_notif_callback(uart_port_t uart_num, uart_select_notif_callback_t callback)
+{
+    (void) uart_num;
+    s_on_byte = callback;
+}
+
 /* ----------------------------------------------------------- the chip */
 
 void esp_chip_info(esp_chip_info_t *out_info)
@@ -135,6 +134,7 @@ void fake_uart_reset(void)
     s_installed = false;
     s_install_err = ESP_OK;
     s_model = 0;
+    s_on_byte = NULL;
     /* The semaphores are not reset here and are not this file s to reset.
      * They moved to plugin/host/core/host_shim.c beside the tasks and the
      * queues, because a semaphore is a shim primitive and not a platform
@@ -154,6 +154,10 @@ void fake_uart_feed(const char *text)
     memcpy(s_feed + s_len, text, (size_t) n);
     s_len += n;
     s_feed[s_len] = '\0';
+    if (s_on_byte) {
+        BaseType_t woken = pdFALSE;
+        s_on_byte(UART_NUM_0, UART_SELECT_READ_NOTIF, &woken);
+    }
     host_task_unpark_all();
 }
 

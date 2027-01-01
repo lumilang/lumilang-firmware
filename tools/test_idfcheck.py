@@ -13,14 +13,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import idfcheck  # noqa: E402
 
 
+CLIENT = """esp_err_t esp_http_client_set_redirection(esp_http_client_handle_t client)
+{
+    ESP_LOGE(TAG, "refused (%s)", client->location);
+}
+
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url)
+{
+    ESP_LOGE(TAG, "refused %s", url);
+}
+"""
+
+
 class Check(unittest.TestCase):
-    def verdict(self, record=None, **changed):
+    def verdict(self, record=None, source=CLIENT, **changed):
         """check's exit code and output, with the running image's facts taken from the record except those changed."""
         with tempfile.TemporaryDirectory() as directory:
+            client = Path(directory, "components", "esp_http_client", "esp_http_client.c")
+            client.parent.mkdir(parents=True)
+            client.write_text(source)
             path = Path(directory, "idf-image.yml")
             path.write_text(record or idfcheck.RECORD.read_text())
             said = io.StringIO()
-            with mock.patch.multiple(idfcheck, ROOT=Path(directory), RECORD=path), \
+            with mock.patch.multiple(idfcheck, ROOT=Path(directory), RECORD=path, idf_path=lambda: Path(directory)), \
                     contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
                 found = {**{key: idfcheck.read_record().get(key) for key in idfcheck.DERIVED}, **changed}
                 with mock.patch.object(idfcheck, "derive", lambda: found):
@@ -38,6 +53,12 @@ class Check(unittest.TestCase):
             code, said = self.verdict(**{field: "0" * 40})
             self.assertEqual(code, 1)
             self.assertIn(field, said)
+
+    def test_a_function_of_the_http_client_by_another_name_fails(self):   # @req SEC-60
+        for source in (CLIENT.replace("client_set_url", "client_take_url"), CLIENT + CLIENT.replace("client_set_url", "client_next"), ""):
+            code, said = self.verdict(source=source)
+            self.assertEqual(code, 1)
+            self.assertIn("http_client_log.h", said)
 
     def test_a_record_by_tag_is_refused(self):
         text = idfcheck.RECORD.read_text()

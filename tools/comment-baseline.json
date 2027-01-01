@@ -962,7 +962,7 @@
   },
   "panel/main/panel_setup.c::64d6740718": {
    "file": "panel/main/panel_setup.c",
-   "line": 1617,
+   "line": 1619,
    "lines": 11,
    "words": 105
   },
@@ -1764,11 +1764,11 @@
    "lines": 38,
    "words": 341
   },
-  "plugin/host/platform/fake_uart.c::e2b75572e5": {
+  "plugin/host/platform/fake_uart.c::34950761b8": {
    "file": "plugin/host/platform/fake_uart.c",
    "line": 1,
-   "lines": 42,
-   "words": 349
+   "lines": 33,
+   "words": 241
   },
   "plugin/host/platform/fake_wifi.c::88d3b3ad08": {
    "file": "plugin/host/platform/fake_wifi.c",
@@ -2858,6 +2858,6 @@
   }
  },
  "gate_words": 100,
- "measured": 3241,
+ "measured": 3248,
  "why": "Today's over-long comments, so that tomorrow's may not add more. See tools/commentcheck.py. These may only go down."
 }

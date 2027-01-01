@@ -5,7 +5,7 @@
  * The console WEB-3's configuration arrives on.
  *
  * Copied from components/esp_driver_uart/include/driver/uart.h, reduced to
- * the two calls panel_setup.c makes. There is no UART; a scenario pushes
+ * the calls panel_setup.c makes. There is no UART; a scenario pushes
  * bytes into the double and panel_setup.c's own line assembler and parser
  * read them exactly as they read the real one - which is the point, because
  * the parser is the part WEB-3 says must refuse a configuration addressed to

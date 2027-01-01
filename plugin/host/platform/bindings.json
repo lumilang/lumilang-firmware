@@ -174,16 +174,19 @@
       "summary": "WEB-3's console: the UART a configuration arrives on and the chip identity announced beside it. Not in PLAB-16's table; panel_setup.c does not compile without it. The binary semaphore the boot waits on was here too until the plugin harness's mutex and this one turned out to be the same two functions; it lives in the FreeRTOS shim now, beside tasks and queues, which are not platform bindings either.",
       "shims": [
         "driver/uart.h",
+        "driver/uart_select.h",
         "esp_chip_info.h"
       ],
       "mirrors": [
         "components/esp_driver_uart/include/driver/uart.h",
+        "components/esp_driver_uart/include/driver/uart_select.h",
         "components/esp_hw_support/include/esp_chip_info.h"
       ],
       "exposes": [
         "esp_chip_info",
         "uart_driver_install",
-        "uart_read_bytes"
+        "uart_read_bytes",
+        "uart_set_select_notif_callback"
       ]
     },
     {

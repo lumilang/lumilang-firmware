@@ -207,6 +207,28 @@ def source():
     return wrong
 
 
+CLIENT = """#include <stdio.h>
+void esp_http_client_set_url(const char *link) { ESP_LOGE("client", "a link %s", link); }
+void esp_http_client_set_redirection(const char *link) { ESP_LOGE("client", "a redirect (%s)", link); }
+void elsewhere(const char *word) { ESP_LOGE("client", "failed: %s", word); }
+int main(void) { esp_http_client_set_url("http://a/one"); esp_http_client_set_redirection("http://a/two"); elsewhere("timeout"); return 0; }
+"""
+LOG = """#pragma once
+#define ESP_LOG_ERROR 1
+#define ESP_LOG_LEVEL_LOCAL(level, tag, format, ...) printf(format "\\n", ##__VA_ARGS__)
+"""
+
+
+def client_lines(work):
+    """tools/http_client_log.h over a client of the same function names; tools/idfcheck.py holds those to ESP-IDF's."""
+    header = ROOT / "tools" / "http_client_log.h"
+    (work / "esp_log.h").write_text(LOG)
+    (work / "client.c").write_text(CLIENT)
+    subprocess.run(["cc", "-std=gnu17", "-Wall", "-Werror", f"-I{work}", "-include", str(header), "-o", str(work / "client"), str(work / "client.c")], check=True)
+    said = subprocess.run([work / "client"], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+    return [] if said == ["link refused", "redirect refused", "failed: timeout"] else [f"tools/http_client_log.h: {said}"]
+
+
 def selftest():
     """The searches find what they are for."""
     assert leaked("x Kx9W y", "Zq7Kx9Wv") and leaked(base64.b64encode(b"Zq7Kx9Wv").decode(), "Zq7Kx9Wv") and not leaked("nothing", "Zq7Kx9Wv")
@@ -230,7 +252,7 @@ def main():
     wrong = source()
     if "--source-only" not in sys.argv:
         with tempfile.TemporaryDirectory(prefix="no-secret-") as work:
-            wrong += consoles(Path(work))
+            wrong += consoles(Path(work)) + client_lines(Path(work))
     print("\n".join("FAIL  " + line for line in wrong) or f"no secret printed: {len(PASSWORDS)} passwords through the door, the form, the keyboard and the probe")
     return 1 if wrong else 0
 
