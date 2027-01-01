@@ -38,7 +38,7 @@ INPUTS = (
     "probe/main/", "components/board_fp/", "components/board_io/", "boards",
     "tools/firmware_headers.cmake", "tools/firmware_headers.py", "tools/setupfields.py", "tools/i2c_priors.py",
     "tools/boardview.py", "tools/derived_cache.py", "tools/ccache_namespace.cmake", "tools/fetchdep.cmake", "tools/fetchdep.py",
-    "tools/ppaworkaround.py", "tools/probe_version.py", "tools/quiet_secrets.cmake",
+    "tools/ppaworkaround.py", "tools/probe_version.py", "tools/quiet_secrets.cmake", "tools/http_client_log.h",
     "lumilang-tools", "tools/idf-image.yml", ".github/workflows-src/020-probe/",
 )
 SKIPPED = (".md",)   # prose no build reads
