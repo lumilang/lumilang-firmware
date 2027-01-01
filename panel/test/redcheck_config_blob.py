@@ -49,7 +49,7 @@ MUTANTS = [
     ("rot no longer defaults to the mounting", "field->fallback == ABSENT_MOUNT ? out->rotation_mount : FALLBACK[field->fallback]",
      "FALLBACK[field->fallback]"),
     ("a flag is stored as 0", "uint8_t byte = *(const bool *) at;", "uint8_t byte = 0 * *(const bool *) at;"),
-    ("no k0 no longer takes the board file's keys", "    if (!keys_stored(source)) {\n        memset(out->keys", "    if (0) {\n        memset(out->keys"),
+    ("no k0 no longer takes the board file's keys", "    bool keyless = !number_stored(source, \"k0\");", "    bool keyless = false;"),
     ("a load reads past NVS that is down", 'if (s_nvs_error != ESP_OK) {   /* @req DEV-21 */\n        unset(', "if (0) {\n        unset("),
 ]
 

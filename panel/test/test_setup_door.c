@@ -46,17 +46,12 @@ esp_err_t cap_ident_self(uint8_t *out, size_t cap, size_t *len)
 /* ---- what panel_setup.c reaches outside itself ------------------------- */
 
 static char s_ssid[64], s_pass[96];
-static int s_provisioned;
-void panel_wifi_provision(const char *ssid, const char *pass)
-{
-    strlcpy(s_ssid, ssid, sizeof(s_ssid));
-    strlcpy(s_pass, pass, sizeof(s_pass));
-    s_provisioned++;
-}
-bool panel_wifi_have_creds(void) { return s_provisioned > 0; }
-static int s_wifi_stores;
+static int s_wifi_stores, s_restarts;
+static esp_err_t s_wifi_store_result = ESP_OK;
+bool panel_wifi_have_creds(void) { return s_wifi_stores > 0; }
 esp_err_t panel_wifi_store(const char *ssid, const char *pass)
 {
+    if (s_wifi_store_result != ESP_OK) return s_wifi_store_result;
     strlcpy(s_ssid, ssid, sizeof(s_ssid));
     strlcpy(s_pass, pass, sizeof(s_pass));
     s_wifi_stores++;
@@ -88,7 +83,7 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
     return ESP_OK;
 }
 void esp_restart(void) {}
-static int s_restarts, s_restarts_now;
+static int s_restarts_now;
 void panel_restart_planned(void) { s_restarts++; }
 void panel_restart_now(void) { s_restarts_now++; }
 
@@ -330,11 +325,11 @@ static void test_chip_name(void)
 
 static void test_announce(void)
 {
-    s_provisioned = 0;
+    s_wifi_stores = 0;
     panel_config_t c = {.width = 480, .height = 320, .from_nvs = true};
     strlcpy(c.id, "dlc35010r", sizeof(c.id));
     CHECK(strstr(said_by(announce, &c), "\"wifi\":false"), "the announce says no network is kept");
-    s_provisioned = 1;
+    s_wifi_stores = 1;
     CHECK(strstr(said_by(announce, &c), "\"wifi\":true"), "and that one is");
     CHECK(!strstr(said_by(announce, &c), "pwr_refused"), "a configuration with nothing refused says nothing of pwr");
     CHECK(!strstr(said_by(announce, &c), "\"mac\""), "the announce names no MAC; the chip and the id say what this is");
@@ -344,23 +339,26 @@ static void test_announce(void)
 
 static void test_wifi(void)
 {
-    s_provisioned = 0;
-    door("wifi Home%20Net%25 pa ss");
-    CHECK(s_provisioned == 1 && !strcmp(s_ssid, "Home Net%") && !strcmp(s_pass, "pa ss"),
+    s_wifi_stores = s_restarts = 0;
+    s_wifi_store_result = ESP_ERR_NO_MEM;
+    CHECK(strstr(door("wifi Home%20Net%25 pa ss"), "\"stored\":false") && s_restarts == 0, "a network that is not stored is said, with no restart");
+    s_wifi_store_result = ESP_OK;
+    CHECK(strstr(door("wifi Home%20Net%25 pa ss"), "\"stored\":true") && s_restarts == 1, "a stored one is said and restarted into");
+    CHECK(s_wifi_stores == 1 && !strcmp(s_ssid, "Home Net%") && !strcmp(s_pass, "pa ss"),
           "a %XX ssid is decoded and the password is the rest of the line");
 
     static const char *const bad[] = {"wifi Net%2 pw", "wifi Net%00 pw", "wifi %zz pw", "wifi"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
-        s_provisioned = 0;
+        s_wifi_stores = 0;
         const char *said = door(bad[i]);
-        CHECK(s_provisioned == 0 && strstr(said, "no network name"), bad[i]);
+        CHECK(s_wifi_stores == 0 && strstr(said, "no network name"), bad[i]);
     }
 }
 
 static void test_scan(void)
 {
     s_scans = 0;
-    s_provisioned = 0;
+    s_wifi_stores = 0;
     const char *said = door("wifi scan");
     const char *strong = strstr(said, "\"ap\":\"Home%20Net%20%225G%22\",\"rssi\":-41");
     const char *mid = strstr(said, "\"ap\":\"Caf%C3%A9\",\"rssi\":-60,\"open\":true");
@@ -368,12 +366,12 @@ static void test_scan(void)
     CHECK(strong && mid && weak, "every network heard is a line, its name one escaped word");
     CHECK(strong && mid && weak && strong < mid && mid < weak, "strongest first");
     CHECK(strstr(said, "\"scan\":3}"), "and the count closes the list");
-    CHECK(s_provisioned == 0, "a scan stores nothing");
+    CHECK(s_wifi_stores == 0, "a scan stores nothing");
     s_scans = 5;
     CHECK(strstr(door("wifi scan"), "already running"), "a scan that cannot start says so");
-    s_provisioned = 0;
+    s_wifi_stores = 0;
     door("wifi Home%20Net%20%225G%22 pw");
-    CHECK(s_provisioned == 1 && !strcmp(s_ssid, "Home Net \"5G\""), "and the listed word joins as it is");
+    CHECK(s_wifi_stores == 1 && !strcmp(s_ssid, "Home Net \"5G\""), "and the listed word joins as it is");
 }
 
 static void test_ident(void)
@@ -482,6 +480,14 @@ static void test_setup_power(void)
     CHECK(strstr(door("setup part=veml7700:20.21:0x10:- pwr=21:1"), "a power enable the line also uses") && s_config_stores == before,
           "a power enable on a part's own bus is refused (HW-172)");
     CHECK(strstr(door("setup pwr="), "\"stored\":true") && !s_stored.power_enable[0], "pwr= with nothing clears it");
+    static const char *const KNOBS[] = {"setup knob=7,4", "setup knob=4,7", "setup knob=4,4", "setup keys=4 knob=4,5", "setup keys=5 knob=4,5",
+                                        "setup pwr=4:1 knob=4,5", "setup out=relay:5:1:off knob=4,5"};
+    for (size_t at = 0; at < sizeof KNOBS / sizeof KNOBS[0]; at++) {   /* @req HW-42 */
+        before = s_config_stores;
+        char knob_line[64];
+        strcpy(knob_line, KNOBS[at]);
+        CHECK(strstr(door(knob_line), "a knob pin the line also uses") && s_config_stores == before, KNOBS[at]);
+    }
 }
 
 /* The keys= field of the e-paper setup lines. @req HW-42 */

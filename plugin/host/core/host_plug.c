@@ -339,13 +339,21 @@ static char *host_builtin(const char *name)
 #endif
 }
 
+static bool host_builtin_read(const char *name, plug_sink_fn sink, void *context)
+{
+    char *text = host_builtin(name);
+    bool whole = text && sink(context, text, strlen(text));
+    free(text);
+    return whole;
+}
+
 int hp_boot(void)
 {
     if (!hp_render_hook) plug_set_doc_ops(&s_text_ops);   /* tier 2 set the core's */
     plug_set_render(record_render);
     plug_set_patch(record_patch);
     plug_set_glass(host_glass);
-    plug_set_builtin(host_builtin);
+    plug_set_builtin(host_builtin_read);
     plug_set_quiet(quiet);
     plug_start_all();
     /* plug_start_all() reports each plugin on stdout; the count of failures is
@@ -426,6 +434,15 @@ const char *hp_active_id(void)  { return s_app ? s_app->id : NULL; }
 int  hp_render_count(void)      { return s_renders; }
 void hp_render_reset(void)      { s_renders = 0; }
 
+/* The character at `*at`, an escape's own, and `*at` past it. */
+static char unescaped(const char **at)
+{
+    const char *p = *at;
+    bool escape = *p == '\\' && p[1];
+    *at += escape ? 2 : 1;
+    return !escape ? *p : p[1] == 'n' ? '\n' : p[1];
+}
+
 /* A deliberately small JSON reach-in. cJSON is available in tier 2 and not
  * linked into tier 1, and a logic test that had to pull a JSON parser in to
  * read one string would stop being the cheap thing it is meant to be. Handles
@@ -452,8 +469,7 @@ const char *hp_state_str(const char *key)
     p++;
     size_t n = 0;
     while (*p && *p != '"' && n < sizeof(out) - 1) {
-        if (*p == '\\' && p[1]) p++;
-        out[n++] = *p++;
+        out[n++] = unescaped(&p);
     }
     out[n] = '\0';
     return out;

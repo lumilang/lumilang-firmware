@@ -33,7 +33,16 @@ static lumilang_err_t kept_layer_patch(const char *name, const char *state_json)
 #undef TAG
 #include "../main/fps_overlay.c"
 #undef lumilang_layer_patch
+static bool s_patch_refused;
+
+static lumilang_err_t refusable_layer_patch(const char *name, const char *state_json)
+{
+    return s_patch_refused ? LUMILANG_ERR_NO_MEM : lumilang_layer_patch(name, state_json);
+}
+
+#define lumilang_layer_patch refusable_layer_patch
 #include "../main/net_console.c"
+#undef lumilang_layer_patch
 #include "lumibundle.h"
 
 static const char *const LAYER_NAMES[] = {"sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps"};
@@ -271,7 +280,7 @@ static void the_navigation_bar_loads_without_the_bundle(void)
     int loads = s_layer_loads;
     int entry = lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops(), NULL) == LUMIBUNDLE_OK
                     ? lumibundle_find(&bundle, "sys_nav", strlen("sys_nav")) : -2;
-    lumilang_err_t result = builtin_layer_load("sys_nav", "{\"bar\":1,\"pill\":0,\"hint\":0}", &report);
+    lumilang_err_t result = lumilang_layer_load("sys_nav", builtin_document("sys_nav"), "{\"bar\":1,\"pill\":0,\"hint\":0}", &report);
     rig_run(rig_now() + 5);
     bool shown = rig_record_in(rig_overlay(), "nav_back", &row);
     start("the navigation bar loads once into its layer from its plain text while the bundle holds no entry for it");
@@ -280,6 +289,39 @@ static void the_navigation_bar_loads_without_the_bundle(void)
               s_layer_loads - loads, shown, entry);
     else passed();
     lumilang_layer_close("sys_nav");
+}
+
+static size_t no_heap(void) { return 0; }
+
+static void a_refused_load_leaves_no_layer_up(void)
+{
+    lumilang_dump_record_t row;
+    lumilang_layer_close("sys_console");   /* another test's document */
+    s_up = false;
+    net_console_log("before");
+    net_console_service((uint32_t) rig_now());
+    rig_run(rig_now() + 5);
+    bool before = s_up && rig_record_in(rig_overlay(), "sys_lines", &row);
+    size_t (*heap_free)(void) = luminode_heap_free;
+    luminode_heap_free = no_heap;   /* the decoder finds no room */
+    s_patch_refused = true;
+    net_console_log("after");
+    net_console_service((uint32_t) rig_now());
+    s_patch_refused = false;
+    luminode_heap_free = heap_free;
+    rig_run(rig_now() + 5);
+    bool shown = rig_record_in(rig_overlay(), "sys_lines", &row);
+    start("a strip whose load is refused is off the glass, as its flag says");
+    if (!before || shown || s_up) broke("up before %d, shown after %d, flag %d.", before, shown, s_up);
+    else passed();
+
+    bool loaded = builtin_layer("sys_settings", "{}") == LUMILANG_OK;
+    luminode_heap_free = no_heap;
+    lumilang_err_t again = builtin_layer("sys_settings", NULL);
+    luminode_heap_free = heap_free;
+    start("a settings sheet with no memory for its state is closed");
+    if (!loaded || again != LUMILANG_ERR_NO_MEM || lumilang_layer_patch("sys_settings", "{}") == LUMILANG_OK) broke("loaded %d, then %d.", loaded, (int) again);
+    else passed();
 }
 
 int main(void)
@@ -296,6 +338,7 @@ int main(void)
     a_layer_closed_and_loaded_again_draws_only_its_new_document();
     every_named_layer_holds_a_document_at_once();
     the_navigation_bar_loads_without_the_bundle();
+    a_refused_load_leaves_no_layer_up();
     printf("\nNET-3, UI-33 and FMT-31: %d check(s), %d failure(s)\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -158,7 +158,7 @@ bool cap_control_device(char *out, size_t n);
 #if PANEL_PYTHON
 #define CAP_CONTROL_CAPS_MAX 501   /* and `python`, `python-net`, `bundle` (PLG-102, PLG-124, PLG-126), only in an image that carries it */
 #else
-#define CAP_CONTROL_CAPS_MAX 479   /* PLG-126: bundle; @req HW-183 @req HW-186: setup_bsense, setup_chg; DEV-69: setup_light; HW-42: setup_knob; DEV-70: setup_colink; HW-40: setup_tsck; HW-191: setup_tswap_xy, setup_tmirror_x, setup_tmirror_y; UI-134: fill_ramp, fill_pattern; UI-137: shadow; FMT-29: inline_values; FMT-34: doc_bundle */
+#define CAP_CONTROL_CAPS_MAX 479   /* PLG-126: bundle; @req HW-183 @req HW-186: setup_bsense, setup_chg; DEV-69: setup_light; HW-42: setup_knob; DEV-70: setup_colink; HW-40: setup_tsck; HW-191: setup_tswap_xy, setup_tmirror_x, setup_tmirror_y; UI-134: fill_ramp, fill_pattern; UI-137: shadow; FMT-29: inline_values; FMT-34: doc_bundle; UI-38: trend */
 #endif
 const char *cap_control_caps(void);
 

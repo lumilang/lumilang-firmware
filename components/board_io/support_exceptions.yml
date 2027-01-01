@@ -20,10 +20,6 @@ classes:
   touch-no-driver: display-fleet#2150
   touch-spi-port: display-fleet#2134
 exceptions:
-  - node: controller:ILI9488@spi
-    status: blocked
-    why: the panel opens an ILI9488 at 16 bits a pixel, which the controller does not take over SPI
-    issue: display-fleet#2548
   - node: controller:ILI9486@spi
     status: blocked
     why: the controller takes 18-bit pixels over SPI (its serial interface lists 8 or 262k colours) and the panel sends 16 bits a pixel

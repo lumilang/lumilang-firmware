@@ -28,7 +28,7 @@ static void on_edge(void *unused)
 
 esp_err_t board_knob_open(int a, int b, int edges)
 {
-    if (b < 0) return ESP_ERR_INVALID_ARG;
+    if (b < 0 || a == b) return ESP_ERR_INVALID_ARG;
     gpio_install_isr_service(0);   /* another driver may have it already; where there is none the handler below is refused */
     const int pins[] = {a, b};
     s_knob.a = (uint8_t) a;
@@ -41,6 +41,7 @@ esp_err_t board_knob_open(int a, int b, int edges)
         gpio_set_intr_type(pin, GPIO_INTR_ANYEDGE);
         if (set == ESP_OK) set = gpio_isr_handler_add(pin, on_edge, NULL);
     }
+    if (set != ESP_OK) gpio_isr_handler_remove((gpio_num_t) a);   /* and its interrupt is off */
     return set;
 }
 

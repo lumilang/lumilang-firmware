@@ -413,13 +413,12 @@ void ui_settings_show(void)
     hand_channel_asks(channel_asks);   /* SEC-63: from here on the row says whether a tap on it asks */
 #endif
     char *state = sheet_state();
-    lumilang_report_t report;
-    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer_load */
-    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_set_style_border_width lv_obj_set_style_radius lv_obj_move_foreground -> builtin_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_get_child_count lv_obj_get_child lv_obj_has_flag lv_obj_add_flag lv_obj_add_event_cb -> builtin_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_area_is_visible lv_obj_refr lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_mark_layout_as_dirty*3 -> builtin_layer_load */
-    /* @lv-obj-del SH1 cover_app: lv_obj_get_parent lv_obj_invalidate lv_obj_is_layout_positioned -> builtin_layer_load */
-    lumilang_err_t result = state ? builtin_layer_load(LAYER, state, &report) : LUMILANG_ERR_NO_MEM;
+    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_create lv_obj_remove_flag*3 lv_obj_set_size lv_obj_align lv_obj_set_user_data -> builtin_layer */
+    /* @lv-obj-del SH1 ui_settings_show.arm: lv_obj_set_style_border_width lv_obj_set_style_radius lv_obj_move_foreground -> builtin_layer */
+    /* @lv-obj-del SH1 cover_app: lv_obj_get_child_count lv_obj_get_child lv_obj_has_flag lv_obj_add_flag lv_obj_add_event_cb -> builtin_layer */
+    /* @lv-obj-del SH1 cover_app: lv_obj_area_is_visible lv_obj_refr lv_obj_remove_flag*2 lv_obj_add_flag lv_obj_mark_layout_as_dirty*3 -> builtin_layer */
+    /* @lv-obj-del SH1 cover_app: lv_obj_get_parent lv_obj_invalidate lv_obj_is_layout_positioned -> builtin_layer */
+    lumilang_err_t result = builtin_layer(LAYER, state);
     free(state);
     s_up = result == LUMILANG_OK;
     if (!s_up) {

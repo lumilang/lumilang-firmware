@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "sdkconfig.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lvgl.h"
 #include "multi_heap.h"
 #include "pool_hook.h"
@@ -69,17 +71,11 @@ void lv_free_core(void *block)   /* never NULL: lv_free() returns first */
     multi_heap_free(pool, block);
 }
 
-void *panel_scratch_take(size_t bytes)
-{
-    void *block = lv_malloc_core(bytes);
-    return block ? block : malloc(bytes);
-}
+void *panel_lvgl_task;
 
-void panel_scratch_give(void *block)
-{
-    if ((uintptr_t) block - (uintptr_t) pool < POOL_BYTES) lv_free_core(block);
-    else free(block);
-}
+void *lumibundle_borrow(size_t bytes) { return xTaskGetCurrentTaskHandle() == panel_lvgl_task ? lv_malloc_core(bytes) : NULL; }
+
+void lumibundle_return(void *block) { lv_free_core(block); }
 
 static bool count_block(void *block, size_t size, int used, void *user)
 {

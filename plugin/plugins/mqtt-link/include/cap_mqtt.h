@@ -76,8 +76,22 @@ typedef enum {
 cap_mqtt_state_t cap_mqtt_state(const char **why);
 
 /* The broker line of the panel's own setup page, `scheme://login:password@address#claim` (1.5): kept for the next boot, or
- * false with no broker kept. `line` is changed. @req PROV-1 */
+ * false with no broker kept. `line` is changed. The `#`, a claim after it or not, is an install link's; an mqtt:// or
+ * mqtts:// line without it, or an address alone, is a person's own server. @req PROV-1 @req SEC-72 */
 bool cap_mqtt_server_line_keep(char *line);
+
+/* (1.9) A person's own MQTT server: what it may send is design, state, patch and theme (mqtt_link.c, server_may()).
+ * @req SEC-72 @req UI-216 */
+/* Its address as `mqtt://host:port` or `mqtts://host:port` while the kept server is one, else NULL. */
+const char *cap_mqtt_own(void);
+/* What a person typed, `host`, `host:port` or either with mqtt:// or mqtts:// in front, as such an address: port 8883 means
+ * mqtts://, and without a port it is 1883, or 8883 for mqtts://. False when it is none. */
+bool cap_mqtt_own_address(const char *typed, char address[CAP_MQTT_ADDRESS_MAX]);
+/* Kept in place of any other server, for the next boot; `user` "" is a server with no login. False when a part does not fit. */
+bool cap_mqtt_own_keep(const char *address, const char *user, const char *password);
+/* A consumer's own screen asks for the screen that types one, as cap_mqtt_join_ask() does for the join. UI task. */
+void cap_mqtt_own_ask(void);
+bool cap_mqtt_own_asked(void);
 
 /* The join of a panel with no server (2.0), for the core's setup screen, which reaches these by weak names: UI task
  * only, and nothing here runs on a panel whose server answers. @req PROV-2 @req SEC-36 */

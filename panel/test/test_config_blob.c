@@ -151,7 +151,7 @@ static void update_moves_every_key(void)
     panel_config_settle();
     nvs_flash_init();
     config_source_t source;
-    bool absent = source_open(NS, &source) == ESP_OK && source.records && !keys_stored(&source);
+    bool absent = source_open(NS, &source) == ESP_OK && source.records && !number_stored(&source, "k0");
     source_close(&source);
     check(absent, "a key the old image never wrote (k0) stays absent: the board file still decides");
 }

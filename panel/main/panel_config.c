@@ -520,17 +520,16 @@ static bool bus_scans(panel_bus_t b)
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
-/* @req HW-42. The board file's keys and knob for `id`; false, both untouched, for a board that declares none. */
-static bool board_keys_of(const char *id, int keys[6], int knob[3])
+/* @req HW-42. The board file's keys (with `keyless`) and, where the keys are then the file's, its knob; both untouched for a
+ * board that declares none. */
+static void board_keys_of(panel_config_t *config, bool keyless, bool knobless)
 {
     for (const board_keys_t *row = BOARD_KEYS; row->board; row++) {
-        if (!strcmp(row->board, id)) {
-            memcpy(keys, row->keys, sizeof row->keys);
-            for (int field = 0; field < 3; field++) knob[field] = row->knob[field];
-            return true;
-        }
+        if (strcmp(row->board, config->id)) continue;
+        if (keyless) memcpy(config->keys, row->keys, sizeof row->keys);
+        bool same = !memcmp(config->keys, row->keys, sizeof row->keys);   /* keys a person moved may be on the knob's pins */
+        for (int field = 0; knobless && same && field < 3; field++) config->knob[field] = row->knob[field];
     }
-    return false;
 }
 
 const char *panel_config_board_parts(const char *id)
@@ -543,10 +542,10 @@ const char *panel_config_board_parts(const char *id)
     return "";
 }
 
-static bool keys_stored(const config_source_t *source)
+static bool number_stored(const config_source_t *source, const char *key)
 {
     int first;
-    return read_integer(source, "k0", &first, -1) == ESP_OK;
+    return read_integer(source, key, &first, -1) == ESP_OK;
 }
 
 /* @req HW-42. Where the keys came from: NVS, else read_fields()'s board file, else none at all. */
@@ -555,7 +554,7 @@ static const char *key_source(const panel_config_t *config)
     config_source_t source;
     bool stored = false;
     if (config->from_nvs && source_open(NS, &source) == ESP_OK) {
-        stored = keys_stored(&source);
+        stored = number_stored(&source, "k0");
         source_close(&source);
     }
     return stored ? "stored" : config->keys[0] >= 0 ? "from the board file (none stored)" : "none stored";
@@ -720,10 +719,9 @@ static inline __attribute__((always_inline)) esp_err_t read_fields(const config_
         }
     }
     /* @req HW-42. With no k0 (set up before the setup line carried keys) the board file's: an update never writes NVS. */
-    if (!keys_stored(source)) {
-        memset(out->keys, -1, sizeof out->keys);
-        board_keys_of(out->id, out->keys, out->knob);
-    }
+    bool keyless = !number_stored(source, "k0");
+    if (keyless) memset(out->keys, -1, sizeof out->keys);
+    board_keys_of(out, keyless, !number_stored(source, "kn0"));   /* a knob alike: one set up before the line carried it */
     /* @req HW-172 @req PWR-8. With no `part` (set up before the line carried it) the board file's, as the keys. */
     if (!text_stored(source, "part")) {
         strlcpy(out->parts, panel_config_board_parts(out->id), sizeof out->parts);

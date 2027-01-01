@@ -288,6 +288,8 @@
 "src":{
 "$":"sys_icon"
 },
+"width":"4mm",
+"height":"4mm",
 "alt":"status",
 "tint":"accent"
 }

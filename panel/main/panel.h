@@ -516,7 +516,8 @@ void panel_input_read(panel_input_t *out);
 void panel_input_report(void);
 
 /* Wi-Fi that only asks once. Returns immediately; the callback fires on the
- * LVGL task when the link comes up, which may be seconds later or never. */
+ * LVGL task when the link comes up, which may be seconds later or never. A radio that does not start is said by
+ * panel_wifi_unavailable(), and the panel runs on without it. */
 typedef void (*panel_wifi_cb_t)(bool connected);
 esp_err_t panel_wifi_start(panel_wifi_cb_t on_change);
 /* @req HW-88. A radio-less chip's coprocessor link, up before any Wi-Fi call; false (and said) when it is not, and
@@ -547,8 +548,8 @@ typedef struct {
 bool      panel_wifi_scan_start(void);
 bool      panel_wifi_scan_busy(void);
 int       panel_wifi_scan_take(panel_wifi_ap_t **rows);
-/* Stores the credentials and restarts into them. Does not return. */
-void      panel_wifi_provision(const char *ssid, const char *pass);
+/* Stores the credentials and restarts into them; returns only when they could not be stored. */
+esp_err_t panel_wifi_provision(const char *ssid, const char *pass);
 /* Stores them in NVS `wifi` and nothing else; the next boot joins. */
 esp_err_t panel_wifi_store(const char *ssid, const char *pass);
 

@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "mqtt_link.c" "mqtt_link_server_line.c" "mqtt_link_join.c" "mqtt_link_guest.c" "mqtt_link_tls.c"
+    SRCS "mqtt_link.c" "mqtt_link_server_line.c" "mqtt_link_address.c" "mqtt_link_join.c" "mqtt_link_guest.c" "mqtt_link_tls.c"
     INCLUDE_DIRS "include"
     REQUIRES plug cap_control cap_tcp cap_keep cap_ident hex_text mbedtls json_stream tcp_transport
 )

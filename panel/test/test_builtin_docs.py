@@ -3,7 +3,7 @@
 reads (the navigation bar's), reads back as its file minified, every `sys.` verb a document emits is a string
 panel/main defines, and the board-settings check's document says what confirm_pattern.c measures for it, the
 navigation bar's height navbar.h's inset, the console's line count net_console.c's and the boot screen reads what ui_boot.c writes. No C literal in panel/main
-holds a document but the fallbacks below.
+holds a document but the fallbacks below, and no C reads a packed one into a whole text but the files listed.
 
     python3 panel/test/test_builtin_docs.py          run
     python3 panel/test/test_builtin_docs.py --help   this text
@@ -48,6 +48,14 @@ def plain_texts():
     return {name: ast.literal_eval("b" + literal) for name, literal in rows}
 
 
+def same_but_blanks(doc, data):
+    """Whether `data` is `doc` minified, but for blanks; a word quoted in an expression keeps its own."""
+    def words(value):
+        return [re.findall(r"'[^']*'", part) for text in strings(value) for part in re.findall(r"\{[^{}]*\}", text)]
+    whole = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+    return data.decode().replace(" ", "") == whole.replace(" ", "") and words(doc) == words(json.loads(data))
+
+
 def entry_failures(sources):
     """Each entry and plain text against its file, and its verbs against panel/main's defines."""
     defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
@@ -61,8 +69,8 @@ def entry_failures(sources):
                f"the directory {sorted(files)}")
     for name, data, packed in found:
         doc = json.loads(screenpack.substituted(files[name].read_text(encoding="utf-8")))
-        if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or not packed:
-            yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified"
+        if not same_but_blanks(doc, data) or not packed:
+            yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified, but for blanks"
         yield from (f"{name}: emits {verb}, which no #define in panel/main names"
                     for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
 
@@ -111,6 +119,13 @@ def layer_failures(sources):
         yield "sys_console: the strip's max-lines is not net_console.c's LINES"
 
 
+def loader_failures(sources):
+    """A layer loaded past builtin_layer(), which alone closes one whose load was refused."""
+    for name, source in sources.items():
+        if name != "builtin_doc.c" and "lumilang_layer_load(" in source:
+            yield f"{name}: loads a layer itself; builtin_layer() closes it when the load is refused"
+
+
 def boot_failures(sources):
     """The boot screen against the state ui_boot.c writes: each key it writes, the document reads. @req UI-210"""
     written = re.search(r'snprintf\(state, room, "((?:[^"\\]|\\.)*)"', sources["ui_boot.c"])
@@ -138,12 +153,34 @@ def strings(value):
             yield from strings(item)
 
 
+# Where a packed document's whole decoded text may still stand, and in how many calls; the reasons are in FMT-31's note.
+WHOLE_TEXTS = {"panel/main/plug_bundle.c": 2,   # a stored app's script and document, joined
+               "plugin/plugins/python-host/python_host.c": 1}   # the question before an app runs, completed in its text
+WHOLE_READERS = re.compile(r"\blumibundle_read\s*\(|\bplug_builtin\s*\((?!const char|[^;]*plug_doc_sink)|\bbuiltin_read\s*\((?!const char)")
+
+
+def whole_texts():
+    """A call that reads a packed document into one text, beyond the counted ones: it is to be poured."""
+    for folder in ("panel/main", "panel/components", "plugin/plugins", "plugin/caps"):
+        for path in sorted((ROOT / folder).rglob("*.[chi]*")):
+            name = path.relative_to(ROOT)
+            if path.suffix not in (".c", ".h", ".inc") or "test" in name.parts or path.name.startswith("test_"):
+                continue
+            source = re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.S)
+            calls = len(WHOLE_READERS.findall(source))
+            if calls != WHOLE_TEXTS.get(str(name), 0):
+                yield (f"{name}: {calls} calls unpack a document into one text, {WHOLE_TEXTS.get(str(name), 0)} are listed; "
+                       "pour it into the parse (builtin_document(), lumibundle_pour())")
+
+
 def failures():
     sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
     yield from entry_failures(sources)
     yield from confirm_failures(sources)
     yield from layer_failures(sources)
+    yield from loader_failures(sources)
     yield from boot_failures(sources)
+    yield from whole_texts()
     for name, source in sources.items():
         for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
             if literal not in FALLBACKS:

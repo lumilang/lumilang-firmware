@@ -58,6 +58,17 @@ int main(void)
     fake_nvs_put_i32(NS, "k0", -1);
     check(loads_keys(&config, -1, -1), "a stored k0 of -1 is no key, not the board file's");
 
+    store_board("m5dial");
+    check(loads_keys(&config, 42, -1) && config.knob[0] == 41 && config.knob[1] == 40, "an M5Dial with neither stored gets the board file's press and knob");
+    store_board("m5dial");
+    fake_nvs_put_i32(NS, "k0", 42);
+    check(loads_keys(&config, 42, -1) && config.knob[0] == 41, "set up with its key before the line carried a knob, it gets the knob");
+    fake_nvs_put_i32(NS, "kn0", -1);
+    check(loads_keys(&config, 42, -1) && config.knob[0] == -1, "a stored knob of none stays none");
+    store_board("m5dial");
+    fake_nvs_put_i32(NS, "k0", 41);
+    check(loads_keys(&config, 41, -1) && config.knob[0] == -1, "with keys of a person's own, no knob is taken");
+
     store_board("dlc35010r");
     check(loads_keys(&config, -1, -1) && !strcmp(key_source(&config), "none stored"), "a board file with no keys gives none");
     panel_config_report(&config);

@@ -25,7 +25,8 @@ keys:
 
 The chip's pull-ups are switched on, so a board needs none. A panel already set up takes the same by its setup line, over the cable:
 `setup knob=41,40,4 keys=42`. The panel asks whether it still shows and answers,
-as for every pin; a GPIO of its flash is refused.
+as for every pin; a GPIO of its flash, or one the line also uses, is refused. An M5Dial set up before this needs no new line: it takes the knob
+of its board file.
 
 Find the values on the board, with a design that shows a number (the one below): turn ten clicks clockwise.
 

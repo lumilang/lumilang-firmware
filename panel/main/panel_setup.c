@@ -910,15 +910,15 @@ static int read_pins_add(const panel_config_t *config, int *out, int count)
     return count;
 }
 
-/* @req HW-172. An output pin (pins_of's `pin[outputs_at..power_at)`) the line also gives another role: driving it at boot would
- * fight that role. */
-static bool outputs_refused(const int *pin, int outputs_at, int power_at)
+/* @req HW-172 @req HW-83 @req HW-42. A pin of `pin[from..to)`, `what` names them, the line also gives a role before it in the list:
+ * driving it at boot, or a knob's pull-up on it, would fight that role. */
+static bool pin_claimed_twice(const int *pin, int from, int to, const char *what, const char *note)
 {
-    for (int claimed = outputs_at; claimed < power_at; claimed++) {
-        for (int other = 0; other < outputs_at; other++) {
+    for (int claimed = from; claimed < to; claimed++) {
+        for (int other = 0; other < from; other++) {
             if (pin[claimed] == pin[other] && pin[other] >= 0) {
-                emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"an output pin the line also uses\",\"gpio\":%d,"
-                     "\"note\":\"out= names pins driven from boot; one of them has another role in this line.\"}", pin[other]);
+                emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"%s the line also uses\",\"gpio\":%d,"
+                     "\"note\":\"%s; one of them has another role in this line.\"}", what, pin[other], note);
                 return true;
             }
         }
@@ -926,20 +926,13 @@ static bool outputs_refused(const int *pin, int outputs_at, int power_at)
     return false;
 }
 
-/* @req HW-83. A power enable (pins_of's `pin[power_at..count)`) the line also gives another role: driving it at boot would
- * fight that role. */
-static bool power_refused(const int *pin, int power_at, int count)
+/* @req HW-42. A contact of the knob (the last two of `pin[0..count)`) that is the other one, a key or any pin of the line. */
+static bool knob_refused(const panel_config_t *config, const int *pin, int count)
 {
-    for (int powered = power_at; powered < count; powered++) {
-        for (int other = 0; other < power_at; other++) {
-            if (pin[other] == pin[powered]) {
-                emit("{\"t\":\"setup\",\"stored\":false,\"err\":\"a power enable the line also uses\",\"gpio\":%d,"
-                     "\"note\":\"pwr= names pins held from boot; one of them has another role in this line.\"}", pin[powered]);
-                return true;
-            }
-        }
-    }
-    return false;
+    static const char NOTE[] = "knob= names two pins that are only read";
+    return pin_claimed_twice(pin, count - 1, count, "a knob pin", NOTE) || pin_claimed_twice(pin, count - 2, count, "a knob pin", NOTE) ||
+           pin_claimed_twice((const int[]) {config->keys[0], config->keys[1], config->keys[2], config->keys[3], config->keys[4], config->keys[5],
+                                            config->knob[0], config->knob[1]}, 6, 8, "a knob pin", NOTE);
 }
 
 /* The chip's own flash and PSRAM pins, on every path; over MQTT also a strap
@@ -949,10 +942,14 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
 {
     int pin[PINS_MAX], old[PINS_MAX], outputs_at, power_at, old_outputs_at, old_power_at;
     int count = pins_of(c, pin, &outputs_at, &power_at), m = was ? pins_of(was, old, &old_outputs_at, &old_power_at) : 0;
-    if (power_refused(pin, power_at, count) || outputs_refused(pin, outputs_at, power_at)) {
+    if (pin_claimed_twice(pin, power_at, count, "a power enable", "pwr= names pins held from boot") ||
+        pin_claimed_twice(pin, outputs_at, power_at, "an output pin", "out= names pins driven from boot")) {
         return true;
     }
     count = read_pins_add(c, pin, count);
+    if (knob_refused(c, pin, count)) {
+        return true;
+    }
     m = was ? read_pins_add(was, old, m) : 0;
     for (int at = 0; at < count; at++) {
         if (pin[at] < 0) {
@@ -1435,13 +1432,16 @@ static void cmd_wifi(char *args)
              "line. 'wifi forget' erases what is stored.\"}");
         return;
     }
+    esp_err_t err = panel_wifi_store(args, pass ? pass : "");
+    if (err != ESP_OK) {
+        emit("{\"t\":\"wifi\",\"stored\":false,\"err\":\"%s\"}", esp_err_to_name(err));
+        return;
+    }
     emit("{\"t\":\"wifi\",\"stored\":true,\"ssid\":\"%s\",\"note\":\"saved. "
          "Restarting into it - the same path the on-screen setup and the "
          "access point take, so there is one way this is stored and not "
          "three.\"}", printable(args));
-    panel_ota_confirm();   /* the provision restarts: on probation that is a rollback */
-    /* Does not return. */
-    panel_wifi_provision(args, pass);
+    restart_confirmed();
 }
 
 /* What is neither kept as an ordinary value nor read back: a value named for a secret, and an address that carries a login,

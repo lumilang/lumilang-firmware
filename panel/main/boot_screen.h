@@ -23,6 +23,6 @@ boot_screen_t boot_screen_choose(bool configured, bool have_credentials);
 
 bool boot_screen_holds(bool network_expected, uint32_t shown_ms, bool network_up, uint32_t network_up_ms);
 /* The boot screen's one line, "" while a start is no longer than usual. */
-const char *boot_screen_status(uint32_t shown_ms, bool network_up, bool german);
+const char *boot_screen_status(uint32_t shown_ms, bool network_up, bool own_server, bool german);
 /* @req UI-210: only a cold start (power on, a reset, an update) shows it; a wake from deep sleep keeps the glass's last image. */
 bool boot_screen_on_start(power_wake_t wake);

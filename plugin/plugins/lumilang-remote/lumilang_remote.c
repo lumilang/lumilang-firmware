@@ -86,6 +86,7 @@ static int64_t s_source_back_us;      /* when it came back; 0 once the stale sou
  * @req CAP-5 */
 static plug_doc_t *s_doc;  /* a document not yet handed to the renderer, or NULL */
 static bool  s_server;     /* a server document is up, or on its way up */
+static bool  s_own_view;   /* the setup screen or the demo is up, no document of a server (plug.h own_view) */
 static bool  s_not_drawn;  /* the renderer refused the server's last document: the setup screen says so */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static plug_doc_t *s_state;   /* the server's state, as the UI task has taken it */
@@ -702,6 +703,8 @@ static void follow_sources(void)
     }
 }
 
+enum { TILE_HOME_ASSISTANT, TILE_MQTT };   /* plugin.json's `tiles`, in order */
+
 /* The setup screen's words for where the link is: an icon, a title, a line
  * under it. @req WEB-16 */
 typedef struct {
@@ -711,6 +714,9 @@ typedef struct {
 /* The verb of the setup screen's Pair key: the core's setup screen opens, which finds Home Assistant and shows the code.
  * Its own, because a plugin's screen may not send a `sys.` verb (SEC-20). @req PROV-2 */
 #define VERB_PAIR "remote.pair"
+/* The same key on a person's own MQTT server's screens: the core's screen that types its address and login. It changes the
+ * server, so only a press by hand completes it. @req UI-216 @req SEC-63 */
+#define VERB_SERVER "remote.server"
 
 /* No server kept: the way to one is the panel's own pairing, which needs a network first. @req PROV-2 @req WEB-16 */
 static setup_words_t unset_words(void)
@@ -737,7 +743,7 @@ static bool german(void)
 
 /* A refusal for the certificate, in the panel's language; a date refusal's title says which and write_setup() puts the panel's date in
  * front. Only a change the person may have made names Forget. @req SEC-65 @req SEC-40 */
-enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED };
+enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED, NOT_PUBLIC };
 static const char *const certificate_words[][2][2] = {   /* title and detail, in English and in German */
     [EXPIRED] = {{"Certificate expired", "If that is right, check the server's certificate."},
                  {"Zertifikat abgelaufen", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
@@ -747,6 +753,8 @@ static const char *const certificate_words[][2][2] = {   /* title and detail, in
                  {"Zertifikat geändert", "Selbst geändert? Vergiss den Server in den Einstellungen."}},
     [NOT_PROVED] = {{"Server could not be proved", "Check the network: someone may be interfering."},
                     {"Server nicht bestätigt", "Prüfe das Netzwerk: jemand könnte stören."}},
+    [NOT_PUBLIC] = {{"Server could not be proved", "Its certificate must come from a public authority. A private one does not work."},
+                    {"Server nicht bestätigt", "Sein Zertifikat muss von einer öffentlichen Stelle sein. Ein eigenes geht nicht."}},
 };
 
 /* The row of what refused the certificate, by the reason mqtt-link gives; -1 where it is no certificate, or one the glass cannot forget. */
@@ -756,7 +764,7 @@ static int certificate_row(void)
     int row = 0;
     if (s_conn != CAP_MQTT_REFUSED || !s_conn_why || !strstr(s_conn_why, "certificate") || !cap_mqtt_forgettable()) return -1;
     while (row < NOT_PROVED && !strstr(s_conn_why, said[row])) row++;
-    return row;
+    return row == NOT_PROVED && cap_mqtt_own() ? NOT_PUBLIC : row;
 }
 
 /* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
@@ -770,7 +778,58 @@ static const char *passing_fault_words(const char *why)
     return NULL;
 }
 
-static setup_words_t setup_words(cap_mqtt_state_t st)
+/* Whether the setup screen speaks of a person's own MQTT server: one is kept, or none yet and the MQTT tile opened this. */
+static bool own_server(void)
+{
+    return cap_mqtt_own() || (s_conn == CAP_MQTT_UNSET && plug_opened_tile() == TILE_MQTT);
+}
+
+/* Which of the two tiles leads somewhere: both with no server, then the kept one's. @req PLG-196 */
+static bool offers(int tile)
+{
+    return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || (tile == TILE_MQTT) == (cap_mqtt_own() != NULL);
+}
+
+/* An own server's words, English and German; a line's %s are the address tried or the id, then what own_plain() says. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
+enum { OWN_NONE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
+static const char *const own_words[][2][2] = {
+    [OWN_NONE] = {{"No MQTT server yet", "Tap Set up and type the server's address."},
+                  {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
+    [OWN_REACHING] = {{"Connecting to MQTT\u2026", "%s"},
+                      {"Verbinde mit MQTT\u2026", "%s"}},
+    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to\\ndisp/%s/dn/lumilang/doc%s"},
+                     {"Wartet auf ein Design", "Sende es mit Retain an\\ndisp/%s/dn/lumilang/doc%s"}},
+    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in\\ndisp/%s/up/lumilang/report"},
+                       {"Dieses Design geht nicht", "Der Grund steht in\\ndisp/%s/up/lumilang/report"}},
+    [OWN_REFUSED] = {{"Refused by the server", "Wrong user name or password. Tap Change."},
+                     {"Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern."}},
+    [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
+                    {"Server nicht erreichbar", "Starte das Panel neu."}},
+};
+
+/* The row for where the link is; -1 where the words are the network's, the same for any server. */
+static int own_row(void)
+{
+    switch (s_conn) {
+    case CAP_MQTT_UNSET:    return s_net ? OWN_NONE : -1;
+    case CAP_MQTT_JOINING:
+    case CAP_MQTT_LOST:     return -1;
+    case CAP_MQTT_REACHING: return OWN_REACHING;
+    case CAP_MQTT_UP:       return s_not_drawn ? OWN_NOT_DRAWN : OWN_WAITING;
+    case CAP_MQTT_REFUSED:  return OWN_REFUSED;
+    default:                return OWN_FAILED;
+    }
+}
+
+/* What the waiting screen adds under the topic where nothing encrypts it. */
+static const char *own_plain(void)
+{
+    const char *address = cap_mqtt_own();
+    return !address || address[4] == 's' ? "" : german() ? "\\nNicht verschlüsselt" : "\\nNot encrypted";
+}
+
+/* `passing`: what passing_fault_words() says of the refusal. Cold: run once a change, so built for size on every chip. */
+static __attribute__((cold, noinline)) setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
 {
     switch (st) {
     case CAP_MQTT_UNSET:
@@ -796,7 +855,7 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     case CAP_MQTT_REFUSED:
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
-                               passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
+                               passing ? passing
                                : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
                                                         : "In Home Assistant, open Displays and reinstall this panel."};
     default:
@@ -805,25 +864,43 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     }
 }
 
+static setup_words_t own_setup_words(int row, const char *passing)
+{
+    const char *const *said = own_words[row][german()];
+    return (setup_words_t){row >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing && row == OWN_REFUSED ? passing : said[1]};
+}
+
+/* The key under the words: to the pairing, or to the fields of a person's own server, one that fails too, since it may be mistyped. */
+static void write_key(plug_doc_writer_t *w, int own)
+{
+    static const char *const words[][2] = {{"Set up", "Einrichten"}, {"Change", "Ändern"}};
+    bool none = s_conn == CAP_MQTT_UNSET;
+    bool shown = none ? s_net && cap_mqtt_join_open() : own >= 0 && s_conn != CAP_MQTT_UP;
+    plug_doc_writef(w, "\",\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", shown,
+                    own < 0 ? "Pair" : words[!none][german()], own < 0 ? VERB_PAIR : VERB_SERVER);
+}
+
 /* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
  * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
-static void write_setup(plug_doc_writer_t *w)
+static __attribute__((cold, noinline)) void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words;
     char why[48] = "";
-    int row = certificate_row();
+    int row = certificate_row(), own = own_server() ? own_row() : -1;
     if (row >= 0) {
         const char *const *said = certificate_words[row][german()];
         words = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
         if (row <= NOT_YET) cap_time_format(why, sizeof why, german() ? "Datum des Panels: %Y-%m-%d" : "Panel's date: %Y-%m-%d");
     } else {
-        words = setup_words(s_conn);
-        if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
+        const char *passing = passing_fault_words(s_conn_why);
+        words = own >= 0 ? own_setup_words(own, passing) : setup_words(s_conn, passing);
+        if (s_conn_why && own != OWN_REFUSED) cap_control_json_safe(why, sizeof why, s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
-    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",
-                    words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,
-                    why[0] || words.detail[0], s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open());
+    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_more\":%d,\"sys_detail\":\"%s%s",
+                    words.icon, words.title, why[0] || words.detail[0], why, why[0] && words.detail[0] ? ". " : "");
+    plug_doc_writef(w, words.detail, own == OWN_REACHING ? cap_mqtt_own() : cap_mqtt_id(), own_plain());
+    write_key(w, own);
 }
 
 /* The demo's sample values, parsed again for each render; NULL when there is no room. */
@@ -899,7 +976,7 @@ static plug_doc_t *render_state(void)
     plug_doc_writer_t *w = plug_doc_write_begin();
     plug_doc_writef(w, "{\"sys_link\":\"%s\",", s_link ? "up" : "down");
     if (!s_server) {
-        plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
+        plug_doc_writef(w, "\"sys_id\":\"%s\",", own_server() ? "" : cap_mqtt_id());   /* an own server's topic has it */
         write_setup(w);
     }
     if (s_demo) plug_doc_writef(w, "\"page\":%d,", s_known ? -1 : 0);
@@ -1014,6 +1091,7 @@ static const char *view(void)
         ask_again();
     }
     if (booting()) return plug_view_boot;
+    s_own_view = !s_doc;
     if (!s_doc) return s_demo ? demo_view : wait_view;
     /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
     (void) doc_id(s_doc, s_next_id, sizeof(s_next_id));   /* took_doc refused one that does not fit */
@@ -1532,6 +1610,11 @@ static void watch(void)
     cam_drop_unseen();   /* all of them: no image of this app is on the glass */
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
     follow_sources();
+    static bool s_own_opened;
+    if (!s_own_opened && cap_mqtt_own()) {   /* once a boot: an own server's panel opens here, where the topic and any fault are said @req UI-216 */
+        s_own_opened = true;
+        plug_front(NULL);
+    }
     if (!s_box_front) return;
     char name[sizeof s_box_name], json[160];
     cap_control_critical_enter();
@@ -1649,6 +1732,10 @@ static void event(const char *verb)
 {
     if (!s_server && verb && !strcmp(verb, VERB_PAIR)) {   /* the setup screen's own key; a server's screen pairs nothing */
         cap_mqtt_join_ask();
+        return;
+    }
+    if (!s_server && verb && !strcmp(verb, VERB_SERVER)) {
+        cap_mqtt_own_ask();
         return;
     }
     emit(verb, NULL, NULL);
@@ -1795,7 +1882,19 @@ static void stop(void)
     s_dirty = true;   /* the next open paints with state again */
 }
 
+static const char *const hand_verbs[] = {VERB_SERVER, NULL};
+
+/* A design from a person's own server draws and reports; its script is not run, as the server may show and no more. @req SEC-72 */
+bool plug_script_barred(void)
+{
+    const plug_entry_t *active = plug_active();
+    return cap_mqtt_own() && active && active->api == &lumilang_remote_api;
+}
+
 const plug_api_t lumilang_remote_api = {
+    .hand_verbs  = hand_verbs,
+    .own_view    = &s_own_view,
+    .offers      = offers,
     .init        = init,
     .view        = view,
     .event       = event,

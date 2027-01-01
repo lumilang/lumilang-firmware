@@ -211,18 +211,18 @@ static void address_and_code_show_only_when_the_page_answers(void)
 }
 
 static int s_screen_reads;
-static char *no_memory(const char *name) { (void) name; s_screen_reads++; return NULL; }
+static bool no_memory(const char *name, plug_sink_fn sink, void *context) { (void) name, (void) sink, (void) context; s_screen_reads++; return false; }
 
 static void the_switch_stays_without_room_for_the_screen(void)
 {
     const plug_entry_t *self = hp_open("local-edit");
-    hp_check(self->api->view() == plug_view_doc, "the screen is inflated and parsed");
+    hp_check(self->api->view() == plug_view_doc, "the screen is read and parsed");
     plug_set_builtin(no_memory);
     const char *bare = self->api->view();
     hp_check(bare != plug_view_doc && strstr(bare, "\"emit\":\"local.toggle\"") != NULL, "without memory the switch is still there");
 }
 
-/* Also what a refused screen meets: each read inflates and parses the page again. */
+/* Also what a refused screen meets: each read parses the page again. */
 static void the_screen_is_read_twice_not_at_every_tick(void)
 {
     s_screen_reads = 0;

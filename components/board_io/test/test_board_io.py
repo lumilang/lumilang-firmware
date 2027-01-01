@@ -368,6 +368,61 @@ def mutated(directory, name, old, new):
     return copy
 
 
+RGB666_SLIPS = (
+    ("zero fill instead of bit replication", " | ((pixel >> 13) & 0x04)", ""),
+    ("every slice queued as colour data", "row < y_end ? esp_lcd_panel_io_tx_param", "row < 0 ? esp_lcd_panel_io_tx_param"),
+    ("the row gap dropped", "row + panel->gap_y, row + rows - 1 + panel->gap_y", "row, row + rows - 1"),
+    ("the 120 ms after a reset dropped", "    vTaskDelay(pdMS_TO_TICKS(BOARD_IO_RGB666_RESET_WAIT_MS));\n", ""),
+    ("the buffer written before the queued slice has drained", "    const uint16_t *from = color_data;\n",
+     "    const uint16_t *from = color_data;\n    panel->staging[0] ^= 0xFF;\n"),
+)
+
+
+def rgb666_run(directory, name, source):
+    program = Path(directory) / name
+    built = subprocess.run(epd_compile(["-DCONFIG_BOARD_IO_DRIVER_ILI9488_SPI=1"], "-O1", "-o", str(program), str(COMPONENT / "test" / "test_board_io_rgb666.c"),
+                                       str(EPD_STUB / "epd_stub.c"), str(source)), capture_output=True, text=True)
+    check(built.returncode == 0, f"{name} does not build: {built.stderr[-800:]}")
+    return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
+
+
+def rgb666_clocks(directory, switch):
+    """The one-wire SPI clock board_io_display.h gives an ILI9488 and an ST7789, built with the 18-bit row's switch at `switch`."""
+    source, program = Path(directory) / f"clock{switch}.c", Path(directory) / f"clock{switch}"
+    source.write_text('#include <stdio.h>\n#include "board_io_display.h"\nint main(void)\n{\n    printf("%d %d", '
+                      'board_io_spi_pclk_hz(BOARD_IO_PANEL_ILI9488), board_io_spi_pclk_hz(BOARD_IO_PANEL_ST7789));\n    return 0;\n}\n')
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-DCONFIG_BOARD_IO_DRIVER_ILI9488_SPI={switch}",
+                    f"-I{ROOT / 'probe/test/host/idf'}", f"-I{COMPONENT / 'include'}", "-o", str(program), str(source)], check=True)
+    return subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout
+
+
+def rgb666_pixel_cost(directory):
+    """The join slack of a one-wire SPI board at 16 bits and at 18: a 24-bit pixel at 20 MHz is three times as dear."""
+    source, program = Path(directory) / "cost.c", Path(directory) / "cost"
+    source.write_text('#include <stdio.h>\n#include "board_io_flush_cost.h"\nint main(void)\n{\n'
+                      '    board_io_flush_board_t board = {.bus = BOARD_IO_FLUSH_SPI, .cpu_mhz = 240, .cpu = BOARD_IO_CPU_XTENSA, .overlapped = true};\n'
+                      '    unsigned narrow = board_io_join_slack_px(&board);\n    board.bus = BOARD_IO_FLUSH_SPI_18BIT;\n'
+                      '    printf("%u %u", narrow, (unsigned) board_io_join_slack_px(&board));\n    return 0;\n}\n')
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program), str(source),
+                    str(COMPONENT / "board_io_flush_cost.c")], check=True)
+    return [int(word) for word in subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout.split()]
+
+
+def check_rgb666(directory):
+    """HW-283: the 18-bit pixels of every RGB565 value, the slices a flush goes out in, and each slip of RGB666_SLIPS caught."""
+    run = rgb666_run(directory, "rgb666", COMPONENT / "board_io_rgb666.c")
+    check(run is not None and run.returncode == 0, f"test_board_io_rgb666: {run and run.stdout[-1500:]}")
+    for index, (what, old, new) in enumerate(RGB666_SLIPS):
+        slipped = rgb666_run(directory, f"rgb666_slip{index}", mutated(directory, "board_io_rgb666.c", old, new))
+        check(slipped is not None and slipped.returncode != 0, f"rgb666: {what} is not caught")
+    clocks = [rgb666_clocks(directory, switch) for switch in (1, 0)]
+    check(clocks == ["20000000 40000000", "40000000 40000000"], f"rgb666: the SPI clocks with the switch on and off are {clocks}")
+    narrow, wide = rgb666_pixel_cost(directory)
+    # band 85000 instructions at 240 MHz + 36 us of commands = 390166 ns, over 400 ns and 1200 ns a pixel
+    check((narrow, wide) == (975, 325), f"rgb666: the join slack at 16 and 18 bits is {narrow} and {wide}")
+    print(run.stdout.strip() if run else "rgb666: did not build")
+
+
 def check_dcs(directory):
     """HW-165: dcs_panel.c sends a table byte for byte with its pauses; each table equals the bytes read out of its pinned source; a changed byte, a lost pause and a skipped step each fail."""
     fresh = dcs_run(directory, "dcs_trace")
@@ -1279,7 +1334,7 @@ def check_support_tables(program):
             check(run(program, "rgb", name) == [str(int(init == "BUS"))], f"RGB controller {name!r} is not init {init}")
     check(run(program, "rgb", "GC9503V") == ["0"], "an RGB controller with no row gets no init, as before the table")
     ili9488 = {family: buses for _, family, buses, _ in lcdgolden.table_rows()}["ILI9488"]
-    check(ili9488 == "BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}; SPI waits on display-fleet#2548")
+    check(ili9488 == "ILI9488_SERIAL_BUS | BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}")
 
 
 def run(program, *words):
@@ -1351,6 +1406,7 @@ def main():
         check_ssd1677_part(program)
         check_epd_parallel(directory)
         check_dcs(directory)
+        check_rgb666(directory)
         check_expander(program)
         check_expander_map(directory)
         check_tca95_latch(directory)

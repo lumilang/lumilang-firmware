@@ -117,13 +117,13 @@ static void the_settings_sheet_and_the_pill_keep_their_own_state(void)
     fresh();
     rig_load(APP, NULL, &report);
     tap_record("write");
-    builtin_layer_load("sys_settings", "{\"bar\":0,\"pill\":0,\"navigation\":\"gesture\"}", &report);
+    lumilang_layer_load("sys_settings", builtin_document("sys_settings"), "{\"bar\":0,\"pill\":0,\"navigation\":\"gesture\"}", &report);
     settle();
     snprintf(got, sizeof got, "set_sheet %d px high, set_home %d", (int) height_of("set_sheet"), (int) height_of("set_home"));
     expect("an app's `bar` leaves the settings sheet its rows and Home", height_of("set_sheet") > 100 && height_of("set_home") > 20);
     lumilang_layer_close("sys_settings");
 
-    builtin_layer_load("sys_nav", "{\"bar\":0,\"pill\":1,\"hint\":0}", &report);
+    lumilang_layer_load("sys_nav", builtin_document("sys_nav"), "{\"bar\":0,\"pill\":1,\"hint\":0}", &report);
     settle();
     snprintf(got, sizeof got, "pill %d px, hint %d px", (int) height_of("nav_edge"), (int) height_of("sys_hold_hint"));
     expect("an app's `pill` and `hint` leave the navigation layer as the panel set it", height_of("nav_edge") && !height_of("sys_hold_hint"));
@@ -252,7 +252,7 @@ static void nothing_under_a_covering_layer_hears_a_press(void)
 
     fresh();
     rig_load(UNDER, NULL, &report);
-    builtin_layer_load("sys_settings", "{\"bar\":0,\"pill\":1,\"navigation\":\"edge\"}", &report);
+    lumilang_layer_load("sys_settings", builtin_document("sys_settings"), "{\"bar\":0,\"pill\":1,\"navigation\":\"edge\"}", &report);
     settle();
     quiet();
     rig_tap(12, 315);   /* the strip the sheet leaves free for the edge pill */
