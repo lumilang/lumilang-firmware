@@ -330,6 +330,17 @@ static const struct {
      "M:10 <data>; M:04; M:12; M:02; "},
 };
 
+/* One start and one frame, logged from a clear log. */
+static void start_and_draw(esp_lcd_panel_handle_t panel, const epd_colour_profile_t *profile, const uint8_t *frame)
+{
+    clear_log();
+    panel->reset(panel);
+    panel->init(panel);
+    panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
+    esp_task_wdt_reset();
+    epd_stub_advance(40000);
+}
+
 static void check_reference_sequences(void)
 {
     for (size_t row = 0; row < sizeof REFERENCE / sizeof REFERENCE[0]; row++) {
@@ -341,12 +352,7 @@ static void check_reference_sequences(void)
         }
         esp_lcd_panel_handle_t panel = open_panel(profile);
         uint8_t *frame = halves(profile->width, profile->height, EPD_COLOUR_WHITE, EPD_COLOUR_BLACK);
-        clear_log();
-        panel->reset(panel);
-        panel->init(panel);
-        panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
-        esp_task_wdt_reset();
-        epd_stub_advance(40000);
+        start_and_draw(panel, profile, frame);
         if (strcmp(s_log, REFERENCE[row].sequence)) {
             fprintf(stderr, "%s against its reference drivers\n sent   %s\n wanted %s\n", REFERENCE[row].board, s_log, REFERENCE[row].sequence);
             s_failures++;
@@ -417,12 +423,7 @@ static void print_sequences(void)
         }
         esp_lcd_panel_handle_t panel = open_panel(profile);
         uint8_t *frame = halves(profile->width, profile->height, EPD_COLOUR_WHITE, EPD_COLOUR_BLACK);
-        clear_log();
-        panel->reset(panel);
-        panel->init(panel);
-        panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
-        esp_task_wdt_reset();
-        epd_stub_advance(40000);
+        start_and_draw(panel, profile, frame);
         printf("%s %d %s\n", DOCUMENTED[row].board, second_cs, s_log);
         panel->del(panel);
         free(frame);
