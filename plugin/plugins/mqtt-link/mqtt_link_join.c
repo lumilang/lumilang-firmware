@@ -191,6 +191,17 @@ bool join_typed_take(const char *typed, join_server_t *row)
     return true;
 }
 
+/* @req UI-216 */
+bool join_own_take(const char *typed, char uri[MQTT_LINK_URI_MAX])
+{
+    bool tls = !strncasecmp(typed, "mqtts://", 8);
+    typed += tls ? 8 : !strncasecmp(typed, "mqtt://", 7) ? 7 : 0;
+    char host[MQTT_LINK_URI_MAX];
+    unsigned long port = tls ? 8883 : 1883;
+    const char *rest = address_take(typed, host, &port);
+    return rest && (!*rest || !strcmp(rest, "/")) && uri_make(uri, tls || port == 8883 ? "mqtts" : "mqtt", host, port, "");
+}
+
 void join_window_open(join_window_t *window, pair_random_t random_fill)
 {
     uint32_t draw;

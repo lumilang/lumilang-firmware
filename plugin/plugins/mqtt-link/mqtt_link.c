@@ -2,7 +2,7 @@
  * mqtt-link: the console's control channel over a broker, composed rather than configured.
  * Topics, as mosquitto's ACL freezes them:
  *
- *     disp/<id>/dn/ctrl      server -> panel, a control line
+ *     disp/<id>/dn/ctrl      server -> panel, a control line; not from a person's own MQTT server (SEC-72)
  *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
  *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
  *     disp/<id>/up/{announce,device}  retained on connect: what it is, what it is made of (DEV-18, DEV-28)
@@ -171,6 +171,7 @@ static char s_pass[MQTT_LINK_PASS_MAX];
 _Static_assert(MQTT_LINK_NS_MAX == MQTT_LINK_NAMESPACE_MAX, "the loader reads the id into the same size");
 static char s_ns[MQTT_LINK_NS_MAX];
 static char s_cn[MQTT_LINK_CN_MAX];
+static bool s_own;   /* a person's own MQTT server: server_may() holds it to the screen's topics. @req SEC-72 */
 /* An install link's claim (WEB-16): sent in a non-retained announce on every
  * connect until Home Assistant answers on dn/claim, then erased. Never logged. */
 static char s_claim[MQTT_LINK_CLAIM_MAX];
@@ -433,6 +434,20 @@ static void asm_drop(bool owned)
     memset(&s_asm, 0, sizeof(s_asm));
 }
 
+const char *cap_mqtt_own(void)
+{
+    return s_own ? s_uri : NULL;
+}
+
+/* Whether the server may send on dn/<leaf>. A person's own MQTT server has their word to show designs and nothing more: no
+ * control line, update, confirmation, setting or output, nor any topic added later. Asked for a subscription and for
+ * every message, since a server may send on a topic nobody subscribed. docs/mqtt.md lists them. @req SEC-72 */
+static bool server_may(const char *leaf, size_t length)
+{
+    static const char SCREEN[] = "lumilang/";
+    return !s_own || (length >= sizeof SCREEN && !memcmp(leaf, SCREEN, sizeof SCREEN - 1));
+}
+
 /* The subscriber a message is for, with the message's own leaf: one ending in `+` takes one more level of topic,
  * which its callback gets in the leaf (`out/relay1`). */
 static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
@@ -444,6 +459,9 @@ static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
     }
     const char *leaf = e->topic + skip;
     size_t length = (size_t) (e->topic_len - skip);
+    if (!server_may(leaf, length)) {
+        return false;
+    }
     bool found = false;
     cap_control_critical_enter();
     for (int i = 0; i < s_nsub && !found; i++) {
@@ -806,14 +824,16 @@ static int sub_qos(void)
     return cap_control_sleep_kind() == CAP_CONTROL_SLEEP_NONE ? 1 : 0;
 }
 
-/* `leaf`'s topic under the namespace the client uses; false when it does not fit. */
+/* `leaf`'s topic under the namespace the client uses; false when it does not fit or is not the server's to send. */
 static __attribute__((noinline)) bool down_topic(char topic[MQTT_LINK_TOPIC_MAX], const char *leaf)
 {
-    return snprintf(topic, MQTT_LINK_TOPIC_MAX, DOWN_TOPIC, s_ns, leaf) < MQTT_LINK_TOPIC_MAX;
+    return server_may(leaf, strlen(leaf)) && snprintf(topic, MQTT_LINK_TOPIC_MAX, DOWN_TOPIC, s_ns, leaf) < MQTT_LINK_TOPIC_MAX;
 }
 
-static void subscribe_all(void)
+/* The last one's message id, 0 with none. */
+static int subscribe_all(void)
 {
+    int last = 0;
     char leaves[CAP_MQTT_SUBS_MAX][CAP_MQTT_LEAF_MAX];   /* all at once: an unsubscribe meanwhile closes its gap in the table */
     cap_control_critical_enter();
     int count = s_nsub;
@@ -824,9 +844,10 @@ static void subscribe_all(void)
     for (int i = 0; i < count; i++) {
         char topic[MQTT_LINK_TOPIC_MAX];
         if (down_topic(topic, leaves[i])) {
-            esp_mqtt_client_subscribe(s_client, topic, sub_qos());
+            last = esp_mqtt_client_subscribe(s_client, topic, sub_qos());
         }
     }
+    return last;
 }
 
 /* The link task told to (un)subscribe `leaf`, under the namespace the client uses. @req DEV-35 */
@@ -1270,8 +1291,10 @@ static void on_connected(bool session_kept)
     s_state = CAP_MQTT_UP;
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);
-    subscribe_all();
-    s_dn_subscription = esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
+    s_dn_subscription = subscribe_all();   /* an own server's link is judged by this one, the design's */
+    if (!s_own) {
+        s_dn_subscription = esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
+    }
     /* A wake that found its session and its retained presence from the last wake says none of it again. */
     bool resumed = session_kept && cap_control_sleep_kind() == CAP_CONTROL_SLEEP_RESUMED;
     if (!resumed) {
@@ -1347,7 +1370,7 @@ static const char *certificate_fault(int flags)
     int dates = lapsed(flags);
     if (dates & MBEDTLS_X509_BADCERT_EXPIRED) return CERTIFICATE_EXPIRED;
     if (dates) return CERTIFICATE_EARLY;
-    return join_secure(s_uri) ? "the certificate is not valid" : NULL;
+    return s_own || join_secure(s_uri) ? "the certificate is not valid" : NULL;
 }
 
 static void on_error(const esp_mqtt_error_codes_t *err)
@@ -1376,7 +1399,7 @@ static void on_subscribed(const esp_mqtt_event_t *event)
 {
     if (event->error_handle && event->error_handle->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED &&
         event->msg_id == s_dn_subscription) {
-        ESP_LOGE(TAG, "broker refused the subscription to %s", s_dn);
+        ESP_LOGE(TAG, "broker refused the subscription to %s", s_own ? "the design" : s_dn);
         refused_by_broker("control topic");
     }
     cap_control_link_event(CAP_CONTROL_LINK_SUBSCRIBED);
@@ -1438,7 +1461,7 @@ static bool starts_control_line(const esp_mqtt_event_t *event)
     if (login_renewed(event) || claim_ack(event) || sub_event(event) || event->current_data_offset != 0) {
         return false;
     }
-    if (topic_is(event, s_dn)) {
+    if (!s_own && topic_is(event, s_dn)) {
         return true;
     }
     ESP_LOGW(TAG, "no subscriber for %.*s", event->topic_len, event->topic ? event->topic : "");
@@ -1819,9 +1842,9 @@ static esp_err_t start_client(void)
              * and a plaintext build embeds only a stub CA (DEV-13). tls_credentials() sets it for mqtts://. */
         },
         .credentials = {
-            .username = s_account,
+            .username = s_account[0] ? s_account : NULL,   /* an own server may take a panel with no login */
             .client_id = s_ns,
-            .authentication.password = s_pass,
+            .authentication.password = s_account[0] ? s_pass : NULL,
         },
         .session = {
             .last_will = {
@@ -1851,8 +1874,9 @@ static esp_err_t start_client(void)
         },
     };
 
-    esp_err_t tls = strncmp(s_uri, "mqtts://", 8) == 0 ? tls_credentials(&cfg) : ESP_OK;
-    if (join_secure(s_uri) && !tls_server(&cfg, s_cn)) {
+    bool mqtts = !strncmp(s_uri, "mqtts://", 8);
+    esp_err_t tls = mqtts && !s_own ? tls_credentials(&cfg) : ESP_OK;
+    if ((join_secure(s_uri) || (mqtts && s_own)) && !tls_server(&cfg, s_cn)) {   /* an own one: the public authorities and its name */
         tls = ESP_ERR_INVALID_STATE;
     }
     if (tls != ESP_OK) {
@@ -2196,6 +2220,8 @@ static esp_err_t load_kept(void)
         memset(s_claim, 0, sizeof(s_claim));   /* no install link: nothing to prove */
     }
     s_claim_spent = s_password_new = s_redial = false;
+    char own[2];
+    s_own = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_OWN, own, sizeof own) != ESP_ERR_NOT_FOUND;   /* unreadable: the fewer rights */
     return ESP_OK;
 }
 
@@ -2206,6 +2232,7 @@ static esp_err_t load_kept(void)
 static esp_err_t load_config(void)
 {
     s_cn[0] = s_pass[0] = '\0';
+    s_own = false;
     memset(s_claim, 0, sizeof(s_claim));
 #ifdef MQTT_LINK_BUILD_WINS
     const bool lab_image = true;          /* answers as its lab over keep. */
@@ -2226,7 +2253,7 @@ static esp_err_t load_config(void)
     if (s_uri[0] == '\0') {
         return ESP_ERR_NOT_FOUND;   /* no server: init() waits for the setup screen to join one */
     }
-    if (!strncmp(s_uri, "mqtts://", 8) &&
+    if (!strncmp(s_uri, "mqtts://", 8) && !s_own &&
         !strstr(broker_ca_pem_start, "BEGIN CERTIFICATE")) {
         ESP_LOGE(TAG, "mqtts broker, but this image carries no MQTT_LINK_CA");
         return ESP_ERR_INVALID_STATE;

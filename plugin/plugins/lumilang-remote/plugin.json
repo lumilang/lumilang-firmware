@@ -2,7 +2,11 @@
   "plugin": 1,
   "id": "lumilang-remote",
   "version": "0.10.0",
-  "title": "Remote screen",
+  "title": "Home Assistant and MQTT",
+  "tiles": [
+    {"start": "home-assistant", "title": "Home Assistant", "icon": "\uf015"},
+    {"start": "mqtt", "title": "MQTT", "icon": "\uf1eb"}
+  ],
   "kind": "app",
   "component": "lumilang_remote",
   "symbol": "lumilang_remote_api",

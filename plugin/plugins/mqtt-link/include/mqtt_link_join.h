@@ -48,6 +48,9 @@ size_t join_rows_add(join_server_t *rows, size_t count, const join_server_t *row
  * (http://, https://), or a whole ws:// or wss:// one; false when it is not one. */
 bool join_typed_take(const char *typed, join_server_t *row);
 
+/* cap_mqtt_own_address() */
+bool join_own_take(const char *typed, char uri[MQTT_LINK_URI_MAX]);
+
 /* One code, offered to every server at once. */
 typedef struct {
     char code[JOIN_CODE_DIGITS + 1];

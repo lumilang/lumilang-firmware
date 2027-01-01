@@ -264,7 +264,13 @@ void link_start(void)
     bool named = keep_get(handle, MQTT_LINK_KEEP_NAMESPACE, s_panel_id, sizeof(s_panel_id));
     keep_get(handle, "!" MQTT_LINK_KEEP_PASS, s_pass, sizeof(s_pass));   /* cap_keep marks a secret with '!' */
     keep_get(handle, MQTT_LINK_KEEP_CN, s_cn, sizeof(s_cn));
+    size_t own_size = 0;
+    bool own = nvs_get_str(handle, MQTT_LINK_KEEP_OWN, NULL, &own_size) != ESP_ERR_NVS_NOT_FOUND;
     nvs_close(handle);
+    if (own) {   /* a person's own MQTT server shows designs; what is installed here is not its to say. @req SEC-72 */
+        ESP_LOGI(TAG, "the kept server only shows designs: installing without reporting");
+        return;
+    }
     if (!ok) {
         ESP_LOGW(TAG, "provisioned broker has no uri and id: installing without reporting");
         return;

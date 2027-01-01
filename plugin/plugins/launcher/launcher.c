@@ -53,26 +53,55 @@ static bool can_open_stored(void)
     return false;
 }
 
-/* Entry `i` of what the home screen offers: the set's apps, then `stored`.
- * False when that entry gets no tile. */
-static bool app_at(size_t i, const cap_plugins_entry_t *stored,
-                   const char **id, const char **icon, const char **title)
+/* A tile opens `id`, or its `start` ("" for an app with one tile). */
+static void tile(plug_doc_writer_t *w, const char *id, const char *start, const char *icon, const char *title)
 {
-    if (i >= g_plug_count) {
-        *id = *title = stored[i - g_plug_count].id;
-        *icon = NULL;
-        return !plug_find(*id) && strspn(*id, PLAIN_ID) == strlen(*id);
+    const char *node = start[0] ? "_" : "", *path = start[0] ? "/" : "";
+    /* min_width decides the count a line holds; a round panel's inscribed
+     * square cannot take 12 mm plus a gap. A `button` lays out no children,
+     * so the inner row's `h: fill` is what centres them vertically. */
+    plug_doc_writef(w,
+                  "{\"type\":\"button\",\"id\":\"open_%s%s%s\",\"width\":\"fill\","
+                  "\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
+                  "\"when\":{\"round\":{\"min-width\":\"7mm\"},"
+                  "\"regular\":{\"min-width\":\"28mm\",\"height\":\"12mm\"}},"
+                  "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s%s%s\"}},"
+                  "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
+                  "\"justify\":\"center\",\"align\":\"center\","
+                  "\"gap\":\"1.5mm\",\"children\":[",
+                  id, node, start, id, path, start);
+    if (icon && icon[0]) {
+        plug_doc_writef(w,
+                      "{\"type\":\"label\",\"text\":\"%s\","
+                      "\"class\":\"icon\"},", icon);
     }
-    const plug_entry_t *p = &g_plug_set[i];
-    *id = p->id;
-    *icon = p->icon;
-    *title = p->title;
-    /* A stopped app is not offered: opening it would be refused. @req PLG-37 */
-    return p->kind == PLUG_APP && p->api->view && !p->home &&
-           plug_state(p) == PLUG_RUNNING;
+    plug_doc_writef(w,
+                  "{\"type\":\"label\",\"text\":\"%s\","
+                  "\"class\":\"name\"}]}]},", title);
 }
 
-/* What the drawn home screen offers from storage: a hash of the stored ids, in their order. @req PLG-49 */
+/* The tiles of a running app, counted, and written when there is a writer. A stopped app is not offered: opening it
+ * would be refused. @req PLG-37 @req PLG-196 */
+static int app_tiles(plug_doc_writer_t *w, const plug_entry_t *p)
+{
+    if (p->kind != PLUG_APP || !p->api->view || p->home || plug_state(p) != PLUG_RUNNING) {
+        return 0;
+    }
+    if (!p->tiles && w) {
+        tile(w, p->id, "", p->icon, p->title);
+    }
+    int shown = !p->tiles;
+    for (const plug_tile_t *at = p->tiles; at && at->start; at++) {
+        if (!p->api->offers || p->api->offers(at->start)) {
+            if (w) tile(w, p->id, at->start, at->icon, at->title);
+            shown = shown * 2 + 1 + (int) (at - p->tiles);   /* which, too: one tile may take another's place */
+        }
+    }
+    return shown;
+}
+
+/* What the drawn home screen offers: a hash of the stored ids, in their order, and of the tiles apps with several show.
+ * @req PLG-49 @req PLG-196 */
 static uint32_t s_drawn;
 
 static size_t stored_apps(cap_plugins_entry_t stored[CAP_PLUGINS_MAX], uint32_t *offered)
@@ -84,6 +113,8 @@ static size_t stored_apps(cap_plugins_entry_t stored[CAP_PLUGINS_MAX], uint32_t 
             *offered = (*offered ^ (uint8_t) *at) * 16777619u;   /* the NUL too: it ends an id */
             if (!*at) break;
         }
+    for (size_t index = 0; index < g_plug_count; index++)
+        if (g_plug_set[index].tiles) *offered = (*offered ^ (uint32_t) app_tiles(NULL, &g_plug_set[index])) * 16777619u;
     return held;
 }
 
@@ -145,33 +176,15 @@ static void build(plug_doc_writer_t *w)
     size_t held = stored_apps(stored, &s_drawn);
 
     int shown = 0;
-    for (size_t i = 0; i < g_plug_count + held; i++) {
-        const char *id, *icon, *title;
-        if (!app_at(i, stored, &id, &icon, &title)) {
-            continue;
+    for (size_t i = 0; i < g_plug_count; i++) {
+        shown += app_tiles(w, &g_plug_set[i]);
+    }
+    for (size_t i = 0; i < held; i++) {
+        const char *id = stored[i].id;
+        if (!plug_find(id) && strspn(id, PLAIN_ID) == strlen(id)) {
+            tile(w, id, "", NULL, id);
+            shown++;
         }
-        /* min_width decides the count a line holds; a round panel's inscribed
-         * square cannot take 12 mm plus a gap. A `button` lays out no children,
-         * so the inner row's `h: fill` is what centres them vertically. */
-        plug_doc_writef(w,
-                      "{\"type\":\"button\",\"id\":\"open_%s\",\"width\":\"fill\","
-                      "\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
-                      "\"when\":{\"round\":{\"min-width\":\"7mm\"},"
-                      "\"regular\":{\"min-width\":\"28mm\",\"height\":\"12mm\"}},"
-                      "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s\"}},"
-                      "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
-                      "\"justify\":\"center\",\"align\":\"center\","
-                      "\"gap\":\"1.5mm\",\"children\":[",
-                      id, id);
-        if (icon && icon[0]) {
-            plug_doc_writef(w,
-                          "{\"type\":\"label\",\"text\":\"%s\","
-                          "\"class\":\"icon\"},", icon);
-        }
-        plug_doc_writef(w,
-                      "{\"type\":\"label\",\"text\":\"%s\","
-                      "\"class\":\"name\"}]}]},", title);
-        shown++;
     }
 
     if (!shown) {

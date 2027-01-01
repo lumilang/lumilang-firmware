@@ -4,6 +4,7 @@
 #include "cap_keep.h"
 #include "cap_mqtt.h"
 #include "hex_text.h"
+#include "mqtt_link_join.h"
 #include "mqtt_link_keep.h"
 
 /* `text` cut at its first `mark`: what follows it, or NULL. */
@@ -28,13 +29,29 @@ bool mqtt_link_erased(const char *key)
     return done == ESP_OK || done == ESP_ERR_NOT_FOUND;
 }
 
-/* A broker from this line is no LAN server a seek may move (PROV-2). */
+/* A broker from this line is no LAN server a seek may move (PROV-2). The earlier address goes first and the new one comes
+ * last: cut in between, no server is kept, and none has another's rights. No claim: a person's own server. @req SEC-72 */
 static bool login_keep(const char *login, const char *password, const char *claim)
 {
-    return mqtt_link_erased(MQTT_LINK_KEEP_SERVER) && mqtt_link_erased(MQTT_LINK_KEEP_PAIRING) && mqtt_link_erased(MQTT_LINK_KEEP_CN) &&
-           (!claim || cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim) == ESP_OK) &&
+    return mqtt_link_erased(MQTT_LINK_KEEP_URI) &&
+           mqtt_link_erased(MQTT_LINK_KEEP_SERVER) && mqtt_link_erased(MQTT_LINK_KEEP_PAIRING) && mqtt_link_erased(MQTT_LINK_KEEP_CN) &&
+           mqtt_link_erased(claim ? MQTT_LINK_KEEP_OWN : MQTT_LINK_KEEP_CLAIM) &&
+           (claim ? cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim)
+                  : cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_OWN, "1")) == ESP_OK &&
            cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PASS, password) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login) == ESP_OK;
+}
+
+bool cap_mqtt_own_keep(const char *address, const char *user, const char *password)
+{
+    return strlen(address) < MQTT_LINK_URI_MAX && strlen(user) < MQTT_LINK_ID_MAX && strlen(password) < MQTT_LINK_PASS_MAX &&
+           login_keep(user, password, NULL) && cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, address) == ESP_OK;
+}
+
+_Static_assert(CAP_MQTT_ADDRESS_MAX == MQTT_LINK_URI_MAX, "a consumer's buffer holds any address kept");
+bool cap_mqtt_own_address(const char *typed, char address[CAP_MQTT_ADDRESS_MAX])
+{
+    return join_own_take(typed, address);
 }
 
 /* The server line `scheme://login:password@address#claim` into keep, login and password escaped
@@ -43,6 +60,10 @@ bool cap_mqtt_server_line_keep(char *server)
 {
     bool known = !strncmp(server, "mqtt", 4) || !strncmp(server, "ws", 2);
     char *login = strstr(server, "://"), *address = login ? strrchr(login, '@') : NULL;
+    if (login && !address) {   /* no login: an own server's */
+        char uri[MQTT_LINK_URI_MAX];
+        return !strncmp(server, "mqtt", 4) && join_own_take(server, uri) && cap_mqtt_own_keep(uri, "", "");
+    }
     if (!known || !address) {
         return false;
     }
