@@ -69,14 +69,6 @@ esp_err_t board_key_init(int gpio);
 bool board_key_held(int gpio);
 
 /* @req HW-42. The board's rotary encoder on GPIOs `a` and `b`, `edges` changes a click (knob.h), its pull-ups on; then the
- * clicks since the last call, clockwise above 0. Left out of an image class none of whose boards has one (PANEL_KNOB). */
-#if defined(ESP_PLATFORM)
-#include "sdkconfig.h"
-#endif
-#if defined(ESP_PLATFORM) && !CONFIG_PANEL_KNOB
-#define BOARD_KNOB 0
-#else
-#define BOARD_KNOB 1
-#endif
+ * clicks since the last call, clockwise above 0. Left out of an image class none of whose boards has one (BOARD_KNOB, knob.h). */
 esp_err_t board_knob_open(int a, int b, int edges);
 int board_knob_clicks(void);

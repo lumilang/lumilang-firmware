@@ -8,6 +8,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Whether the image carries the knob: left out of an image class none of whose boards has one (PANEL_KNOB). @req HW-42 */
+#if defined(ESP_PLATFORM)
+#include "sdkconfig.h"
+#endif
+#if defined(ESP_PLATFORM) && !CONFIG_PANEL_KNOB
+#define BOARD_KNOB 0
+#else
+#define BOARD_KNOB 1
+#endif
+
 #define KNOB_EDGES_DEFAULT 4   /* most encoders close and open both contacts once a click */
 
 typedef struct {
