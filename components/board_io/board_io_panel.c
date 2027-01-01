@@ -32,6 +32,7 @@
 #endif
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
 #include "esp_lcd_axs15231b.h"
+#include "esp_lcd_panel_interface.h"
 #endif
 #if CONFIG_BOARD_IO_DRIVER_SH8601
 #include "esp_lcd_sh8601.h"
@@ -141,12 +142,24 @@ static esp_err_t create_ssd1963(const board_io_panel_args_t *args, esp_lcd_panel
 
 /* @req HW-68. QSPI controllers, each with its driver's own default init: the vendor config says which interface. */
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
+/* esp_lcd_axs15231b up to 2.1.1~1 takes this flag as "off" (espressif/esp-iot-solution#747). The command goes out here instead,
+ * right whichever way the component has it: 29h on, 28h off (data sheet V0.5 p. 20), framed for QSPI as its tx_param does. */
+static esp_err_t axs15231b_display(esp_lcd_panel_t *panel, bool on)
+{
+    return esp_lcd_panel_io_tx_param(panel->user_data, 0x02 << 24 | (on ? 0x29 : 0x28) << 8, NULL, 0);
+}
+
 static esp_err_t create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     axs15231b_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
     esp_lcd_panel_dev_config_t device = device_config(args);
     device.vendor_config = &vendor;
-    return esp_lcd_new_panel_axs15231b(args->io, &device, out);
+    esp_err_t error = esp_lcd_new_panel_axs15231b(args->io, &device, out);
+    if (error == ESP_OK) {
+        (*out)->user_data = args->io;
+        (*out)->disp_on_off = axs15231b_display;
+    }
+    return error;
 }
 #endif
 

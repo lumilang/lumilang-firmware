@@ -1071,7 +1071,6 @@ struct sim_lcd_io {
     bool touch;
     int chip_select;   /* a touch part's own SPI device */
 };
-struct sim_lcd_panel { int dummy; };
 /* @req HW-98. The e-paper fake's state (below, before draw_bitmap). */
 static struct {
     bool live;

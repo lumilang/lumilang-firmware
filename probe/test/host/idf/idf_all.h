@@ -277,7 +277,14 @@ void nvs_close(nvs_handle_t h);
 
 /* ---- esp_lcd ------------------------------------------------------------- */
 typedef struct sim_lcd_io *esp_lcd_panel_io_handle_t;
-typedef struct sim_lcd_panel *esp_lcd_panel_handle_t;
+/* The two members board_io sets itself, then what the fakes keep. */
+typedef struct sim_lcd_panel {
+    esp_err_t (*disp_on_off)(struct sim_lcd_panel *panel, bool on);
+    void *user_data;
+    const char *driver;
+    bool bgr;
+} esp_lcd_panel_t;
+typedef esp_lcd_panel_t *esp_lcd_panel_handle_t;
 typedef struct sim_lcd_i80 *esp_lcd_i80_bus_handle_t;
 typedef int esp_lcd_spi_bus_handle_t;
 typedef struct { int unused; } esp_lcd_panel_io_event_data_t;

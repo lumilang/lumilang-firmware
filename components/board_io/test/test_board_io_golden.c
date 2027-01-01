@@ -17,7 +17,6 @@
 
 struct sim_lcd_io { int unused; };   // namecheck: ok the stub header's struct tag
 struct sim_lcd_i80 { int unused; };   // namecheck: ok the stub header's struct tag
-struct sim_lcd_panel { const char *driver; bool bgr; };   // namecheck: ok the stub header's struct tag
 
 static struct sim_lcd_io s_io_object;
 static struct sim_lcd_i80 s_i80_object;
