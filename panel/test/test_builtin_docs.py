@@ -48,6 +48,14 @@ def plain_texts():
     return {name: ast.literal_eval("b" + literal) for name, literal in rows}
 
 
+def same_but_blanks(doc, data):
+    """Whether `data` is `doc` minified, but for blanks; a word quoted in an expression keeps its own."""
+    def words(value):
+        return [re.findall(r"'[^']*'", part) for text in strings(value) for part in re.findall(r"\{[^{}]*\}", text)]
+    whole = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+    return data.decode().replace(" ", "") == whole.replace(" ", "") and words(doc) == words(json.loads(data))
+
+
 def entry_failures(sources):
     """Each entry and plain text against its file, and its verbs against panel/main's defines."""
     defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
@@ -61,10 +69,7 @@ def entry_failures(sources):
                f"the directory {sorted(files)}")
     for name, data, packed in found:
         doc = json.loads(screenpack.substituted(files[name].read_text(encoding="utf-8")))
-        whole = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
-        words = [[re.findall(r"'[^']*'", part) for text in strings(read_back) for part in re.findall(r"\{[^{}]*\}", text)]
-                 for read_back in (doc, json.loads(data))]   # a quoted word keeps its blanks
-        if data.decode().replace(" ", "") != whole.replace(" ", "") or words[0] != words[1] or not packed:
+        if not same_but_blanks(doc, data) or not packed:
             yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified, but for blanks"
         yield from (f"{name}: emits {verb}, which no #define in panel/main names"
                     for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
