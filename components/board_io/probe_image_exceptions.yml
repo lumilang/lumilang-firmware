@@ -29,6 +29,12 @@ exceptions:
     issue: lumilang-firmware#109
     why: drivers no board of ours has run ship in the experimental images alone (HW-274); a board installed without a pick is not offered one
     person: the display stays dark
+  - id: P-11
+    keys: [switch:BOARD_IO_INIT_TABLE]
+    images: [esp32s3, esp32s3-4mb, esp32s3-4mb-quad]
+    issue: lumilang-firmware#109
+    why: start-up tables no board of ours has run ship in the experimental ESP32-S3 images alone (HW-288); a board installed without a pick is not offered one
+    person: the display stays dark
   - id: P-07
     keys: [key:borrow]
     images: all

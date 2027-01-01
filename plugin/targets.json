@@ -131,6 +131,7 @@
     "esp32s3-4mb": {
       "psram_plugins": ["python-host"],
       "chip": "esp32s3",
+      "experimental_fragments": ["sdkconfig.experimental-esp32s3-4mb"],
       "publish": "class",
       "psram_modes": ["oct"],
       "flash_bytes": 4194304,

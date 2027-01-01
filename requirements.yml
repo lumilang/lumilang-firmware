@@ -2670,6 +2670,14 @@ requirements:
       such board has run them.
     text: requirements/HW-285.md
 
+  - id: HW-288
+    title: A panel whose controller has no start-up sequence here is driven by a table sent with its setup
+    status: next
+    kind: capability
+    projects: [probe, panel]
+    depends_on: [HW-97, HW-274]
+    text: requirements/HW-288.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done

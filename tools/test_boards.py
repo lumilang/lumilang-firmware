@@ -525,7 +525,9 @@ def check_experimental_images():
     import driver_table
     register = yaml.safe_load((ROOT / "components/board_io/experimental_drivers.yml").read_text())["drivers"]
     panel_defaults = (ROOT / "panel" / "sdkconfig.defaults").read_text().splitlines()
-    probe_on, kconfig = set(driver_table.switches_on("probe")), driver_table.kconfig_switches()
+    probe_on = {*driver_table.switches_on("probe"), *(switch for path in (ROOT / "probe").glob("sdkconfig.defaults.*")   # ESP-IDF reads a chip's own file too
+                                                      for switch in driver_table.SWITCH_ON.findall(path.read_text()))}
+    kconfig = driver_table.kconfig_switches()
     rows = [row[0] for row in driver_table.table_rows()]
     probe_only = [switch for switch in rows if switch in probe_on and switch not in driver_table.switches_on("panel")]
     fragment = driver_table.experimental_switches()

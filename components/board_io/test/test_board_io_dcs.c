@@ -7,42 +7,22 @@
 #include "board_io_sequences.h"
 #include "board_io_steps.h"
 #include "dcs_panel.h"
+#include "dcs_wire.h"
 #include "epd_stub.h"
 #include "esp_lcd_panel_interface.h"
 
 #define RESET_PIN 4
 
-static unsigned s_last_ms;
 static char s_wire[256][160];
 static int s_wire_count;
 
-static void say_wait(void)
-{
-    if (epd_stub_now_ms != s_last_ms) {
-        printf("wait %u\n", epd_stub_now_ms - s_last_ms);
-        s_last_ms = epd_stub_now_ms;
-    }
-}
-
 static void on_tx(int command, const uint8_t *data, size_t length)
 {
-    say_wait();
     char line[160];
-    int used = snprintf(line, sizeof line, "tx %02X", command);
-    for (size_t index = 0; data && index < length; index++) {
-        used += snprintf(line + used, sizeof line - (size_t) used, " %02X", data[index]);
-    }
-    printf("%s\n", line);
+    wire_line(line, sizeof line, command, data, length);
     if (s_wire_count < 256) {
         strcpy(s_wire[s_wire_count++], line);
     }
-}
-
-static void on_color(int command, const void *color, size_t length)
-{
-    (void) color;
-    say_wait();
-    printf("color %02X bytes=%zu\n", command, length);
 }
 
 static void on_gpio(int pin, int level)

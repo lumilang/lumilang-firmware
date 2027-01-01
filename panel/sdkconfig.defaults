@@ -387,3 +387,6 @@ CONFIG_LV_USE_THEME_MONO=n
 
 # @req HW-90: the DSI glass ID read only in a board class that carries a board board_io_panel_id.c lists (sdkconfig.defaults.esp32p4).
 # CONFIG_BOARD_IO_DSI_PANEL_ID is not set
+
+# @req HW-288 @req HW-274: start-up tables sent with the setup only in the experimental ESP32-S3 images (panel/sdkconfig.experimental-esp32s3 and -esp32s3-4mb).
+# CONFIG_BOARD_IO_INIT_TABLE is not set

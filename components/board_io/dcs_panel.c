@@ -6,6 +6,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "sdkconfig.h"
+
 #include "board_io_steps.h"
 #include "driver/gpio.h"
 #include "esp_lcd_panel_interface.h"
@@ -35,6 +37,10 @@ typedef struct {
     const dialect_t              *dialect;
     int                           reset_gpio;
     bool                          bgr, mirror_x, mirror_y, swap_xy;
+#if CONFIG_BOARD_IO_INIT_TABLE
+    bool                          quad, reset_high;
+    dcs_piece_t                   piece;
+#endif
     uint8_t                       madctl_base;   /* what the table's last orientation command wrote, else 0 */
     int                           gap_x, gap_y;
     const uint8_t                *init;
@@ -59,31 +65,63 @@ static uint8_t madctl_value(const dcs_t *panel)
     return value;
 }
 
+/* @req HW-288. On QSPI a command is the frame's 32 bits: the opcode (0x02 parameters, 0x32 pixels on four lines), then the command in
+ * the address. */
+static esp_err_t send(const dcs_t *panel, int command, const void *data, size_t length)
+{
+#if CONFIG_BOARD_IO_INIT_TABLE
+    command = panel->quad ? (int) (0x02u << 24 | (unsigned) command << 8) : command;
+#endif
+    return esp_lcd_panel_io_tx_param(panel->io, command, data, length);
+}
+
+static esp_err_t send_pixels(const dcs_t *panel, const void *pixels, size_t bytes)
+{
+    int command = panel->dialect->write;
+#if CONFIG_BOARD_IO_INIT_TABLE
+    command = panel->quad ? (int) (0x32u << 24 | (unsigned) command << 8) : command;
+#endif
+    return esp_lcd_panel_io_tx_color(panel->io, command, pixels, bytes);
+}
+
 static esp_err_t send_madctl(const dcs_t *panel)
 {
     uint8_t value = madctl_value(panel);
-    return esp_lcd_panel_io_tx_param(panel->io, panel->dialect->orient, &value, 1);
+    return send(panel, panel->dialect->orient, &value, 1);
 }
+
+#if CONFIG_BOARD_IO_INIT_TABLE
+void dcs_panel_reset_pulse(int pin, bool active_high)
+{
+    gpio_set_level(pin, active_high);
+    pause_ms(RESET_LOW_MS);
+    gpio_set_level(pin, !active_high);
+    pause_ms(RESET_SETTLE_MS);
+}
+#endif
 
 static esp_err_t dcs_reset(esp_lcd_panel_t *panel)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
     if (dcs->reset_gpio >= 0) {
+#if CONFIG_BOARD_IO_INIT_TABLE
+        dcs_panel_reset_pulse(dcs->reset_gpio, dcs->reset_high);
+#else
         gpio_set_level(dcs->reset_gpio, 0);
         pause_ms(RESET_LOW_MS);
         gpio_set_level(dcs->reset_gpio, 1);
         pause_ms(RESET_SETTLE_MS);
+#endif
     }
     return ESP_OK;
 }
 
-static esp_err_t dcs_init(esp_lcd_panel_t *panel)
+static esp_err_t send_steps(dcs_t *dcs, const uint8_t *steps, size_t size)
 {
-    dcs_t *dcs = __containerof(panel, dcs_t, base);
-    for (const uint8_t *at = dcs->init, *end = at + dcs->init_size; at < end;) {
+    for (const uint8_t *at = steps; at < steps + size;) {
         board_io_step_t step;
         at = board_io_step_read(at, &step);
-        esp_err_t sent = esp_lcd_panel_io_tx_param(dcs->io, step.command, step.data, step.length);
+        esp_err_t sent = send(dcs, step.command, step.data, step.length);
         if (sent != ESP_OK) {
             return sent;
         }
@@ -91,6 +129,24 @@ static esp_err_t dcs_init(esp_lcd_panel_t *panel)
             dcs->madctl_base = step.data[0];
         }
         pause_ms(step.pause_ms);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t dcs_init(esp_lcd_panel_t *panel)
+{
+    dcs_t *dcs = __containerof(panel, dcs_t, base);
+    esp_err_t sent = send_steps(dcs, dcs->init, dcs->init_size);
+#if CONFIG_BOARD_IO_INIT_TABLE
+    uint8_t piece[BOARD_IO_PIECE_BYTES];
+    int size = 0;
+    for (int index = 0; dcs->piece && sent == ESP_OK && (size = dcs->piece(index, piece)) > 0; index++) {
+        sent = send_steps(dcs, piece, (size_t) size);
+    }
+    sent = size < 0 ? ESP_FAIL : sent;
+#endif
+    if (sent != ESP_OK) {
+        return sent;
     }
     return dcs->bgr ? send_madctl(dcs) : ESP_OK;   /* the table's own byte already stands when nothing moved it */
 }
@@ -113,15 +169,15 @@ static esp_err_t dcs_draw_bitmap(esp_lcd_panel_t *panel, int x_start, int y_star
         columns[0] = (uint8_t) first_column, columns[1] = (uint8_t) last_column;
         rows[0] = (uint8_t) first_row, rows[1] = (uint8_t) last_row;
     }
-    esp_err_t sent = esp_lcd_panel_io_tx_param(dcs->io, dcs->dialect->column, columns, window);
-    sent = sent ? sent : esp_lcd_panel_io_tx_param(dcs->io, dcs->dialect->row, rows, window);
-    return sent ? sent : esp_lcd_panel_io_tx_color(dcs->io, dcs->dialect->write, color_data, (size_t) (x_end - x_start) * (size_t) (y_end - y_start) * 2);
+    esp_err_t sent = send(dcs, dcs->dialect->column, columns, window);
+    sent = sent ? sent : send(dcs, dcs->dialect->row, rows, window);
+    return sent ? sent : send_pixels(dcs, color_data, (size_t) (x_end - x_start) * (size_t) (y_end - y_start) * 2);
 }
 
 static esp_err_t dcs_invert(esp_lcd_panel_t *panel, bool inverted)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
-    return esp_lcd_panel_io_tx_param(dcs->io, inverted ? dcs->dialect->invert_on : dcs->dialect->invert_off, NULL, 0);
+    return send(dcs, inverted ? dcs->dialect->invert_on : dcs->dialect->invert_off, NULL, 0);
 }
 
 static esp_err_t dcs_mirror(esp_lcd_panel_t *panel, bool x_axis, bool y_axis)
@@ -150,12 +206,16 @@ static esp_err_t dcs_set_gap(esp_lcd_panel_t *panel, int x_gap, int y_gap)
 static esp_err_t dcs_display(esp_lcd_panel_t *panel, bool on)
 {
     dcs_t *dcs = __containerof(panel, dcs_t, base);
-    return esp_lcd_panel_io_tx_param(dcs->io, on ? dcs->dialect->display_on : dcs->dialect->display_off, NULL, 0);
+    return send(dcs, on ? dcs->dialect->display_on : dcs->dialect->display_off, NULL, 0);
 }
 
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
-    if (!io || !config || !config->init || !config->init_size || !out || (unsigned) config->dialect >= sizeof DIALECTS / sizeof DIALECTS[0]) {
+    bool steps = config && config->init && config->init_size;
+#if CONFIG_BOARD_IO_INIT_TABLE
+    steps = steps || (config && config->piece && !config->init_size);
+#endif
+    if (!io || !steps || !out || (unsigned) config->dialect >= sizeof DIALECTS / sizeof DIALECTS[0]) {
         return ESP_ERR_INVALID_ARG;
     }
     dcs_t *dcs = calloc(1, sizeof *dcs);
@@ -173,6 +233,11 @@ esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *
     dcs->dialect = &DIALECTS[config->dialect];
     dcs->reset_gpio = config->reset_gpio;
     dcs->bgr = config->bgr;
+#if CONFIG_BOARD_IO_INIT_TABLE
+    dcs->quad = config->quad;
+    dcs->reset_high = config->reset_high;
+    dcs->piece = config->piece;
+#endif
     dcs->init = config->init;
     dcs->init_size = config->init_size;
     dcs->base = (esp_lcd_panel_t) {.reset = dcs_reset, .init = dcs_init, .del = dcs_delete, .draw_bitmap = dcs_draw_bitmap, .invert_color = dcs_invert,
