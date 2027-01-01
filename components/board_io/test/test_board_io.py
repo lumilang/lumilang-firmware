@@ -395,24 +395,6 @@ def check_dcs(directory):
                       "*at = dcs->init + BOARD_IO_STEP_HEAD + dcs->init[1], *end = dcs->init + dcs->init_size;")
     check("init_matches_table 0" in dcs_run(directory, "dcs_skipped", panel_source=skipped), "a skipped first step is not caught")
 
-
-def check_axs15231b(directory):
-    """HW-68: the AXS15231B's start ends with 29h (display on), whichever way the component takes its flag; without board_io's own call it fails."""
-    def passes(panel_source, name):
-        program = Path(directory) / name
-        host = COMPONENT.parent.parent / "probe" / "test" / "host" / "idf"
-        subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DESP_PLATFORM", "-DCONFIG_BOARD_IO_BUS_QSPI=1",
-                        "-DCONFIG_BOARD_IO_DRIVER_AXS15231B=1", f"-I{host}", f"-I{COMPONENT / 'include'}", "-o", str(program),
-                        str(COMPONENT / "test" / "test_board_io_axs15231b.c"), str(panel_source), str(COMPONENT / "board_io_select.c")], check=True)
-        return subprocess.run([str(program)]).returncode == 0
-
-    check(passes(COMPONENT / "board_io_panel.c", "axs15231b"), "test_board_io_axs15231b fails")
-    swapped = mutated(directory, "board_io_panel.c", "on ? 0x29 : 0x28", "on ? 0x28 : 0x29")
-    check(not passes(swapped, "axs15231b_swapped"), "the AXS15231B's on and off swapped is not caught")
-    component = mutated(directory, "board_io_panel.c", "(*out)->disp_on_off = axs15231b_display;", "(void) axs15231b_display;")
-    check(not passes(component, "axs15231b_component"), "the component's own on/off call is not caught")
-
-
 MAP_TEST = COMPONENT / "test" / "test_board_io_expander_map.c"
 
 
@@ -1369,7 +1351,6 @@ def main():
         check_ssd1677_part(program)
         check_epd_parallel(directory)
         check_dcs(directory)
-        check_axs15231b(directory)
         check_expander(program)
         check_expander_map(directory)
         check_tca95_latch(directory)

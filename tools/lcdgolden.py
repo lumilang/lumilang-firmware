@@ -88,6 +88,16 @@ def panel_stream(cases):
     return stream
 
 
+def axs15231b_start():
+    """HW-68: the AXS15231B's start ends with 29h (display on) whichever way its component takes the flag; the program exits 1 otherwise."""
+    with tempfile.TemporaryDirectory() as scratch:
+        binary = Path(scratch) / "axs15231b"
+        run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DESP_PLATFORM", "-DCONFIG_BOARD_IO_DRIVER_AXS15231B=1",
+             f"-I{PROBE_HOST}/idf", f"-I{BOARD_IO}/include", "-o", str(binary)]
+            + [str(BOARD_IO / name) for name in ("test/test_board_io_axs15231b.c", "board_io_panel.c", "board_io_select.c")])
+        print(run([str(binary)]), end="")
+
+
 def probe_commands(case):
     words = f"id={case['id']} ctrl={case['controller']} bus={case['bus']} w={case['width']} h={case['height']}"
     flags = case["flags"].split(",")
@@ -229,6 +239,7 @@ def main():
             parser.error("switches needs FIRMWARE: probe or panel")
         print(" ".join(switch_flags(arguments.firmware)))
         return
+    axs15231b_start()
     cases = read_cases()
     probe, panel = probe_stream(cases), panel_stream(cases)
     table = difference_table(parse(probe), parse(panel))
