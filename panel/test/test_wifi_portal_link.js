@@ -16,7 +16,7 @@ const password = 'a-b_c/d+e@f:g#h%i';
 const token = { v: 1, name: 'K\u00fcche \u00ff\u00fe?>', claim: 'Zm9v-_', mqtt: { uri: 'mqtt://192.168.1.10:1883', id: 'dfp_0123456789abcdef', pass: password, cn: null } };
 const line = submitted(link(token));
 assert.strictEqual(line, `mqtt://dfp_0123456789abcdef:${encodeURIComponent(password)}@192.168.1.10:1883#Zm9v-_`);
-assert.strictEqual(submitted(link({ ...token, claim: undefined })), line.replace(/#.*/, ''));
+assert.strictEqual(submitted(link({ ...token, claim: undefined })), line.replace(/#.*/, '#'));
 const unnamed = link({ ...token, mqtt: { ...token.mqtt, pass: null } });   // a broker whose login the owner made: the page asks
 assert.strictEqual(submitted(unnamed, password), line);
 for (const typed of ['', 'mqtt://a:b@10.0.0.2', 'ws://a:b@host:8123/api/x', 'https://example.invalid/#t=%%%']) {

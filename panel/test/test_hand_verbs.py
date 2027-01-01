@@ -12,6 +12,8 @@ import re
 import sys
 from pathlib import Path
 
+import test_mqtt_topics   # docs/mqtt.md, which no CI step names
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ["panel/main/*.c", "panel/main/*.h", "panel/main/screens/*.json", "plugin/plugins/python-host/*.c",
            "plugin/plugins/local-edit/*.c", "plugin/plugins/local-edit/*.json", "plugin/plugins/lumilang-remote/*.c",
@@ -123,7 +125,7 @@ def stale(verbs, needs):
 
 def main():
     verbs, needs = named(), table()
-    fails = own_view_failures() + script_failures() + manager_failures() + undecided(verbs, needs) + stale(verbs, needs)
+    fails = own_view_failures() + script_failures() + manager_failures() + undecided(verbs, needs) + stale(verbs, needs) + test_mqtt_topics.failures()
     for fail in fails:
         print("FAIL", fail)
     print(f"test_hand_verbs: {len(verbs)} verbs, {len(needs)} need a hand, {len(fails)} failures")

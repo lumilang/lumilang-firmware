@@ -16,6 +16,7 @@ void fake_keep_reset(void);   /* fake_cap_keep.c's, which fakes.h leaves to fake
 #include "panel.h"
 #include "platform.h"
 #include "power_sleep.h"
+#include "../../plugin/plugins/mqtt-link/mqtt_link_address.c"   /* mqtt_link_server_line.c needs it; CI names that file alone */
 
 static int s_failures, s_restarts, s_piece;
 
@@ -101,6 +102,14 @@ static void server_refused(const char *what, const char *body)
     CHECK(!fake_keep_peek("mqtt-link", "uri", NULL), "a broker address was kept", what);
 }
 
+static void lines_refused(void)
+{
+    server_refused("a WebSocket server line that is no install link", "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt");
+    server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
+    server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
+    server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");
+}
+
 /* `count` copies of `piece` after `text`. */
 static void repeat(char *text, const char *piece, int count)
 {
@@ -175,16 +184,15 @@ int main(int count, char **arguments)
     server_sent("a server line", "ssid=Home&pass=correcthorse&server=mqtt%3A%2F%2Fpanel%3As%40cret%3A%2540%40192.168.1.10%3A1883",
                 "mqtt://192.168.1.10:1883", "panel", "s@cret:@");
     server_sent("a WebSocket server line with a path",
-                "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt",
+                "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt%23",
                 "ws://homeassistant.local:8123/api/lumilang/mqtt", "panel", "pw");
-    server_sent("a login without a password", "ssid=Home&pass=correcthorse&server=mqtt://panel@10.0.0.2", "mqtt://10.0.0.2",
+    server_sent("a login without a password", "ssid=Home&pass=correcthorse&server=mqtt://panel@10.0.0.2", "mqtt://10.0.0.2:1883",
                 "panel", "");
     server_sent("an empty server line", "ssid=Home&pass=correcthorse&server=", NULL, NULL, "");
     server_sent("no server field", "ssid=Home&pass=correcthorse", NULL, NULL, "");
-    server_refused("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2:1883");
-    server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
-    server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
-    server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");
+    server_sent("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
+    server_sent("an address alone", "ssid=Home&pass=correcthorse&server=10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
+    lines_refused();
     strcpy(body, "ssid=Home&pass=correcthorse&server=mqtt://");
     repeat(body, "a", 32);
     strcat(body, ":pw@10.0.0.2");

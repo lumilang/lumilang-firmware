@@ -688,6 +688,13 @@ def generate(res, setdir, tgt):
              '#include "plug.h"', ""]
     for p in plugs:
         lines.append(f'extern const plug_api_t {p["symbol"]};')
+    def glyph(text):
+        return "".join(ch if ch.isascii() else f"\\u{ord(ch):04X}" for ch in text or "")
+
+    for p in plugs:
+        if p.get("tiles"):
+            rows = "".join(f'{{ "{t["title"]}", "{glyph(t.get("icon"))}" }}, ' for t in p["tiles"])
+            lines.append(f'static const plug_tile_t {p["symbol"]}_tiles[] = {{ {rows}{{ 0 }} }};')
     lines += ["", "const plug_entry_t g_plug_set[] = {"]
     for p in plugs:
         kind = "PLUG_LIBRARY" if p["kind"] == "library" else "PLUG_APP"
@@ -695,10 +702,11 @@ def generate(res, setdir, tgt):
         # The icon is emitted as \u-escapes rather than raw UTF-8: a glyph in
         # a generated C file is a byte sequence nobody reviewing the diff can
         # read, and one bad copy-paste away from a mojibake button.
-        icon = "".join(f"\\u{ord(ch):04X}" for ch in p.get("icon", ""))
+        icon = glyph(p.get("icon"))
+        tiles = f'{p["symbol"]}_tiles' if p.get("tiles") else "0"
         shape = (p.get("designed_for") or {}).get("shape", "any")
         lines.append(f'    {{ "{p["id"]}", "{p["version"]}", "{p["title"]}", '
-                     f'"{icon}", "{shape}", {kind}, {home}, &{p["symbol"]} }},')
+                     f'"{icon}", "{shape}", {kind}, {home}, &{p["symbol"]}, {tiles} }},')
     lines += ["};", ""]
     lines.append(f"const size_t g_plug_count = {len(plugs)};")
     lines += hardware_grants(plugs, res["components"])

@@ -91,6 +91,7 @@ static int64_t s_deadline_us;
 /* The panel's restart-loop guard (doc_guard.c); a build without one lets every script run and counts nothing. */
 __attribute__((weak)) bool doc_guard_script_allowed(void) { return true; }
 __attribute__((weak)) void doc_guard_script_stalled(void) {}
+__attribute__((weak)) bool plug_script_barred(void);   /* plug.h */
 static bool s_stalled;   /* a job outlived its budget inside C: its task is suspended, so no script runs again */
 
 #ifndef ESP_PLATFORM
@@ -782,7 +783,7 @@ void cap_python_lend_secrets(const char *app) { python_app_secrets(app); }
 /* The lent grant's script, byte for byte: a server document's script, or any other, is not it. */
 static bool network_granted(const char *source, size_t length)
 {
-    if (!s_network_lent) return false;
+    if (!s_network_lent || (plug_script_barred && plug_script_barred())) return false;   /* a typed server's copy of it is not it @req SEC-72 */
     uint8_t digest[32];
     python_dev_sha256(source, length, digest);
     return !memcmp(digest, s_network_digest, sizeof digest);

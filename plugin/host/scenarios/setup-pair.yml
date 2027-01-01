@@ -1,7 +1,7 @@
 # A panel with no server: a release image fresh from the install page, or one that replaced a lab image whose broker
 # was built in. The pairing screen is offered once a boot; after Not now the remote screen must still say what the
 # panel needs and offer the way to it, without Settings: its Pair key opens the same pairing screen. @req PROV-2
-# @req WEB-16. setup-no-wifi.yml is the same panel with no network.
+# @req WEB-16. Beside it, the MQTT tile leads to an MQTT server's address. @req UI-216. setup-no-wifi.yml is the same panel with no network.
 #
 #     python3 plugin/host/harness.py os --scenario plugin/host/scenarios/setup-pair.yml --out /tmp/setup-pair
 
@@ -48,6 +48,7 @@ steps:
     ms: 6000
     expect:
       at_home: true
+      present: [open_lumilang-remote, open_lumilang-remote_1]
 
   - name: remote
     do: tap
@@ -69,3 +70,36 @@ steps:
       verb: remote.pair
       present: [pair_title, pair_skip]
       absent: [wait_pair]
+
+  - name: later
+    do: tap
+    target: pair_skip
+    after_ms: 7000
+
+  - name: home-again
+    do: drag
+    x: 640
+    y: 716
+    dx: 0
+    dy: -300
+    after_ms: 2000
+    expect:
+      at_home: true
+
+  - name: mqtt
+    do: tap
+    target: open_lumilang-remote_1
+    after_ms: 3000
+    expect:
+      open: lumilang-remote
+      present: [wait_title, wait_pair]
+      text:
+        wait_title: No MQTT server yet
+
+  - name: mqtt-address
+    do: tap
+    target: wait_pair
+    after_ms: 2000
+    expect:
+      hit: wait_pair
+      present: [pair_address]

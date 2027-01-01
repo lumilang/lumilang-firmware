@@ -5,8 +5,10 @@
 #include <time.h>
 
 #include "esp_log.h"
+#include "lumilang_theme.h"
 #include "panel.h"
 #include "panel_time.h"
+#include "plug.h"
 #include "plug_view.h"
 #include "screen_confirm.h"   /* panel_nvs_text_get() */
 
@@ -41,3 +43,5 @@ void panel_theme_service(void)
     if (panel_time_format(clock_text, sizeof clock_text, "%H:%M")) theme_minutes_read(clock_text, &minute);
     plug_view_theme_minute(minute);
 }
+
+bool plug_inks_only(void) { return lumilang_theme_inks_only(); }
