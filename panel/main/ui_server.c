@@ -151,7 +151,7 @@ static const screen_t LATER = {FAR, NULL, {"You can pair later", "Du kannst spä
 /* A person's own MQTT server, typed in three steps; `typing` in pair.lumi.json is the step and so the field. @req UI-216 */
 typedef enum { OWN_ADDRESS = 1, OWN_USER, OWN_PASSWORD, OWN_MISTYPED, OWN_NOT_KEPT } own_step_t;
 static const screen_t OWN_SCREENS[] = {
-    [OWN_ADDRESS] = {NO_HOUSE, NULL, {"MQTT server address", "Adresse des MQTT-Servers"},
+    [OWN_ADDRESS] = {NO_HOUSE, NULL, {"MQTT server address", "MQTT-Adresse"},
         {"Put mqtts:// in front if it is encrypted.", "Mit mqtts:// davor ist es verschlüsselt."},
         {"MQTT server", "MQTT-Server"}, NULL, &BACK},
     [OWN_USER] = {NO_HOUSE, NULL, {"User name", "Benutzername"},

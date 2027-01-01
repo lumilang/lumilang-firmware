@@ -240,7 +240,10 @@ def join_renders(binary, scratch, out):
 
 
 WAITS = (("approval", "Waiting for approval", "In Home Assistant, open Settings > Devices & services and add this panel."),
-         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Designs and give this panel a screen."))
+         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Designs and give this panel a screen."),
+         ("own server's empty", "Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein.", "Einrichten"),
+         ("own server's topic", "Wartet auf ein Design", "Sende es mit Retain an disp/f5747a74/dn/lumilang/doc (nicht verschlüsselt)"),
+         ("own server's refusal", "Der MQTT-Server lehnt das Panel ab", "Not authorized. Prüfe Benutzername und Passwort.", "Ändern"))
 
 
 def past_the_screen(drawn_nodes, height):
@@ -258,10 +261,11 @@ def remote_waits(scratch, out):
     for width, height, dpi, shape in JOIN_SIZES:
         draw = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
         for document in ("demo", "wait"):
-            for name, title, detail in WAITS:
+            for name, title, detail, *key in WAITS:
                 state = json.loads((plugin / "demo.state.json").read_text()) if document == "demo" else {}
                 state |= {"page": 0} if document == "demo" else {}
                 state |= {"sys_icon": "mdi:home-assistant", "sys_title": title, "sys_detail": detail, "sys_more": 1,
+                          "sys_pair": len(key), "sys_key": key[0] if key else "", "sys_verb": "remote.server",
                           "sys_id": "f5747a745db7fa6e46b521a7b8b1e70e"}
                 ok = drawn(draw, plugin / f"{document}.lumi.json", json.dumps(state), Path(scratch) / f"{document}-{name}",
                            (width, height, dpi), out, lambda drawn_nodes, tall=height: past_the_screen(drawn_nodes, tall))

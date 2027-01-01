@@ -170,6 +170,7 @@ static char s_pass[MQTT_LINK_PASS_MAX];
 #define MQTT_LINK_NS_MAX (CAP_IDENT_ID_LEN + 1)
 _Static_assert(MQTT_LINK_NS_MAX == MQTT_LINK_NAMESPACE_MAX, "the loader reads the id into the same size");
 static char s_ns[MQTT_LINK_NS_MAX];
+#define MQTT_LINK_OWN_ID_LEN 8   /* the id's start stands for it on a person's own server */
 static char s_cn[MQTT_LINK_CN_MAX];
 static bool s_own;   /* a person's own MQTT server: server_may() holds it to the screen's topics. @req SEC-72 */
 /* An install link's claim (WEB-16): sent in a non-retained announce on every
@@ -2000,6 +2001,7 @@ static bool wait_for_link(void)
         cap_control_link_set("mqtt waiting for the identity");   /* 32 digits cannot equal a name of 31: no guard here */
         return true;
     }
+    if (s_own) s_ns[MQTT_LINK_OWN_ID_LEN] = '\0';   /* a person types this topic; 32 bits tell a home's panels apart */
     keep_namespace();
     esp_err_t err = start_client();
     if (err == ESP_OK) {

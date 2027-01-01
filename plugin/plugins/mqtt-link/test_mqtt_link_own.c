@@ -15,7 +15,7 @@
 #include "hostplug.h"
 #include "plug.h"
 
-#define DOWN "disp/" FAKE_IDENT_ID "/dn/"
+static char s_down[64];   /* disp/<id>/dn/, on an own server with the id's first eight digits */
 
 static int s_heard;
 static void heard(const char *leaf, char *message, size_t length) { (void) leaf; (void) length; free(message); s_heard++; }
@@ -32,6 +32,7 @@ static void up(void)
     fake_mqtt_connect();
     hp_tick();
     hp_settle(100);
+    snprintf(s_down, sizeof s_down, "disp/%s/dn/", cap_mqtt_id());
 }
 
 static void addresses(void)
@@ -60,7 +61,7 @@ static int topics_answered(void)
     int before = s_heard, published = fake_mqtt_publish_count();
     for (size_t index = 0; index < sizeof closed / sizeof closed[0]; index++) {
         char topic[96];
-        snprintf(topic, sizeof topic, DOWN "%s", closed[index]);
+        snprintf(topic, sizeof topic, "%s%s", s_down, closed[index]);
         fake_mqtt_deliver(topic, !strcmp(closed[index], "ctrl") ? "HEALTH" : "{}");
         hp_tick();
         hp_settle(100);
@@ -99,10 +100,12 @@ int main(void)
     hp_eq_str(fake_mqtt_last_username(), "kitchen", "with its user name");
     hp_check(cap_mqtt_own() && !strcmp(cap_mqtt_own(), "mqtt://192.168.1.20:1883"), "and told as an own server");
     hp_eq_int(fake_mqtt_subscribe_count() - asked, 1, "only the screen's topic is asked for");
-    hp_eq_str(fake_mqtt_last_subscribe_topic(), DOWN "lumilang/theme", "the one under lumilang/");
+    char theme[80];
+    snprintf(theme, sizeof theme, "disp/%.8s/dn/lumilang/theme", FAKE_IDENT_ID);
+    hp_eq_str(fake_mqtt_last_subscribe_topic(), theme, "the one under lumilang/, by the id's first eight digits");
     hp_eq_int(topics_answered(), 0, "no other topic does anything, though the server sends on all of them");
     int before = s_heard;
-    fake_mqtt_deliver(DOWN "lumilang/theme", "{}");
+    fake_mqtt_deliver(theme, "{}");
     hp_eq_int(s_heard - before, 1, "what is the screen's arrives");
 
     hp_check(cap_mqtt_own_keep("mqtts://mqtt.example.org:8883", "", "ignored"), "a server with no login is kept");
