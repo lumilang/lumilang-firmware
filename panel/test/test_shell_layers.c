@@ -296,6 +296,8 @@ static size_t no_heap(void) { return 0; }
 static void a_refused_load_leaves_no_layer_up(void)
 {
     lumilang_dump_record_t row;
+    lumilang_layer_close("sys_console");   /* another test's document */
+    s_up = false;
     net_console_log("before");
     net_console_service((uint32_t) rig_now());
     rig_run(rig_now() + 5);

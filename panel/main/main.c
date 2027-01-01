@@ -280,6 +280,7 @@ static void apply_fps_overlay(void)
  * neither grows past complexcheck's own gate. */
 static void apply_boot_prefs(void)
 {
+    panel_scratch_start();   /* before the first built-in screen, on LVGL's task */
     apply_nav();
     apply_fps_overlay();
     panel_backlight_boot();   /* @req UI-120: the stored level is on before the first frame is */
@@ -749,7 +750,6 @@ static bool probation_step(uint32_t loop_ms)
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
 {
-    panel_scratch_start();
 #if PANEL_SIM
     /* The bench boots straight into the set. Provisioning screens want a radio
      * and a person standing at the glass, and the emulator models neither. */

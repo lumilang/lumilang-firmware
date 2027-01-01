@@ -155,18 +155,20 @@ static void a_screen_that_is_none(void)
 }
 
 static size_t reserve_only(void) { return LUMINODE_HEAP_RESERVE; }
-static bool swallow(void *user, const char *text, size_t length) { (void) user; (void) text; return length > 0; }
 
 static void the_decoder_leaves_the_reserve(void)
 {
+    enum { DECODER_BYTES = 16 * 1024 };
     size_t (*heap_free)(void) = luminode_heap_free;
-    bool roomy = builtin_read("pair", swallow, NULL);
+    void *roomy = take(DECODER_BYTES);   /* the host's own decoder borrows nothing, so its source is asked itself */
     luminode_heap_free = reserve_only;
-    bool tight = builtin_read("pair", swallow, NULL);
+    void *tight = take(DECODER_BYTES);
     luminode_heap_free = heap_free;
     start("the decoder takes the memory kept for Wi-Fi and TLS");
-    if (!roomy || tight) broke("read with room %d, with the reserve alone %d.", roomy, tight);
+    if (!roomy || tight) broke("lent with room %d, with the reserve alone %d.", roomy != NULL, tight != NULL);
     else passed();
+    give(roomy);
+    give(tight);
 }
 
 int main(void)
