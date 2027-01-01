@@ -55,7 +55,7 @@ static bool can_open_stored(void)
 
 __attribute__((weak)) bool plug_inks_only(void);   /* plug.h */
 
-/* A tile opens `id`, with `number` ("_0", or "") that one of an app's several. An icon is a glyph or an image's `mdi:` name. */
+/* A tile opens `id`, with `number` ("_1"; "" the first) that one of an app's several. An icon is a glyph or an `mdi:` name. */
 static void tile(plug_doc_writer_t *w, const char *id, const char *number, const char *icon, const char *title)
 {
     /* min_width decides the count a line holds; a round panel's inscribed
@@ -91,7 +91,8 @@ static bool app_tiles(plug_doc_writer_t *w, const plug_entry_t *p)
     bool inks = plug_inks_only && plug_inks_only();   /* there the app's glyph, which its font draws whole. @req UI-96 */
     char number[] = "_0";
     for (const plug_tile_t *at = p->tiles; at && at->title; at++, number[1]++) {
-        if (!p->api->offers || p->api->offers(number[1] - '0')) tile(w, p->id, number, inks ? p->icon : at->icon, at->title);
+        if (p->api->offers && !p->api->offers(number[1] - '0')) continue;
+        tile(w, p->id, at == p->tiles ? "" : number, inks ? p->icon : at->icon, at->title);
     }
     return true;
 }

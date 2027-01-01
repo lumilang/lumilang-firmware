@@ -28,7 +28,7 @@ enum { HOME_ASSISTANT, MQTT };
 static bool tile(int number)
 {
     char verb[64];
-    snprintf(verb, sizeof verb, "open.lumilang-remote_%d\"", number);
+    snprintf(verb, sizeof verb, number ? "open.lumilang-remote_%d\"" : "open.lumilang-remote\"", number);
     hp_open("launcher");
     const char *document = hp_doc();
     return document && strstr(document, verb);
@@ -53,7 +53,7 @@ static void tiles(void)
     pass();
     says("No MQTT server yet", "Tap Set up", "the MQTT tile's first screen");
     hp_open("launcher");
-    plug_open("lumilang-remote_0");
+    plug_open("lumilang-remote");
     pass();
     says("Not paired yet", "Tap Pair", "the Home Assistant tile's");
     hp_check(plug_open("calculator_1") == NULL, "an app with one tile has no second");
