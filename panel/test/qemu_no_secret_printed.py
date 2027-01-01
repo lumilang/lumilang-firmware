@@ -30,6 +30,8 @@ sys.path.insert(0, str(ROOT / "panel" / "test"))
 import espsim  # noqa: E402  - the emulator's own console helpers
 from secretforms import door_lines, leaked  # noqa: E402
 
+os.environ.setdefault("SIM_DISPLAY", "none")   # headless: the CI image has no X server and nothing here reads a pixel
+
 BROKER_PORT = 18930
 WIFI, NEXT_WIFI, LOGIN = 'Zq"7K%x9 Wv=Hj', "Gf2PsVb8Nc3RtYm6Dk5LwQz1XgTjFhBnSrCvMpJkWdGqKzVxHyRfTbNmLsKdJgH", "Rt5YhN8uJmK3wEdC"
 fails = []
