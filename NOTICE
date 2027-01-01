@@ -127,7 +127,8 @@ state what they changed: the rows go out through board_io's i80 bus, every pin a
 supplies are hooks.
 
 Start-up tables and register settings whose values are those of another project's source (board_io holds them in its own
-types). Each was compared with the source at the commit named here.
+types). Each was compared with the source at the commit named here; where this says a source states no licence, none was
+found, and none is claimed here.
 
 Under Adafruit's BSD licence (the text above, under HX8357D):
 - components/board_io/board_io_st7701.c, BOARD_IO_ST7701_INIT (the default RGB ST7701 table): the values of
@@ -179,6 +180,30 @@ Under the MIT licence:
   WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Under the GNU General Public License, version 3 (LICENSES/GPL-3.0.txt), taken into this program under section 13 of the GNU
+Affero General Public License, version 3; only the register values are taken, no code:
+- components/board_io/epd_colour.c, OPENPAPER7 and T133_OPENPAPER: smarthomeagentur/GxEPD2 (a fork of ZinggJM/GxEPD2)
+  at 342480045137990d993462b8061242499560a8b6, src/epd7c/GxEPD2_730c_GDEP073E01.cpp (Author: Jean-Marc Zingg) and
+  src/epd7c/GxEPD2_1330c_EL133UF3.cpp. The commit is the fork's head when read, not proved to be the one the board's
+  vendor built from.
+- components/board_io/board_io_touch_bar.c, SETTINGS: usetrmnl/trmnl-firmware at
+  5109f49bdf17acd6bdd135c816a8c41e6887fad2, lib/IQS323/IQS323_config_LP.h (Author: Azoteq; the file states no licence of
+  its own, the repository's LICENSE is the GPL).
+
+Under the GNU Lesser General Public License, version 3 (LICENSES/LGPL-3.0.txt, which adds to GPL-3.0.txt); only the
+register values are taken, no code:
+- components/board_io/epd_colour.c, UC8159_INKPLATE, UC8159_INKPLATE_DATA and T133_INKPLATE:
+  SolderedElectronics/Inkplate-Arduino-library at a2d19fca7982e05d019676c55c5b7df845287972,
+  src/boards/Inkplate6COLOR/Inkplate6COLORDriver.cpp, src/boards/Inkplate13SPECTRA/pins.h and
+  Inkplate13SPECTRADriver.cpp (Author: Josip Šimun Kuči @ Soldered).
+
+No licence stated:
+- components/board_io/epd_colour.c, T133_GOODDISPLAY: the register values of Good Display's sample code for its own
+  ESP32-133C02 board, GDEP133C02.c, from https://www.good-display.com/companyfile/2135.html (sha256
+  4f0aec5b24b459232881a35bd59323029deff6cbc06b4fcf379ef1863fc180f2, read 2026-12-21; the link has answered 404 since
+  2026-12-30). The code states no licence. The values are used on the assumption that a maker's sample code for its own
+  display may be reused to drive that display.
 
 Drivers the build fetches and links as they are:
 
