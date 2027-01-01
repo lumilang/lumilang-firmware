@@ -462,6 +462,16 @@ static int s_tile;   /* the number of the tile that opened the active app */
 
 int plug_opened_tile(void) { return s_tile; }
 
+/* The tile of `p` that `id` names, `<app>` or `<app>_<digit>`; 0 for its one tile, -1 for another's id. */
+static int tile_named(const plug_entry_t *p, const char *id)
+{
+    size_t length = strlen(p->id);
+    if (strncmp(id, p->id, length)) return -1;
+    id += length;
+    if (!*id) return 0;
+    return p->tiles && id[0] == '_' && id[1] >= '0' && id[1] <= '9' && !id[2] ? id[1] - '0' : -1;
+}
+
 const plug_entry_t *plug_open(const char *id)
 {
     if (!id) {
@@ -469,13 +479,12 @@ const plug_entry_t *plug_open(const char *id)
     }
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
-        const char *tail = strncmp(id, p->id, strlen(p->id)) ? NULL : id + strlen(p->id);
-        bool tile = tail && *tail == '_' && p->tiles && tail[1] >= '0' && tail[1] <= '9' && !tail[2];
-        if (openable(p) && tail && (tile || !*tail)) {
+        int tile = openable(p) ? tile_named(p, id) : -1;
+        if (tile >= 0) {
             if (s_active && s_active != p) {
                 nav_push(s_active);
             }
-            s_tile = tile ? tail[1] - '0' : 0;
+            s_tile = tile;
             return enter(p);
         }
     }

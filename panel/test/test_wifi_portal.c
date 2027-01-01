@@ -88,6 +88,7 @@ static void server_sent(const char *what, const char *body, const char *uri, con
 /* An install link's line, as the page's script writes it: the claim is kept as a secret and is no part of the address. */
 static void claim_sent(void)
 {
+    server_refused("a WebSocket server line that is no install link", "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt");
     bool secret = false;
     server_sent("a server line with a claim", "ssid=Home&pass=correcthorse&server=mqtt%3A%2F%2Fdfp_01%3Apw%40192.168.1.10%3A1883%23Zm9vYmFy",
                 "mqtt://192.168.1.10:1883", "dfp_01", "pw");
@@ -184,7 +185,6 @@ int main(int count, char **arguments)
     server_sent("no server field", "ssid=Home&pass=correcthorse", NULL, NULL, "");
     server_sent("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
     server_sent("an address alone", "ssid=Home&pass=correcthorse&server=10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
-    server_refused("a WebSocket server line that is no install link", "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt");
     server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
     server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
     server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");

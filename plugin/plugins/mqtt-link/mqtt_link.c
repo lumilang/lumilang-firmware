@@ -1660,6 +1660,12 @@ static void announce_channel(const char *health)
 }
 #endif
 
+/* A login a person typed is nobody else's business on their server, and may hold a quote. @req SEC-72 */
+static const char *account_told(void)
+{
+    return s_own ? "" : s_account;
+}
+
 /* UI task only (both read LVGL); `remote` means composed in, not running. @req DEV-18 */
 static void snapshot_announce(void)
 {
@@ -1682,7 +1688,7 @@ static void snapshot_announce(void)
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
                      "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
-                     s_ns, s_own ? "" : s_account, s_ns,   /* a person's own login is nobody else's business, and may hold a quote */
+                     s_ns, account_told(), s_ns,
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
                      plug_find("lumilang-remote") ? "true" : "false",
