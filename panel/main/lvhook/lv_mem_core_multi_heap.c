@@ -73,7 +73,7 @@ void lv_free_core(void *block)   /* never NULL: lv_free() returns first */
 
 void *panel_lvgl_task;
 
-void *lumibundle_borrow(size_t bytes) { return xTaskGetCurrentTaskHandle() == panel_lvgl_task ? lv_malloc_core(bytes) : NULL; }
+void *lumibundle_borrow(size_t bytes) { return xTaskGetCurrentTaskHandle() == panel_lvgl_task ? lv_malloc(bytes) : NULL; }
 
 void lumibundle_return(void *block) { lv_free_core(block); }
 

@@ -15,39 +15,29 @@ callers that ignore lv_draw_sw_mask_radius_init()'s result (the image clip radiu
 NULL circle. Pixels with room in the pool are unchanged.
 9.6.1 zeroes cfg.radius on the same NULL path ("fix circle NULL deref by setting config radius to 0"); both stay.
 
-What the kept circles hold is bounded (LumiLang): for a new one the ones least used go until all take
-LV_DRAW_SW_CIRCLE_KEPT_BYTES, a circle the pool has no room for first has every idle one freed, and the points a circle is
-computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius instead of 16. Pixels are unchanged.
+The kept circles give way (LumiLang): an allocation of lv_mem.c the pool has no room for frees the idle circle least used and
+is tried again, until it is served or none is left (lv_draw_sw_mask_reclaim()); a circle a draw holds stays. The points a
+circle is computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius instead of 16. Pixels are unchanged.
 
 --- a/src/draw/sw/lv_draw_sw_mask.c
 +++ b/src/draw/sw/lv_draw_sw_mask.c
-@@ -124,6 +124,40 @@
+@@ -124,6 +124,29 @@
      }
  }
  
-+/*LumiLang: what the kept circles may hold of the pool, in a frame and between frames*/
-+#ifndef LV_DRAW_SW_CIRCLE_KEPT_BYTES
-+#define LV_DRAW_SW_CIRCLE_KEPT_BYTES 1536
-+#endif
-+
-+/*Free the circles no draw holds, the one least used first, until the rest take `most` bytes; false: none was freed*/
-+static bool circle_cache_trim(int32_t most)
++/*LumiLang: free the circle least used that no draw holds; false: there is none. lv_mem.c asks when the pool has no room*/
++bool lv_draw_sw_mask_reclaim(void);
++bool lv_draw_sw_mask_reclaim(void)
 +{
-+    bool freed = false;
-+    while(true) {
-+        lv_draw_sw_mask_radius_circle_dsc_t * least = NULL;
-+        int32_t kept = 0;
-+        for(uint32_t i = 0; i < LV_DRAW_SW_CIRCLE_CACHE_SIZE; i++) {
-+            lv_draw_sw_mask_radius_circle_dsc_t * entry = &_circle_cache[i];
-+            if(!entry->buf) continue;
-+            kept += entry->radius * 6 + 6;
-+            if(entry->used_cnt == 0 && (!least || entry->life < least->life)) least = entry;
-+        }
-+        if(kept <= most || !least) return freed;
-+        lv_free(least->buf);
-+        lv_memzero(least, sizeof(*least));
-+        freed = true;
++    lv_draw_sw_mask_radius_circle_dsc_t * least = NULL;
++    for(uint32_t i = 0; i < LV_DRAW_SW_CIRCLE_CACHE_SIZE; i++) {
++        lv_draw_sw_mask_radius_circle_dsc_t * entry = &_circle_cache[i];
++        if(entry->buf && entry->used_cnt == 0 && (!least || entry->life < least->life)) least = entry;
 +    }
++    if(!least) return false;
++    lv_free(least->buf);
++    lv_memzero(least, sizeof(*least));
++    return true;
 +}
 +
 +void lv_draw_sw_mask_age(void)
@@ -56,13 +46,12 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
 +    for(i = 0; i < LV_DRAW_SW_CIRCLE_CACHE_SIZE; i++) {
 +        if(_circle_cache[i].life > 0) _circle_cache[i].life >>= 1;
 +    }
-+    circle_cache_trim(LV_DRAW_SW_CIRCLE_KEPT_BYTES);
 +}
 +
  void lv_draw_sw_mask_line_points_init(lv_draw_sw_mask_line_param_t * param, int32_t p1x, int32_t p1y,
                                        int32_t p2x,
                                        int32_t p2y, lv_draw_sw_mask_line_side_t side)
-@@ -277,6 +311,19 @@
+@@ -277,6 +300,19 @@
      lv_draw_sw_mask_line_angle_init(&param->end_line, vertex_x, vertex_y, end_angle, end_side);
  }
  
@@ -82,7 +71,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
  lv_result_t lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t * param, const lv_area_t * rect, int32_t radius,
                                          bool inv)
  {
-@@ -306,6 +353,7 @@
+@@ -306,6 +342,7 @@
      if(!circle) {
          LV_LOG_WARN("Failed to allocate memory for circle mask");
          param->cfg.radius = 0;
@@ -90,7 +79,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
          return LV_RESULT_INVALID;
      }
  
-@@ -1037,7 +1085,6 @@
+@@ -1037,7 +1074,6 @@
      LV_ASSERT_MSG(radius > 0, "caller should handle radius == 0 fast path");
  
      uint8_t * new_buf = lv_realloc(c->buf, radius * 6 + 6);
@@ -98,7 +87,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
      if(!new_buf) {
          LV_LOG_WARN("Failed to allocate memory for circle mask (radius %" LV_PRId32 ")", radius);
          return LV_RESULT_INVALID;
-@@ -1057,9 +1104,8 @@
+@@ -1057,9 +1093,8 @@
          return LV_RESULT_OK;
      }
  
@@ -110,7 +99,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
      if(!cir_x) {
          LV_LOG_WARN("Failed to allocate memory for circle points (radius %" LV_PRId32 ")", radius);
          lv_free(c->buf);
-@@ -1067,7 +1113,7 @@
+@@ -1067,7 +1102,7 @@
          c->opa_start_on_y  = c->x_start_on_y = NULL;
          return LV_RESULT_INVALID;
      }
@@ -119,7 +108,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
  
      uint32_t y_8th_cnt = 0;
      lv_point_t cp;
-@@ -1215,7 +1261,6 @@
+@@ -1215,7 +1250,6 @@
  static lv_draw_sw_mask_radius_circle_dsc_t * create_non_cached_mask_radius(int32_t radius)
  {
      lv_draw_sw_mask_radius_circle_dsc_t * circle = lv_malloc_zeroed(sizeof(*circle));
@@ -127,7 +116,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
      if(!circle) {
          return NULL;
      }
-@@ -1266,10 +1311,17 @@
+@@ -1266,10 +1300,15 @@
          goto exit;
      }
  
@@ -135,10 +124,8 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
 +    entry->buf = NULL;
      entry->radius = radius;
 -
-+    entry->used_cnt = 1;   /*not one of the circles that make room for it*/
-+    circle_cache_trim(LV_MAX(LV_DRAW_SW_CIRCLE_KEPT_BYTES - (radius * 6 + 6), 0));
++    entry->used_cnt = 1;   /*lv_draw_sw_mask_reclaim() leaves it alone while it is computed*/
      lv_result_t res = circ_calc_aa4(entry, radius);
-+    if(res != LV_RESULT_OK && circle_cache_trim(0)) res = circ_calc_aa4(entry, radius);
      if(res != LV_RESULT_OK) {
 +        /*Kept between refreshes: never leave the radius on an entry whose circle was not computed*/
 +        lv_free(entry->buf);
@@ -146,3 +133,56 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
          entry = NULL;
          goto exit;
      }
+--- a/src/stdlib/lv_mem.c
++++ b/src/stdlib/lv_mem.c
+@@ -52,6 +52,21 @@
+     #define LV_TRACE_MEM(...)
+ #endif
+ 
++/*LumiLang: a block of the pool; while there is no room the kept circles of rounded corners go, one at a time*/
++#if LV_USE_DRAW_SW && LV_DRAW_SW_COMPLEX
++bool lv_draw_sw_mask_reclaim(void);
++#else
++#define lv_draw_sw_mask_reclaim() false
++#endif
++
++static void * malloc_reclaiming(size_t size)
++{
++    void * alloc;
++    do alloc = lv_malloc_core(size);
++    while(!alloc && lv_draw_sw_mask_reclaim());
++    return alloc;
++}
++
+ /**********************
+  *   GLOBAL FUNCTIONS
+  **********************/
+@@ -64,7 +79,7 @@
+         return &zero_mem;
+     }
+ 
+-    void * alloc = lv_malloc_core(size);
++    void * alloc = malloc_reclaiming(size);
+ 
+     if(alloc == NULL) {
+         LV_LOG_INFO("couldn't allocate memory (%lu bytes)", (unsigned long)size);
+@@ -94,7 +109,7 @@
+         return &zero_mem;
+     }
+ 
+-    void * alloc = lv_malloc_core(size);
++    void * alloc = malloc_reclaiming(size);
+     if(alloc == NULL) {
+         LV_LOG_INFO("couldn't allocate memory (%lu bytes)", (unsigned long)size);
+ #if LV_LOG_LEVEL <= LV_LOG_LEVEL_INFO
+@@ -157,7 +172,9 @@
+ 
+     if(data_p == &zero_mem) return lv_malloc(new_size);
+ 
+-    void * new_p = lv_realloc_core(data_p, new_size);
++    void * new_p;
++    do new_p = lv_realloc_core(data_p, new_size);
++    while(!new_p && lv_draw_sw_mask_reclaim());
+ 
+     if(new_p == NULL) {
+         LV_LOG_ERROR("couldn't reallocate memory");
