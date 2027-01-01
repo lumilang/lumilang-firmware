@@ -97,6 +97,15 @@ int main(void)
     pass();
     says("Wartet auf ein Design", "\nNicht verschlüsselt", "the same in German");
 
+    cap_mqtt_own_keep("mqtts://mqtt.example.org:8883", "", "");
+    link_again();
+    hp_open("lumilang-remote");
+    pass();
+    fake_mqtt_handshake_flags(0x2700, 0x08);   /* mbedTLS: the check failed, no authority vouches for it */
+    pass();
+    says("Server nicht bestätigt", "Ein eigenes geht nicht.", "a private certificate is refused in plain words");
+    shows("sys_key", "Ändern", "with the key that changes the address");
+
     char linked[] = "ws://df-1:minted@192.168.1.10:8123/api/lumilang/mqtt#proof";
     cap_mqtt_server_line_keep(linked);
     link_again();

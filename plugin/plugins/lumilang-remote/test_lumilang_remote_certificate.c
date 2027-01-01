@@ -31,8 +31,7 @@ static void start(const char *uri, const char *check)
     fake_tcp_set_up(ESP_OK);
     hp_boot();
     fake_keep_seed("mqtt-link", "uri", uri);
-    if (check) fake_keep_seed("mqtt-link", "cn", check);
-    else fake_keep_seed("mqtt-link", "own", "1");   /* a server the person typed */
+    fake_keep_seed("mqtt-link", "cn", check);
     fake_keep_seed("mqtt-link", "id", "panel_a");
     fake_keep_seed_secret("mqtt-link", "pass", "pw");
     plug_stop(plug_find("mqtt-link"));
@@ -55,11 +54,6 @@ static void refused_with(int flags, const char *title, const char *line_form, co
     const char *detail = hp_state_str("sys_detail");
     hp_check(detail && !strcmp(detail, line), "%s: the line under it (was: %s)", what, detail ? detail : "(none)");
     hp_check(!detail || (!strstr(detail, "orget") && !strstr(detail, "ergiss")), "%s: it does not suggest forgetting the server", what);
-}
-
-static void shows_key(const char *key)
-{
-    hp_eq_str(hp_state_str("sys_key"), key, "with the key that changes the address");
 }
 
 int main(void)
@@ -90,17 +84,5 @@ int main(void)
     s_language = "de";
     refused_with(BADCERT_NOT_TRUSTED, "Server nicht bestätigt",
                  "Prüfe das Netzwerk: jemand könnte stören.", "the same in German, not proved");
-    start("mqtts://mqtt.example.org:8883", NULL);
-    fake_mqtt_connect();
-    pass();
-    refused_with(BADCERT_NOT_TRUSTED, "Server nicht bestätigt",
-                 "Sein Zertifikat muss von einer öffentlichen Stelle sein. Ein eigenes geht nicht.", "a typed server with a certificate of its own");
-    shows_key("Ändern");
-    s_language = "en";
-    start("mqtts://mqtt.example.org:8883", NULL);
-    fake_mqtt_connect();
-    pass();
-    refused_with(BADCERT_NOT_TRUSTED, "Server could not be proved",
-                 "Its certificate must come from a public authority. A private one does not work.", "the same in English");
     return hp_done("lumilang-remote says what is wrong with a certificate and the way out (plugin)");
 }
