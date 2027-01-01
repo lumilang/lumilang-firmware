@@ -10,7 +10,7 @@
 #include "cap_python.h"
 #include "py/nlr.h"
 
-/* Measured at -O2: mp_compile() takes under 900 B and 208 B a node (xtensa `try`); remeasure on a MicroPython bump. */
+/* Measured at -Os: mp_compile() takes under 950 B and 192 B a node (`try`, S3 and P4); remeasure on a MicroPython bump. */
 #define PYTHON_COMPILE_BASE_BYTES  1024u
 #define PYTHON_COMPILE_NODE_BYTES   224u
 

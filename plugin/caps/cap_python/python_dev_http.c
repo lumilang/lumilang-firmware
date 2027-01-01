@@ -33,9 +33,11 @@ typedef struct {
     uint8_t *body;
     size_t body_length;
     bool streamed;
+#if PANEL_DEV_PYTHON   /* an app's body is never streamed: body_take() */
     uint8_t upload[PYTHON_DEV_UPLOAD_RING];
     size_t up_w, up_r;   /* positions, modulo the ring */
     bool up_end;
+#endif
     /* the answer */
     uint8_t ring[PYTHON_DEV_HTTP_RING];
     size_t w, r;
@@ -346,6 +348,7 @@ static bool spawned(void *context)
     return false;
 }
 
+#if PANEL_DEV_PYTHON
 static bool upload_room(void *context)
 {
     job_t *job = context;
@@ -354,6 +357,7 @@ static bool upload_room(void *context)
     python_dev_unlock();
     return room;
 }
+#endif
 
 static bool headers_known(void *context)
 {
@@ -466,6 +470,7 @@ static void body_take(job_t *job, mp_obj_t body, mp_obj_t reader[2])
     job->body_length = buffer.len;
 }
 
+#if PANEL_DEV_PYTHON
 /* One piece of a streamed body into the upload ring, as room frees; stops when the transfer is already over. */
 static void upload_piece(job_t *job, const uint8_t *bytes, size_t length)
 {
@@ -501,6 +506,7 @@ static void upload_stream(job_t *job, const mp_obj_t reader[2])
         if (job->finished) return;
     }
 }
+#endif
 
 /* Waits for the answer's headers: OSError past timeout_ms (up to the per-call bound) or when the transfer failed
  * before a status. */
@@ -539,7 +545,9 @@ static void request_send(job_t *job, const mp_arg_val_t *value)
     mp_obj_t reader[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
     body_take(job, value[BODY].u_obj, reader);
     python_dev_waited(python_dev_wait(spawned, job, PYTHON_DEV_CALL_MS), "http.request() waiting for the last transfer to close");
+#if PANEL_DEV_PYTHON
     upload_stream(job, reader);
+#endif
     answer_wait(job, value[TIMEOUT].u_int);
 }
 
