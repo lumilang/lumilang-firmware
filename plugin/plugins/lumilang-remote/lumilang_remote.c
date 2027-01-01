@@ -1520,7 +1520,7 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now, bool s
     *job = (cam_job_t) { .slot = w->slot, .box = c->box };
     job->lent = plug_image_lend(w->slot, &job->lent_len);
     bool jpeg = false;
-#ifdef IMAGE_DECODE_INTO
+#if defined(IMAGE_DECODE_INTO) && defined(CAP_HTTPS_KEEPS)   /* an image for boards without PSRAM asks for raw frames */
     jpeg = job->jpeg = camera_has_psram() && !c->raw;
 #endif
     size_t most = camera_url(job->url, room, w, jpeg, shared);
