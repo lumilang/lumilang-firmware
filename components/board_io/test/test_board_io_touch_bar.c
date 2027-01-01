@@ -86,10 +86,15 @@ static void fake_init(fake_chip_t *chip, uint16_t product)
 
 static const uint8_t CHANNELS[BOARD_IO_TOUCH_BAR_ZONES] = {0, 2, 1};   /* left, right, middle as prev, next, act */
 
-static bool start(board_io_touch_bar_t *bar, fake_chip_t *chip)
+static bool start_with(board_io_touch_bar_t *bar, fake_chip_t *chip, bool maker_settings)
 {
     const board_io_registers_t io = {chip, fake_read, fake_write, fake_wait};
-    return board_io_touch_bar_start(bar, &io, CHANNELS);
+    return board_io_touch_bar_start(bar, &io, CHANNELS, maker_settings);
+}
+
+static bool start(board_io_touch_bar_t *bar, fake_chip_t *chip)
+{
+    return start_with(bar, chip, false);
 }
 
 static void test_start(void)
@@ -103,6 +108,11 @@ static void test_start(void)
     check(chip.words[CONTROL] == 0x90 && chip.last_written == CONTROL, "event mode in low power is the last write");
     check(!(chip.words[STATUS] & (RESET_SHOWN | CALIBRATING)), "the reset is acknowledged and calibration ended");
     check(bar.held == 0, "nothing is held after the start");
+
+    fake_init(&chip, 1106);
+    check(start_with(&bar, &chip, true), "the TRMNL X's settings start the bar");
+    check(chip.words[0x62] == 0x001B && chip.words[0x72] == 0x001A && chip.words[0x82] == 0x001A, "each channel's touch threshold is set");
+    check((chip.words[0xD3] & 0xFF) == 0x02 && chip.words[CONTROL] == 0x90 && chip.last_written == CONTROL, "and it ends as the other start does");
 
     fake_init(&chip, 1462);
     chip.words[STATUS] = RESET_SHOWN;
