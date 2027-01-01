@@ -29,7 +29,7 @@
 #include "esp_err.h"
 #include "esp_system.h"
 
-#define PLUG_API_ENTRY_POINTS 8
+#define PLUG_API_ENTRY_POINTS 9
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
