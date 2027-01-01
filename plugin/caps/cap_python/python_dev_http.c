@@ -402,6 +402,7 @@ static void headers_take(job_t *job, size_t *used, mp_obj_t headers)
 {
     char held[CAP_SECRET_VALUE_BYTES];
     if (headers == mp_const_none) return;
+    if (!mp_obj_is_dict_or_ordereddict(headers)) mp_raise_TypeError(MP_ERROR_TEXT("http: headers is a dict"));
     mp_map_t *map = mp_obj_dict_get_map(headers);
     for (size_t entry = 0; entry < map->alloc; entry++) {
         if (!mp_map_slot_is_filled(map, entry)) continue;
