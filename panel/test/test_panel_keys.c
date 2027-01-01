@@ -126,8 +126,9 @@ int main(void)
     check(s_role == KR_ACT, "the changes a click may be left out");
     s_edges = 0;
     start_board_with(1, 6, true);
+    s_role = KR_NONE;
     press(0, 200);
-    check(s_role == KR_BACK, "a count no encoder has opens no knob, and is not taken for another");
+    check(s_role == KR_NONE, "a count no encoder has opens no knob, and is not taken for another");
     s_edges = 4;
     s_has_knob = false;
     start_board_with(1, 6, true);
