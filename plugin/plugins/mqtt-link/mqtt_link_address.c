@@ -50,31 +50,12 @@ const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], unsigne
     return text[1] >= '0' && text[1] <= '9' ? end : NULL;
 }
 
-/* What a person may type before an address: a browser's schemes and the panel's own. */
-static const struct {
-    const char *typed, *scheme;
-    unsigned short port;
-} SCHEMES[] = {{"http://", "ws", 80}, {"https://", "wss", 443}, {"ws://", "ws", 80}, {"wss://", "wss", 443},
-               {"mqtt://", "mqtt", 1883}, {"mqtts://", "mqtts", 8883}};
-
-const char *address_scheme(const char *typed, const char **scheme, unsigned long *port)
-{
-    for (size_t index = 0; index < sizeof SCHEMES / sizeof SCHEMES[0]; index++) {
-        size_t length = strlen(SCHEMES[index].typed);
-        if (!strncasecmp(typed, SCHEMES[index].typed, length)) {
-            *scheme = SCHEMES[index].scheme;
-            *port = SCHEMES[index].port;
-            return typed + length;
-        }
-    }
-    return typed;
-}
-
 bool address_own(const char *typed, char uri[MQTT_LINK_URI_MAX])
 {
-    const char *scheme = "mqtt";
-    unsigned long port = 1883;
+    bool tls = !strncasecmp(typed, "mqtts://", 8);
+    typed += tls ? 8 : !strncasecmp(typed, "mqtt://", 7) ? 7 : 0;
     char host[MQTT_LINK_URI_MAX];
-    const char *rest = address_take(address_scheme(typed, &scheme, &port), host, &port);
-    return rest && scheme[0] == 'm' && (!*rest || !strcmp(rest, "/")) && address_uri(uri, port == 8883 ? "mqtts" : scheme, host, port, "");
+    unsigned long port = tls ? 8883 : 1883;
+    const char *rest = address_take(typed, host, &port);
+    return rest && (!*rest || !strcmp(rest, "/")) && address_uri(uri, tls || port == 8883 ? "mqtts" : "mqtt", host, port, "");
 }

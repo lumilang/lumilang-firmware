@@ -790,17 +790,17 @@ static bool offers(int tile)
     return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || (tile == TILE_MQTT) == (cap_mqtt_own() != NULL);
 }
 
-/* An own server's words, English and German. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
+/* An own server's words, English and German; a line's %s are the address tried or the id, then what own_plain() says. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
 enum { OWN_NONE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
 static const char *const own_words[][2][2] = {
     [OWN_NONE] = {{"No MQTT server yet", "Tap Set up and type the server's address."},
                   {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
-    [OWN_REACHING] = {{"Connecting to MQTT\u2026", ""},
-                      {"Verbinde mit MQTT\u2026", ""}},
-    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to\\n"},
-                     {"Wartet auf ein Design", "Sende es mit Retain an\\n"}},
-    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in\\n"},
-                       {"Dieses Design geht nicht", "Der Grund steht in\\n"}},
+    [OWN_REACHING] = {{"Connecting to MQTT\u2026", "%s"},
+                      {"Verbinde mit MQTT\u2026", "%s"}},
+    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to\\ndisp/%s/dn/lumilang/doc%s"},
+                     {"Wartet auf ein Design", "Sende es mit Retain an\\ndisp/%s/dn/lumilang/doc%s"}},
+    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in\\ndisp/%s/up/lumilang/report"},
+                       {"Dieses Design geht nicht", "Der Grund steht in\\ndisp/%s/up/lumilang/report"}},
     [OWN_REFUSED] = {{"Refused by the server", "Wrong user name or password. Tap Change."},
                      {"Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern."}},
     [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
@@ -821,22 +821,15 @@ static int own_row(void)
     }
 }
 
-/* What follows a row's line: the address the panel tries, or the topic. */
-static void own_tail(int row, char *out, size_t room)
+/* What the waiting screen adds under the topic where nothing encrypts it. */
+static const char *own_plain(void)
 {
     const char *address = cap_mqtt_own();
-    out[0] = '\0';
-    if (row == OWN_REACHING && address) {
-        cap_control_json_safe(out, room, address);
-    } else if (row == OWN_WAITING) {
-        snprintf(out, room, "disp/%s/dn/lumilang/doc%s", cap_mqtt_id(), !address || !strncmp(address, "mqtts:", 6) ? ""
-                 : german() ? "\\nNicht verschlüsselt" : "\\nNot encrypted");
-    } else if (row == OWN_NOT_DRAWN) {
-        snprintf(out, room, "disp/%s/up/lumilang/report", cap_mqtt_id());
-    }
+    return !address || address[4] == 's' ? "" : german() ? "\\nNicht verschlüsselt" : "\\nNot encrypted";
 }
 
-static setup_words_t setup_words(cap_mqtt_state_t st)
+/* `passing`: what passing_fault_words() says of the refusal. */
+static setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
 {
     switch (st) {
     case CAP_MQTT_UNSET:
@@ -862,7 +855,7 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     case CAP_MQTT_REFUSED:
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
-                               passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
+                               passing ? passing
                                : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
                                                         : "In Home Assistant, open Displays and reinstall this panel."};
     default:
@@ -871,11 +864,10 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     }
 }
 
-static setup_words_t own_setup_words(int row)
+static setup_words_t own_setup_words(int row, const char *passing)
 {
-    const char *passing = row == OWN_REFUSED ? passing_fault_words(s_conn_why) : NULL;
     const char *const *said = own_words[row][german()];
-    return (setup_words_t){row >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing ? passing : said[1]};
+    return (setup_words_t){row >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing && row == OWN_REFUSED ? passing : said[1]};
 }
 
 /* The key under the words: to the pairing, or to the fields of a person's own server, one that fails too, since it may be mistyped. */
@@ -884,7 +876,7 @@ static void write_key(plug_doc_writer_t *w, int own)
     static const char *const words[][2] = {{"Set up", "Einrichten"}, {"Change", "Ändern"}};
     bool none = s_conn == CAP_MQTT_UNSET;
     bool shown = none ? s_net && cap_mqtt_join_open() : own >= 0 && s_conn != CAP_MQTT_UP;
-    plug_doc_writef(w, "\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", shown,
+    plug_doc_writef(w, "\",\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", shown,
                     own < 0 ? "Pair" : words[!none][german()], own < 0 ? VERB_PAIR : VERB_SERVER);
 }
 
@@ -893,24 +885,21 @@ static void write_key(plug_doc_writer_t *w, int own)
 static void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words;
-    char why[48] = "", tail[CAP_MQTT_ADDRESS_MAX + 32] = "";
+    char why[48] = "";
     int row = certificate_row(), own = own_server() ? own_row() : -1;
     if (row >= 0) {
         const char *const *said = certificate_words[row][german()];
         words = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
         if (row <= NOT_YET) cap_time_format(why, sizeof why, german() ? "Datum des Panels: %Y-%m-%d" : "Panel's date: %Y-%m-%d");
     } else {
-        words = setup_words(s_conn);
-        if (own >= 0) {
-            words = own_setup_words(own);
-            own_tail(own, tail, sizeof tail);
-        }
+        const char *passing = passing_fault_words(s_conn_why);
+        words = own >= 0 ? own_setup_words(own, passing) : setup_words(s_conn, passing);
         if (s_conn_why && own != OWN_REFUSED) cap_control_json_safe(why, sizeof why, s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
-    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s%s\",\"sys_more\":%d,",
-                    words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail, tail,
-                    why[0] || words.detail[0]);
+    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_more\":%d,\"sys_detail\":\"%s%s",
+                    words.icon, words.title, why[0] || words.detail[0], why, why[0] && words.detail[0] ? ". " : "");
+    plug_doc_writef(w, words.detail, own == OWN_REACHING ? cap_mqtt_own() : cap_mqtt_id(), own_plain());
     write_key(w, own);
 }
 

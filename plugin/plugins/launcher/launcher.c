@@ -78,36 +78,22 @@ static void tile(plug_doc_writer_t *w, const char *id, const char *number, const
                   "\"class\":\"name\"}]}]},", title);
 }
 
-/* The tiles of an app with several that lead somewhere now, a bit each. @req PLG-196 */
-static unsigned tiles_open(const plug_entry_t *p)
-{
-    unsigned open = 0;
-    for (int number = 0; p->tiles[number].title; number++) {
-        if (!p->api->offers || p->api->offers(number)) open |= 1u << number;
-    }
-    return open;
-}
-
-/* The tiles of a running app; false when it has none. A stopped app is not offered: opening it would be refused. @req PLG-37 */
+/* The tiles of a running app; false when it has none. A stopped app is not offered: opening it would be refused, nor is a
+ * tile that leads nowhere now. @req PLG-37 @req PLG-196 */
 static bool app_tiles(plug_doc_writer_t *w, const plug_entry_t *p)
 {
     if (p->kind != PLUG_APP || !p->api->view || p->home || plug_state(p) != PLUG_RUNNING) {
         return false;
     }
-    if (!p->tiles) {
-        tile(w, p->id, "", p->icon, p->title);
-        return true;
+    if (!p->tiles) tile(w, p->id, "", p->icon, p->title);
+    char number[] = "_0";
+    for (const plug_tile_t *at = p->tiles; at && at->title; at++, number[1]++) {
+        if (!p->api->offers || p->api->offers(number[1] - '0')) tile(w, p->id, number, at->icon, at->title);
     }
-    unsigned open = tiles_open(p);
-    for (char number[] = "_0"; open >> (number[1] - '0'); number[1]++) {
-        const plug_tile_t *at = &p->tiles[number[1] - '0'];
-        if (open >> (number[1] - '0') & 1) tile(w, p->id, number, at->icon, at->title);
-    }
-    return open;
+    return true;
 }
 
-/* What the drawn home screen offers: a hash of the stored ids, in their order, and of the tiles apps with several show.
- * @req PLG-49 @req PLG-196 */
+/* What the drawn home screen offers from storage: a hash of the stored ids, in their order. @req PLG-49 */
 static uint32_t s_drawn;
 
 static size_t stored_apps(cap_plugins_entry_t stored[CAP_PLUGINS_MAX], uint32_t *offered)
@@ -119,8 +105,6 @@ static size_t stored_apps(cap_plugins_entry_t stored[CAP_PLUGINS_MAX], uint32_t 
             *offered = (*offered ^ (uint8_t) *at) * 16777619u;   /* the NUL too: it ends an id */
             if (!*at) break;
         }
-    for (size_t index = 0; index < g_plug_count; index++)
-        if (g_plug_set[index].tiles) *offered = (*offered ^ tiles_open(&g_plug_set[index])) * 16777619u;
     return held;
 }
 

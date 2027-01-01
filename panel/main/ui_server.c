@@ -149,7 +149,7 @@ static const screen_t LATER = {FAR, NULL, {"You can pair later", "Du kannst spä
     {"Pair later in Settings", "Später in den Einstellungen"}, &LATER_OK, NULL};
 
 /* A person's own MQTT server, typed in three steps; `typing` in pair.lumi.json is the step and so the field. @req UI-216 */
-enum { OWN_ADDRESS = 1, OWN_USER, OWN_PASSWORD, OWN_NOT_KEPT };
+enum { OWN_ADDRESS = 1, OWN_USER, OWN_PASSWORD, OWN_PLAIN, OWN_NOT_KEPT };
 static const screen_t OWN_SCREENS[] = {
     [OWN_ADDRESS] = {NO_HOUSE, NULL, {"MQTT server address", "MQTT-Adresse"},
         {"Put mqtts:// in front if it is encrypted.", "Mit mqtts:// davor ist es verschlüsselt."},
@@ -160,14 +160,13 @@ static const screen_t OWN_SCREENS[] = {
     [OWN_PASSWORD] = {NO_HOUSE, NULL, {"Password", "Passwort"},
         {"Enter saves it and restarts the panel.", "Enter speichert und startet das Panel neu."},
         {"Password", "Passwort"}, NULL, &BACK},
+    [OWN_PLAIN] = {NO_HOUSE, NULL, {"Password", "Passwort"},   /* mqtt:// is usual at home, and the person is told */
+        {"Not encrypted: others in your network could read it.", "Nicht verschlüsselt: Andere im Netzwerk könnten es lesen."},
+        {"Password", "Passwort"}, NULL, &BACK},
     [OWN_NOT_KEPT] = {NO_HOUSE, "bad", {"This could not be saved", "Das ließ sich nicht speichern"},
         {"User name: 31 letters at most.", "Benutzername: höchstens 31 Zeichen."},
         {"Not saved", "Nicht gespeichert"}, NULL, &BACK},
 };
-/* The password's line where nothing encrypts it: mqtt:// is usual at home, and the person is told. */
-static const words_t OWN_PLAIN = {"Not encrypted: others in your network could read it.",
-                                  "Nicht verschlüsselt: Andere im Netzwerk könnten es lesen."};
-
 /* What was typed so far, on the heap while the steps are up; the password is never here, it is kept as it is entered. */
 static struct {
     int step;
@@ -297,13 +296,10 @@ static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_joi
     }
 }
 
-/* The step's screen, its text the plain-connection one where that is so. */
-static screen_t own_screen(void)
+static const screen_t *own_screen(void)
 {
-    if (s_own->wrong && s_own->step == OWN_ADDRESS) return SCREENS[CAP_MQTT_JOIN_MISTYPED];
-    screen_t screen = OWN_SCREENS[s_own->wrong ? OWN_NOT_KEPT : s_own->step];
-    if (s_own->step == OWN_PASSWORD && strncmp(s_own->address, "mqtts:", 6)) memcpy(screen.text, OWN_PLAIN, sizeof screen.text);
-    return screen;
+    if (s_own->wrong) return s_own->step == OWN_ADDRESS ? &SCREENS[CAP_MQTT_JOIN_MISTYPED] : &OWN_SCREENS[OWN_NOT_KEPT];
+    return &OWN_SCREENS[s_own->step + (s_own->step == OWN_PASSWORD && s_own->address[4] != 's')];
 }
 
 /* The screen's state. @req SEC-36: the code goes nowhere else. */
@@ -313,12 +309,7 @@ static bool state_write(state_t *state)
     if (!s_own && !s_later && !(cap_mqtt_join_read && cap_mqtt_join_read(&join))) {
         return false;
     }
-    screen_t own;
-    const screen_t *screen = s_later ? &LATER : &SCREENS[join.phase];
-    if (s_own) {
-        own = own_screen();
-        screen = &own;
-    }
+    const screen_t *screen = s_own ? own_screen() : s_later ? &LATER : &SCREENS[join.phase];
     put_words(state, screen, &join, s_own ? s_own->step : !s_later && typed(join.phase));
     if (join.code[0]) {
         put_code(state, join.code);

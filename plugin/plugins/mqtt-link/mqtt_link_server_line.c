@@ -1,4 +1,5 @@
 /* @req PROV-1. The broker from the panel's own setup page. */
+#include <stdio.h>
 #include <string.h>
 
 #include "cap_keep.h"

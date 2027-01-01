@@ -51,8 +51,8 @@ int main(void)
     says(BOOT_STATUS_AFTER_MS, true, false, false, "Connecting to Home Assistant…", "a long wait for the server is named");
     says(BOOT_STATUS_AFTER_MS, false, false, true, "Verbinde mit dem WLAN…", "the join in German");
     says(BOOT_STATUS_AFTER_MS, true, false, true, "Verbinde mit Home Assistant…", "the server in German");
-    says(BOOT_STATUS_AFTER_MS, true, true, false, "Connecting to the MQTT server…", "a person's own server is not called Home Assistant");
-    says(BOOT_STATUS_AFTER_MS, true, true, true, "Verbinde mit dem MQTT-Server…", "nor in German");
+    says(BOOT_STATUS_AFTER_MS, true, true, false, "Connecting to MQTT…", "a person's own server is not called Home Assistant");
+    says(BOOT_STATUS_AFTER_MS, true, true, true, "Verbinde mit MQTT…", "nor in German");
     on_start(POWER_WAKE_FIRST, true, "a cold start (power on, a reset, an update) shows the boot screen");
     on_start(POWER_WAKE_TIMER, false, "a timer wake from deep sleep keeps the last image");
     on_start(POWER_WAKE_KEY, false, "a button wake from deep sleep keeps the last image");
