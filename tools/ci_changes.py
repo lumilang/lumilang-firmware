@@ -283,6 +283,7 @@ TABLE = (
     ("docs/", {"os_e2e"}),                        # the docs editor is built and driven there
     ("boards", {"probe", "panel", "os_e2e", "lvglcmp"}),    # gitlink of lumilang-boards (board files and the reference catalogue); mksite reads them; the probe's i2c_ranked.h is ranked from them
     ("tools/wasmsim/deps/", ALL),                 # the wasi-sdk and Binaryen pins CI reads
+    ("tools/http_client_log.h", ALL),
     ("tools/quiet_secrets.cmake", ALL),   # every firmware compiles ESP-IDF's lines that print a secret out with it (SEC-60)
     ("tools/idf-image.yml", {"probe", "panel"}),   # the toolchain record: `idfcheck check` holds their IDF image to it
     ("tools/*-baseline.json", NONE),              # read by logic's ratchets only

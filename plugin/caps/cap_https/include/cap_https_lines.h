@@ -6,8 +6,10 @@
 
 #include "cap_https.h"
 
-static inline void https_answer_none(const cap_https_request_t *request)
+/* No answer yet: no header lines, no status, no Content-Type. */
+static inline void https_answer_none(const cap_https_request_t *request, cap_https_reply_t *reply)
 {
+    if (reply) *reply = (cap_https_reply_t) { .status = 0, .length = -1 };
     if (request && request->answer_headers) request->answer_headers[0] = '\0';
 }
 

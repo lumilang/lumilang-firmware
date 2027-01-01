@@ -16,6 +16,7 @@
 #include "esp_ota_ops.h"
 #include "psa/crypto.h"
 #include "sdkconfig.h"
+#include "../../main/store_url.h"   /* as in chainload.c */
 
 struct chain_sink {
     const esp_partition_t *slot;
@@ -219,6 +220,12 @@ static esp_err_t attach_bundle(void *config)
     return tls_dates_undated ? tls_dates_undated(config) : esp_crt_bundle_attach(config);
 }
 
+static __attribute__((noinline)) void say_unreachable(const char *url, esp_err_t result, char *why, size_t why_size)   /* its buffer is off the stack before TLS */
+{
+    char shown[STORE_URL_SHOWN];
+    snprintf(why, why_size, "could not reach <Redact>%s</Redact> (%s)", store_url_shown(url, shown), esp_err_to_name(result));
+}
+
 bool chain_fetch_url(const esp_partition_t *slot, const chain_order_t *order,
                      void (*progress)(uint32_t done, uint32_t total), char *why, size_t why_size)
 {
@@ -236,7 +243,7 @@ bool chain_fetch_url(const esp_partition_t *slot, const chain_order_t *order,
     bool ok = false;
     esp_err_t result = esp_http_client_open(client, 0);
     if (result != ESP_OK) {
-        snprintf(why, why_size, "could not reach <Redact>%.120s</Redact> (%s)", order->url, esp_err_to_name(result));
+        say_unreachable(order->url, result, why, why_size);
     } else {
         int64_t content_length = esp_http_client_fetch_headers(client);
         int status = esp_http_client_get_status_code(client);

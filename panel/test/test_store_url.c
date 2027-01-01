@@ -263,6 +263,26 @@ static void hosts(void)
        "host: one that does not fit, none, or another scheme is false");
 }
 
+/* What a log line says of a link. @req SEC-70 */
+static void shown(void)
+{
+    static const struct { const char *url, *said; } cases[] = {
+        {"https://pages.example:8443/a/channel/panel.json", "pages.example:8443/.../panel.json"},
+        {"http://10.0.2.2:8123/api/b7f3c1/manifest.json", "10.0.2.2:8123/.../manifest.json"},
+        {"https://pages.example/a/panel.bin?part=a/b#c", "pages.example/.../panel.bin"},
+        {"https://pages.example", "pages.example/.../"},
+        {"https://pages.example?a=b/c", "pages.example/.../"},
+        {"", "/.../"},
+    };
+    char out[STORE_URL_SHOWN];
+    for (size_t at = 0; at < sizeof cases / sizeof *cases; at++) {
+        ok(!strcmp(store_url_shown(cases[at].url, out), cases[at].said), cases[at].said);
+    }
+    char longer[STORE_URL_SHOWN + 20] = "https://";
+    memset(longer + 8, 'a', sizeof longer - 9);
+    ok(strlen(store_url_shown(longer, out)) == sizeof out - 1, "shown: cut to the room there is");
+}
+
 #if PANEL_UPDATE_CHANNEL
 /* The channel a Settings choice stores, and the manifest it names. @req OTA-18 */
 static void channel_words(void)
@@ -332,6 +352,7 @@ int main(void)
 {
     fw_urls();
     hosts();
+    shown();
     urls();
     sets();
     builds();
