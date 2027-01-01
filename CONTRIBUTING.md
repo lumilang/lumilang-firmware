@@ -22,6 +22,10 @@ issue to arrange it.
 - `git config core.hooksPath .githooks` runs the fast checks before a push; CI
   (`build`) runs the rest, and `main` takes only a pull request whose required
   checks pass.
+- A change to what the panel and a home, a server or a design say to each other works with the last release of the other
+  side, both ways: [the rule](https://github.com/lumilang/lumilang-interfaces/blob/main/contracts/README.md). Panels update
+  themselves, so the usual case is this firmware with an older Home Assistant integration. The pull request says in one line
+  what was tried (`Tried with: …`).
 - A squash merge takes the pull request title alone, but GitHub adds a
   `Co-authored-by` line for every commit author other than the merging account,
   and the commit rule (CI-46) refuses that. Commit with the address GitHub
