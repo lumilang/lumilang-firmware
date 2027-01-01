@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      TEST_COMMIT: 4242f73eab0e6a49be1a662179f7ecb95cdf33e5
+      TEST_COMMIT: 1a8a4486ff103bc8cc2426a058b0abe4d3453632
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         timeout-minutes: 5
