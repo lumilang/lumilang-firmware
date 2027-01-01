@@ -15,7 +15,7 @@ callers that ignore lv_draw_sw_mask_radius_init()'s result (the image clip radiu
 NULL circle. Pixels with room in the pool are unchanged.
 9.6.1 zeroes cfg.radius on the same NULL path ("fix circle NULL deref by setting config radius to 0"); both stay.
 
-What the kept circles hold is bounded (LumiLang): at a frame's end the ones least used go until the rest take
+What the kept circles hold is bounded (LumiLang): for a new one the ones least used go until all take
 LV_DRAW_SW_CIRCLE_KEPT_BYTES, a circle the pool has no room for first has every idle one freed, and the points a circle is
 computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius instead of 16. Pixels are unchanged.
 
@@ -25,7 +25,7 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
      }
  }
  
-+/*LumiLang: what the kept circles may hold of the pool between frames*/
++/*LumiLang: what the kept circles may hold of the pool, in a frame and between frames*/
 +#ifndef LV_DRAW_SW_CIRCLE_KEPT_BYTES
 +#define LV_DRAW_SW_CIRCLE_KEPT_BYTES 1536
 +#endif
@@ -127,11 +127,16 @@ computed from are 16 bits wide (none is over the radius), 8 B a pixel of radius 
      if(!circle) {
          return NULL;
      }
-@@ -1268,8 +1313,13 @@
+@@ -1266,10 +1311,17 @@
+         goto exit;
+     }
  
++    lv_free(entry->buf);
++    entry->buf = NULL;
      entry->radius = radius;
- 
+-
 +    entry->used_cnt = 1;   /*not one of the circles that make room for it*/
++    circle_cache_trim(LV_MAX(LV_DRAW_SW_CIRCLE_KEPT_BYTES - (radius * 6 + 6), 0));
      lv_result_t res = circ_calc_aa4(entry, radius);
 +    if(res != LV_RESULT_OK && circle_cache_trim(0)) res = circ_calc_aa4(entry, radius);
      if(res != LV_RESULT_OK) {
