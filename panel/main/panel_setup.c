@@ -31,6 +31,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "board.h"
 #include "board_fp.h"
 #include "hex_text.h"
 #include "epd_check.h"

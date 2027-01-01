@@ -26,6 +26,7 @@
 #include "crc32_standard.h"
 #include "panel.h"
 #include "board_io.h"
+#include "board.h"
 #include "board_keys.h"
 #include "panel_charge.h"
 #include "epd_variant.h"
