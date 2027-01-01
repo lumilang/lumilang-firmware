@@ -895,7 +895,7 @@ static int pins_of(const panel_config_t *config, int *out, int *outputs_at, int 
     return count + (powered > 0 ? powered : 0);
 }
 
-#define PINS_MAX (46 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 6)   /* the outputs' pins: three of the LED, one a relay; the cell's two, the light sensor's two and the knob's two */
+#define PINS_MAX (46 + BOARD_IO_PART_MAX * BOARD_IO_PART_INTERRUPT + BOARD_IO_OUT_MAX + 2 + BOARD_IO_POWER_MAX + 6 + 6)   /* the outputs' pins: three of the LED, one a relay; the cell's two, the light sensor's two, the knob's two and, for knob_refused(), the keys */
 
 /* @req HW-132 @req DEV-69 @req HW-42. The ADC and power pins of the cell and of the light sensor, which may share a rail, and the
  * knob's two, which are only read, appended at `count`: only the reserved and strap scan reads them. */
@@ -927,12 +927,16 @@ static bool pin_claimed_twice(const int *pin, int from, int to, const char *what
 }
 
 /* @req HW-42. A contact of the knob (the last two of `pin[0..count)`) that is the other one, a key or any pin of the line. */
-static bool knob_refused(const panel_config_t *config, const int *pin, int count)
+static bool knob_refused(const panel_config_t *config, int *pin, int count)
 {
-    static const char NOTE[] = "knob= names two pins that are only read";
-    return pin_claimed_twice(pin, count - 1, count, "a knob pin", NOTE) || pin_claimed_twice(pin, count - 2, count, "a knob pin", NOTE) ||
-           pin_claimed_twice((const int[]) {config->keys[0], config->keys[1], config->keys[2], config->keys[3], config->keys[4], config->keys[5],
-                                            config->knob[0], config->knob[1]}, 6, 8, "a knob pin", NOTE);
+    if (!BOARD_KNOB) return false;   /* an image without the knob opens none of its pins */
+    count -= 2;
+    for (int key = 0; key < 6; key++) pin[count++] = config->keys[key];
+    for (int contact = 0; contact < 2; contact++, count++) {
+        pin[count] = config->knob[contact];
+        if (pin_claimed_twice(pin, count, count + 1, "a knob pin", "knob= names two pins that are only read")) return true;
+    }
+    return false;
 }
 
 /* The chip's own flash and PSRAM pins, on every path; over MQTT also a strap

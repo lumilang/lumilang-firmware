@@ -528,7 +528,7 @@ static void board_keys_of(panel_config_t *config, bool keyless, bool knobless)
         if (strcmp(row->board, config->id)) continue;
         if (keyless) memcpy(config->keys, row->keys, sizeof row->keys);
         bool same = !memcmp(config->keys, row->keys, sizeof row->keys);   /* keys a person moved may be on the knob's pins */
-        for (int field = 0; knobless && same && field < 3; field++) config->knob[field] = row->knob[field];
+        for (int field = 0; BOARD_KNOB && knobless && same && field < 3; field++) config->knob[field] = row->knob[field];
     }
 }
 
@@ -721,7 +721,7 @@ static inline __attribute__((always_inline)) esp_err_t read_fields(const config_
     /* @req HW-42. With no k0 (set up before the setup line carried keys) the board file's: an update never writes NVS. */
     bool keyless = !number_stored(source, "k0");
     if (keyless) memset(out->keys, -1, sizeof out->keys);
-    board_keys_of(out, keyless, !number_stored(source, "kn0"));   /* a knob alike: one set up before the line carried it */
+    board_keys_of(out, keyless, BOARD_KNOB && !number_stored(source, "kn0"));   /* a knob alike: one set up before the line carried it */
     /* @req HW-172 @req PWR-8. With no `part` (set up before the line carried it) the board file's, as the keys. */
     if (!text_stored(source, "part")) {
         strlcpy(out->parts, panel_config_board_parts(out->id), sizeof out->parts);
