@@ -139,7 +139,7 @@ LIST_CHAINS = [[MOTION, [], MOTION[:2]], [MOTION, MOTION[:1], MOTION + MOTION[:1
 TREND = {"lumilang": 1, "id": "trend_sample", "root": {"type": "col", "width": "fill", "height": "fill", "children": [
     {"type": "label", "text": read("note")},
     {"type": "line", "width": "fill", "height": "fill", "style": {"stroke-color": "accent", "stroke-width": 2},
-     "poc-trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
+     "trend": {"value": {"$": "v"}, "min": 0, "max": 100}}]}}
 
 RUNS = {"lumilang": 1, "id": "template_runs", "classes": {"dot": {"background-color": "accent"}, "tick": {"stroke-color": "fg", "stroke-width": 2},
                                                           "petal": {"fill-color": "accent"}, "hot": {"background-color": "warn"}, "num": {"font": "body", "color": "fg"}},
