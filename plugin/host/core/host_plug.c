@@ -452,8 +452,10 @@ const char *hp_state_str(const char *key)
     p++;
     size_t n = 0;
     while (*p && *p != '"' && n < sizeof(out) - 1) {
-        if (*p == '\\' && p[1]) p++;
-        out[n++] = *p++;
+        bool escaped = *p == '\\' && p[1];
+        if (escaped) p++;
+        out[n++] = escaped && *p == 'n' ? '\n' : *p;
+        p++;
     }
     out[n] = '\0';
     return out;
