@@ -526,7 +526,7 @@ static bool board_keys_of(const char *id, int keys[6], int knob[3])
     for (const board_keys_t *row = BOARD_KEYS; row->board; row++) {
         if (!strcmp(row->board, id)) {
             memcpy(keys, row->keys, sizeof row->keys);
-            memcpy(knob, row->knob, sizeof row->knob);
+            for (int field = 0; field < 3; field++) knob[field] = row->knob[field];
             return true;
         }
     }
