@@ -2229,6 +2229,7 @@ static esp_err_t load_kept(void)
     }
     s_claim_spent = s_password_new = s_redial = false;
     char own[2];
+    if (s_claim[0]) mqtt_link_erased(MQTT_LINK_KEEP_OWN);   /* the install page put its link over an own server, key by key (WEB-16) */
     s_own = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_OWN, own, sizeof own) != ESP_ERR_NOT_FOUND;   /* unreadable: the fewer rights */
     return ESP_OK;
 }

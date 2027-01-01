@@ -136,5 +136,10 @@ int main(void)
     up();
     hp_check(cap_mqtt_own() == NULL, "nor is the server it names");
     hp_check(topics_answered() > 0, "and that one's topics are answered, so the silence above was the rule's");
+
+    hp_check(cap_mqtt_own_keep("mqtt://192.168.1.20:1883", "kitchen", "s3cret"), "an own server again");
+    fake_keep_seed_secret("mqtt-link", "claim", "proof");
+    up();
+    hp_check(cap_mqtt_own() == NULL && !fake_keep_peek("mqtt-link", "own", NULL), "an install link written over it by cable is Home Assistant's");
     return hp_done("mqtt-link lets a person's own server show designs and nothing else (plugin)");
 }
