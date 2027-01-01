@@ -346,7 +346,7 @@ FEATURES = {
     "border-radius": ((), ("border-radius", "border-width", "radius"), ()),
     "layout-grid-grow": ((), ("columns", "grow", "span", "wrap", "gap"), ()),
     "bind-expr": ((), ("expr", "binding", "bind", "$"), ()),
-    "flow-route": ((), ("route", "route-gap", "poc-trend"), ()),
+    "flow-route": ((), ("route", "route-gap", "trend"), ()),
 }
 VARIANT_FLOOR = 0.05
 RUN_VARIANTS = {"density2": ["--density", "2"], "epaper": ["--color", "epd"], "round": ["--shape", "round"]}

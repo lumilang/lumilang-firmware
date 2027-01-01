@@ -69,6 +69,13 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_compile")
     # python_vm.c's __wrap_mp_seq_multiply() refuses a repetition larger than any object. @req PLG-139
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_seq_multiply")
+    # python_vm.c asks a script's bounds inside built-in calls. @req PLG-197
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_cstack_check")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_obj_equal")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_unary_op")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_call_function_n_kw")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_call_method_n_kw")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=m_malloc_maybe")
     # IDF's assert passes only a base name: the mark tells cap_python.c's wrap a MicroPython file from ours. @req PLG-136
     target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${package}/py/=micropython-py-")
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=__assert_func")

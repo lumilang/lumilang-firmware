@@ -329,7 +329,7 @@ static void python_task(void *unused)
     }
 }
 
-/* A budget stops the interpreter between its steps only: inside a built-in call it ends the task, never the call. */
+/* Runs the job and waits for it: a script ends at its budget (PLG-197), and a task still at work after `wait_ms` is suspended. */
 static bool dispatch(uint32_t wait_ms)
 {
     UBaseType_t priority = uxTaskPriorityGet(NULL);
@@ -617,7 +617,7 @@ static bool dispatch_or_stop(void)
     python_vm_abandon();
     doc_guard_script_stalled();
     s_job.result = false;
-    python_say("the interpreter stalled in a call: script off");
+    python_say("the interpreter stalled in a call: no script runs until the panel restarts");
     return false;
 }
 
