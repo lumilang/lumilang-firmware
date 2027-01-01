@@ -26,6 +26,10 @@ int http_parser_parse_url(const char *text, size_t length, int is_connect, struc
 static int s_clients;
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) { (void) config; s_clients++; return &s_server; }
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value) { (void) client; (void) key; (void) value; return ESP_OK; }
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *key) { (void) client; (void) key; return ESP_OK; }
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url) { (void) client; (void) url; return ESP_OK; }
+esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t client, void *data) { (void) client; (void) data; return ESP_OK; }
+bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client) { (void) client; return true; }
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length) { (void) write_length; client->opened++; return ESP_OK; }
 int esp_http_client_write(esp_http_client_handle_t client, const char *data, int length) { (void) client; (void) data; return length; }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client) { return client->fetch; }
@@ -41,7 +45,7 @@ int esp_http_client_read_response(esp_http_client_handle_t client, char *out, in
 bool esp_http_client_is_chunked_response(esp_http_client_handle_t client) { (void) client; return false; }
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { (void) client; return true; }
 esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->closed++; return ESP_OK; }
-esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { client->freed++; return ESP_OK; }
+esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { if (client) client->freed++; return ESP_OK; }
 
 static char s_got[32];
 static bool sink(const void *bytes, size_t length, void *context)
