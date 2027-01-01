@@ -181,9 +181,6 @@ static const struct {
      "E3 2F; E0 00; E6 00", -1},
     {"soldered_inkplate_6color", "UC8159",
      "00 EF 08; 01 37 00 05 05; 03 00; 06 C7 C7 1D; 41 00; 50 37; 60 20; 61 02 58 01 C0; E3 AA; 50 37", -1},
-    {"gooddisplay_esp32_133c02", "T133A01",
-     "M:74 C0 1C 1C CC CC CC 15 15 55; F0 49 55 13 5D 05 10; 00 DF 09; 50 F7; 60 03 03; 86 10; E3 22; E0 01; 61 04 B0 03 20;"
-     "M:01 0F 00 28 2C 28 38; M:B6 07; M:06 E8 28; M:B7 01; M:05 E8 28; M:B0 01; M:B1 02", 17},
     {"soldered_inkplate_13spectra", "T133A01",
      "M:74 C0 1C 1C CC CC CC 15 15 55; F0 49 55 13 5D 05 10; 00 DF 6B; 30 08; 50 F7; 60 03 03; 86 10; E3 22; E0 01; 61 04 B0 03 20;"
      "M:01 0F 00 28 2C 28 38; M:B6 07; M:06 D8 18; M:B7 01; M:05 D8 18; M:B0 01; M:B1 02", 39},
@@ -395,6 +392,7 @@ static void check_refusals(void)
     int second_cs;
     expect(!epd_colour_profile("unknown_board", "T133A01", &second_cs), "two controllers without a board row are refused");
     expect(!epd_colour_profile("seeed_reterminal_e1002", "UC8179", &second_cs), "UC8179 is not a colour family");
+    expect(!epd_colour_profile("gooddisplay_esp32_133c02", "T133A01", &second_cs), "Good Display's board has no table here");
     const epd_colour_profile_t *standard = epd_colour_profile(NULL, "ED2208", &second_cs);
     expect(standard && !strcmp(standard->name, "ed2208 (Seeed)"), "ED2208 alone takes Seeed's table");
     expect(epd_colour_profile("paperlesspaper_openpaper_7_datasheet", "ED2208", &second_cs) == standard, "OpenPaper 7's second choice is that table");

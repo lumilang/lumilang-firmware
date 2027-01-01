@@ -637,14 +637,6 @@ dependencies:
     version: a2d19fca7982e05d019676c55c5b7df845287972
     why: the Inkplate 6COLOR and 13SPECTRA start with their vendor's values (HW-251)
     note: register values only; LGPL-3.0 parts go with our AGPL-3.0
-  asset Good Display 13.3 inch init table:
-    files: [components/board_io/epd_colour.c]
-    holds: [T133_GOODDISPLAY]
-    license: LicenseRef-none-stated
-    source: https://www.good-display.com/companyfile/2135.html
-    version: sha256 4f0aec5b24b459232881a35bd59323029deff6cbc06b4fcf379ef1863fc180f2
-    why: the Good Display ESP32-133C02 starts with its maker's values (HW-251)
-    note: the maker's sample code states no licence; used on the assumption that a maker's sample code for its own display may be reused. The link answers 404 since 2026-12-30
   asset TRMNL X touch bar settings:
     files: [components/board_io/board_io_touch_bar.c]
     holds: [SETTINGS]

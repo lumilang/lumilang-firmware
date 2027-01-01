@@ -127,8 +127,7 @@ state what they changed: the rows go out through board_io's i80 bus, every pin a
 supplies are hooks.
 
 Start-up tables and register settings whose values are those of another project's source (board_io holds them in its own
-types). Each was compared with the source at the commit named here; where this says a source states no licence, none was
-found, and none is claimed here.
+types). Each was compared with the source at the commit named here.
 
 Under Adafruit's BSD licence (the text above, under HX8357D):
 - components/board_io/board_io_st7701.c, BOARD_IO_ST7701_INIT (the default RGB ST7701 table): the values of
@@ -197,13 +196,6 @@ register values are taken, no code:
   SolderedElectronics/Inkplate-Arduino-library at a2d19fca7982e05d019676c55c5b7df845287972,
   src/boards/Inkplate6COLOR/Inkplate6COLORDriver.cpp, src/boards/Inkplate13SPECTRA/pins.h and
   Inkplate13SPECTRADriver.cpp (Author: Josip Šimun Kuči @ Soldered).
-
-No licence stated:
-- components/board_io/epd_colour.c, T133_GOODDISPLAY: the register values of Good Display's sample code for its own
-  ESP32-133C02 board, GDEP133C02.c, from https://www.good-display.com/companyfile/2135.html (sha256
-  4f0aec5b24b459232881a35bd59323029deff6cbc06b4fcf379ef1863fc180f2, read 2026-12-21; the link has answered 404 since
-  2026-12-30). The code states no licence. The values are used on the assumption that a maker's sample code for its own
-  display may be reused to drive that display.
 
 Drivers the build fetches and links as they are:
 

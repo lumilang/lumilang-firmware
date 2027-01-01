@@ -234,7 +234,6 @@ def epd_colour_run(directory, colour_source=COMPONENT / "epd_colour.c", panel_so
 EPD_COLOUR_SENT = {
     "paperlesspaper_openpaper_7": "b52e5e8bb08fafaf4c1cfab4b58cfbd7c9b12567a8521f1b3ab1f92060d008d5",
     "soldered_inkplate_6color": "85a03faa7d2d274834f4aed71f6e8f77af577c8887f139124a7773a86525599f",
-    "gooddisplay_esp32_133c02": "1d684b63b369969034b21ef9abf0e127ee88023932d4216770d1b80855af43c7",
     "soldered_inkplate_13spectra": "61411595e3a2337f8f4e8cf466725ae9cc0c931fa6024d4433904c6a03549147",
     "paperlesspaper_openpaper_l": "4d730d9974945aa39bb0e26972993d61ae7344330aa38b2bf133a48a05aeec58",
     "seeed_reterminal_e1002": "ddf22793c95160e72f3360f6207f7f96ea8f59a5f54cf8734425ff271b4d3ee8",

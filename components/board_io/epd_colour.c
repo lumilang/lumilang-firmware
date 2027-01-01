@@ -165,12 +165,6 @@ static const uint8_t T133A01_SEEED_DATA[] = {0xe0, 1, 0x01, END};
     0xb1, MASTER | 1, 0x02, \
     END
 
-#if WITH_ESP32S3_BOARDS
-/* Good Display ESP32-133C02: the values of the maker's sample code for its own board, GDEP133C02.c lines 18-75 and 138-210, from
- * good-display.com/companyfile/2135.html (sha256 4f0aec5b...c180f2; 404 on 2026-12-30). The code states no licence; NOTICE says on what
- * assumption it is used. PSR's second byte is 0x09 where the other three boards send 0x69 or 0x6b. Not tried by us. */
-static const uint8_t T133_GOODDISPLAY[] = {T133_HEAD(0x09), T133_TAIL(0xe8, 0x28)};
-#endif
 /* Waveshare 13.3" E6 epaper_port.c lines 18-73 and 285-358 (Apache-2.0, NOTICE). */
 static const uint8_t T133_WAVESHARE[] = {T133_HEAD(0x69), T133_TAIL(0xe8, 0x28)};
 #if WITH_ESP32S3_BOARDS
@@ -195,7 +189,6 @@ enum {
     PROFILE_UC8159_INKPLATE,
 #endif
 #if WITH_ESP32S3_BOARDS
-    PROFILE_T133_GOODDISPLAY,
     PROFILE_T133_INKPLATE,
 #endif
 #if WITH_ESP32C6_BOARDS
@@ -215,7 +208,6 @@ static const epd_colour_profile_t PROFILES[] = {
     [PROFILE_UC8159_INKPLATE] = {"Inkplate 6COLOR", UC8159_INKPLATE, UC8159_INKPLATE_DATA, NULL, ACEP_CODES, 600, 448, 2, false, true},
 #endif
 #if WITH_ESP32S3_BOARDS
-    [PROFILE_T133_GOODDISPLAY] = {"GDEP133C02", T133_GOODDISPLAY, NULL, NULL, SPECTRA_CODES, 1200, 1600, 10, true, false},
     [PROFILE_T133_INKPLATE] = {"Inkplate 13SPECTRA", T133_INKPLATE, NULL, NULL, SPECTRA_CODES, 1200, 1600, 10, true, false},
 #endif
 #if WITH_ESP32C6_BOARDS
@@ -255,7 +247,6 @@ static const board_row_t BOARDS[] = {
     {"soldered_inkplate_6color", PROFILE_UC8159_INKPLATE, -1},
 #endif
 #if WITH_ESP32S3_BOARDS
-    {"gooddisplay_esp32_133c02", PROFILE_T133_GOODDISPLAY, 17},
     {"soldered_inkplate_13spectra", PROFILE_T133_INKPLATE, 39},
 #endif
 #if WITH_ESP32C6_BOARDS

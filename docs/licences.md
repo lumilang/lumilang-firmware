@@ -37,7 +37,6 @@ project; `holds` in `dependencies.yml` names every one.
 | `UC8159_ACEP` | our own | experimental, probe | second version for the Soldered Inkplate 6COLOR |
 | `UC8159_INKPLATE` | LGPL-3.0 | experimental, probe; esp32 only | Soldered Inkplate 6COLOR |
 | `T133_INKPLATE` | LGPL-3.0 | experimental, probe; esp32s3 only | Soldered Inkplate 13SPECTRA |
-| `T133_GOODDISPLAY` | none stated, see the note below | experimental, probe; esp32s3 only | Good Display ESP32-133C02 |
 | `OPENPAPER7`, `T133_OPENPAPER` | GPL-3.0 | none: no image for esp32c6 | OpenPaper 7, OpenPaper L |
 | touch bar `SETTINGS` | GPL-3.0 | none; own builds only | TRMNL X |
 | `epd_uc8179.h`, four greys | MIT AND BSD-2-Clause | experimental, probe | Seeed reTerminal E1001 |
@@ -48,12 +47,9 @@ project; `holds` in `dependencies.yml` names every one.
 TFT_eSPI publishes the `SSD1963` list under its own licence and notes that the list comes from Buy Display's example code,
 for which we found no licence.
 
-`T133_GOODDISPLAY` holds the values of the maker's sample code for its own board. That code states no licence. I use the
-values on the assumption that a maker's sample code for its own display may be reused to drive that display.
-
 ### Boards with two versions
 
-I have not seen any of these six boards run LumiLang. Each starts with the values its own vendor uses, because the vendor
+I have not seen any of these five boards run LumiLang. Each starts with the values its own vendor uses, because the vendor
 ships them for that screen. Where I also have values from another source, they stay as the second version.
 
 | Board | First version: board id, source | Second version: board id, source | What speaks against the first |
@@ -63,7 +59,6 @@ ships them for that screen. Where I also have values from another source, they s
 | TRMNL X touch bar | `trmnl_x`, TRMNL's firmware | `trmnl_x_datasheet`, touch events only, the rest as the chip starts | nothing found |
 | OpenPaper L | `paperlesspaper_openpaper_l`, the vendor's GxEPD2 | none | nothing found |
 | Soldered Inkplate 13SPECTRA | `soldered_inkplate_13spectra`, Soldered's library | none | nothing found |
-| Good Display ESP32-133C02 | `gooddisplay_esp32_133c02`, the maker's sample code | none | the other vendors of this screen size send 0x69 or 0x6b where the maker sends 0x09 (command 0x00, second byte) |
 
 The firmware never changes from one version to the other by itself: no source says that one screen takes both, one after the
 other. To try the second one, set the board up again with the second id and disconnect it from power in between.
@@ -98,11 +93,12 @@ There is no switch that builds by licence. These are the facts one would start f
 - The Free Software Foundation lists MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0 and MPL-2.0 as compatible with version 3
   of the GPL and the AGPL; OFL-1.1 lets a font be bundled with any software. `UC8159_INKPLATE`, `T133_INKPLATE`,
   `OPENPAPER7`, `T133_OPENPAPER` and the touch bar `SETTINGS` are under the GPL or LGPL, version 3; they go with our AGPL-3.0. A
-  build that takes no table with an open question about its origin leaves out `SSD1963` and `T133_GOODDISPLAY`, and loses
-  parallel SSD1963 modules and the Good Display ESP32-133C02.
+  build that takes no table with an open question about its origin leaves out `SSD1963`, and loses parallel SSD1963 modules.
 - Leaving out a table loses the boards beside it, and leaving out a driver every board with that controller.
 - Leaving out everything published only as a binary loses Wi-Fi, and with it every panel image on esp32, esp32c3 and
   esp32s3. The esp32p4 has no radio: its boards carry a second chip with firmware of its own, which is not in our image.
+- One board has no start-up table here and is not supported: Good Display ESP32-133C02. The only source for its values we
+  know is the maker's sample code, which states no licence, and its download page answers 404, so they cannot be checked.
 
 ## Open points
 
