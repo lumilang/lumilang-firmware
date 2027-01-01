@@ -796,16 +796,16 @@ static const char *const own_words[][2][2] = {
                   {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
     [OWN_JOINED_BEFORE] = {{"No MQTT server yet", "Restart the panel to set one up."},
                            {"Noch kein MQTT-Server", "Starte das Panel neu, um einen einzurichten."}},
-    [OWN_REACHING] = {{"Connecting to the MQTT server\u2026", "The panel keeps trying: "},
-                      {"Verbinde mit dem MQTT-Server\u2026", "Das Panel versucht es weiter: "}},
+    [OWN_REACHING] = {{"Connecting to MQTT\u2026", "The panel keeps trying: "},
+                      {"Verbinde mit MQTT\u2026", "Das Panel versucht es weiter: "}},
     [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to "},
                      {"Wartet auf ein Design", "Sende es mit Retain an "}},
     [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in "},
                        {"Dieses Design geht nicht", "Der Grund steht in "}},
-    [OWN_REFUSED] = {{"The MQTT server refused this panel", "Check the user name and password."},
-                     {"Der MQTT-Server lehnt das Panel ab", "Prüfe Benutzername und Passwort."}},
-    [OWN_FAILED] = {{"Can\u2019t reach the MQTT server", "Restart the panel to try again."},
-                    {"MQTT-Server nicht erreichbar", "Starte das Panel neu."}},
+    [OWN_REFUSED] = {{"Refused by the server", "Check the user name and password."},
+                     {"Vom Server abgelehnt", "Prüfe Benutzername und Passwort."}},
+    [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
+                    {"Server nicht erreichbar", "Starte das Panel neu."}},
 };
 
 /* The row for where the link is; -1 where the words are the network's, the same for any server. */
