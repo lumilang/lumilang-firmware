@@ -13,7 +13,7 @@
 
 static struct {
     knob_t knob;
-    gpio_num_t a, b;
+    uint8_t a, b;
     volatile int turned;   /* clicks since the start; written by the interrupt alone */
     int told;
     uint32_t changed_us;   /* when a contact last did */
@@ -36,8 +36,8 @@ esp_err_t board_knob_open(int a, int b, int edges)
     if (b < 0) return ESP_ERR_INVALID_ARG;
     gpio_install_isr_service(0);   /* another driver may have it already; where there is none the handler below is refused */
     const int pins[] = {a, b};
-    s_knob.a = (gpio_num_t) a;
-    s_knob.b = (gpio_num_t) b;
+    s_knob.a = (uint8_t) a;
+    s_knob.b = (uint8_t) b;
     esp_err_t set = ESP_OK;
     for (int contact = 0; contact < 2 && set == ESP_OK; contact++) {
         gpio_num_t pin = (gpio_num_t) pins[contact];
