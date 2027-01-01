@@ -173,7 +173,7 @@ static const uint8_t T133_WAVESHARE[] = {T133_HEAD(0x69), T133_TAIL(0xe8, 0x28)}
 static const uint8_t T133_INKPLATE[] = {T133_HEAD(0x6b), 0x30, 1, 0x08, T133_TAIL(0xd8, 0x18)};
 #endif
 #if WITH_ESP32C6_BOARDS
-/* OpenPaper L: the values of smarthomeagentur/GxEPD2@34248004 GxEPD2_1330c_EL133UF3.cpp, its default init lines 729-753. GPL-3.0, NOTICE.
+/* OpenPaper L: the values of smarthomeagentur/GxEPD2@34248004 GxEPD2_1330c_EL133UF3.cpp, its default init lines 729-753 with the .h's values. GPL-3.0, NOTICE.
  * Not tried by us. */
 static const uint8_t T133_OPENPAPER[] = {T133_HEAD(0x69), T133_TAIL(0xd8, 0x18)};
 #endif

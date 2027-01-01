@@ -184,7 +184,7 @@ Under the GNU General Public License, version 3 (LICENSES/GPL-3.0.txt), taken in
 Affero General Public License, version 3; only the register values are taken, no code:
 - components/board_io/epd_colour.c, OPENPAPER7 and T133_OPENPAPER: smarthomeagentur/GxEPD2 (a fork of ZinggJM/GxEPD2)
   at 342480045137990d993462b8061242499560a8b6, src/epd7c/GxEPD2_730c_GDEP073E01.cpp (Author: Jean-Marc Zingg) and
-  src/epd7c/GxEPD2_1330c_EL133UF3.cpp. The commit is the fork's head when read, not proved to be the one the board's
+  src/epd7c/GxEPD2_1330c_EL133UF3.cpp, whose values stand in GxEPD2_1330c_EL133UF3.h. The commit is the fork's head when read, not proved to be the one the board's
   vendor built from.
 - components/board_io/board_io_touch_bar.c, SETTINGS: usetrmnl/trmnl-firmware at
   5109f49bdf17acd6bdd135c816a8c41e6887fad2, lib/IQS323/IQS323_config_LP.h (Author: Azoteq; the file states no licence of
