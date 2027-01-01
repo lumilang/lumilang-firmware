@@ -947,9 +947,6 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
         return true;
     }
     count = read_pins_add(c, pin, count);
-    if (knob_refused(c, pin, count)) {
-        return true;
-    }
     m = was ? read_pins_add(was, old, m) : 0;
     for (int at = 0; at < count; at++) {
         if (pin[at] < 0) {
@@ -970,7 +967,7 @@ static bool pins_refused(const panel_config_t *c, const panel_config_t *was, boo
             return true;
         }
     }
-    return false;
+    return knob_refused(c, pin, count);
 }
 
 static bool wifi_refused(const char *what, const char *note)
