@@ -1125,7 +1125,7 @@ requirements:
     text: requirements/FMT-23.md
 
   - id: FMT-31
-    title: The panel's own screen documents are packed deflated into one FMT-14 bundle at build time and inflated one at a time at load
+    title: "The panel's own screens are packed into one FMT-14 bundle and read piece by piece as they are parsed; no document's decoded text is held whole"
     status: next
     kind: capability
     projects: [lumilang, panel]

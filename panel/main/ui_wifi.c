@@ -106,17 +106,14 @@ static char *state_new(void)
 
 static void draw(void)
 {
-    char *doc = builtin_doc("picker"), *state = state_new();
-    if (!doc || !state) {
+    char *state = state_new();
+    if (!state) {
         ESP_LOGE(TAG, "no room to draw the network picker - leaving what is on the glass");
-        free(doc);
-        free(state);
         return;
     }
     lumilang_report_t rep;
-    esp_err_t err = lumilang_load_local(doc, state, &rep);
+    esp_err_t err = lumilang_load_local(builtin_document("picker"), state, &rep);
     free(state);
-    free(doc);
     if (err != ESP_OK) {
         /* DEV-9: leave whatever is on the glass. A board that cannot draw the
          * network picker is still a board somebody can read the time on. */
@@ -217,12 +214,10 @@ static void show_password(const char *status, bool naming)
     int used = snprintf(state, sizeof(state), "{\"naming\":%d,\"status\":\"%s\",\"ssid\":\"", naming, status);
     lumilang_json_escape(state + used, sizeof(state) - used - 3, naming ? "" : s_ssid);
     strlcat(state, "\"}", sizeof(state));
-    char *doc = builtin_doc("wifi_password");
     lumilang_report_t report;
-    if (!doc || lumilang_load_local(doc, state, &report) != ESP_OK) {
+    if (lumilang_load_local(builtin_document("wifi_password"), state, &report) != ESP_OK) {
         ESP_LOGE(TAG, "the password page did not render - leaving what is on the glass");
     }
-    free(doc);
 }
 
 /* One tick between saying so and doing it: panel_wifi_provision() restarts the board. */

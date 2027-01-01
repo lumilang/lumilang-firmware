@@ -332,9 +332,8 @@ static void draw(bool tick)
         free(state.text);
         return;
     }
-    char *doc = builtin_doc("pair");
     lumilang_report_t report;
-    if (!doc || lumilang_load_local(doc, state.text, &report) != ESP_OK) {
+    if (lumilang_load_local(builtin_document("pair"), state.text, &report) != ESP_OK) {
         ESP_LOGE(TAG, "the server screen did not render - leaving what is on the glass");
     } else {
         s_shown = lumilang_doc_id();
@@ -345,7 +344,6 @@ static void draw(bool tick)
         }
     }
     s_beat_us = state.moves ? esp_timer_get_time() + 1000000 : 0;   /* a refused load waits a second too */
-    free(doc);
     free(state.text);
 }
 

@@ -28,6 +28,7 @@
 #include "lumilang_imath.h"
 #include "lumilang_icons.h"
 #include "lumilang_assets.h"
+#include "lvhook/pool_hook.h"
 #include "lumilang_theme.h"
 #include "panel_theme.h"
 #include "images/icons_compiled.h"
@@ -615,7 +616,7 @@ static void plug_hooks(void)
     plug_set_render(render);
     plug_set_patch(patch);
     plug_set_glass(on_glass);
-    plug_set_builtin(builtin_doc);
+    plug_set_builtin(builtin_read);
     plug_set_quiet(panel_quiet_ms);
     plug_set_theme(lumilang_theme_view);
     plug_set_front(on_front);
@@ -1055,7 +1056,7 @@ void app_main(void)
      * document with one virtualised list, taking the panel down in a reboot
      * loop; 12288 held through repeated drags to both ends of the same
      * list. */
-    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, (TaskHandle_t *) &panel_lvgl_task, 0);
 
 #if !PANEL_SIM
     /* After the UI, so the first connection callback has something to draw on. Absent on the bench: the QEMU

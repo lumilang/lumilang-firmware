@@ -6,7 +6,7 @@
     python3 panel/main/screens/screenpack.py --cached      print a cached directory holding them, for the host tiers
 
 Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
-bundle as C bytes) and inflates one entry at load through the port's ops (the ROM's tinfl on a chip). A document
+bundle as C bytes) and pours one entry into the parse through a 4 KB window. A document
 in PLAIN is no entry: builtin_plain.inc holds its minified text as a C string, loaded with no inflate. A string
 "$NAME" for a MACROS name becomes its #define's value and unit (a number when it has none), so the C's copy is the only one. Exit 0 wrote or
 printed, 2 could not (a file that is not JSON, or a macro not found, is named). @req FMT-31
@@ -49,19 +49,34 @@ def substituted(text):
     return text
 
 
+def unspaced(value, whole=False):
+    """`value` with the blanks beside its expressions' operators dropped, quoted words and text outside braces kept:
+    the panel holds an expression as it is written. Not beside `-`, `%` or `:`, which mean something else without."""
+    if isinstance(value, dict):
+        return {key: unspaced(item, key == "expr") for key, item in value.items()}
+    if isinstance(value, list):
+        return [unspaced(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    if not whole:
+        return re.sub(r"\{([^{}]*)\}", lambda found: "{" + unspaced(found[1], True) + "}", value)
+    words = re.split(r"('(?:[^'\\]|\\.)*')", value)
+    return "".join(word if at % 2 else re.sub(r" *([*/+,()<>=!&|?]+) *", r"\1", word) for at, word in enumerate(words))
+
+
 def texts(without=()):
     """Each document's name and its minified text."""
     for path in documents():
         if path.name.removesuffix(".lumi.json") in without:
             continue
         try:
-            yield path.name.removesuffix(".lumi.json"), minified(json.loads(substituted(path.read_text(encoding="utf-8"))))
+            yield path.name.removesuffix(".lumi.json"), minified(unspaced(json.loads(substituted(path.read_text(encoding="utf-8")))))
         except ValueError as error:
             raise OSError(f"{path.relative_to(ROOT)} is not JSON: {error}") from None
 
 
 def bundle(without=()) -> bytes:
-    return pack([Entry(name, "document", text, "deflate") for name, text in texts(without) if name not in PLAIN])
+    return pack([Entry(name, "document", text, "deflate4k") for name, text in texts(without) if name not in PLAIN])
 
 
 def string_literal(text: bytes) -> str:

@@ -157,10 +157,7 @@ static lumilang_err_t put_state(bool load)
         confirm_pattern_state(&state, &s_geometry, s_ask, &s_view, panel_display_is_epd());
     }
     if (state.text && state.used < state.size) {   /* "confirm": the name a tree dump and a scenario tap use */
-        char *doc = load ? builtin_doc("confirm") : NULL;
-        result = !load ? lumilang_overlay_patch(state.text)
-                       : doc ? lumilang_overlay_load("confirm", doc, state.text, &report) : LUMILANG_ERR_NO_MEM;
-        free(doc);
+        result = load ? lumilang_overlay_load("confirm", builtin_document("confirm"), state.text, &report) : lumilang_overlay_patch(state.text);
     }
     free(state.text);
     return result;
@@ -332,6 +329,7 @@ static void begin(void)
     keep_lit();
     lumilang_err_t shown = put_state(true);
     if (shown != LUMILANG_OK) {
+        lumilang_overlay_close();
         ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
     }
     panel_gesture_enable(false);
