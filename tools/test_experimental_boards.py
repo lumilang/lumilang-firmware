@@ -410,6 +410,14 @@ def test_a_driver_only_board_is_left_out_whatever_its_pin_map():
     check("the driver board is left out with its reason and the whole one is generated", list(offered) == ["whole"] and "driver_only" in why.get("driver", ""), (list(offered), why))
 
 
+def test_a_wiring_example_is_left_out_and_the_same_wiring_as_a_product_is_not():
+    """HW-155: an example makes no candidate; without the flag the same entry does."""
+    offered, why = planned([entry("product", "https://example.org/a"), entry("sketch", "https://example.org/b", example=True, pins={**entry("x", "")["pins"], "dc": 13})])
+    check("the example is left out with its reason", list(offered) == ["product"] and "example" in why.get("sketch", ""), (list(offered), why))
+    offered, _ = planned([entry("sketch", "https://example.org/b")])
+    check("the same entry without the flag is offered", list(offered) == ["sketch"], list(offered))
+
+
 def test_a_cascaded_ssd1683_pair_stays_refused():
     """HW-74: the panel drives one SSD1683 window, so a glass split over two is left out with why."""
     epaper = {"width": 400, "height": 300, "bus": "spi", "controller": "SSD1683"}
@@ -631,7 +639,7 @@ def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source,
                  test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
-               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_is_generated_on_spi_and_on_i80, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
+               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_is_generated_on_spi_and_on_i80, test_a_driver_only_board_is_left_out_whatever_its_pin_map, test_a_wiring_example_is_left_out_and_the_same_wiring_as_a_product_is_not,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_held_level_role_is_a_hold_and_moves_nothing_else,
                test_a_uart_coprocessor_reaches_the_line_and_its_reset_is_held,
                test_a_revision_three_chip_takes_the_rev3_class,

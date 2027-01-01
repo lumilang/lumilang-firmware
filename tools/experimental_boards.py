@@ -686,9 +686,13 @@ def pins_in_use(shown, data, touch):
     return used
 
 
+# @req HW-155: a reference entry's own flags that keep it out of what setup offers, and the reason the listing gives.
+NOT_OFFERED = {"driver_only": "a driver board with no panel (driver_only)", "example": "a wiring example, not one product (example)"}
+
+
 def entry_problem(entry, support):
     """Why an entry cannot become a board file before its pins are looked at, or None."""
-    why = ("a driver board with no panel (driver_only)" if entry.get("driver_only") else None) or controller_problem(entry, support) or window_problem(entry)
+    why = next((text for flag, text in NOT_OFFERED.items() if entry.get(flag)), None) or controller_problem(entry, support) or window_problem(entry)
     ident = str(entry["id"])
     if not why and re.sub(r"[^A-Za-z0-9._-]", "", ident) != ident:
         why = "id is not a plain word"

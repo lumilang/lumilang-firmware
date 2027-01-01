@@ -2101,7 +2101,7 @@ requirements:
     text: requirements/HW-152.md
 
   - id: HW-155
-    title: A board that is only a driver without a panel is marked driver_only, and nothing offers it as a candidate for a detected board
+    title: A reference entry that is a driver without a panel, or a wiring example and no product, says so, and nothing offers it for a detected board
     status: next
     kind: constraint
     projects: [probe, server]
