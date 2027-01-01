@@ -302,6 +302,14 @@ static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_joi
 /* The screen's state. @req SEC-36: the code goes nowhere else. */
 static const int OWN_FIELD[] = {[OWN_ADDRESS] = 1, [OWN_USER] = 2, [OWN_PASSWORD] = 3, [OWN_MISTYPED] = 1, [OWN_NOT_KEPT] = 2};
 
+/* The step's screen, its text the plain-connection one where that is so. */
+static screen_t own_screen(void)
+{
+    screen_t screen = OWN_SCREENS[s_own->step];
+    if (s_own->step == OWN_PASSWORD && strncmp(s_own->address, "mqtts:", 6)) memcpy(screen.text, OWN_PLAIN, sizeof screen.text);
+    return screen;
+}
+
 static bool state_write(state_t *state)
 {
     cap_mqtt_join_t join = {0};
@@ -311,8 +319,7 @@ static bool state_write(state_t *state)
     screen_t own;
     const screen_t *screen = s_later ? &LATER : &SCREENS[join.phase];
     if (s_own) {
-        own = OWN_SCREENS[s_own->step];
-        if (s_own->step == OWN_PASSWORD && strncmp(s_own->address, "mqtts:", 6)) memcpy(own.text, OWN_PLAIN, sizeof own.text);
+        own = own_screen();
         screen = &own;
     }
     put_words(state, screen, &join, s_own ? OWN_FIELD[s_own->step] : !s_later && typed(join.phase));
@@ -509,6 +516,14 @@ static void take_glass(void)
     ui_settings_hand_off();
 }
 
+static bool own_show(void)
+{
+    if (!own_open()) return false;
+    take_glass();
+    draw(false);
+    return true;
+}
+
 static void show(void)
 {
     own_drop();
@@ -542,6 +557,13 @@ static void offer_once(void)
 #endif
 }
 
+/* The remote app's key for a server of one's own, as its Pair; and what was typed goes once another screen took the glass. */
+static void own_service(void)
+{
+    if (!lumilang_unloaded() && cap_mqtt_own_asked && cap_mqtt_own_asked()) own_show();
+    if (s_own && !up()) own_drop();
+}
+
 void ui_server_service(void)
 {
     offer_once();
@@ -549,11 +571,7 @@ void ui_server_service(void)
     if (!lumilang_unloaded() && cap_mqtt_join_asked && cap_mqtt_join_asked()) {
         show();
     }
-    if (!lumilang_unloaded() && cap_mqtt_own_asked && cap_mqtt_own_asked() && own_open()) {
-        take_glass();
-        draw(false);
-    }
-    if (s_own && !up()) own_drop();   /* another screen took the glass */
+    own_service();
     move_on();
     cap_mqtt_join_t join;
     int64_t read_us = s_shown_us + READ_LEAST_MS * 1000LL;
@@ -568,6 +586,17 @@ void ui_server_service(void)
     if (up()) {
         leave();
     }
+}
+
+/* The field's Enter and Back while a server of one's own is typed; an mqtt:// address typed for Home Assistant begins it. */
+static bool own_verb(const char *verb, const char *text)
+{
+    bool type = !strcmp(verb, VERB_TYPE);
+    if (type && !s_own && up() && text && (!strncasecmp(text, "mqtt://", 7) || !strncasecmp(text, "mqtts://", 8))) own_open();
+    if (!s_own || (!type && strcmp(verb, VERB_BACK))) return false;
+    if (type) own_take(text ? text : "");
+    else own_back();
+    return true;
 }
 
 /* The capability's step for one of the screen's verbs, or NULL for another verb. */
@@ -590,18 +619,10 @@ bool ui_server_verb(const char *verb, const char *text)
     if (forget_verb(verb)) {
         return true;
     }
-    if (!strcmp(verb, VERB_TYPE) && !s_own && up() && text && !strncasecmp(text, "mqtt", 4) && strstr(text, "://")) {
-        own_open();   /* an MQTT server's address typed where Home Assistant's belongs */
-    }
-    if (s_own && (!strcmp(verb, VERB_TYPE) || !strcmp(verb, VERB_BACK))) {
-        if (!strcmp(verb, VERB_BACK)) own_back();
-        else own_take(text ? text : "");
-        return true;
-    }
     if (!strcmp(verb, VERB_OWN)) {
-        if (!own_open()) return false;
-        take_glass();
-        draw(false);
+        return own_show();
+    }
+    if (own_verb(verb, text)) {
         return true;
     }
     const char *step = step_of(verb);
