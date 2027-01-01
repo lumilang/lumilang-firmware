@@ -666,24 +666,36 @@ static esp_err_t gate(const char *url)
     return err;
 }
 
-esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
+/* A client for `url` whose answer goes to `d`; no memory and a refused link are said in s_why. Inlined: most images link one of its callers. */
+static inline __attribute__((always_inline)) esp_err_t start(const char *url, esp_http_client_method_t method, diag_t *d, esp_http_client_handle_t *cli)
 {
     esp_err_t err = gate(url);
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
     esp_http_client_config_t cfg = {
         .url = url,
+        .method = method,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = timeout_for(url),
         .event_handler = on_http_event,
-        .user_data = &d,
+        .user_data = d,
     };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
+    *cli = esp_http_client_init(&cfg);
+    if (!*cli) {
         snprintf(s_why, sizeof(s_why), "no memory for a client");
         return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
+{
+    diag_t d = {0};
+    esp_http_client_handle_t cli;
+    esp_err_t err = start(url, HTTP_METHOD_GET, &d, &cli);
+    if (err != ESP_OK) {
+        return err;
     }
     err = run(cli, url, NULL, buf, cap, out_len, &d);
     esp_http_client_cleanup(cli);
@@ -712,30 +724,27 @@ static void apply_extra_header(esp_http_client_handle_t cli, const char *extra_h
     }
 }
 
+static __attribute__((noinline)) esp_err_t start_post(const char *url, const char *content_type, const char *extra_header, diag_t *d,
+                            esp_http_client_handle_t *cli)
+{
+    esp_err_t err = start(url, HTTP_METHOD_POST, d, cli);
+    if (err == ESP_OK) {
+        esp_http_client_set_header(*cli, "Content-Type", content_type);
+        apply_extra_header(*cli, extra_header);
+    }
+    return err;
+}
+
 esp_err_t cap_https_post(const char *url, const char *content_type,
                          const char *extra_header, const char *body,
                          char *buf, size_t cap, size_t *out_len)
 {
-    esp_err_t err = gate(url);
+    diag_t d = {0};
+    esp_http_client_handle_t cli;
+    esp_err_t err = start_post(url, content_type, extra_header, &d, &cli);
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_for(url),
-        .event_handler = on_http_event,
-        .user_data = &d,
-    };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-    esp_http_client_set_header(cli, "Content-Type", content_type);
-    apply_extra_header(cli, extra_header);
     err = run(cli, url, body, buf, cap, out_len, &d);
     esp_http_client_cleanup(cli);
     return err;
@@ -836,26 +845,12 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx)
 {
-    esp_err_t err = gate(url);
+    diag_t d = {0};
+    esp_http_client_handle_t cli;
+    esp_err_t err = start_post(url, content_type, extra_header, &d, &cli);
     if (err != ESP_OK) {
         return err;
     }
-    diag_t d = {0};
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = timeout_for(url),
-        .event_handler = on_http_event,
-        .user_data = &d,
-    };
-    esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) {
-        snprintf(s_why, sizeof(s_why), "no memory for a client");
-        return ESP_ERR_NO_MEM;
-    }
-    esp_http_client_set_header(cli, "Content-Type", content_type);
-    apply_extra_header(cli, extra_header);
     err = run_stream(cli, url, body, body ? strlen(body) : 0, sink, ctx, &d);
     esp_http_client_cleanup(cli);
     return err;
@@ -953,11 +948,8 @@ static esp_http_client_handle_t client_for(const cap_https_request_t *request, e
 esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https_reply_t *reply,
                                    cap_https_sink_t sink, void *sink_context)
 {
-    if (reply) {
-        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
-    }
     esp_http_client_method_t method = HTTP_METHOD_GET;
-    https_answer_none(request);
+    https_answer_none(request, reply);
     esp_err_t result = request_ok(request, &method);
     if (result != ESP_OK) {
         return result;
@@ -1044,7 +1036,6 @@ static esp_err_t sink_answer(esp_http_client_handle_t cli, cap_https_sink_t sink
 /* A streamed request's method, and that it is let out at all; why said otherwise. */
 static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_source_t source, esp_http_client_method_t *method)
 {
-    https_answer_none(request);
     esp_err_t result = request_ok(request, method);
     if (result != ESP_OK) {
         return result;
@@ -1060,9 +1051,7 @@ esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_
                                         void *source_context, cap_https_reply_t *reply,
                                         cap_https_sink_t sink, void *sink_context)
 {
-    if (reply) {
-        *reply = (cap_https_reply_t) { .status = 0, .length = -1 };   /* no headers yet, no Content-Type */
-    }
+    https_answer_none(request, reply);
     esp_http_client_method_t method = HTTP_METHOD_GET;
     esp_err_t result = stream_from_ok(request, source, &method);
     if (result != ESP_OK) {

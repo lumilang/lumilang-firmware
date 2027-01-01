@@ -689,6 +689,15 @@ static const char *running_table(void)
     return NULL;
 }
 
+/* Why the offer at `url` is not taken: `what` this device needs, `mine`, and what it offers instead. */
+static __attribute__((noinline)) bool not_taken(const char *url, const char *what, const char *mine, const char *offered)   /* its buffer is off the stack before TLS */
+{
+    char shown[STORE_URL_SHOWN];
+    ESP_LOGW(TAG, "<Redact>%s</Redact>: %s '%s' (it offers '%s') - not installing", store_url_shown(url, shown), what, mine ? mine : "?",
+             offered ? offered : "?");
+    return false;
+}
+
 /* Whether a parsed manifest names an image for this device; fills `version` and `bin` when it does. */
 static bool manifest_accept(const char *url, const ota_manifest_t *manifest, char *version,
                             size_t version_size, char *bin, size_t bin_size)
@@ -702,35 +711,29 @@ static bool manifest_accept(const char *url, const ota_manifest_t *manifest, cha
      * manifest that names no application is accepted: that is
      * every manifest published before this field existed. */
     const esp_app_desc_t *me = esp_app_get_description();
+    const char *application = me ? me->project_name : NULL;
     s_why = "nothing published for this panel";
-    if (manifest->app && !store_app_ok(manifest->app, me ? me->project_name : NULL)) {
-        ESP_LOGW(TAG, "<Redact>%s</Redact> publishes '%s' and this device runs "
-                      "'%s' - not installing it. Following a "
-                      "channel does not mean becoming a different "
-                      "application.",
-                 url, manifest->app, me ? me->project_name : "?");
-    } else if (!manifest->offered) {
-        /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
-        ESP_LOGW(TAG, "<Redact>%s</Redact>: no image published for '%s' (it offers '%s')", url, PANEL_OTA_TARGET ? PANEL_OTA_TARGET : "?",
-                 manifest->target ? manifest->target : "?");
-        s_why = "no firmware for this chip here";
-    } else if (!store_table_ok(manifest->table, manifest->target, running_table())) {
-        /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
-        ESP_LOGW(TAG, "<Redact>%s</Redact> names no image for this board's flash layout - not installing", url);
-        if (!running_table()) s_why = "needs one update over USB first";   /* a chain board is on its own table: USB writes the same one */
-    } else if (manifest->version && manifest->url) {
-        const char *pick = store_pick_url(panel_ota_key(), manifest->image_count, manifest->digests, manifest->urls,
-                                          manifest->url);
-        if (pick) {
-            strlcpy(version, manifest->version, version_size);
-            resolve(url, pick, bin, bin_size);
-            return true;
-        }
-        const char *key = panel_ota_key();
-        ESP_LOGW(TAG, "<Redact>%s</Redact> names no image signed by this panel's key %s "
-                      "- not installing", url, key ? key : "(unsigned image)");
+    if (manifest->app && !store_app_ok(manifest->app, application)) {
+        return not_taken(url, "no image of", application, manifest->app);
     }
-    return false;
+    if (!manifest->offered) {
+        /* esp_https_ota checks format, not chip: a wrong-chip image would be written, then refused silently at boot. */
+        s_why = "no firmware for this chip here";
+        return not_taken(url, "no image published for", PANEL_OTA_TARGET, manifest->target);
+    }
+    const char *table = running_table();
+    if (!store_table_ok(manifest->table, manifest->target, table)) {
+        /* @req OTA-11 - otherwise a chain board would order, fail and retry the chip's image at every check. */
+        if (!table) s_why = "needs one update over USB first";   /* a chain board is on its own table: USB writes the same one */
+        return not_taken(url, "no image for the flash layout", table, manifest->table);
+    }
+    if (!manifest->version || !manifest->url) return false;
+    const char *key = panel_ota_key();
+    const char *pick = store_pick_url(key, manifest->image_count, manifest->digests, manifest->urls, manifest->url);
+    if (!pick) return not_taken(url, "no image signed by this panel's key", key, NULL);
+    strlcpy(version, manifest->version, version_size);
+    resolve(url, pick, bin, bin_size);
+    return true;
 }
 
 typedef enum { MANIFEST_FAILED, MANIFEST_UNCHANGED, MANIFEST_NOTHING, MANIFEST_FOUND } manifest_t;
@@ -952,13 +955,19 @@ static const char *chain_download(const char *version, const char *bin)
     return NULL;
 }
 
+static __attribute__((noinline)) void say_source(const char *version, const char *bin)   /* its buffer is off the stack before TLS */
+{
+    char shown[STORE_URL_SHOWN];
+    ESP_LOGI(TAG, "%s -> %s from <Redact>%s</Redact>", panel_ota_running_version(), version, store_url_shown(bin, shown));
+}
+
 /* SEC-5: in an image built with PANEL_OTA_KEY, esp_https_ota_finish() refuses one its key did not sign. */
 /* Downloads and installs the image the manifest names. Everything before this
  * point is deciding whether to; from here on the only outcomes are a reboot
  * into the new firmware or an untouched board; the reason it stopped otherwise. */
 static const char *download(const char *version, const char *bin)
 {
-    ESP_LOGI(TAG, "%s -> %s from <Redact>%s</Redact>", panel_ota_running_version(), version, bin);
+    say_source(version, bin);
     const char *gated = install_gate(version);
     if (gated) return gated;
     if (panel_chain_table()) return chain_download(version, bin);

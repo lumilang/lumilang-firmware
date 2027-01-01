@@ -237,6 +237,7 @@ const char *store_pick_url(const char *key, int count, const char *const *digest
 bool store_table_ok(const char *table, const char *target, const char *mine) { (void) table, (void) target, (void) mine; return !s_store.other_table; }
 bool store_url_dev_build(const char *version) { (void) version; return false; }
 bool store_url_host(const char *url, char *host, size_t size) { (void) url; snprintf(host, size, "store"); return true; }
+const char *store_url_shown(const char *url, char out[STORE_URL_SHOWN]) { snprintf(out, STORE_URL_SHOWN, "%s", url); return out; }
 bool store_version_older(const char *offered, const char *running) { (void) offered, (void) running; return false; }
 
 typedef void (*first_boot_t)(void);
