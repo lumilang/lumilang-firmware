@@ -414,7 +414,8 @@ def keys_field(board):
 def knob_setup(board):
     """@req HW-42: `knob=` from `buses.encoder`, as boardgen.knob_fields() reads it."""
     import boardgen
-    fields = boardgen.knob_fields(board)
+    encoder = (board.get("buses") or {}).get("encoder")
+    fields = boardgen.knob_fields({"id": board.get("id"), "buses": {"encoder": flow_map(encoder[1:-1]) if isinstance(encoder, str) else encoder}})
     return [f"knob={','.join(map(str, fields))}"] if fields else []
 
 

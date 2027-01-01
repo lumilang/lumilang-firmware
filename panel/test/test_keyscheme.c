@@ -63,7 +63,7 @@ static void test_tables(void)
     table("direction pad", 5, false, KS_DPAD,
           (ks_role_t[][2]){{KR_UP, N}, {KR_DOWN, N}, {KR_LEFT, N}, {KR_RIGHT, N}, {ACT, BACK}});
     ok(ks_pick_knob(0) == KS_KNOB && ks_pick_knob(1) == KS_KNOB && ks_pick_knob(2) == KS_KNOB && ks_pick_knob(3) == KS_NONE, "a knob stands with its press and a back key");
-    ok(ks_role(KS_KNOB, 0, false) == ACT && ks_role(KS_KNOB, 0, true) == BACK && ks_role(KS_KNOB, 1, false) == BACK, "its press acts, held it is back");
+    ok(ks_role(KS_KNOB, 0, GKEY_SHORT) == ACT && ks_role(KS_KNOB, 0, GKEY_LONG) == BACK && ks_role(KS_KNOB, 1, GKEY_SHORT) == BACK, "its press acts, held it is back");
     table("direction pad with back", 6, false, KS_DPAD_BACK,
           (ks_role_t[][2]){{KR_UP, N}, {KR_DOWN, N}, {KR_LEFT, N}, {KR_RIGHT, N}, {ACT, N}, {BACK, HOME}});
     /* A touch board with two or more keys gets the full scheme; only the single key differs. */
