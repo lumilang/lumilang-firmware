@@ -38,7 +38,7 @@
             "class": "{idle ? 'quiet' : 'trace'}",
             "width": "fill",
             "height": "fill",
-            "poc-trend": {
+            "trend": {
               "value": "{fps}",
               "count": 30,
               "min": 0,
