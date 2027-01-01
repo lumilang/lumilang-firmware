@@ -61,6 +61,7 @@ static void it_stays_open(void)
     hp_check(asked("rotated") && fake_https_links_opened() == 1, "for the next one, and for the link's next token");
     hp_eq_int(fake_tcp_resolve_count(), resolves, "whose address is not looked up again");
     hp_check(!asked("hold="), "a lone camera may be held for as long as the server does");
+    hp_check(asked("&keep=1"), "and the server is told that the connection is kept");
 }
 
 static void it_is_closed(void)
@@ -100,7 +101,7 @@ static void several(void)
     serve("\"g\"");
     fetch_round(1000);
     fetch_round(0);
-    hp_check(asked("&hold=60"), "with two cameras neither is held for long: %s", fake_https_last_url());
+    hp_check(asked("&hold=60&keep=1"), "with two cameras neither is held for long: %s", fake_https_last_url());
     fake_https_retry_after(0);
     fetch_round(0);
     fetch_round(0);
@@ -145,6 +146,7 @@ static void no_psram(void)
     fake_https_reply_of_size("/api/lumilang/camera/", FRAME_BYTES);
     fetch_round(1000);
     hp_check(asked("fmt=raw") && fake_https_links_opened() == opened && !fake_https_link_open(), "without PSRAM no connection is kept");
+    hp_check(!asked("keep="), "nor said to be");
     fake_heap_spiram_free = 8u << 20;
 }
 

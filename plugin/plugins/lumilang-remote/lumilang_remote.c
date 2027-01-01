@@ -109,6 +109,7 @@ static size_t s_next_bytes;
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
 #define CAMERA_SHARED "&hold=60"   /* ms the server may hold an ask with several cameras on the glass, which wait for it; it holds 1 s else */
+#define CAMERA_KEPT "&keep=1"      /* this panel keeps its connection: behind a proxy the server cannot see that, and has a panel that opens one a picture rest */
 #define CAMERA_GAP_MS 20           /* after an answer with nothing new that says ask at once: asks do not spin the worker */
 #define CAMERA_REST_MS 5000        /* with no frame due sooner the kept connection is closed: a slow camera does not hold it */
 #define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
@@ -123,7 +124,7 @@ _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
 #else
 #define CAMERA_QUERY "?w=2048&h=2048&fmt=raw"
 #endif
-#define CAMERA_QUERY_ROOM sizeof CAMERA_QUERY CAMERA_SHARED
+#define CAMERA_QUERY_ROOM sizeof CAMERA_QUERY CAMERA_SHARED CAMERA_KEPT
 #ifdef CAP_HTTPS_KEEPS
 /* Asked at run time: one S3 image boots boards with PSRAM and without (HW-94). */
 static bool camera_has_psram(void)
@@ -1427,8 +1428,12 @@ static size_t camera_url(char *url, size_t room, const plug_image_want_t *want, 
         height /= 2;
     }
     char joint = strchr(want->src, '?') ? '&' : '?';
-    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s%s", want->src, joint, width, height, jpeg ? "jpeg" : "raw",
-             shared ? CAMERA_SHARED : "");
+    const char *kept = "";
+#ifdef CAP_HTTPS_KEEPS
+    if (camera_has_psram()) kept = CAMERA_KEPT;
+#endif
+    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s%s%s", want->src, joint, width, height, jpeg ? "jpeg" : "raw",
+             shared ? CAMERA_SHARED : "", kept);
     return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
