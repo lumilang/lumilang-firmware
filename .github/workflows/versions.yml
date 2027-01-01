@@ -1,0 +1,56 @@
+# @req PRO-1
+# This firmware with the last released Home Assistant integration, which most homes still run when a panel has updated itself: pairing,
+# a screen, a tap, a value, restarts, and a panel of the last release that becomes this one without pairing again. Nightly also with the
+# oldest integration. The test is lumilang-homeassistant's scripts/versions_e2e.sh, at the commit below.
+name: versions
+
+on:
+  pull_request:
+    paths: ['plugin/**', 'panel/main/**', 'lumilang-engine', 'lumilang-interfaces', '.github/workflows/versions.yml']
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: versions-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pair:
+    name: with the last released Home Assistant integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TEST_COMMIT: 1f6bc10d19a057f61923bd12bf741cbc03910890
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        timeout-minutes: 5
+      - uses: ./.github/actions/submodules
+        timeout-minutes: 5
+        with: {only: lumilang-engine lumilang-tools lumilang-interfaces}
+      - name: The test, from lumilang-homeassistant
+        id: test
+        timeout-minutes: 2
+        run: |
+          git init -q "$RUNNER_TEMP/test"
+          git -C "$RUNNER_TEMP/test" fetch -q --depth 1 https://github.com/lumilang/lumilang-homeassistant.git "$TEST_COMMIT"
+          git -C "$RUNNER_TEMP/test" checkout -q FETCH_HEAD
+          echo "key=$("$RUNNER_TEMP/test/scripts/versions_e2e.sh" key)" >> "$GITHUB_OUTPUT"
+          python3 -m venv "$RUNNER_TEMP/uv"
+          "$RUNNER_TEMP/uv/bin/pip" install -q uv==0.14.0
+          echo "$RUNNER_TEMP/uv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        timeout-minutes: 3
+        with:
+          path: ~/.cache/lumilang-versions
+          key: versions-${{ steps.test.outputs.key }}-${{ env.TEST_COMMIT }}
+      - name: This firmware with the last released integration
+        timeout-minutes: 6
+        run: '"$RUNNER_TEMP/test/scripts/versions_e2e.sh" firmware "$GITHUB_WORKSPACE"'
+      - name: And with the oldest one that pairs by a code
+        if: github.event_name == 'schedule'
+        timeout-minutes: 6
+        run: '"$RUNNER_TEMP/test/scripts/versions_e2e.sh" firmware "$GITHUB_WORKSPACE" --oldest'
