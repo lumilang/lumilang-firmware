@@ -12,6 +12,7 @@ prints every text it stores once debug logs are on. A filter behind it cannot kn
 - marked passwords (percent-encoded, quoted, with signs, 63 characters, 64 hex digits) sent through the serial door, the setup form, the keyboard and the probe, right, wrong, cut in two, asked for again and forgotten, leave no four characters in what is printed, in no encoding (`panel/test/test_no_secret_printed.py`)
 - the whole panel image with every log level compiled in and on prints none while it stores, joins its broker, is refused, restarts and forgets (`panel/test/qemu_no_secret_printed.py`, CI's scheduled run)
 - no print or log call in the panel, its plugins, the loader or the probe takes a value whose name says it is a secret; one copied under another name is found only by the two runs above (`panel/test/test_no_secret_printed.py`)
+- where a firmware's HTTP client takes up a link or a redirect, an error line names the fault alone (`panel/test/test_no_secret_printed.py`)
 - a value named for a secret, or an address that carries a login, is neither kept as a readable value nor read back at the serial door (`panel/test/test_setup_door.c`)
 
 ## note

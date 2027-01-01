@@ -14,3 +14,7 @@ foreach(component nvs_flash esp_http_client esp_http_server tcp_transport esp_wi
         endif()
     endif()
 endforeach()
+if(esp_http_client IN_LIST secret_components)
+    idf_component_get_property(secret_library esp_http_client COMPONENT_LIB)
+    target_compile_options(${secret_library} PRIVATE -include ${CMAKE_CURRENT_LIST_DIR}/http_client_log.h)
+endif()

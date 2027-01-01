@@ -52,6 +52,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
+#include "http_parser.h"
 #include "mbedtls/x509.h"
 #include "whole_body.h"
 #include "retry_after.h"
@@ -643,7 +644,7 @@ static esp_err_t run_stream(esp_http_client_handle_t cli, const char *url,
  * a panel that has not associated yet there is nothing wrong, the answer is
  * "not yet", and it is the only one of these worth waiting through. So it is
  * passed on rather than flattened. */
-static esp_err_t gate(void)
+static esp_err_t gate(const char *url)
 {
     s_why[0] = '\0';
     esp_err_t err = cap_tcp_up();
@@ -654,13 +655,20 @@ static esp_err_t gate(void)
         snprintf(s_why, sizeof(s_why), "the IP stack would not start (%s)",
                  esp_err_to_name(err));
         ESP_LOGW(TAG, "net verdict=no-stack why=\"%s\"", s_why);
+    } else {
+        struct http_parser_url parts;   /* read as the client will read it */
+        if (!url || http_parser_parse_url(url, strlen(url), 0, &parts)) {
+            snprintf(s_why, sizeof(s_why), "the link cannot be read");
+            ESP_LOGW(TAG, "net verdict=bad-link why=\"%s\"", s_why);
+            err = ESP_ERR_INVALID_ARG;
+        }
     }
     return err;
 }
 
 esp_err_t cap_https_get(const char *url, char *buf, size_t cap, size_t *out_len)
 {
-    esp_err_t err = gate();
+    esp_err_t err = gate(url);
     if (err != ESP_OK) {
         return err;
     }
@@ -708,7 +716,7 @@ esp_err_t cap_https_post(const char *url, const char *content_type,
                          const char *extra_header, const char *body,
                          char *buf, size_t cap, size_t *out_len)
 {
-    esp_err_t err = gate();
+    esp_err_t err = gate(url);
     if (err != ESP_OK) {
         return err;
     }
@@ -779,10 +787,6 @@ static char *pin_url(const char *url, const char *address, char name[64],
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx)
 {
-    esp_err_t err = gate();
-    if (err != ESP_OK) {
-        return err;
-    }
     diag_t d = {.meta = meta};
     if (meta) {
         meta->status = 0;
@@ -795,6 +799,11 @@ esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
     if (meta && meta->address && !pinned) {
         snprintf(s_why, sizeof(s_why), "no host to connect by address");
         return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = gate(pinned ? pinned : url);   /* the link as the client gets it */
+    if (err != ESP_OK) {
+        free(pinned);
+        return err;
     }
     esp_http_client_config_t cfg = {
         .url = pinned ? pinned : url,
@@ -827,7 +836,7 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
                                 const char *extra_header, const char *body,
                                 cap_https_sink_t sink, void *ctx)
 {
-    esp_err_t err = gate();
+    esp_err_t err = gate(url);
     if (err != ESP_OK) {
         return err;
     }
@@ -953,7 +962,7 @@ esp_err_t cap_https_request_stream(const cap_https_request_t *request, cap_https
     if (result != ESP_OK) {
         return result;
     }
-    result = gate();
+    result = gate(request->url);
     if (result != ESP_OK) {
         return result;
     }
@@ -1044,7 +1053,7 @@ static esp_err_t stream_from_ok(const cap_https_request_t *request, cap_https_so
         snprintf(s_why, sizeof(s_why), "a streamed body is POST, PUT or DELETE, and the only body");
         return ESP_ERR_INVALID_ARG;
     }
-    return gate();
+    return gate(request->url);
 }
 
 esp_err_t cap_https_request_stream_from(const cap_https_request_t *request, cap_https_source_t source,

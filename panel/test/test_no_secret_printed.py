@@ -15,6 +15,7 @@ panel/test/qemu_no_secret_printed.py runs the same on the whole panel image with
 @req SEC-60 @req SEC-70
 """
 import base64
+import os
 import re
 import subprocess
 import sys
@@ -207,6 +208,36 @@ def source():
     return wrong
 
 
+CLIENT = """#include <stdio.h>
+void esp_http_client_set_url(const char *link) { ESP_LOGE("client", "a link %s", link); }
+void esp_http_client_set_redirection(const char *link) { ESP_LOGE("client", "a redirect (%s)", link); }
+void elsewhere(const char *word) { ESP_LOGE("client", "failed: %s", word); }
+int main(void) { esp_http_client_set_url("http://a/one"); esp_http_client_set_redirection("http://a/two"); elsewhere("timeout"); return 0; }
+"""
+LOG = """#pragma once
+#define ESP_LOG_ERROR 1
+#define ESP_LOG_LEVEL_LOCAL(level, tag, format, ...) printf(format "\\n", ##__VA_ARGS__)
+"""
+
+
+def client_lines(work):
+    """tools/http_client_log.h over a client of the same function names, and, where ESP-IDF is, that those are its functions."""
+    header = ROOT / "tools" / "http_client_log.h"
+    (work / "esp_log.h").write_text(LOG)
+    (work / "client.c").write_text(CLIENT)
+    subprocess.run(["cc", "-std=gnu17", "-Wall", "-Werror", f"-I{work}", "-include", str(header), "-o", str(work / "client"), str(work / "client.c")], check=True)
+    said = subprocess.run([work / "client"], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+    wrong = [] if said == ["link refused", "redirect refused", "failed: timeout"] else [f"tools/http_client_log.h: {said}"]
+    client = Path(os.environ.get("IDF_PATH", "/opt/esp/idf")) / "components/esp_http_client/esp_http_client.c"
+    if client.exists():
+        bodies = re.split(r"^(?=[a-z][^;{]*\)\n\{)", client.read_text(), flags=re.M)
+        takes = {re.search(r"(\w+)\(", body)[1] for body in bodies for call in re.findall(r"ESP_LOG[EWI]\((.*?)\);", body, re.S) if re.search(r",\s*(url|client->location)\b", call)}
+        known = set(re.findall(r'HTTP_CLIENT_IN\("(\w+)"\)', header.read_text()))
+        if takes != known:
+            wrong.append(f"ESP-IDF's HTTP client takes up links in {sorted(takes)}, tools/http_client_log.h knows {sorted(known)}")
+    return wrong
+
+
 def selftest():
     """The searches find what they are for."""
     assert leaked("x Kx9W y", "Zq7Kx9Wv") and leaked(base64.b64encode(b"Zq7Kx9Wv").decode(), "Zq7Kx9Wv") and not leaked("nothing", "Zq7Kx9Wv")
@@ -230,7 +261,7 @@ def main():
     wrong = source()
     if "--source-only" not in sys.argv:
         with tempfile.TemporaryDirectory(prefix="no-secret-") as work:
-            wrong += consoles(Path(work))
+            wrong += consoles(Path(work)) + client_lines(Path(work))
     print("\n".join("FAIL  " + line for line in wrong) or f"no secret printed: {len(PASSWORDS)} passwords through the door, the form, the keyboard and the probe")
     return 1 if wrong else 0
 
