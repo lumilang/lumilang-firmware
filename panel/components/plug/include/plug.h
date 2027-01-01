@@ -600,7 +600,7 @@ void plug_tick(void);
 
 typedef enum {
     PLUG_RUNNING,    /* init() answered ESP_OK and nothing has stopped it */
-    PLUG_STOPPED,    /* stopped after it ran; plug_opened_by() puts it back */
+    PLUG_STOPPED,    /* stopped after it ran; plug_start() puts it back */
     PLUG_FAILED,     /* init() refused, so it never joined the running set */
 } plug_state_t;
 
