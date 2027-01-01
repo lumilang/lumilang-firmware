@@ -150,7 +150,6 @@ esp_err_t panel_keys_start(const panel_config_t *c)
 #endif
     s_k.touch = c->touch_sda >= 0;
     s_k.knob = BOARD_KNOB && c->knob[0] >= 0 && board_knob_open(c->knob[0], c->knob[1], c->knob[2]) == ESP_OK;
-    if (BOARD_KNOB && c->knob[0] >= 0 && !s_k.knob) ESP_LOGW(TAG, "no knob is read on GPIO %d and %d", c->knob[0], c->knob[1]);
     ks_init(&s_k.scheme, BOARD_KNOB && s_k.knob ? ks_pick_knob(s_k.n) : ks_pick(s_k.n, s_k.touch));
     key_hold_init(&s_k.hold, s_k.n);
     if (s_k.scheme.scheme == KS_NONE) {

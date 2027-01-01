@@ -33,18 +33,20 @@ static void on_edge(void *unused)
 
 esp_err_t board_knob_open(int a, int b, int edges)
 {
-    if (!GPIO_IS_VALID_GPIO(a) || !GPIO_IS_VALID_GPIO(b) || a == b) return ESP_ERR_INVALID_ARG;
-    gpio_config_t contacts = {.pin_bit_mask = 1ULL << a | 1ULL << b, .mode = GPIO_MODE_INPUT,
-                              .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_ANYEDGE};   /* some boards have no pull-ups of their own */
-    esp_err_t service = gpio_install_isr_service(0);   /* another driver may have installed it already */
-    if (service != ESP_OK && service != ESP_ERR_INVALID_STATE) return service;
-    esp_err_t set = gpio_config(&contacts);
-    if (set != ESP_OK) return set;
+    if (b < 0) return ESP_ERR_INVALID_ARG;
+    gpio_install_isr_service(0);   /* another driver may have it already; where there is none the handler below is refused */
+    const int pins[] = {a, b};
     s_knob.a = (gpio_num_t) a;
     s_knob.b = (gpio_num_t) b;
-    knob_start(&s_knob.knob, edges, levels_now());
-    set = gpio_isr_handler_add(s_knob.a, on_edge, NULL);
-    return set == ESP_OK ? gpio_isr_handler_add(s_knob.b, on_edge, NULL) : set;
+    esp_err_t set = ESP_OK;
+    for (int contact = 0; contact < 2 && set == ESP_OK; contact++) {
+        gpio_num_t pin = (gpio_num_t) pins[contact];
+        set = board_key_init(pin);   /* an input with the chip's pull-up: some boards have none of their own */
+        knob_start(&s_knob.knob, edges, levels_now());
+        gpio_set_intr_type(pin, GPIO_INTR_ANYEDGE);
+        if (set == ESP_OK) set = gpio_isr_handler_add(pin, on_edge, NULL);
+    }
+    return set;
 }
 
 int board_knob_clicks(void)

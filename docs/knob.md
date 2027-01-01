@@ -35,7 +35,7 @@ Find the values on the board, with a design that shows a number (the one below):
 | 10 steps down | swap `a` and `b` |
 | 5 steps | halve `edges_per_click` (4 to 2, 2 to 1) |
 | 20 steps | double it |
-| nothing, or now and then a step | a wrong GPIO; the log says at start `1 keys and a knob`, or `no knob is read on GPIO …` |
+| nothing, or now and then a step | a wrong GPIO; where the log says at start `1 keys` and not `1 keys and a knob`, none was opened |
 
 An encoder's data sheet states pulses and detents a turn: changes a click are 4 × pulses ÷ detents. A bounce needs no setting: it
 goes forth and back and counts nothing.
