@@ -4189,6 +4189,14 @@ requirements:
     depends_on: [PLG-95]
     text: requirements/PLG-195.md
 
+  - id: PLG-196
+    title: An app may have several tiles on the home screen, and hides the one that leads nowhere
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-9]
+    text: requirements/PLG-196.md
+
   - id: PLG-197
     title: A script's budget and stack bound hold inside Python's built-in calls
     status: next
@@ -4495,6 +4503,14 @@ requirements:
     projects: [panel, probe]
     depends_on: [SEC-60]
     text: requirements/SEC-70.md
+
+  - id: SEC-72
+    title: An MQTT server a person typed may show designs on the panel and do nothing else
+    status: next
+    kind: constraint
+    projects: [panel]
+    depends_on: [SEC-63, UI-216]
+    text: requirements/SEC-72.md
 
   - id: UI-10
     title: The panel's own screens are documents, and one screen is alive at a time

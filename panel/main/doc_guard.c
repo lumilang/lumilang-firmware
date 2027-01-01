@@ -74,8 +74,14 @@ bool doc_guard_admit(uint64_t id)
     return true;
 }
 
+__attribute__((weak)) bool plug_script_barred(void);   /* plug.h */
+
 bool doc_guard_script_allowed(void)
 {
+    if (plug_script_barred && plug_script_barred()) {
+        ESP_LOGW(TAG, "a design from a typed server: its script is not run");
+        return false;
+    }
     if (s_rec.stalls >= DOC_GUARD_STRIKES && s_rec.armed_id == s_rec.strike_id) {
         say(s_rec.strike_id, "stalled its script twice: put up without it");
         return false;

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "esp_log.h"
 #include "esp_system.h"
@@ -32,6 +33,7 @@ static const char *TAG = "ui.server";
 #define VERB_BACK   "sys.server.back"
 #define VERB_SKIP   "sys.server.skip"
 #define VERB_LEAVE  "sys.server.leave"
+#define VERB_OWN    "sys.server.own"
 #define VERB_FORGET "sys.server.forget"
 #define VERB_FORGET_GO "sys.server.forget_go"
 #define VERB_FORGET_CANCEL "sys.server.forget_cancel"
@@ -44,6 +46,11 @@ __attribute__((weak)) void cap_mqtt_join_watch(void (*changed)(void));
 __attribute__((weak)) bool cap_mqtt_forgettable(void);
 __attribute__((weak)) bool cap_mqtt_forget(void);
 __attribute__((weak)) bool cap_mqtt_join_asked(void);
+/* 1.9: a person's own MQTT server. */
+__attribute__((weak)) const char *cap_mqtt_own(void);
+__attribute__((weak)) bool cap_mqtt_own_address(const char *typed, char address[CAP_MQTT_ADDRESS_MAX]);
+__attribute__((weak)) bool cap_mqtt_own_keep(const char *address, const char *user, const char *password);
+__attribute__((weak)) bool cap_mqtt_own_asked(void);
 /* An e-paper panel draws no countdown and no motion: a frame a second for ten minutes. */
 __attribute__((weak)) bool panel_display_is_epd(void);
 /* The panel's language setting, such as `de`; an image without the setting speaks English. */
@@ -61,6 +68,7 @@ typedef struct {
 
 static const button_t NOT_NOW = {{"Not now", "Später"}, "\uf00d", VERB_SKIP, true};
 static const button_t BY_HAND = {{"Type the address", "Adresse eingeben"}, "\uf11c", VERB_HAND, true};
+static const button_t OWN = {{"MQTT server", "MQTT-Server"}, "\uf11c", VERB_OWN, true};
 static const button_t NEW_CODE = {{"New code", "Neuer Code"}, "\uf021", VERB_AGAIN, false};
 static const button_t TRY_AGAIN = {{"Try again", "Wiederholen"}, "\uf021", VERB_AGAIN, false};
 static const button_t BACK = {{"Back", "Zurück"}, "\uf053", VERB_BACK, true};
@@ -82,7 +90,7 @@ static const screen_t SCREENS[CAP_MQTT_JOIN_PHASES] = {
     [CAP_MQTT_JOIN_LOOKING] = {SEARCHING, NULL,
         {"Looking for Home Assistant …", "Home Assistant wird gesucht …"},
         {"This takes a few seconds.", "Das dauert ein paar Sekunden."},
-        {"Looking for Home Assistant …", "Home Assistant wird gesucht …"}, NULL, &NOT_NOW},
+        {"Looking for Home Assistant …", "Home Assistant wird gesucht …"}, &OWN, &NOT_NOW},
     [CAP_MQTT_JOIN_NO_NETWORK] = {FAR, "warn",
         {"The Wi-Fi is out of reach", "Das WLAN ist nicht erreichbar"},
         {"Pairing goes on once the Wi-Fi is back.", "Das Koppeln geht weiter, sobald das WLAN wieder da ist."},
@@ -130,7 +138,7 @@ static const screen_t SCREENS[CAP_MQTT_JOIN_PHASES] = {
     [CAP_MQTT_JOIN_TYPING] = {NO_HOUSE, NULL,
         {"Home Assistant address", "Adresse von Home Assistant"},
         {"Enter on the keyboard connects.", "Enter auf der Tastatur verbindet."},
-        {"Type the address", "Adresse eingeben"}, NULL, &BACK},
+        {"Type the address", "Adresse eingeben"}, &OWN, &BACK},
     [CAP_MQTT_JOIN_MISTYPED] = {NO_HOUSE, "bad",
         {"That is not an address", "Das ist keine Adresse"},
         {"Type it like 192.168.1.20.", "Tippe sie wie 192.168.1.20 ein."},
@@ -139,6 +147,34 @@ static const screen_t SCREENS[CAP_MQTT_JOIN_PHASES] = {
 static const screen_t LATER = {FAR, NULL, {"You can pair later", "Du kannst später koppeln"},
     {"Any time, in Settings.", "Jederzeit in den Einstellungen."},
     {"Pair later in Settings", "Später in den Einstellungen"}, &LATER_OK, NULL};
+
+/* A person's own MQTT server, typed in three steps; `typing` in pair.lumi.json is the step and so the field. @req UI-216 */
+enum { OWN_ADDRESS = 1, OWN_USER, OWN_PASSWORD, OWN_PLAIN, OWN_NOT_KEPT };
+static const screen_t OWN_SCREENS[] = {
+    [OWN_ADDRESS] = {NO_HOUSE, NULL, {"MQTT server address", "MQTT-Adresse"},
+        {"Put mqtts:// in front if it is encrypted.", "Mit mqtts:// davor ist es verschlüsselt."},
+        {"MQTT server", "MQTT-Server"}, NULL, &BACK},
+    [OWN_USER] = {NO_HOUSE, NULL, {"User name", "Benutzername"},
+        {"Enter with an empty field if there is none.", "Ohne Benutzername einfach Enter."},
+        {"User name", "Benutzername"}, NULL, &BACK},
+    [OWN_PASSWORD] = {NO_HOUSE, NULL, {"Password", "Passwort"},
+        {"Enter saves it and restarts the panel.", "Enter speichert und startet das Panel neu."},
+        {"Password", "Passwort"}, NULL, &BACK},
+    [OWN_PLAIN] = {NO_HOUSE, NULL, {"Password", "Passwort"},   /* mqtt:// is usual at home, and the person is told */
+        {"Not encrypted: others in your network could read it.", "Nicht verschlüsselt: Andere im Netzwerk könnten es lesen."},
+        {"Password", "Passwort"}, NULL, &BACK},
+    [OWN_NOT_KEPT] = {NO_HOUSE, "bad", {"This could not be saved", "Das ließ sich nicht speichern"},
+        {"A shorter user name or password may help.", "Kürzerer Benutzername oder kürzeres Passwort hilft vielleicht."},
+        {"Not saved", "Nicht gespeichert"}, NULL, &BACK},
+};
+/* What was typed so far, on the heap while the steps are up; the password is never here, it is kept as it is entered. */
+static struct {
+    int step;
+    bool wrong;       /* what was typed at this step last was not taken */
+    bool over_join;   /* opened from the join's screen: Back from the address leads there */
+    char address[CAP_MQTT_ADDRESS_MAX];
+    char user[32];
+} *s_own;
 
 /* What the code screens add: the time left (%u:%02u is minutes and seconds) and what `?` unfolds. */
 static const words_t VALID = {"Valid for %u:%02u min", "Noch %u:%02u min gültig"};
@@ -247,7 +283,7 @@ static void put_code(state_t *state, const char *code)
 }
 
 /* The drawing, the mark and the words; a `%s` in a text is the server's name. */
-static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_join_t *join, bool typing)
+static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_join_t *join, int typing)
 {
     const char *text = screen->text[language()], *gap = strstr(text, "%s");
     put(state, "{\"scene\":%d,\"typing\":%d,\"title\":\"%s\"", screen->scene, typing, screen->title[language()]);
@@ -260,15 +296,21 @@ static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_joi
     }
 }
 
+static const screen_t *own_screen(void)
+{
+    if (s_own->wrong) return s_own->step == OWN_ADDRESS ? &SCREENS[CAP_MQTT_JOIN_MISTYPED] : &OWN_SCREENS[OWN_NOT_KEPT];
+    return &OWN_SCREENS[s_own->step + (s_own->step == OWN_PASSWORD && s_own->address[4] != 's')];
+}
+
 /* The screen's state. @req SEC-36: the code goes nowhere else. */
 static bool state_write(state_t *state)
 {
     cap_mqtt_join_t join = {0};
-    if (!s_later && !(cap_mqtt_join_read && cap_mqtt_join_read(&join))) {
+    if (!s_own && !s_later && !(cap_mqtt_join_read && cap_mqtt_join_read(&join))) {
         return false;
     }
-    const screen_t *screen = s_later ? &LATER : &SCREENS[join.phase];
-    put_words(state, screen, &join, !s_later && typed(join.phase));
+    const screen_t *screen = s_own ? own_screen() : s_later ? &LATER : &SCREENS[join.phase];
+    put_words(state, screen, &join, s_own ? s_own->step : !s_later && typed(join.phase));
     if (join.code[0]) {
         put_code(state, join.code);
     }
@@ -281,7 +323,7 @@ static bool state_write(state_t *state)
     }
     put_moving(state, &join);   /* a still screen too: the light's place is read from the beat */
     put(state, "}");
-    state->moves = moves(screen, &join);
+    state->moves = !s_own && moves(screen, &join);
     return !state->full;
 }
 
@@ -357,6 +399,64 @@ static void move_on(void)
     }
 }
 
+static void own_drop(void)
+{
+    free(s_own);
+    s_own = NULL;
+}
+
+/* Typing a server of one's own: while none is kept, or in place of the own one kept; Home Assistant's login is forgotten
+ * in Settings first, which asks. */
+static __attribute__((cold, noinline)) bool own_open(void)
+{
+    bool open = cap_mqtt_join_open && cap_mqtt_join_open();
+    if (!cap_mqtt_own_keep || !(open || cap_mqtt_own())) return false;
+    bool over_join = up() && !s_later;
+    own_drop();
+    s_own = calloc(1, sizeof *s_own);
+    if (!s_own) return false;
+    s_own->step = OWN_ADDRESS;
+    s_own->over_join = over_join;
+    s_later = false;
+    s_closes_us = 0;
+    return true;
+}
+
+static void own_back(void)
+{
+    s_own->wrong = false;
+    if (--s_own->step < OWN_ADDRESS) {
+        bool over_join = s_own->over_join;
+        own_drop();
+        if (!over_join) {
+            leave();
+            return;
+        }
+    }
+    draw(false);
+}
+
+/* Enter in a step's field. The last one keeps the server and restarts into it, as forgetting one does; no user name has no password. */
+static __attribute__((cold, noinline)) void own_take(const char *text)
+{
+    bool last = s_own->step == OWN_PASSWORD;
+    if (s_own->step == OWN_ADDRESS) {
+        s_own->wrong = !cap_mqtt_own_address(text, s_own->address);
+    } else if (!last) {
+        s_own->wrong = strlen(text) >= sizeof s_own->user;   /* 31 characters may be more bytes */
+        if (!s_own->wrong) strcpy(s_own->user, text);
+        last = !text[0];
+    }
+    if (last) {
+        if (cap_mqtt_own_keep(s_own->address, s_own->user, text)) esp_restart();
+        s_own->step = OWN_USER;
+        s_own->wrong = true;
+    } else if (!s_own->wrong) {
+        s_own->step++;
+    }
+    draw(false);
+}
+
 /* The join's watcher: a change redraws the screen while it is up. */
 static void changed(void)
 {
@@ -395,12 +495,27 @@ static bool forget_verb(const char *verb)
     return true;
 }
 
+/* No app's view covers the screen till the person leaves. @req SEC-32 */
+static void take_glass(void)
+{
+    ui_settings_hide();
+    ui_settings_hand_off();
+}
+
+static bool own_show(void)
+{
+    if (!own_open()) return false;
+    take_glass();
+    draw(false);
+    return true;
+}
+
 static void show(void)
 {
+    own_drop();
     s_later = false;
     s_closes_us = 0;
-    ui_settings_hide();
-    ui_settings_hand_off();   /* no app's view covers it till the person leaves @req SEC-32 */
+    take_glass();
     cap_mqtt_join_watch(changed);
     cap_mqtt_join_step("look", NULL);   /* only a join that has done nothing yet looks; an open code stays */
     draw(false);
@@ -428,6 +543,13 @@ static void offer_once(void)
 #endif
 }
 
+/* The remote app's key for a server of one's own, as its Pair; and what was typed goes once another screen took the glass. */
+static void own_service(void)
+{
+    if (!lumilang_unloaded() && cap_mqtt_own_asked && cap_mqtt_own_asked()) own_show();
+    if (s_own && !up()) own_drop();
+}
+
 void ui_server_service(void)
 {
     offer_once();
@@ -435,6 +557,7 @@ void ui_server_service(void)
     if (!lumilang_unloaded() && cap_mqtt_join_asked && cap_mqtt_join_asked()) {
         show();
     }
+    own_service();
     move_on();
     cap_mqtt_join_t join;
     int64_t read_us = s_shown_us + READ_LEAST_MS * 1000LL;
@@ -449,6 +572,17 @@ void ui_server_service(void)
     if (up()) {
         leave();
     }
+}
+
+/* The field's Enter and Back while a server of one's own is typed; an mqtt:// address typed for Home Assistant begins it. */
+static bool own_verb(const char *verb, const char *text)
+{
+    bool type = !strcmp(verb, VERB_TYPE);
+    if (type && !s_own && up() && text && !strncasecmp(text, "mqtt", 4) && strstr(text, "://")) own_open();
+    if (!s_own || (!type && strcmp(verb, VERB_BACK))) return false;
+    if (type) own_take(text ? text : "");
+    else own_back();
+    return true;
 }
 
 /* The capability's step for one of the screen's verbs, or NULL for another verb. */
@@ -469,6 +603,12 @@ bool ui_server_verb(const char *verb, const char *text)
         return false;
     }
     if (forget_verb(verb)) {
+        return true;
+    }
+    if (!strcmp(verb, VERB_OWN)) {
+        return own_show();
+    }
+    if (own_verb(verb, text)) {
         return true;
     }
     const char *step = step_of(verb);

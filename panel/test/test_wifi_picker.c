@@ -142,6 +142,23 @@ lumilang_err_t lumilang_patch(const char *state_json, lumilang_report_t *report)
     return LUMILANG_ERR_INVALID_STATE;
 }
 bool cap_mqtt_forgettable(void) { return s_forgettable; }
+static const char *s_own_server;       /* the own MQTT server kept */
+static char s_own_kept[160];           /* what was kept, `address|user|password` */
+static bool s_own_ask;
+const char *cap_mqtt_own(void) { return s_own_server; }
+bool cap_mqtt_own_asked(void) { bool asked = s_own_ask; s_own_ask = false; return asked; }
+bool cap_mqtt_own_address(const char *typed, char address[CAP_MQTT_ADDRESS_MAX])
+{
+    if (!strchr(typed, '.')) return false;
+    snprintf(address, CAP_MQTT_ADDRESS_MAX, "%s%s", strstr(typed, "://") ? "" : "mqtt://", typed);
+    return true;
+}
+static bool s_own_refuses;
+bool cap_mqtt_own_keep(const char *address, const char *user, const char *password)
+{
+    if (!s_own_refuses) snprintf(s_own_kept, sizeof s_own_kept, "%s|%s|%s", address, user, password);
+    return false;   /* kept, the panel would restart */
+}
 bool cap_mqtt_forget(void) { s_forgets++; return true; }
 void esp_restart(void) { s_esp_restarts++; }
 void ui_settings_show(void) {}
@@ -541,6 +558,73 @@ static void two_screens_close(void)
     CHECK(s_locks == locks + 3, "its timer closes it a second time", of);
 }
 
+/* The three steps of a person's own MQTT server: what each says, what is kept, and the ways in and out. @req UI-216 */
+static void own_server(void)
+{
+    const char *of = "an MQTT server of one's own";
+    join_shows(0);
+    CHECK(strstr(s_state, "\"go\":\"MQTT server\"") && ui_server_verb("sys.server.own", NULL), "the looking screen does not lead to it", of);
+    CHECK(strstr(s_state, "\"typing\":1") && strstr(s_state, "MQTT server address"), "no address is asked for", of);
+    ui_server_verb("sys.server.type", "nonsense");
+    CHECK(strstr(s_state, "That is not an address") && strstr(s_state, "\"typing\":1"), "a wrong address is taken", of);
+    int before = s_loads;
+    s_join_changed();
+    CHECK(s_loads == before, "the join's news draws over the field", of);
+    ui_server_verb("sys.server.type", "192.168.1.20");
+    CHECK(strstr(s_state, "\"typing\":2") && strstr(s_state, "User name"), "no user name is asked for", of);
+    ui_server_verb("sys.server.type", "kitchen");
+    CHECK(strstr(s_state, "\"typing\":3") && strstr(s_state, "Not encrypted"), "the password is asked for without saying it is not encrypted", of);
+    CHECK(!strstr(s_state, "kitchen"), "what was typed is put into a screen's state", of);
+    ui_server_verb("sys.server.type", "s3cret");
+    CHECK(!strcmp(s_own_kept, "mqtt://192.168.1.20|kitchen|s3cret"), "the server is not kept as typed", of);
+    CHECK(strstr(s_state, "could not be saved") && !strstr(s_state, "s3cret"), "a server that was not kept is not said", of);
+    ui_server_verb("sys.server.back", NULL);
+    ui_server_verb("sys.server.type", "mqtts://mqtt.example.org");
+    ui_server_verb("sys.server.type", "kitchen");
+    CHECK(!strstr(s_state, "Not encrypted"), "an encrypted server is called not encrypted", of);
+    ui_server_verb("sys.server.back", NULL);
+    s_own_kept[0] = '\0';
+    ui_server_verb("sys.server.type", "");
+    CHECK(!strcmp(s_own_kept, "mqtts://mqtt.example.org||"), "a server with no login asks for a password", of);
+    ui_server_verb("sys.server.back", NULL);
+    ui_server_verb("sys.server.back", NULL);
+    CHECK(strstr(s_state, "Looking for Home Assistant"), "Back does not lead to where it was opened", of);
+    s_join.phase = CAP_MQTT_JOIN_TYPING;
+    s_join_changed();
+    ui_server_verb("sys.server.type", "mqtt://192.168.1.20");
+    CHECK(strstr(s_state, "\"typing\":2"), "an MQTT address typed for Home Assistant's is refused", of);
+    s_join_open = false;
+    s_document_id++;
+    ui_server_service();
+    CHECK(!ui_server_verb("sys.server.own", NULL), "with Home Assistant kept another server is taken without forgetting it", of);
+    s_own_server = "mqtt://192.168.1.20:1883";
+    s_own_ask = true;
+    int locks = s_locks;
+    ui_server_service();
+    CHECK(strstr(s_state, "MQTT server address"), "the kept own server cannot be changed", of);
+    ui_server_verb("sys.server.back", NULL);
+    CHECK(s_locks == locks + 1, "Back does not give the glass back", of);
+    s_own_server = NULL;
+}
+
+static int own_states_write(const char *directory)
+{
+    char path[512];
+    static const char *const OWN[] = {"20-own-address", "21-own-mistyped", "22-own-user", "23-own-password", "24-own-not-kept"};
+    static const char *const TYPED[] = {NULL, "nonsense", "192.168.1.20", "kitchen", "s3cret"};
+    for (int german = 0; german < 2; german++) {
+        s_language = german ? "de" : "en";
+        join_shows(0);
+        for (size_t index = 0; index < sizeof OWN / sizeof OWN[0]; index++) {
+            ui_server_verb(index ? "sys.server.type" : "sys.server.own", TYPED[index]);
+            snprintf(path, sizeof(path), "%s/%s.%s.%s.json", directory, OWN[index], s_language, s_document);
+            FILE *file = fopen(path, "w");
+            if (!file || fputs(s_state, file) < 0 || fclose(file)) return 1;
+        }
+    }
+    return 0;
+}
+
 static int join_states_write(const char *directory)
 {
     char path[512];
@@ -555,7 +639,7 @@ static int join_states_write(const char *directory)
             if (!file || fputs(s_state, file) < 0 || fclose(file)) return 1;
         }
     }
-    return 0;
+    return own_states_write(directory);
 }
 
 /* Forget server only for a server the capability lets go, and only after its confirm. */
@@ -606,6 +690,7 @@ int main(int argc, char **argv)
     server_join();
     code_counts_down();
     two_screens_close();
+    own_server();
     paired_into_an_app();
     paired_done();
     forget_asks_first();

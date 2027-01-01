@@ -1,25 +1,11 @@
 #pragma once
 /*
- * The plugin contract.
+ * The plugin contract: the only core header a plugin includes. What is not here is asked for as a capability, by name
+ * and version, which the composer satisfies at build time or refuses the build.
  *
- * This is the only core header a plugin includes, and everything a plugin may
- * do to the core is in it. A plugin that needs something not reachable from
- * here does not get a private arrangement with the core; it asks for a
- * capability by name and version, and the composer either satisfies that at
- * build time or refuses the build.
- *
- * Eight entry points, deliberately (`reload` @req PLG-50, `event_value`
- * @req PLG-92, `event_text` @req UI-106 came later).
- * PLUG_API_ENTRY_POINTS below is asserted against the struct by
- * plugin/test/test_boundaries.py, so a seventh costs an edit to a test's
- * expected number: the integration surface can still grow, but only by
- * someone saying in a diff that it is growing. That is the
- * difference between an architecture and an intention.
- *
- * There are no plugin names in this file, and none anywhere else in the core.
- * What is in an image is a table generated from the manifests by
- * plugin/plugc.py, and the same test fails if a plugin identifier ever appears
- * in hand-written core code.
+ * Nine entry points, deliberately (`reload` @req PLG-50, `event_value` @req PLG-92, `event_text` @req UI-106, `offers`
+ * @req PLG-196 came later): plugin/test/test_boundaries.py holds PLUG_API_ENTRY_POINTS to the struct, so another one
+ * costs an edit there. The same test fails if the core names a plugin; an image's table comes from plugin/plugc.py.
  */
 /* @req PLG-2 */
 #include <stdbool.h>
@@ -29,7 +15,7 @@
 #include "esp_err.h"
 #include "esp_system.h"
 
-#define PLUG_API_ENTRY_POINTS 8
+#define PLUG_API_ENTRY_POINTS 9
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
@@ -124,9 +110,18 @@ typedef struct {
      * false while it shows a document that arrived (an app's, the server's, one on loan). Only a view that is its own may
      * complete a verb of `hand_verbs`; NULL: never. @req SEC-63 */
     const bool *own_view;
+
+    /* Whether the home screen shows the tile of this plugin numbered `tile` from 0; NULL: always. @req PLG-196 */
+    bool (*offers)(int tile);
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
+
+/* One of the several tiles an app has on the home screen, from the manifest's `tiles`: the title and icon a person sees.
+ * @req PLG-196 */
+typedef struct {
+    const char *title, *icon;   /* a glyph, or an image's `mdi:` name */
+} plug_tile_t;
 
 /* One row of the generated table. id, version and title come from the
  * manifest rather than being typed a second time in C, because two sources of
@@ -163,6 +158,7 @@ typedef struct {
      * sorted; this is the choice. */
     bool              home;
     const plug_api_t *api;
+    const plug_tile_t *tiles;   /* in place of one tile with the title and icon above; ends at a NULL title. NULL: that one */
 } plug_entry_t;
 
 /* Defined by the generated plugin_set component. Libraries sort before apps,
@@ -226,6 +222,13 @@ void plug_set_render(plug_render_fn fn);
  * the id travels in from whichever app offered it, having been read out of
  * g_plug_set, and the core matches it against that same table. */
 const plug_entry_t *plug_open(const char *id);
+
+/* `id` may be `<app>_<tile>`: then this is that tile's number, else 0. @req PLG-196 */
+int plug_opened_tile(void);
+/* Whether the document on the glass may run no script; the app that shows a server's documents defines it, its reader has it weak. @req SEC-72 */
+bool plug_script_barred(void);
+/* Whether the glass has its inks and nothing between, as e-paper: an image's soft edge cannot be drawn there. Weak in who asks. @req UI-96 */
+bool plug_inks_only(void);
 
 /* Where plug_open() looks when the set has no app by that id. @req PLG-49
  *

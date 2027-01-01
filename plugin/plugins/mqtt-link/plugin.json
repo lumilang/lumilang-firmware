@@ -1,7 +1,7 @@
 {
   "plugin": 1,
   "id": "mqtt-link",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "title": "MQTT control link",
   "kind": "library",
   "component": "mqtt_link",
@@ -106,7 +106,7 @@
   "provides": [
     {
       "cap": "mqtt",
-      "version": "1.8.0",
+      "version": "1.9.0",
       "header": "cap_mqtt.h",
       "exposes": [
         "cap_mqtt_subscribe",
@@ -119,6 +119,11 @@
         "cap_mqtt_state",
         "cap_mqtt_retained",
         "cap_mqtt_server_line_keep",
+        "cap_mqtt_own",
+        "cap_mqtt_own_address",
+        "cap_mqtt_own_keep",
+        "cap_mqtt_own_ask",
+        "cap_mqtt_own_asked",
         "cap_mqtt_join_open",
         "cap_mqtt_join_read",
         "cap_mqtt_join_step",
