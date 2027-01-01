@@ -31,5 +31,5 @@ CONFIG_BOARD_IO_DSI_PANEL_ID=y
 # @req PWR-8: and an INA226.
 CONFIG_PANEL_POWER_INA226=y
 
-# @req HW-42: Espressif's ESP32-P4-EYE has a knob.
-CONFIG_PANEL_KNOB=y
+# @req HW-42: the knob is left out for its size; only Espressif's ESP32-P4-EYE has one.
+# CONFIG_PANEL_KNOB is not set

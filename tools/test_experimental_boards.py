@@ -249,8 +249,11 @@ def test_the_light_driver_is_on_exactly_where_a_board_carries_one():
         check(f"image class {image}: the light driver is {'on' if image in needed else 'off'}", on == (image in needed), sorted(needed))
 
 
+KNOB_LEFT_OUT = {"esp32c3", "esp32p4"}   # one board each has an encoder; its image carries no knob, for the size
+
+
 def test_the_knob_driver_is_on_where_a_board_has_one_and_off_for_the_other_chips():
-    """HW-42: CONFIG_PANEL_KNOB is on in each image class a hand-written or experimental board with an encoder runs, and off for a chip that has none."""
+    """HW-42: CONFIG_PANEL_KNOB is on in each image class a hand-written or experimental board with an encoder runs, and off for a chip that has none or is in KNOB_LEFT_OUT."""
     import test_boards
     import boardgen
     import yaml
@@ -258,6 +261,7 @@ def test_the_knob_driver_is_on_where_a_board_has_one_and_off_for_the_other_chips
     needed = {generator.image_class_of(record) for record in offered.values() if record.get("knob")}
     needed |= {board["mcu"]["image_class"] for board in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml")))
                if boardgen.knob_fields(board)}
+    needed = {image for image in needed if image.split("-")[0] not in KNOB_LEFT_OUT}
     chips = {image.split("-")[0] for image in needed}
     for image in test_boards.json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]:
         on = test_boards.class_switch(image, "CONFIG_PANEL_KNOB")
