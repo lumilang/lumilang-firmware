@@ -69,7 +69,7 @@ def key_gpios(board):
     return [pin(buses.get(k.get("pin"))) for k in board.get("keys") or []]
 
 
-KNOB_EDGES = (1, 2, 4)   # changes of the two contacts a click; 4 unless the board says another
+KNOB_EDGES = (0, 1, 2, 4)   # changes of the two contacts a click, 4 unless the board says another; 0: two switches, a click closes a or b
 
 
 def knob_fields(board):

@@ -7,6 +7,7 @@
 
 #if CONFIG_PANEL_KNOB
 #include "driver/gpio.h"
+#include "esp_timer.h"
 
 #include "knob.h"
 
@@ -15,6 +16,7 @@ static struct {
     gpio_num_t a, b;
     volatile int turned;   /* clicks since the start; written by the interrupt alone */
     int told;
+    uint32_t changed_us;   /* when a contact last did */
 } s_knob;
 
 static unsigned levels_now(void) { return (unsigned) (gpio_get_level(s_knob.a) << 1 | gpio_get_level(s_knob.b)); }
@@ -23,7 +25,10 @@ static unsigned levels_now(void) { return (unsigned) (gpio_get_level(s_knob.a) <
 static void on_edge(void *unused)
 {
     (void) unused;
-    s_knob.turned = s_knob.turned + knob_edge(&s_knob.knob, levels_now());
+    uint32_t now = (uint32_t) esp_timer_get_time();
+    bool quiet = now - s_knob.changed_us > KNOB_QUIET_US;
+    s_knob.changed_us = now;
+    s_knob.turned = s_knob.turned + knob_edge(&s_knob.knob, levels_now(), quiet);
 }
 
 esp_err_t board_knob_open(int a, int b, int edges)

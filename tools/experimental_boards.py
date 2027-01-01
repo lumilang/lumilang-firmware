@@ -542,15 +542,17 @@ def light_beside(entry, used, extra, table):
 def knob_beside(entry, used, extra, table):
     """The entry's rotary encoder as {a, b, edges, press} from its `buttons` ENCODER_A, ENCODER_B and, where stated, an active low
     ENCODER_PRESS; `edges_per_click` stands on ENCODER_A, 4 when no source says. None when a contact is unstated, or on a pin
-    another role holds. @req HW-42"""
+    another role holds. KNOB_RIGHT and KNOB_LEFT, a switch for each direction, are a knob with no press. @req HW-42"""
     stated = {item.get("name"): item for item in entry.get("buttons") or [] if isinstance(item, dict)}
     contacts = {name: whole_pin((stated.get(f"ENCODER_{name}") or {}).get("pin")) for name in ("A", "B", "PRESS")}
     if (stated.get("ENCODER_PRESS") or {}).get("active") != "low":
         contacts["PRESS"] = None
     taken = {pin for _, pin in used} | set(extra["scan"].get("init_spi") or []) | {gpio for gpio, _ in extra["supplies"]}
     taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()}
-    pins = [(f"encoder {name.lower()}", pin) for name, pin in contacts.items() if pin is not None]
     edges = (stated.get("ENCODER_A") or {}).get("edges_per_click", 4)
+    if "KNOB_RIGHT" in stated:   # no encoder: a click closes the switch of its direction, and there is no press
+        contacts, edges = {"A": whole_pin(stated["KNOB_RIGHT"].get("pin")), "B": whole_pin((stated.get("KNOB_LEFT") or {}).get("pin")), "PRESS": None}, 0
+    pins = [(f"encoder {name.lower()}", pin) for name, pin in contacts.items() if pin is not None]
     if None in (contacts["A"], contacts["B"]) or edges not in boardgen.KNOB_EDGES or any(pin > 48 or pin in taken for _, pin in pins) \
             or pin_use_problem(pins, chip_key(entry["mcu"]), table, takes_psram_pins(entry)):
         return None

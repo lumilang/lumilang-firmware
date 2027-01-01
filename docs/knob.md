@@ -20,7 +20,7 @@ keys:
 | field | is |
 |---|---|
 | `a`, `b` | the GPIOs of the two contacts; turned clockwise, `a` changes before `b` |
-| `edges_per_click` | how often the two contacts change, both counted, from one click to the next: 4 (also when left out), 2 or 1 |
+| `edges_per_click` | how often the two contacts change, both counted, from one click to the next: 4 (also when left out), 2 or 1; 0 for a knob that closes one switch per direction |
 | `role: act` | the press, to ground; a second key beside it may be `back` |
 
 The chip's pull-ups are switched on, so a board needs none. A panel already set up takes the same by its setup line, over the cable:
@@ -46,13 +46,15 @@ Nothing to add: a slider, an arc or a `drag` node that works under a finger work
 
 - The first control of a screen, or the only one, has the knob at once: each click is one `step` of it, or a twentieth of its range
   when it states none.
+- While a turn would change a control, it wears a ring, before the first click too (its state is `edited`).
 - A press lets go of it. Turning then moves the focus; a press on a button taps it, a press on another control takes that one.
 - Held, the press is back.
+- A knob without a press turns the first control, or moves the highlight; choosing and going back are done by touch.
 - While the panel's keyboard is open, turning chooses a key and the press types it.
 
 ```json
-{"lumilang": 1, "id": "thermostat",
- "root": {"type": "box", "id": "ring", "width": "fill", "height": "fill",
+{"lumilang": 1, "id": "thermostat", "classes": {"dial": {"border-radius": "60mm"}},
+ "root": {"type": "box", "id": "ring", "class": "dial", "width": "fill", "height": "fill",
   "drag": {"angle": {"set": "target", "min": 16, "max": 30, "step": 0.5}}, "on": {"drag-end": "target.set"},
   "children": [{"type": "arc", "width": "fill", "height": "fill", "value": {"$": "target", "min": 16, "max": 30}},
                {"type": "label", "text": "{target}", "font": "display", "at": {"x": 50, "y": 50}}]}}
