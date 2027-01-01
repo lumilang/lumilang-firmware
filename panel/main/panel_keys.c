@@ -149,9 +149,10 @@ esp_err_t panel_keys_start(const panel_config_t *c)
 #ifdef TOUCH_BAR_KEYS
     if (!s_k.n) s_k.n = touch_bar_open(c);   /* its keys keep GPIO -1 */
 #endif
-    s_k.touch = c->touch_sda >= 0;
-    s_k.knob = BOARD_KNOB && c->knob[0] >= 0 && (c->knob[2] < 0 || knob_edges_ok(c->knob[2])) && board_knob_open(c->knob[0], c->knob[1], c->knob[2]) == ESP_OK;
-    ks_init(&s_k.scheme, BOARD_KNOB && s_k.knob ? ks_pick_knob(s_k.n) : ks_pick(s_k.n, s_k.touch));
+    bool touch = c->touch_sda >= 0;
+    if (BOARD_KNOB) s_k.touch = touch;
+    if (BOARD_KNOB) s_k.knob = c->knob[0] >= 0 && (c->knob[2] < 0 || knob_edges_ok(c->knob[2])) && board_knob_open(c->knob[0], c->knob[1], c->knob[2]) == ESP_OK;
+    ks_init(&s_k.scheme, BOARD_KNOB && s_k.knob ? ks_pick_knob(s_k.n) : ks_pick(s_k.n, touch));
     key_hold_init(&s_k.hold, s_k.n);
     if (s_k.scheme.scheme == KS_NONE) {
         if (s_k.n) ESP_LOGW(TAG, "%d keys make no scheme; no keys", s_k.n);
@@ -182,7 +183,7 @@ esp_err_t panel_keys_start(const panel_config_t *c)
     /* A touch board's one key is back and home: no ring and no focus. */
     if (s_k.scheme.scheme != KS_SYSTEM) lumilang_focus_start(!panel_display_is_epd(), has_back());
     if (BOARD_KNOB && s_k.knob) lumilang_focus_knob();
-    lumilang_focus_ring_idles(s_k.touch && !panel_display_is_epd());
+    lumilang_focus_ring_idles(touch && !panel_display_is_epd());
     ESP_LOGI(TAG, "%d keys%s, scheme %d, first on GPIO %d", s_k.n, BOARD_KNOB && s_k.knob ? " and a knob" : "", (int) s_k.scheme.scheme, s_k.gpio[0]);
     return ESP_OK;
 }
