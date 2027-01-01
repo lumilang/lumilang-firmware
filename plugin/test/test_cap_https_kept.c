@@ -9,6 +9,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "http_parser.h"
 #include "fakes.h"
 
 esp_log_level_t host_log_level;   /* silent */
@@ -45,6 +46,7 @@ static struct {
     int connects, requests, clients, freed;
 } s_server;
 
+int http_parser_parse_url(const char *text, size_t length, int is_connect, struct http_parser_url *parts) { (void) is_connect; (void) parts; return memchr(text, ' ', length) != NULL; }
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config)
 {
     esp_http_client_handle_t client = calloc(1, sizeof *client);
@@ -127,7 +129,7 @@ bool esp_http_client_is_chunked_response(esp_http_client_handle_t client) { (voi
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { return client->received == strlen(s_server.body) + s_server.announced; }
 bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client) { (void) client; return !s_server.closes; }
 esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->open = false; client->unread[0] = '\0'; return ESP_OK; }
-esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { s_server.freed++; free(client); return ESP_OK; }
+esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { s_server.freed += client != NULL; free(client); return ESP_OK; }
 
 static char s_got[32];
 static bool s_enough;
@@ -253,6 +255,17 @@ static void not_kept(void)
     ok(s_server.connects == connects + 2 && s_server.freed == s_server.clients, "each over its own connection");
 }
 
+/* A kept connection takes no link that cannot be read, and is closed by one as by any failure. */
+static void an_unreadable_link(void)
+{
+    cap_https_kept_close(&s_kept);
+    serve(200, "first");
+    ok(get(ONE, LAN, NULL) == ESP_OK && s_kept, "a connection is kept");
+    const int clients = s_server.clients, connects = s_server.connects;
+    ok(get("https://ha.lan:8123/api/camera/o ne", LAN, NULL) == ESP_ERR_INVALID_ARG && !strcmp(cap_https_why(), "the link cannot be read"), "a link that cannot be read is refused with its reason");
+    ok(s_server.clients == clients && s_server.connects == connects && !s_kept, "nothing is asked, and the connection is closed");
+}
+
 int main(void)
 {
     fake_tcp_set_up(ESP_OK);
@@ -260,6 +273,7 @@ int main(void)
     no_picture();
     it_ended();
     not_kept();
+    an_unreadable_link();
     printf("test_cap_https_kept: %d checks, %d failed\n", s_checks, s_fails);
     return s_fails != 0;
 }

@@ -4197,6 +4197,14 @@ requirements:
     depends_on: [PLG-9]
     text: requirements/PLG-196.md
 
+  - id: PLG-197
+    title: A script's budget and stack bound hold inside Python's built-in calls
+    status: next
+    kind: constraint
+    projects: [plugins, panel]
+    depends_on: [PLG-102, PLG-135, PLG-140]
+    text: requirements/PLG-197.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next
