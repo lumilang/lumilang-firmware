@@ -643,7 +643,7 @@ static void case_argument_types(void)
     static const char SCRIPT[] =
         "import lumilang\nL = lumilang\nclass D(dict):\n    pass\nclass T(tuple):\n    pass\nclass O:\n    pass\n"
         "WRONG = (5, -1, 0x3ffffffe, 1.5, True, 'ab', b'\\x00\\x01', [1], [None] * 3, (1, 2), ('basic', 1, 2), ('bearer', O()), {}, {1: 2}, {'a': 5}, {'a': None}, D(), D(a='b'), T((1, 2)), O(), O, print, L, dict)\n"
-        "U = 'http://127.0.0.1:9/'\nask = L.http.request\nstream = L.json.stream('.a')\ntold = tries = 0\n"
+        "U = 'http://127.0.0.1:9/'\nask = L.http.request\nstream = L.json.stream(['/a'])\ntold = tries = 0\n"
         "def give(name, call, values=WRONG):\n    global tries\n    for value in values:\n        tries += 1\n        try:\n            call(value)\n"
         "        except (TypeError, ValueError, AttributeError, OSError, RuntimeError):\n            pass\n"
         "for value in WRONG:\n    if type(value) is not dict:\n        try:\n            ask('GET', U, headers=value)\n        except TypeError as error:\n            told += str(error) == 'http: headers is a dict'\n"
@@ -900,15 +900,11 @@ static const char *STREAMS =
     "        stream.end()\n"
     "    except ValueError as error:\n"
     "        print('refused', error)\n"
-    "for module, path in ((lumilang.json, '/items/^/id'), (lumilang.json, ['.a']), (lumilang.xml, ['/a', 'root'])):\n"
+    "for module, path in ((lumilang.json, '/items/^/id'), (lumilang.json, 5), (lumilang.json, ['/a', '/items/']), (lumilang.xml, ['/a', 'root'])):\n"
     "    try:\n"
     "        module.stream(path)\n"
     "    except (ValueError, TypeError) as error:\n"
     "        print('unparsed', error)\n"
-    "try:\n"
-    "    lumilang.json.stream(['/items/^/id'], scratch=512)\n"
-    "except TypeError as error:\n"
-    "    print('before jq', error)\n"
     "cut = lumilang.json.stream('.a')\n"
     "cut.feed('{\"a\":1')\n"
     "try:\n"
@@ -950,15 +946,40 @@ static void case_stream(void)
     ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: nested deeper than 16\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
-    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
+    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed object 'int' isn't a tuple or list\n") && out_has("unparsed json: path 1 does not parse: '/items/'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
        "a path that does not parse is named with its place in the list");
-    ok(out_has("before jq json: a filter is one str, as jq has it: '.items[].id'\n"), "a call written before jq is told the new form");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");
     ok(out_has("limit xml: 4 streams are open; close one\n") && out_has("limit json: 4 documents are being read; close one\n"),
        "a fifth open stream is refused, and a filter the script dropped is no longer one");
     run_script("j2", "import lumilang\nheld = [lumilang.json.stream('.a') for n in range(4)] + [lumilang.xml.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
     ok(!strcmp(c.done, "ok") && out_has("fresh 8\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+}
+
+/* json.stream(paths), as scripts written before filters call it: what it gave then. @req PLG-193 */
+static void case_stream_paths(void)
+{
+    run_script("p1",
+               "import lumilang\nS = lumilang.json.stream\ndef read(paths, text, size, **more):\n    stream = S(paths, **more)\n    found = []\n"
+               "    for at in range(0, len(text), size):\n        found += stream.feed(text[at:at + size])\n    print(size, found, stream.end())\n"
+               "TEXT = '{\"items\":[{\"id\":1,\"n\":\"a\"},{\"id\":2.5,\"n\":null,\"x\":{\"id\":9}},{\"id\":[3]}],\"o\":{\"k\":{\"id\":4}},\"ok\":true,\"a.b\":\"c\"}'\n"
+               "for size in (1, 7, 500):\n    read(['/items/^/id', '/ok', '/items/^/n', '/o/^/id', '/a.b', '/o'], TEXT, size)\n"
+               "read(('/a',), '{\"a\":\"' + 'x' * 40 + '\"}', 500, scratch=16)\nread(['/a'], '{\"a\":\"' + 'x' * 15 + '\\u2588\"}', 500, scratch=16)\nread(['/^'], b'[1,\"Z\\xf6\",[2]]', 2)\n"
+               "for text in ('{\"a\":1,}', '[' * 17, '{\"a\":1'):\n    stream = S(['/a'])\n    try:\n        stream.feed(text)\n        stream.end()\n    except ValueError as error:\n        print(error)\n"
+               "for more in ({'scratch': 15}, {'scratch': 4097}):\n    try:\n        S(['/a'], **more)\n    except ValueError as error:\n        print(error)\n"
+               "for paths in ([], ['/a'] * 33, ['a']):\n    try:\n        S(paths)\n    except ValueError as error:\n        print(error)\n"
+               "held = [S(['/a']) for n in range(4)]\ntry:\n    S(['/a'])\nexcept OSError as error:\n    print(error)\nprint('filter', S('.a').feed('{\"a\":7}'))\n", NULL, 1, 5000);
+    ok(!strcmp(c.done, "ok"), "a script with lists of paths ran (%s: %s)", c.done, c.done_detail);
+    static const char *const SIZES[] = {"1", "7", "500"};
+    for (size_t index = 0; index < 3; index++) {
+        char want[200];
+        snprintf(want, sizeof want, "%s [(0, 1, False), (2, 'a', False), (0, 2.5, False), (2, None, False), (1, True, False), (4, 'c', False)] None\n", SIZES[index]);
+        ok(out_has(want), "in pieces of %s: (index, value, truncated) of each scalar, end() gives None", SIZES[index]);
+    }
+    ok(out_has("500 [(0, 'xxxxxxxxxxxxxxxx', True)] None\n") && out_has("500 [(0, 'xxxxxxxxxxxxxxx', True)] None\n"), "a value past `scratch` is cut and says so, no character in two");
+    ok(out_has("2 [(0, 1, False), (0, 'Z\xef\xbf\xbd', False)] None\n"), "an array as the document, and bytes that are not UTF-8");
+    ok(out_has("json: the document is malformed by byte 8\njson: the document is malformed by byte 17\njson: the document ends unfinished at byte 6\njson: scratch is 16 to 4096 bytes\njson: scratch is 16 to 4096 bytes\n"
+               "json: 1 to 32 paths\njson: 1 to 32 paths\njson: path 0 does not parse: 'a'\njson: 4 streams are open; close one\nfilter [7]\n"), "its refusals are the ones it had, and a filter stands beside it");
 }
 
 /* A script of a file, its console on stdout under DEV_DUMP: test_cap_python_filter.py's. Named only, never part of a whole run. */
@@ -2027,7 +2048,7 @@ static const case_t CASES[] = {
     {"order", case_order}, {"window", case_window}, {"big_source", case_big_source},
     {"blocked_print", case_blocked_print}, {"stall_end", case_stall_end}, {"stop_unblocks", case_stop_unblocks},
     {"megabytes", case_megabytes}, {"budget", case_budget}, {"stdin", case_stdin}, {"http", case_http}, {"argument_types", case_argument_types}, {"http_later", case_http_later}, {"http_example", case_http_example},
-    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
+    {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"stream_paths", case_stream_paths}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
     {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check}, {"one_call", case_one_call},
     {"async", case_async}, {"async_guards", case_async_guards}, {"async_handed", case_async_handed},

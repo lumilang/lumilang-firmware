@@ -12,7 +12,7 @@
  * element; `.[].id` the same when the array is the document root; `."odd name"` and `.["odd name"]` a name that is no
  * plain word, without backslashes. `[]` calls `on_value` once per element as it closes, never buffering the array.
  * Unlike jq, `[]` finds nothing in an object, so an object never passes for a list, and a missing name is not
- * reported as null. Any other jq (`.[0]`, `.a?`, `|`) and the older "/items/^/id" are refused at the open.
+ * reported as null. Any other jq (`.[0]`, `.a?`, `|`) is refused at the open. The older "/items/^/id" is still read.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -32,6 +32,9 @@ typedef void (*json_stream_value_fn)(void *ctx, size_t path_index,
  * `false` or `null` as its literal text. A member name is matched with its escapes resolved. */
 
 typedef struct json_stream json_stream_t;
+
+/* Whether json_stream_open() takes this path: it tells a refused path apart from no memory. */
+bool json_stream_path_parses(const char *path);
 
 /* One step of a path: into the member `name`, or with NULL into each element (`[]`). */
 typedef struct {

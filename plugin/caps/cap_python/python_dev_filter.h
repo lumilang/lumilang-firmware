@@ -13,3 +13,5 @@ mp_obj_t python_filter_feed(python_filter_t *filter, const char *data, size_t le
 /* The document ended: its last result, MP_OBJ_NULL for none; ValueError when it was cut. The filter is closed. */
 mp_obj_t python_filter_end(python_filter_t *filter);
 void python_filter_close(python_filter_t *filter);
+/* xml.stream(['/items/^/id'], scratch=1024), and json.stream() so, the call before filters: (index, value, truncated) of each scalar (python_dev_stream.c). */
+mp_obj_t python_paths_open(bool xml, size_t count, const mp_obj_t *positional, mp_map_t *keywords);

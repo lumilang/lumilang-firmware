@@ -63,9 +63,22 @@ struct json_stream {
     query_path_t paths[];   /* path_count of them, allocated with the struct */
 };
 
+/* A step of the older spelling, /a/b/^/c; `name` is past its slash. */
+static bool slash_step(const char **at, const char *name, json_path_step_t *step)
+{
+    size_t length = strcspn(name, "/");
+    bool each = length == 1 && *name == '^';
+    *step = (json_path_step_t) {each ? NULL : name, each ? 0 : length};
+    *at += length ? length + 1 : 0;   /* an empty one stays where it is, so that the path does not pass for a whole one */
+    return length != 0;
+}
+
 bool json_path_step(const char **at, bool first, json_path_step_t *step)
 {
     const char *from = *at;
+    if (*from == '/') {
+        return slash_step(at, from + 1, step);
+    }
     bool dot = *from == '.';
     from += dot;
     bool bracket = *from == '[';
@@ -125,6 +138,11 @@ static size_t count_segments(const char *path)
         count++;
     }
     return !path || *path || count > 2 * JSON_STREAM_MAX_LEVELS ? 0 : count;
+}
+
+bool json_stream_path_parses(const char *path)
+{
+    return count_segments(path) != 0;
 }
 
 /* The parser's position as a path depth: one step per member name and per array on its stack. */

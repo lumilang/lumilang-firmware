@@ -267,6 +267,8 @@ async def read_pulls(r):
 The results and their order are jq's (`plugin/test/test_cap_python_filter.py` runs both). Any other jq (`.[0]`, `?`, `..`,
 functions, sums) is a ValueError before the body is read. A result over 16,384 bytes (text, 16 a value, 48 a list or dict) is
 one that names its part. `lumilang.json.stream(filter)` is the same reader for text from elsewhere.
+An app written before filters, `lumilang.json.stream(['/items/^/id'])` with its `(index, value, truncated)`, goes on as it is.
+
 A WASM module reaches the buffer calls only, through `cap_https_wasm.h`: `get`/`post` answer a length or a negated
 code, `body` copies the answer out, `why` the reason; its header has the argument shapes and bounds (a URL under 160 bytes,
 a POST body under 768, an answer under 1024).

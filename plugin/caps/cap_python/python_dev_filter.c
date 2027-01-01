@@ -117,7 +117,7 @@ static const char *path_read(python_filter_t *filter, const char *at, size_t *ea
     json_path_step_t step;
     size_t count = 0;
     *each = 0;
-    while (json_path_step(&at, count == 0, &step)) {
+    while (*at != '/' && json_path_step(&at, count == 0, &step)) {
         step_new(filter, step, at);
         count++;
         if (!step.name) *each = count;
@@ -567,10 +567,11 @@ mp_obj_t python_filter_end(python_filter_t *filter)
     return result;
 }
 
-/* The call before jq, stream([paths], scratch=512), is told the new one, not that a keyword is unknown. */
+/* A filter is one str; a list of paths is the call before filters. */
 static mp_obj_t json_open(size_t count, const mp_obj_t *arguments, mp_map_t *named)
 {
-    return MP_OBJ_FROM_PTR(python_filter_new(count == 1 && !named->used ? arguments[0] : mp_const_none));
+    bool filter = count == 1 && !named->used && mp_obj_is_str(arguments[0]);
+    return filter ? MP_OBJ_FROM_PTR(python_filter_new(arguments[0])) : python_paths_open(false, count, arguments, named);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(json_open_obj, 1, json_open);   // namecheck: ok MicroPython's macro
 

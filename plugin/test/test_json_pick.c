@@ -142,8 +142,24 @@ static void test_within_one_element(void)
     json_pick_close(pick);
 }
 
+/* The same paths as they were spelled before jq's, for a capability written against them. */
+static void test_older_spelling(void)
+{
+    static const char *const OLD[] = {"/id", "/set", "/set/" "^", "/set/" "^/id", "/inner", "/inner/name"};
+    static const char text[] = "{\"id\":\"a\",\"set\":[{\"id\":\"b\"}],\"inner\":{\"name\":1}}";
+    char said[2][256];
+    for (size_t spelling = 0; spelling < 2; spelling++) {
+        json_pick_t *pick = json_pick_read(spelling ? OLD : PATHS, 6, text, sizeof text - 1);
+        CHECK(pick != NULL);
+        describe(pick, said[spelling], sizeof said[spelling]);
+        json_pick_close(pick);
+    }
+    CHECK(said[0][0] && !strcmp(said[0], said[1]));
+}
+
 int main(void)
 {
+    test_older_spelling();
     test_first_member_wins();
     test_each_element_counts();
     test_strings_whole();
