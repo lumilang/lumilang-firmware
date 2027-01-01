@@ -18,7 +18,7 @@
 #define DOWN "disp/" FAKE_IDENT_ID "/dn/"
 
 static int s_heard;
-static void heard(const char *leaf, char *message, size_t length) { (void) leaf; (void) message; (void) length; s_heard++; }
+static void heard(const char *leaf, char *message, size_t length) { (void) leaf; (void) length; free(message); s_heard++; }
 
 static void up(void)
 {
@@ -93,7 +93,7 @@ int main(void)
     up();
     char *said = hp_uncapture();
     host_log_level = ESP_LOG_WARN;
-    hp_check(said && strstr(said, "192.168.1.20") && !strstr(said, "s3cret"), "the log names the server and never the password");
+    hp_check(said && strstr(said, "broker from keep") && !strstr(said, "s3cret"), "the log says where the server came from and never the password");
     free(said);
     hp_eq_str(fake_mqtt_last_uri(), "mqtt://192.168.1.20:1883", "it is dialled after a restart");
     hp_eq_str(fake_mqtt_last_username(), "kitchen", "with its user name");

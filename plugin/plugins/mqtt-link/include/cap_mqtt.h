@@ -82,7 +82,6 @@ bool cap_mqtt_server_line_keep(char *line);
 
 /* (1.9) A person's own MQTT server: what it may send is design, state, patch and theme (mqtt_link.c, server_may()).
  * @req SEC-72 @req UI-216 */
-#define CAP_MQTT_ADDRESS_MAX 96
 /* Its address as `mqtt://host:port` or `mqtts://host:port` while the kept server is one, else NULL. */
 const char *cap_mqtt_own(void);
 /* What a person typed, `host`, `host:port` or either with mqtt:// or mqtts:// in front, as such an address: port 8883 means

@@ -18,6 +18,7 @@ static const char *const NEEDS_HAND[] = {
     "sys.source",             /* where firmware updates come from */
     "sys.channel_dev",        /* the developer release channel */
     "sys.channel_unpin",      /* leaves the pinned image */
+    "remote.server",          /* opens the address field of a person's own MQTT server, as sys.server.own */
     "network.allow",          /* an app's network access */
     "local.toggle",           /* the panel's own web page */
     "local.again",            /* the same page, after it did not start */
