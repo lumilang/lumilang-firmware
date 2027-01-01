@@ -1,7 +1,7 @@
 #pragma once
 /* @req HW-42 @req UI-100
  *
- * A rotary encoder's two contacts read into clicks: a pure function, no GPIO, so panel/test/test_knob.c feeds it recorded
+ * A rotary encoder's two contacts read into clicks: a pure function, no GPIO, so panel/test/test_knob.inc feeds it recorded
  * edges. Every change of either contact comes here. A bounce steps forth and back and cancels itself, so there is no wait
  * and no timer; a click counts when the contacts are back where a click ends, whatever was missed on the way.
  */

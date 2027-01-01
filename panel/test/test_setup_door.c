@@ -1151,8 +1151,8 @@ static void test_field_classes(void)
 {
     static const char CONFIRM_KEYS[] = " id ctrl bus w h dw sig data bl_low swap_xy mirror_x mirror_y swap_bytes rot rotm rotby madctl "
             "tsda tscl trst tctrl tirq tadr tcs tmiso tsck tmosi tcal pxby dsicopy epd rgb rgbrst bb gap ispi keys dsi exp expa expbus expio explow expup "
-            "exhold pwr sdio blhz thz tswap_xy tmirror_x tmirror_y ";
-    static const char FREE_KEYS[] = " bgr invert wmm hmm dmm pxa shape epdopt batt out wake part bsense chg colink light knob ";
+            "exhold pwr sdio knob blhz thz tswap_xy tmirror_x tmirror_y ";
+    static const char FREE_KEYS[] = " bgr invert wmm hmm dmm pxa shape epdopt batt out wake part bsense chg colink light ";
     size_t listed = 0;
     for (const char *at = CONFIRM_KEYS; *at; at++) {
         listed += *at == ' ' && at[1] ? 1 : 0;
