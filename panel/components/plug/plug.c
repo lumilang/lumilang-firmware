@@ -458,21 +458,9 @@ static const plug_entry_t *open_stored(const char *id)
     return refuse_open(id, "no app in this image runs its bytes");
 }
 
-static const char *s_start;   /* the tile that opened the active app, from its table */
+static int s_tile;   /* the number of the tile that opened the active app */
 
-const char *plug_opened_by(void) { return s_start; }
-
-/* The start of `p`'s tile that `id` names as `<app>/<start>`, or NULL. */
-static const char *tile_start(const plug_entry_t *p, const char *id)
-{
-    size_t length = strlen(p->id);
-    for (const plug_tile_t *tile = p->tiles; tile && tile->start; tile++) {
-        if (!strncmp(id, p->id, length) && id[length] == '/' && !strcmp(id + length + 1, tile->start)) {
-            return tile->start;
-        }
-    }
-    return NULL;
-}
+int plug_opened_tile(void) { return s_tile; }
 
 const plug_entry_t *plug_open(const char *id)
 {
@@ -481,12 +469,13 @@ const plug_entry_t *plug_open(const char *id)
     }
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
-        const char *start = tile_start(p, id);
-        if (openable(p) && (start || !strcmp(p->id, id))) {
+        const char *tail = strncmp(id, p->id, strlen(p->id)) ? NULL : id + strlen(p->id);
+        bool tile = tail && *tail == '_' && p->tiles;
+        if (openable(p) && tail && (tile || !*tail)) {
             if (s_active && s_active != p) {
                 nav_push(s_active);
             }
-            s_start = start;
+            s_tile = tile ? tail[1] - '0' : 0;
             return enter(p);
         }
     }

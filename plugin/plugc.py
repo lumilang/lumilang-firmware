@@ -689,11 +689,11 @@ def generate(res, setdir, tgt):
     for p in plugs:
         lines.append(f'extern const plug_api_t {p["symbol"]};')
     def glyph(text):
-        return "".join(f"\\u{ord(ch):04X}" for ch in text or "")
+        return "".join(ch if ch.isascii() else f"\\u{ord(ch):04X}" for ch in text or "")
 
     for p in plugs:
         if p.get("tiles"):
-            rows = "".join(f'{{ "{t["start"]}", "{t["title"]}", "{glyph(t.get("icon"))}" }}, ' for t in p["tiles"])
+            rows = "".join(f'{{ "{t["title"]}", "{glyph(t.get("icon"))}" }}, ' for t in p["tiles"])
             lines.append(f'static const plug_tile_t {p["symbol"]}_tiles[] = {{ {rows}{{ 0 }} }};')
     lines += ["", "const plug_entry_t g_plug_set[] = {"]
     for p in plugs:

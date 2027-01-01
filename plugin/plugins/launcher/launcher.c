@@ -53,51 +53,57 @@ static bool can_open_stored(void)
     return false;
 }
 
-/* A tile opens `id`, or its `start` ("" for an app with one tile). */
-static void tile(plug_doc_writer_t *w, const char *id, const char *start, const char *icon, const char *title)
+/* A tile opens `id`, with `number` ("_0", or "") that one of an app's several. An icon is a glyph or an image's `mdi:` name. */
+static void tile(plug_doc_writer_t *w, const char *id, const char *number, const char *icon, const char *title)
 {
-    const char *node = start[0] ? "_" : "", *path = start[0] ? "/" : "";
     /* min_width decides the count a line holds; a round panel's inscribed
      * square cannot take 12 mm plus a gap. A `button` lays out no children,
      * so the inner row's `h: fill` is what centres them vertically. */
     plug_doc_writef(w,
-                  "{\"type\":\"button\",\"id\":\"open_%s%s%s\",\"width\":\"fill\","
+                  "{\"type\":\"button\",\"id\":\"open_%s%s\",\"width\":\"fill\","
                   "\"height\":\"7mm\",\"min-width\":\"12mm\",\"min-height\":\"7mm\","
                   "\"when\":{\"round\":{\"min-width\":\"7mm\"},"
                   "\"regular\":{\"min-width\":\"28mm\",\"height\":\"12mm\"}},"
-                  "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s%s%s\"}},"
+                  "\"class\":\"tile\",\"on\":{\"tap\":{\"emit\":\"" OPEN_PREFIX "%s%s\"}},"
                   "\"children\":[{\"type\":\"row\",\"width\":\"fill\",\"height\":\"fill\","
                   "\"justify\":\"center\",\"align\":\"center\","
                   "\"gap\":\"1.5mm\",\"children\":[",
-                  id, node, start, id, path, start);
+                  id, number, id, number);
     if (icon && icon[0]) {
-        plug_doc_writef(w,
-                      "{\"type\":\"label\",\"text\":\"%s\","
-                      "\"class\":\"icon\"},", icon);
+        plug_doc_writef(w, strncmp(icon, "mdi:", 4) ? "{\"type\":\"label\",\"text\":\"%s\",\"class\":\"icon\"},"
+                           : "{\"type\":\"image\",\"src\":\"%s\",\"tint\":\"accent\",\"width\":\"4mm\",\"height\":\"4mm\"},", icon);
     }
     plug_doc_writef(w,
                   "{\"type\":\"label\",\"text\":\"%s\","
                   "\"class\":\"name\"}]}]},", title);
 }
 
-/* The tiles of a running app, counted, and written when there is a writer. A stopped app is not offered: opening it
- * would be refused. @req PLG-37 @req PLG-196 */
-static int app_tiles(plug_doc_writer_t *w, const plug_entry_t *p)
+/* The tiles of an app with several that lead somewhere now, a bit each. @req PLG-196 */
+static unsigned tiles_open(const plug_entry_t *p)
+{
+    unsigned open = 0;
+    for (int number = 0; p->tiles[number].title; number++) {
+        if (!p->api->offers || p->api->offers(number)) open |= 1u << number;
+    }
+    return open;
+}
+
+/* The tiles of a running app; false when it has none. A stopped app is not offered: opening it would be refused. @req PLG-37 */
+static bool app_tiles(plug_doc_writer_t *w, const plug_entry_t *p)
 {
     if (p->kind != PLUG_APP || !p->api->view || p->home || plug_state(p) != PLUG_RUNNING) {
-        return 0;
+        return false;
     }
-    if (!p->tiles && w) {
+    if (!p->tiles) {
         tile(w, p->id, "", p->icon, p->title);
+        return true;
     }
-    int shown = !p->tiles;
-    for (const plug_tile_t *at = p->tiles; at && at->start; at++) {
-        if (!p->api->offers || p->api->offers(at->start)) {
-            if (w) tile(w, p->id, at->start, at->icon, at->title);
-            shown = shown * 2 + 1 + (int) (at - p->tiles);   /* which, too: one tile may take another's place */
-        }
+    unsigned open = tiles_open(p);
+    for (char number[] = "_0"; open >> (number[1] - '0'); number[1]++) {
+        const plug_tile_t *at = &p->tiles[number[1] - '0'];
+        if (open >> (number[1] - '0') & 1) tile(w, p->id, number, at->icon, at->title);
     }
-    return shown;
+    return open;
 }
 
 /* What the drawn home screen offers: a hash of the stored ids, in their order, and of the tiles apps with several show.
@@ -114,7 +120,7 @@ static size_t stored_apps(cap_plugins_entry_t stored[CAP_PLUGINS_MAX], uint32_t 
             if (!*at) break;
         }
     for (size_t index = 0; index < g_plug_count; index++)
-        if (g_plug_set[index].tiles) *offered = (*offered ^ (uint32_t) app_tiles(NULL, &g_plug_set[index])) * 16777619u;
+        if (g_plug_set[index].tiles) *offered = (*offered ^ tiles_open(&g_plug_set[index])) * 16777619u;
     return held;
 }
 

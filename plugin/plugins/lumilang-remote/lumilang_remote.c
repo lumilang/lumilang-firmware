@@ -703,7 +703,7 @@ static void follow_sources(void)
     }
 }
 
-#define START_MQTT "mqtt"   /* the second tile in plugin.json */
+enum { TILE_HOME_ASSISTANT, TILE_MQTT };   /* plugin.json's `tiles`, in order */
 
 /* The setup screen's words for where the link is: an icon, a title, a line
  * under it. @req WEB-16 */
@@ -743,7 +743,7 @@ static bool german(void)
 
 /* A refusal for the certificate, in the panel's language; a date refusal's title says which and write_setup() puts the panel's date in
  * front. Only a change the person may have made names Forget. @req SEC-65 @req SEC-40 */
-enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED };
+enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED, NOT_PUBLIC };
 static const char *const certificate_words[][2][2] = {   /* title and detail, in English and in German */
     [EXPIRED] = {{"Certificate expired", "If that is right, check the server's certificate."},
                  {"Zertifikat abgelaufen", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
@@ -753,6 +753,8 @@ static const char *const certificate_words[][2][2] = {   /* title and detail, in
                  {"Zertifikat geändert", "Selbst geändert? Vergiss den Server in den Einstellungen."}},
     [NOT_PROVED] = {{"Server could not be proved", "Check the network: someone may be interfering."},
                     {"Server nicht bestätigt", "Prüfe das Netzwerk: jemand könnte stören."}},
+    [NOT_PUBLIC] = {{"Server could not be proved", "Its certificate must come from a public authority. A private one does not work."},
+                    {"Server nicht bestätigt", "Sein Zertifikat muss von einer öffentlichen Stelle sein. Ein eigenes geht nicht."}},
 };
 
 /* The row of what refused the certificate, by the reason mqtt-link gives; -1 where it is no certificate, or one the glass cannot forget. */
@@ -762,7 +764,7 @@ static int certificate_row(void)
     int row = 0;
     if (s_conn != CAP_MQTT_REFUSED || !s_conn_why || !strstr(s_conn_why, "certificate") || !cap_mqtt_forgettable()) return -1;
     while (row < NOT_PROVED && !strstr(s_conn_why, said[row])) row++;
-    return row;
+    return row == NOT_PROVED && cap_mqtt_own() ? NOT_PUBLIC : row;
 }
 
 /* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
@@ -779,14 +781,13 @@ static const char *passing_fault_words(const char *why)
 /* Whether the setup screen speaks of a person's own MQTT server: one is kept, or none yet and the MQTT tile opened this. */
 static bool own_server(void)
 {
-    const char *start = plug_opened_by();
-    return cap_mqtt_own() || (s_conn == CAP_MQTT_UNSET && start && !strcmp(start, START_MQTT));
+    return cap_mqtt_own() || (s_conn == CAP_MQTT_UNSET && plug_opened_tile() == TILE_MQTT);
 }
 
 /* Which of the two tiles leads somewhere: both with no server, then the kept one's. @req PLG-196 */
-static bool offers(const char *start)
+static bool offers(int tile)
 {
-    return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || !strcmp(start, START_MQTT) == (cap_mqtt_own() != NULL);
+    return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || (tile == TILE_MQTT) == (cap_mqtt_own() != NULL);
 }
 
 /* An own server's words, English and German. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
@@ -794,12 +795,12 @@ enum { OWN_NONE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAIL
 static const char *const own_words[][2][2] = {
     [OWN_NONE] = {{"No MQTT server yet", "Tap Set up and type the server's address."},
                   {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
-    [OWN_REACHING] = {{"Connecting to MQTT\u2026", "The panel keeps trying: "},
-                      {"Verbinde mit MQTT\u2026", "Das Panel versucht es weiter: "}},
-    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to "},
-                     {"Wartet auf ein Design", "Sende es mit Retain an "}},
-    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in "},
-                       {"Dieses Design geht nicht", "Der Grund steht in "}},
+    [OWN_REACHING] = {{"Connecting to MQTT\u2026", ""},
+                      {"Verbinde mit MQTT\u2026", ""}},
+    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to\\n"},
+                     {"Wartet auf ein Design", "Sende es mit Retain an\\n"}},
+    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in\\n"},
+                       {"Dieses Design geht nicht", "Der Grund steht in\\n"}},
     [OWN_REFUSED] = {{"Refused by the server", "Wrong user name or password. Tap Change."},
                      {"Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern."}},
     [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
@@ -829,7 +830,7 @@ static void own_tail(int row, char *out, size_t room)
         cap_control_json_safe(out, room, address);
     } else if (row == OWN_WAITING) {
         snprintf(out, room, "disp/%s/dn/lumilang/doc%s", cap_mqtt_id(), !address || !strncmp(address, "mqtts:", 6) ? ""
-                 : german() ? " (nicht verschlüsselt)" : " (not encrypted)");
+                 : german() ? "\\nNicht verschlüsselt" : "\\nNot encrypted");
     } else if (row == OWN_NOT_DRAWN) {
         snprintf(out, room, "disp/%s/up/lumilang/report", cap_mqtt_id());
     }
@@ -986,7 +987,7 @@ static plug_doc_t *render_state(void)
     plug_doc_writer_t *w = plug_doc_write_begin();
     plug_doc_writef(w, "{\"sys_link\":\"%s\",", s_link ? "up" : "down");
     if (!s_server) {
-        plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
+        plug_doc_writef(w, "\"sys_id\":\"%s\",", own_server() ? "" : cap_mqtt_id());   /* an own server's topic has it */
         write_setup(w);
     }
     if (s_demo) plug_doc_writef(w, "\"page\":%d,", s_known ? -1 : 0);

@@ -24,3 +24,5 @@
 
 /* Whether `key` is out of mqtt-link's namespace now, also when it never was in it. */
 bool mqtt_link_erased(const char *key);
+/* The server kept goes, and all kept for it. */
+bool mqtt_link_login_erase(void);

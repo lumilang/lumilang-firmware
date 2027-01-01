@@ -129,7 +129,7 @@ class Panel:
         self.process.wait()
 
 
-HA_TILE, MQTT_TILE = "open_lumilang-remote_home-assistant", "open_lumilang-remote_mqtt"
+HA_TILE, MQTT_TILE = "open_lumilang-remote_0", "open_lumilang-remote_1"
 WORDS = {"en": {"none": "No MQTT server yet", "waits": "Waiting for a design", "plain": "not encrypted", "refused": "Refused by the server",
                 "plain_password": "Not encrypted"},
          "de": {"none": "Noch kein MQTT-Server", "waits": "Wartet auf ein Design", "plain": "nicht verschlüsselt", "refused": "Vom Server abgelehnt",

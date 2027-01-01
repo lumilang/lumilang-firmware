@@ -24,10 +24,11 @@ static void link_again(void)
     pass();
 }
 
-static bool tile(const char *start)
+enum { HOME_ASSISTANT, MQTT };
+static bool tile(int number)
 {
     char verb[64];
-    snprintf(verb, sizeof verb, "open.lumilang-remote/%s\"", start);
+    snprintf(verb, sizeof verb, "open.lumilang-remote_%d\"", number);
     hp_open("launcher");
     const char *document = hp_doc();
     return document && strstr(document, verb);
@@ -47,15 +48,15 @@ static void says(const char *title, const char *detail, const char *what)
 
 static void tiles(void)
 {
-    hp_check(tile("home-assistant") && tile("mqtt"), "with no server both tiles show");
-    hp_check(plug_open("lumilang-remote/mqtt") && plug_opened_by() && !strcmp(plug_opened_by(), "mqtt"), "a tile opens the app and names itself");
+    hp_check(tile(HOME_ASSISTANT) && tile(MQTT), "with no server both tiles show");
+    hp_check(plug_open("lumilang-remote_1") && plug_opened_tile() == MQTT, "a tile opens the app and names itself");
     pass();
     says("No MQTT server yet", "Tap Set up", "the MQTT tile's first screen");
     hp_open("launcher");
-    plug_open("lumilang-remote/home-assistant");
+    plug_open("lumilang-remote_0");
     pass();
     says("Not paired yet", "Tap Pair", "the Home Assistant tile's");
-    hp_check(plug_open("lumilang-remote/other") == NULL, "a start no tile has opens nothing");
+    hp_check(plug_open("calculator_1") == NULL, "an app with one tile has no second");
 }
 
 int main(void)
@@ -74,7 +75,7 @@ int main(void)
 
     cap_mqtt_own_keep("mqtt://192.168.1.20:1883", "kitchen", "s3cret");
     link_again();
-    hp_check(tile("mqtt") && !tile("home-assistant"), "with an MQTT server kept only its tile is left");
+    hp_check(tile(MQTT) && !tile(HOME_ASSISTANT), "with an MQTT server kept only its tile is left");
     hp_open("lumilang-remote");
     pass();
     says("Connecting to MQTT…", "mqtt://192.168.1.20:1883", "the server that has not answered");
@@ -85,16 +86,16 @@ int main(void)
     char topic[80];
     snprintf(topic, sizeof topic, "disp/%.8s/dn/lumilang/doc", FAKE_IDENT_ID);
     says("Waiting for a design", topic, "connected, the whole topic");
-    says("Waiting for a design", "not encrypted", "connected, that it is not encrypted");
+    says("Waiting for a design", "\nNot encrypted", "connected, that it is not encrypted");
     s_language = "de";
     hp_open("launcher");
     hp_open("lumilang-remote");
     pass();
-    says("Wartet auf ein Design", "nicht verschlüsselt", "the same in German");
+    says("Wartet auf ein Design", "\nNicht verschlüsselt", "the same in German");
 
     char linked[] = "ws://df-1:minted@192.168.1.10:8123/api/lumilang/mqtt#proof";
     cap_mqtt_server_line_keep(linked);
     link_again();
-    hp_check(tile("home-assistant") && !tile("mqtt"), "with Home Assistant kept only its tile is left");
+    hp_check(tile(HOME_ASSISTANT) && !tile(MQTT), "with Home Assistant kept only its tile is left");
     return hp_done("lumilang-remote's two tiles (plugin)");
 }

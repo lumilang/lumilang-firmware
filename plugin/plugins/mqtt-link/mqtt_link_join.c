@@ -112,27 +112,17 @@ size_t join_rows_add(join_server_t *rows, size_t count, const join_server_t *row
     return count;
 }
 
-/* What a person may type before the address: a browser's schemes and the panel's own. */
-static const struct {
-    const char *typed, *scheme;
-    unsigned port;
-} SCHEMES[] = {{"http://", "ws", 80}, {"https://", "wss", 443}, {"ws://", "ws", 80}, {"wss://", "wss", 443}};
-
 bool join_typed_take(const char *typed, join_server_t *row)
 {
     memset(row, 0, sizeof *row);
     const char *scheme = "ws";
     unsigned long port = 8123;
-    bool page = true;   /* what follows the address is a page of Home Assistant's, not the panels' path */
-    for (size_t index = 0; index < sizeof SCHEMES / sizeof SCHEMES[0]; index++) {
-        if (!strncasecmp(typed, SCHEMES[index].typed, strlen(SCHEMES[index].typed))) {
-            typed += strlen(SCHEMES[index].typed);
-            scheme = SCHEMES[index].scheme;
-            port = SCHEMES[index].port;
-            page = SCHEMES[index].typed[0] == 'h';
-            break;
-        }
+    const char *typed_at = typed;
+    typed = address_scheme(typed, &scheme, &port);
+    if (scheme[0] != 'w') {
+        return false;
     }
+    bool page = typed == typed_at || (typed_at[0] | 0x20) == 'h';   /* what follows is a page of Home Assistant's, not the panels' path */
     char host[MQTT_LINK_URI_MAX];
     const char *path = address_take(typed, host, &port);
     if (!path || (*path && *path != '/')) {

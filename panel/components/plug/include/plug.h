@@ -111,16 +111,16 @@ typedef struct {
      * complete a verb of `hand_verbs`; NULL: never. @req SEC-63 */
     const bool *own_view;
 
-    /* Whether the home screen shows the tile of this plugin that opens it with `start` (plug_tile_t); NULL: always. @req PLG-196 */
-    bool (*offers)(const char *start);
+    /* Whether the home screen shows the tile of this plugin numbered `tile` from 0; NULL: always. @req PLG-196 */
+    bool (*offers)(int tile);
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
 
-/* One of the several tiles an app has on the home screen, from the manifest's `tiles`: what plug_opened_by() says once it
- * opened the app, and the title and icon a person sees. @req PLG-196 */
+/* One of the several tiles an app has on the home screen, from the manifest's `tiles`: the title and icon a person sees.
+ * @req PLG-196 */
 typedef struct {
-    const char *start, *title, *icon;
+    const char *title, *icon;   /* a glyph, or an image's `mdi:` name */
 } plug_tile_t;
 
 /* One row of the generated table. id, version and title come from the
@@ -158,7 +158,7 @@ typedef struct {
      * sorted; this is the choice. */
     bool              home;
     const plug_api_t *api;
-    const plug_tile_t *tiles;   /* in place of one tile with the title and icon above; ends at a NULL start. NULL: that one */
+    const plug_tile_t *tiles;   /* in place of one tile with the title and icon above; ends at a NULL title. NULL: that one */
 } plug_entry_t;
 
 /* Defined by the generated plugin_set component. Libraries sort before apps,
@@ -223,8 +223,8 @@ void plug_set_render(plug_render_fn fn);
  * g_plug_set, and the core matches it against that same table. */
 const plug_entry_t *plug_open(const char *id);
 
-/* `id` may be `<app>/<start>`, a tile's: then this is that start while the app has the screen, else NULL. @req PLG-196 */
-const char *plug_opened_by(void);
+/* `id` may be `<app>_<tile>`: then this is that tile's number, else 0. @req PLG-196 */
+int plug_opened_tile(void);
 
 /* Where plug_open() looks when the set has no app by that id. @req PLG-49
  *

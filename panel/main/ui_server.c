@@ -149,7 +149,7 @@ static const screen_t LATER = {FAR, NULL, {"You can pair later", "Du kannst spä
     {"Pair later in Settings", "Später in den Einstellungen"}, &LATER_OK, NULL};
 
 /* A person's own MQTT server, typed in three steps; `typing` in pair.lumi.json is the step and so the field. @req UI-216 */
-typedef enum { OWN_ADDRESS = 1, OWN_USER, OWN_PASSWORD, OWN_MISTYPED, OWN_NOT_KEPT } own_step_t;
+enum { OWN_ADDRESS = 1, OWN_USER, OWN_PASSWORD, OWN_NOT_KEPT };
 static const screen_t OWN_SCREENS[] = {
     [OWN_ADDRESS] = {NO_HOUSE, NULL, {"MQTT server address", "MQTT-Adresse"},
         {"Put mqtts:// in front if it is encrypted.", "Mit mqtts:// davor ist es verschlüsselt."},
@@ -160,11 +160,8 @@ static const screen_t OWN_SCREENS[] = {
     [OWN_PASSWORD] = {NO_HOUSE, NULL, {"Password", "Passwort"},
         {"Enter saves it and restarts the panel.", "Enter speichert und startet das Panel neu."},
         {"Password", "Passwort"}, NULL, &BACK},
-    [OWN_MISTYPED] = {NO_HOUSE, "bad", {"That is not an address", "Das ist keine Adresse"},
-        {"Type it like 192.168.1.20 or 192.168.1.20:1883.", "Tippe sie wie 192.168.1.20 oder 192.168.1.20:1883 ein."},
-        {"Not an address", "Keine Adresse"}, NULL, &BACK},
     [OWN_NOT_KEPT] = {NO_HOUSE, "bad", {"This could not be saved", "Das ließ sich nicht speichern"},
-        {"Type the user name again, 31 letters at most.", "Gib den Benutzernamen neu ein, höchstens 31 Zeichen."},
+        {"User name: 31 letters at most.", "Benutzername: höchstens 31 Zeichen."},
         {"Not saved", "Nicht gespeichert"}, NULL, &BACK},
 };
 /* The password's line where nothing encrypts it: mqtt:// is usual at home, and the person is told. */
@@ -173,7 +170,8 @@ static const words_t OWN_PLAIN = {"Not encrypted: others in your network could r
 
 /* What was typed so far, on the heap while the steps are up; the password is never here, it is kept as it is entered. */
 static struct {
-    own_step_t step;
+    int step;
+    bool wrong;       /* what was typed at this step last was not taken */
     bool over_join;   /* opened from the join's screen: Back from the address leads there */
     char address[CAP_MQTT_ADDRESS_MAX];
     char user[32];
@@ -299,17 +297,16 @@ static void put_words(state_t *state, const screen_t *screen, const cap_mqtt_joi
     }
 }
 
-/* The screen's state. @req SEC-36: the code goes nowhere else. */
-static const int OWN_FIELD[] = {[OWN_ADDRESS] = 1, [OWN_USER] = 2, [OWN_PASSWORD] = 3, [OWN_MISTYPED] = 1, [OWN_NOT_KEPT] = 2};
-
 /* The step's screen, its text the plain-connection one where that is so. */
 static screen_t own_screen(void)
 {
-    screen_t screen = OWN_SCREENS[s_own->step];
+    if (s_own->wrong && s_own->step == OWN_ADDRESS) return SCREENS[CAP_MQTT_JOIN_MISTYPED];
+    screen_t screen = OWN_SCREENS[s_own->wrong ? OWN_NOT_KEPT : s_own->step];
     if (s_own->step == OWN_PASSWORD && strncmp(s_own->address, "mqtts:", 6)) memcpy(screen.text, OWN_PLAIN, sizeof screen.text);
     return screen;
 }
 
+/* The screen's state. @req SEC-36: the code goes nowhere else. */
 static bool state_write(state_t *state)
 {
     cap_mqtt_join_t join = {0};
@@ -322,7 +319,7 @@ static bool state_write(state_t *state)
         own = own_screen();
         screen = &own;
     }
-    put_words(state, screen, &join, s_own ? OWN_FIELD[s_own->step] : !s_later && typed(join.phase));
+    put_words(state, screen, &join, s_own ? s_own->step : !s_later && typed(join.phase));
     if (join.code[0]) {
         put_code(state, join.code);
     }
@@ -438,9 +435,8 @@ static bool own_open(void)
 
 static void own_back(void)
 {
-    if (s_own->step == OWN_PASSWORD) s_own->step = OWN_USER;
-    else if (s_own->step == OWN_USER || s_own->step == OWN_NOT_KEPT) s_own->step = OWN_ADDRESS;
-    else {
+    s_own->wrong = false;
+    if (--s_own->step < OWN_ADDRESS) {
         bool over_join = s_own->over_join;
         own_drop();
         if (!over_join) {
@@ -451,22 +447,23 @@ static void own_back(void)
     draw(false);
 }
 
-/* Enter in a step's field. The last one keeps the server and restarts into it, as forgetting one does. */
+/* Enter in a step's field. The last one keeps the server and restarts into it, as forgetting one does; no user name has no password. */
 static void own_take(const char *text)
 {
-    bool keep = s_own->step == OWN_PASSWORD;
-    if (s_own->step == OWN_ADDRESS || s_own->step == OWN_MISTYPED) {
-        s_own->step = cap_mqtt_own_address(text, s_own->address) ? OWN_USER : OWN_MISTYPED;
-    } else if (!keep) {
-        bool fits = strlen(text) < sizeof s_own->user;   /* 31 characters may be more bytes */
-        if (fits) strcpy(s_own->user, text);
-        s_own->step = fits ? OWN_PASSWORD : OWN_NOT_KEPT;
-        keep = fits && !text[0];   /* no login has no password */
-        text = "";
+    bool last = s_own->step == OWN_PASSWORD;
+    if (s_own->step == OWN_ADDRESS) {
+        s_own->wrong = !cap_mqtt_own_address(text, s_own->address);
+    } else if (!last) {
+        s_own->wrong = strlen(text) >= sizeof s_own->user;   /* 31 characters may be more bytes */
+        if (!s_own->wrong) strcpy(s_own->user, text);
+        last = !text[0];
     }
-    if (keep) {
+    if (last) {
         if (cap_mqtt_own_keep(s_own->address, s_own->user, text)) esp_restart();
-        s_own->step = OWN_NOT_KEPT;
+        s_own->step = OWN_USER;
+        s_own->wrong = true;
+    } else if (!s_own->wrong) {
+        s_own->step++;
     }
     draw(false);
 }
@@ -592,7 +589,7 @@ void ui_server_service(void)
 static bool own_verb(const char *verb, const char *text)
 {
     bool type = !strcmp(verb, VERB_TYPE);
-    if (type && !s_own && up() && text && (!strncasecmp(text, "mqtt://", 7) || !strncasecmp(text, "mqtts://", 8))) own_open();
+    if (type && !s_own && up() && text && !strncasecmp(text, "mqtt", 4) && strstr(text, "://")) own_open();
     if (!s_own || (!type && strcmp(verb, VERB_BACK))) return false;
     if (type) own_take(text ? text : "");
     else own_back();

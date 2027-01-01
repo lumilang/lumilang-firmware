@@ -20,7 +20,8 @@
     "when": { "round": { "gap": "0.6mm", "padding": "2.4mm" } },
     "children": [
       { "type": "row", "class": "mark", "when": { "round": { "hidden": true } }, "children": [
-        { "type": "image", "id": "wait_icon", "src": { "$": "sys_icon" }, "alt": "status", "tint": "accent" }
+        { "type": "image", "id": "wait_icon", "src": { "$": "sys_icon" }, "alt": "status", "tint": "accent",
+          "width": "4mm", "height": "4mm" }
       ] },
       { "type": "label", "id": "wait_title", "text": "{sys_title}", "class": "big" },
       { "type": "label", "id": "wait_detail", "text": "{sys_detail}", "class": "sub",

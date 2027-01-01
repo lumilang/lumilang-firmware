@@ -4,8 +4,8 @@
   "version": "0.11.0",
   "title": "Home Assistant and MQTT",
   "tiles": [
-    {"start": "home-assistant", "title": "Home Assistant", "icon": "\uf015"},
-    {"start": "mqtt", "title": "MQTT", "icon": "\uf1eb"}
+    {"title": "Home Assistant", "icon": "mdi:home-assistant"},
+    {"title": "MQTT", "icon": "mdi:check-network-outline"}
   ],
   "kind": "app",
   "component": "lumilang_remote",

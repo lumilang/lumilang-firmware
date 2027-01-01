@@ -13,5 +13,7 @@ bool address_plain(const char *text, size_t room);
 bool address_uri(char uri[MQTT_LINK_URI_MAX], const char *scheme, const char *host, unsigned long port, const char *path);
 /* `host[:port]` at the start of `text`, `*port` left as it is without one; what follows, or NULL when it is neither. */
 const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], unsigned long *port);
+/* What follows the scheme a person typed, with its transport and port; `typed` itself, and both as they were, without one. */
+const char *address_scheme(const char *typed, const char **scheme, unsigned long *port);
 /* cap_mqtt_own_address() */
 bool address_own(const char *typed, char uri[MQTT_LINK_URI_MAX]);

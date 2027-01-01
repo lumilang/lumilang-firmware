@@ -29,23 +29,34 @@ bool mqtt_link_erased(const char *key)
     return done == ESP_OK || done == ESP_ERR_NOT_FOUND;
 }
 
-/* A broker from this line is no LAN server a seek may move (PROV-2). The earlier address goes first and the new one comes
- * last: cut in between, no server is kept, and none has another's rights. `own`: a person's own MQTT server. @req SEC-72 */
-static bool login_keep(const char *login, const char *password, const char *claim, bool own)
+/* The server kept goes, and all kept for it. The address first: a cut erase leaves no server kept. */
+bool mqtt_link_login_erase(void)
 {
-    return mqtt_link_erased(MQTT_LINK_KEEP_URI) &&
-           mqtt_link_erased(MQTT_LINK_KEEP_SERVER) && mqtt_link_erased(MQTT_LINK_KEEP_PAIRING) && mqtt_link_erased(MQTT_LINK_KEEP_CN) &&
-           mqtt_link_erased(MQTT_LINK_KEEP_CLAIM) && mqtt_link_erased(MQTT_LINK_KEEP_OWN) &&
+    static const char *const keys[] = {MQTT_LINK_KEEP_URI, MQTT_LINK_KEEP_OWN, MQTT_LINK_KEEP_ID, MQTT_LINK_KEEP_PASS, MQTT_LINK_KEEP_CN,
+                                       MQTT_LINK_KEEP_CLAIM, MQTT_LINK_KEEP_SERVER, MQTT_LINK_KEEP_PAIRING};
+    bool erased = true;
+    for (size_t index = 0; index < sizeof keys / sizeof keys[0]; index++) {
+        erased = mqtt_link_erased(keys[index]) && erased;
+    }
+    return erased;
+}
+
+/* All of the earlier server goes first and the new address comes last: cut in between, no server is kept, and none has
+ * another's rights. `own`: a person's own MQTT server. @req SEC-72 */
+static bool login_keep(const char *address, const char *login, const char *password, const char *claim, bool own)
+{
+    return mqtt_link_login_erase() &&
            (!claim || !claim[0] || cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim) == ESP_OK) &&
            (!own || cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_OWN, "1") == ESP_OK) &&
            cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PASS, password) == ESP_OK &&
-           cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login) == ESP_OK;
+           cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login) == ESP_OK &&
+           cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, address) == ESP_OK;
 }
 
 bool cap_mqtt_own_keep(const char *address, const char *user, const char *password)
 {
     return strlen(address) < MQTT_LINK_URI_MAX && strlen(user) < MQTT_LINK_ID_MAX && strlen(password) < MQTT_LINK_PASS_MAX &&
-           login_keep(user, password, NULL, true) && cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, address) == ESP_OK;
+           login_keep(address, user, password, NULL, true);
 }
 
 _Static_assert(CAP_MQTT_ADDRESS_MAX == MQTT_LINK_URI_MAX, "a consumer's buffer holds any address kept");
@@ -74,9 +85,7 @@ bool cap_mqtt_server_line_keep(char *server)
         !part_fits(claim, MQTT_LINK_CLAIM_MAX) || (size_t) (login - server) + strlen(address) >= MQTT_LINK_URI_MAX) {
         return false;
     }
-    if (!login_keep(login, password ? password : "", claim, !claim && !strncmp(server, "mqtt", 4))) {
-        return false;
-    }
-    memmove(login, address, strlen(address) + 1);
-    return cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, server) == ESP_OK;
+    char uri[MQTT_LINK_URI_MAX];
+    snprintf(uri, sizeof uri, "%.*s%s", (int) (login - server), server, address);
+    return login_keep(uri, login, password ? password : "", claim, !claim && uri[0] == 'm');
 }
