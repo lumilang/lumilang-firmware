@@ -117,7 +117,20 @@ esp_err_t cap_https_post_stream(const char *url, const char *content_type,
  *
  * @req PLG-58, for PLG-95's camera frames: a picture that has not changed
  * costs a 304 and no body. The rest of the contract is get_stream()'s. */
+
+/* One connection left open after an answer, for the next request to the same scheme, host and port: no TCP connect and no
+ * TLS handshake. Only in an image for boards with PSRAM: an open TLS connection holds memory a smaller board needs.
+ * @req PLG-194 */
+#if !defined(ESP_PLATFORM) || defined(CONFIG_SPIRAM)
+#define CAP_HTTPS_KEEPS 1
+#endif
+typedef struct cap_https_kept cap_https_kept_t;
+
 typedef struct {
+#ifdef CAP_HTTPS_KEEPS
+    cap_https_kept_t **kept;     /* in: NULL, or where the connection stays: used when it is for `url`'s origin, else closed
+                                  * first. NULL in it after an error or an answer the server ended the connection with */
+#endif
     const char *if_none_match;   /* in: sent as If-None-Match, or NULL */
     const char *address;         /* in: dotted IPv4 to connect to instead of resolving the host, or NULL */
     int         status;          /* out: the HTTP status, set before the first piece */
@@ -137,6 +150,13 @@ typedef struct {
 esp_err_t cap_https_get_stream_meta(const char *url, cap_https_meta_t *meta,
                                     cap_https_sink_t sink, void *ctx);
 
+#ifdef CAP_HTTPS_KEEPS
+/* Whether `kept` (or NULL) is open for `url`'s origin. The fetch then connects nowhere new, or once more to the address it
+ * was opened to, so its caller needs no new address check and `meta->address` is not read. */
+bool cap_https_kept_for(const cap_https_kept_t *kept, const char *url);
+/* Closes and frees it; NULL in `*kept` is allowed and stays. It may wait on the network: on a worker. */
+void cap_https_kept_close(cap_https_kept_t **kept);
+#endif
 
 /* ---------------------------------------------- any method, headers, a body
  * @req NET-5. A redirect is returned as ESP_OK, never followed; the sink stops the transfer by returning false. */

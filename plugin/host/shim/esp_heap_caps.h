@@ -31,6 +31,7 @@ static inline void *heap_caps_realloc(void *p, size_t size, uint32_t caps)
     return fake_heap_has(caps) ? realloc(p, size) : NULL;
 }
 
+static inline void *heap_caps_calloc(size_t count, size_t size, uint32_t caps) { return fake_heap_has(caps) ? calloc(count, size) : NULL; }
 static inline void *heap_caps_malloc(size_t size, uint32_t caps)
 {
     return heap_caps_realloc(NULL, size, caps);
