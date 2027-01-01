@@ -824,6 +824,10 @@ static bool doc_wait(const char *source, size_t length)
 /* False while the app still holds the interpreter. */
 static bool doc_waiting_start(void)
 {
+    if (python_dev_stuck()) {
+        doc_waiting_drop();
+        return refuse(python_dev_stuck());
+    }
     if (python_app_holds() || !python_dev_doc_enter()) return false;
     doc_python_start(s_doc_waiting, s_doc_waiting_bytes);
     python_dev_doc_leave();
@@ -856,7 +860,7 @@ bool cap_python_start(const char *source, size_t length)
         return !why || refuse(why);
     }
     if (python_app_holds()) return doc_wait(source, length);
-    if (!python_dev_doc_enter()) return refuse("a Python session holds the interpreter: the document's script is not run");
+    if (!python_dev_doc_enter()) return refuse(python_dev_stuck() ? python_dev_stuck() : "a Python session holds the interpreter: the document's script is not run");
     bool started = doc_python_start(source, length);
     python_dev_doc_leave();
     return started;

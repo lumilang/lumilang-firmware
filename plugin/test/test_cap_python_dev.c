@@ -23,6 +23,7 @@
 #include "esp_log.h"
 #include "fakes.h"
 #include "py/gc.h"
+#include "py/runtime.h"
 #include "python_dev.h"
 #include "python_dev_event.h"
 
@@ -1712,6 +1713,72 @@ static void abort_in_held_search(void)
     printf("  FAIL  it did not abort (%s: %s)\n", c.done, c.done_detail);
 }
 
+/* `silent()`, a function only this test's scripts have: it gives no answer while s_silent holds. */
+static volatile bool s_silent;
+static mp_obj_t silent(void)
+{
+    while (s_silent) {}
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(silent_obj, silent);
+void __real_mp_init(void);
+void __wrap_mp_init(void)
+{
+    __real_mp_init();
+    mp_store_global(qstr_from_str("silent"), MP_OBJ_FROM_PTR(&silent_obj));
+}
+
+static const char RUNS_ON[] = "import lumilang\nlumilang.set(up=1)\ndef tapped():\n    silent()\n    lumilang.set(after=1)\nlumilang.on('tap', tapped)\n";
+static bool says_stuck(const char *text) { return text && strstr(text, "no longer answered"); }
+
+/* Every way to a script is closed and says so, and an answer that comes after all changes nothing. */
+static void all_refused(void)
+{
+    ok(!app_starts(RUNS_ON) && says_stuck(cap_python_over()), "an app opened now is refused, and why (%s)", cap_python_over());
+    const char *plain = "import lumilang\nlumilang.set(plain=1)\n";
+    cap_python_lend_network(NULL);
+    ok(!cap_python_start(plain, strlen(plain)) && says_stuck(cap_python_over()) && !cap_python_running(), "so is a document's script");
+    s_silent = false;
+    ok(!frames_until("after", "1", 500), "an answer after all: its script does not go on");
+    cap_python_dev_arm(5);
+    consumer_reset("s9", 1);
+    size_t before = published();
+    ok(!upload("s9", plain, strlen(plain), NULL) && published() > before && says_stuck(s_events[before]), "a session is refused, and why");
+}
+
+/* `test_cap_python_dev <port> runs_on_<where>`, one per process: a script that no longer answers, on the session's worker.
+ * @req PLG-140 */
+static int runs_on(const char *where)
+{
+    s_case = "runs_on";
+    python_dev_watch_ms = 20;
+    fake_set("up", "0");
+    fake_set("after", "0");
+    if (!strcmp(where, "session")) {
+        cap_python_dev_arm(5);
+        s_silent = true;
+        run_script("s1", "silent()\n", NULL, 1, 5000);
+        ok(!strcmp(c.done, "budget") && says_stuck(c.done_detail), "a session's run ends, and why (%s: %s)", c.done, c.done_detail);
+        all_refused();
+        return fails;
+    }
+    ok(app_starts(RUNS_ON) && frames_until("up", "1", 3000), "an app starts");
+    ok(!frames_until("after", "1", 20 * python_dev_watch_ms) && cap_python_running(), "and one that only waits is left alone");
+    s_silent = true;
+    ok(cap_python_verb("tap"), "from a tap on it no longer answers");
+    if (!strcmp(where, "left")) {   /* its screen goes meanwhile; nothing ticks the app any more */
+        python_dev_sleep_ms(100);
+        const char *next = "import lumilang\nlumilang.set(next=1)\n";
+        ok(cap_python_start(next, strlen(next)) || true, "the next document waits for the interpreter");
+        ok(frames_until_unless("next", "1", 5000, true) == false && says_stuck(cap_python_over()), "and is told (%s)", cap_python_over());
+    } else {
+        ok(!frames_until_unless("after", "1", 5000, true) && !cap_python_running() && says_stuck(cap_python_over()),
+           "the app is over, and why (%s)", cap_python_over());
+    }
+    all_refused();
+    return fails;
+}
+
 /* lumilang.render() and lumilang.document() free their PSRAM block when Python raises while they hold it. @req PLG-136 */
 static void case_render_blocks(void)
 {
@@ -1961,6 +2028,7 @@ int main(int argc, char **argv)
         abort_in_held_search();
         return 1;
     }
+    if (argc == 3 && !strncmp(argv[2], "runs_on_", 8)) return runs_on(argv[2] + 8) ? 1 : 0;
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         bool wanted = argc == 2;
         for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);

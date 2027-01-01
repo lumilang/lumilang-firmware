@@ -56,6 +56,7 @@ MUTANTS = [
     ("secret_of_the_run", "python_dev_session.c", "memcpy(session.app_owner, s_lent_owner, sizeof session.app_owner);", "", ["secret"]),
     ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
      ["http_later", "http_example"]),
+    ("worker_watch", "python_dev_session.c", "bool stuck = quiet >= WATCH_ROUNDS;", "bool stuck = false;", ["runs_on_app"]),
 ]
 STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
 COMPONENTS = ROOT / "panel" / "components"
@@ -309,7 +310,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",
                             link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_json_write",
-                                  "-Wl,--wrap=cap_ssdp_search"])
+                                  "-Wl,--wrap=cap_ssdp_search,--wrap=mp_init"])
 
 
 def app_prints_to_the_log(binary: Path, port: str) -> bool:
@@ -374,14 +375,25 @@ def held_search_aborts(binary: Path, port: str) -> bool:
     return passed
 
 
+def runs_on_ends(binary: Path, port: str) -> bool:
+    """A script that no longer answers, on the session's worker: a process each, since no script runs after it. @req PLG-140"""
+    passed = True
+    for where in ("app", "left", "session"):
+        run = subprocess.run([str(binary), port, f"runs_on_{where}"], capture_output=True, text=True, timeout=60)
+        passed &= run.returncode == 0
+        print(f"  {'ok  ' if run.returncode == 0 else 'FAIL'}  a script that no longer answers: {where}")
+        if run.returncode:
+            print(f"exit {run.returncode}\n{run.stdout[-900:]}\n{run.stderr[-600:]}")
+    return passed
+
+
 def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
         return False
-    if (not cases or "app" in cases) and not app_prints_to_the_log(binary, port):
-        return False
-    if not cases and not held_search_aborts(binary, port):
-        return False
+    for case, reads_the_log in (("app", app_prints_to_the_log), ("a whole run", held_search_aborts), ("runs_on", runs_on_ends)):
+        if (not cases or case in cases) and not reads_the_log(binary, port):
+            return False
     for case, build_case in (("render_real", build_render), ("app_render", build_app_render)):
         if cases and case not in cases:
             continue

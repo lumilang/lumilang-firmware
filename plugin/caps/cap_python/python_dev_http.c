@@ -583,6 +583,12 @@ static const mp_rom_map_elem_t http_globals_table[] = {
 static MP_DEFINE_CONST_DICT(http_globals, http_globals_table);
 const mp_obj_module_t python_dev_http_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &http_globals };
 
+void python_dev_http_stuck_locked(void)
+{
+    for (size_t slot = 0; slot < JOBS_MAX; slot++)
+        if (s_jobs[slot]) s_jobs[slot]->cancel = true;
+}
+
 void python_dev_http_cancel_all(void)
 {
     for (size_t slot = 0; slot < JOBS_MAX; slot++) {
