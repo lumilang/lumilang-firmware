@@ -1,13 +1,6 @@
-# The panel and touch drivers board_io constructs, for both firmwares (licences: dependencies.yml).
+# The display and touch drivers board_io links (the SPI, i80 and QSPI displays are its own dcs_panel.c), for both firmwares (licences: dependencies.yml).
 dependencies:
   idf: ">=5.3"
-  espressif/esp_lcd_ili9341: "^2.0.2"
-  atanisoft/esp_lcd_ili9488: "^1.1.1"
-  # @req HW-32 - the ESP32-2424S012's round GC9A01 panel and its CST816 touch (both Apache-2.0).
-  espressif/esp_lcd_gc9a01: "^2.0.4"
-  # @req HW-65 - ST7735 (waveshare: manifest MIT, repository LICENSE Apache-2.0, read 2026-10-14).
-  waveshare/esp_lcd_st7735: "^2.0.0"
-  espressif/esp_lcd_st7796: "*"
   espressif/esp_lcd_touch: "*"
   espressif/esp_lcd_touch_ft5x06: "^1.1.1"
   espressif/esp_lcd_touch_gt911: "^1.2.1"
@@ -18,9 +11,6 @@ dependencies:
   # @req HW-66 - CST328 (Waveshare 2.8" S3) and the AXS15231B's touch (Guition JC3248W535), both Apache-2.0.
   waveshare/esp_lcd_touch_cst328: "^2.0.0"
   espressif/esp_lcd_axs15231b: "^2.1.1"
-  # @req HW-68 - QSPI AMOLED controllers (both Apache-2.0, licence.txt read 2026-10-12).
-  espressif/esp_lcd_sh8601: "^2.0.1"
-  espressif/esp_lcd_co5300: "^2.2.0"
   # @req HW-10 - the Waveshare P4 7" panel's controller (its BSP pins ^2.0.2).
   espressif/esp_lcd_ek79007:
     version: "^2.0.2"

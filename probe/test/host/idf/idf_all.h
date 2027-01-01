@@ -339,33 +339,6 @@ typedef struct {
     struct { unsigned reset_active_high : 1; } flags;
     void *vendor_config;
 } esp_lcd_panel_dev_config_t;
-esp_err_t esp_lcd_new_panel_ili9341(esp_lcd_panel_io_handle_t io,
-                                    const esp_lcd_panel_dev_config_t *c,
-                                    esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_st7789(esp_lcd_panel_io_handle_t io,
-                                   const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_st7796(esp_lcd_panel_io_handle_t io,
-                                   const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_gc9a01(esp_lcd_panel_io_handle_t io,
-                                   const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
-                                    const esp_lcd_panel_dev_config_t *c,
-                                    size_t buffer_size, esp_lcd_panel_handle_t *out);
-/* The QSPI controllers board_io_panel.c names; the probe drives none, so the sim refuses them. */
-typedef struct { struct { unsigned use_qspi_interface : 1; } flags; } axs15231b_vendor_config_t;
-typedef struct { struct { unsigned use_qspi_interface : 1; } flags; } sh8601_vendor_config_t;
-typedef struct { struct { unsigned use_qspi_interface : 1; } flags; } co5300_vendor_config_t;
-esp_err_t esp_lcd_new_panel_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                      esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_sh8601(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out);
-esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out);
 
 typedef struct {
     uint32_t pclk_hz, h_res, v_res;

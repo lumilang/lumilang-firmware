@@ -2,173 +2,21 @@
 #include "sdkconfig.h"
 #include "board_io_caps.h"
 #include "board_io_display.h"
-#include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
 #if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677 || CONFIG_BOARD_IO_DRIVER_JD79676 || \
     CONFIG_BOARD_IO_DRIVER_IT8951 || CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
 #include "epd_panel.h"
 #endif
-#if CONFIG_BOARD_IO_DRIVER_ILI9341
-#include "esp_lcd_ili9341.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_ILI9488
-#include "esp_lcd_ili9488.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_ST7789
-#include "esp_lcd_panel_st7789.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_ST7796
-#include "esp_lcd_st7796.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_GC9A01
-#include "esp_lcd_gc9a01.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_ST7735
-#include "esp_lcd_st7735.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_HX8357D || CONFIG_BOARD_IO_DRIVER_SSD1963 || CONFIG_BOARD_IO_DRIVER_SSD1351 || CONFIG_BOARD_IO_DRIVER_GC9107
 #include "board_io_sequences.h"
 #include "dcs_panel.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_AXS15231B
-#include "esp_lcd_axs15231b.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_SH8601
-#include "esp_lcd_sh8601.h"
-#endif
-#if CONFIG_BOARD_IO_DRIVER_CO5300
-#include "esp_lcd_co5300.h"
-#endif
 
-static inline esp_lcd_panel_dev_config_t device_config(const board_io_panel_args_t *args)
+/* @req HW-64 @req HW-165 @req HW-68. A controller of board_io_sequences.c through dcs_panel.c. */
+static inline esp_err_t create_from_table(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
-    return (esp_lcd_panel_dev_config_t) {
-        .reset_gpio_num = args->reset_gpio,
-        .rgb_ele_order = args->bgr ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB,
-        .bits_per_pixel = 16,
-        .flags.reset_active_high = false,
-    };
-}
-
-#if CONFIG_BOARD_IO_DRIVER_ILI9341
-static esp_err_t create_ili9341(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_ili9341(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_ILI9488
-static esp_err_t create_ili9488(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_ili9488(args->io, &device, args->buffer_pixels, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_ST7789
-static esp_err_t create_st7789(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_st7789(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_ST7796
-static esp_err_t create_st7796(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_st7796(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_GC9A01
-/* @req HW-32. The component's own init (Apache-2.0); INVON comes from the board's `invert`. */
-static esp_err_t create_gc9a01(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_gc9a01(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_ST7735
-/* @req HW-65. The driver's own default init; the panel restates `invert` and MADCTL after it. */
-static esp_err_t create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    esp_log_level_set("st7735", ESP_LOG_WARN);   /* the driver logs each init command at INFO, which the broker gets */
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    return esp_lcd_new_panel_st7735(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_HX8357D || CONFIG_BOARD_IO_DRIVER_SSD1963 || CONFIG_BOARD_IO_DRIVER_SSD1351 || CONFIG_BOARD_IO_DRIVER_GC9107
-/* @req HW-165 @req HW-167 @req HW-168 @req HW-170. A controller of board_io_sequences.c through dcs_panel.c; unseen on glass. */
-static esp_err_t create_from_sequence(board_io_panel_kind_t kind, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    const board_io_sequence_t *sequence = board_io_sequence(kind);
-    dcs_panel_config_t config = {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->steps, .init_size = sequence->size};
+    const dcs_panel_config_t config = {.table = *board_io_sequence(args->kind), .name = board_io_panel_name(args->kind),
+                                       .reset_gpio = args->reset_gpio, .bgr = args->bgr, .quad = args->quad};
     return dcs_panel_new(args->io, &config, out);
 }
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_HX8357D
-static esp_err_t create_hx8357d(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    return create_from_sequence(BOARD_IO_PANEL_HX8357D, args, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_GC9107
-static esp_err_t create_gc9107(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    return create_from_sequence(BOARD_IO_PANEL_GC9107, args, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_SSD1351
-static esp_err_t create_ssd1351(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    return create_from_sequence(BOARD_IO_PANEL_SSD1351, args, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_SSD1963
-static esp_err_t create_ssd1963(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    return create_from_sequence(BOARD_IO_PANEL_SSD1963, args, out);
-}
-#endif
-
-/* @req HW-68. QSPI controllers, each with its driver's own default init: the vendor config says which interface. */
-#if CONFIG_BOARD_IO_DRIVER_AXS15231B
-static esp_err_t create_axs15231b(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    axs15231b_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    device.vendor_config = &vendor;
-    return esp_lcd_new_panel_axs15231b(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_SH8601
-static esp_err_t create_sh8601(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    sh8601_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    device.vendor_config = &vendor;
-    return esp_lcd_new_panel_sh8601(args->io, &device, out);
-}
-#endif
-
-#if CONFIG_BOARD_IO_DRIVER_CO5300
-static esp_err_t create_co5300(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
-{
-    co5300_vendor_config_t vendor = {.flags.use_qspi_interface = args->quad};
-    esp_lcd_panel_dev_config_t device = device_config(args);
-    device.vendor_config = &vendor;
-    return esp_lcd_new_panel_co5300(args->io, &device, out);
-}
-#endif
 
 #if CONFIG_BOARD_IO_DRIVER_SSD1683 || CONFIG_BOARD_IO_DRIVER_UC8179 || CONFIG_BOARD_IO_DRIVER_SSD1677 || CONFIG_BOARD_IO_DRIVER_JD79676 || \
     CONFIG_BOARD_IO_DRIVER_IT8951
@@ -257,20 +105,20 @@ static esp_err_t create_it8951(const board_io_panel_args_t *args, esp_lcd_panel_
 /* @req HW-97. A row here, its switch in Kconfig (test_board_io.py holds the two together). */
 static const board_io_panel_driver_t DRIVERS[] = {
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
-    {BOARD_IO_PANEL_ILI9341, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_ili9341},
+    {BOARD_IO_PANEL_ILI9341, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_from_table},
 #endif
 /* ILI9488 stays off SPI: the driver sets 16 bits a pixel, which SPI does not take (display-fleet#2548). */
 #if CONFIG_BOARD_IO_DRIVER_ILI9488
-    {BOARD_IO_PANEL_ILI9488, BOARD_IO_BUS_I80, create_ili9488},
+    {BOARD_IO_PANEL_ILI9488, BOARD_IO_BUS_I80, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_GC9A01
-    {BOARD_IO_PANEL_GC9A01, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_gc9a01},
+    {BOARD_IO_PANEL_GC9A01, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ST7789
-    {BOARD_IO_PANEL_ST7789, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_st7789},
+    {BOARD_IO_PANEL_ST7789, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ST7796
-    {BOARD_IO_PANEL_ST7796, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_st7796},
+    {BOARD_IO_PANEL_ST7796, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_SSD1683
     {BOARD_IO_PANEL_SSD1683, BOARD_IO_BUS_EPD, create_ssd1683},
@@ -291,28 +139,28 @@ static const board_io_panel_driver_t DRIVERS[] = {
     {BOARD_IO_PANEL_IT8951, BOARD_IO_BUS_EPD, create_it8951},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_AXS15231B
-    {BOARD_IO_PANEL_AXS15231B, BOARD_IO_BUS_QSPI, create_axs15231b},
+    {BOARD_IO_PANEL_AXS15231B, BOARD_IO_BUS_QSPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_SH8601
-    {BOARD_IO_PANEL_SH8601, BOARD_IO_BUS_QSPI, create_sh8601},
+    {BOARD_IO_PANEL_SH8601, BOARD_IO_BUS_QSPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_CO5300
-    {BOARD_IO_PANEL_CO5300, BOARD_IO_BUS_QSPI, create_co5300},
+    {BOARD_IO_PANEL_CO5300, BOARD_IO_BUS_QSPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ST7735
-    {BOARD_IO_PANEL_ST7735, BOARD_IO_BUS_SPI, create_st7735},
+    {BOARD_IO_PANEL_ST7735, BOARD_IO_BUS_SPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_HX8357D
-    {BOARD_IO_PANEL_HX8357D, BOARD_IO_BUS_SPI, create_hx8357d},
+    {BOARD_IO_PANEL_HX8357D, BOARD_IO_BUS_SPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_GC9107
-    {BOARD_IO_PANEL_GC9107, BOARD_IO_BUS_SPI, create_gc9107},
+    {BOARD_IO_PANEL_GC9107, BOARD_IO_BUS_SPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_SSD1351
-    {BOARD_IO_PANEL_SSD1351, BOARD_IO_BUS_SPI, create_ssd1351},
+    {BOARD_IO_PANEL_SSD1351, BOARD_IO_BUS_SPI, create_from_table},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_SSD1963
-    {BOARD_IO_PANEL_SSD1963, BOARD_IO_BUS_I80, create_ssd1963},
+    {BOARD_IO_PANEL_SSD1963, BOARD_IO_BUS_I80, create_from_table},
 #endif
 };
 #define DRIVER_COUNT ((int) (sizeof DRIVERS / sizeof DRIVERS[0]))

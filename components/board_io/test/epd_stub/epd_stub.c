@@ -109,6 +109,12 @@ esp_err_t gpio_config(const gpio_config_t *config)
     return ESP_OK;
 }
 
+esp_err_t gpio_reset_pin(int pin)
+{
+    (void) pin;
+    return ESP_OK;
+}
+
 esp_err_t gpio_set_pull_mode(int pin, gpio_pull_mode_t pull)
 {
     if (pin == s_busy_pin) {

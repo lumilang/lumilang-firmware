@@ -1,5 +1,4 @@
 # References nothing pins to bytes today (tools/depinventory.py check). Pin a new one exactly; a line added here needs its reason in the pull request.
-idf-component atanisoft/esp_lcd_ili9488: range
 idf-component atanisoft/esp_lcd_touch_xpt2046: range
 idf-component esphome/esp-micro-speech-features: range
 idf-component espressif/esp-tflite-micro: range
@@ -7,20 +6,15 @@ idf-component espressif/esp_hosted: range
 idf-component espressif/esp_io_expander_tca9554: range
 idf-component espressif/esp_io_expander_tca95xx_16bit: range
 idf-component espressif/esp_lcd_axs15231b: range
-idf-component espressif/esp_lcd_co5300: range
 idf-component espressif/esp_lcd_ek79007: range
-idf-component espressif/esp_lcd_gc9a01: range
-idf-component espressif/esp_lcd_ili9341: range
 idf-component espressif/esp_lcd_ili9881c: range
 idf-component espressif/esp_lcd_jd9165: range
 idf-component espressif/esp_lcd_jd9365: range
 idf-component espressif/esp_lcd_qemu_rgb: range
-idf-component espressif/esp_lcd_sh8601: range
 idf-component espressif/esp_lcd_st7121: range
 idf-component espressif/esp_lcd_st7123: range
 idf-component espressif/esp_lcd_st7701: range
 idf-component espressif/esp_lcd_st7703: range
-idf-component espressif/esp_lcd_st7796: range
 idf-component espressif/esp_lcd_touch: range
 idf-component espressif/esp_lcd_touch_cst816s: range
 idf-component espressif/esp_lcd_touch_ft5x06: range
@@ -31,7 +25,6 @@ idf-component espressif/esp_lcd_touch_stmpe610: range
 idf-component espressif/esp_lcd_touch_tt21100: range
 idf-component espressif/esp_wifi_remote: range
 idf-component espressif/mqtt: range
-idf-component waveshare/esp_lcd_st7735: range
 idf-component waveshare/esp_lcd_touch_cst328: range
 python jsonschema: range
 python pyyaml: range

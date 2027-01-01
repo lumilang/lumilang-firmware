@@ -1272,50 +1272,23 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io)
     return ESP_OK;
 }
 
-static const char *driver_trace_name(int driver)
-{
-    static const char *const NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351", "gc9107", "axs15231b", "sh8601", "co5300"};
-    return NAMES[driver];
-}
+static const char *const DRIVER_NAMES[] = {"none", "ili9341", "ili9488", "st7789", "st7796", "gc9a01", "st7735", "hx8357d", "ssd1963", "ssd1351", "gc9107", "axs15231b", "sh8601", "co5300"};
 
-static esp_err_t new_traced_panel(int driver, const esp_lcd_panel_dev_config_t *config, int quad, int buffer,
-                                  esp_lcd_panel_handle_t *out)
+esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
-    lcd_trace_panel_new(driver_trace_name(driver), config, quad, buffer);
+    (void) io;
+    lcd_trace_dcs(config);
     g_lcd.exists = true;
-    g_lcd.driver = driver;
-    g_lcd.rst = config->reset_gpio_num;
-    g_lcd.bgr = config->rgb_ele_order == LCD_RGB_ELEMENT_ORDER_BGR;
-    route(config->reset_gpio_num, true);
+    g_lcd.driver = DRV_NONE;
+    for (int driver = DRV_NONE; driver < (int) (sizeof DRIVER_NAMES / sizeof DRIVER_NAMES[0]); driver++) {
+        g_lcd.driver = strcmp(config->name, DRIVER_NAMES[driver]) ? g_lcd.driver : driver;
+    }
+    g_lcd.rst = config->reset_gpio;
+    g_lcd.bgr = config->bgr;
+    route(config->reset_gpio, true);
     *out = &s_panel_obj;
     return ESP_OK;
 }
-
-static esp_err_t new_panel(int driver, const esp_lcd_panel_dev_config_t *config, int buffer, esp_lcd_panel_handle_t *out)
-{
-    return new_traced_panel(driver, config, -1, buffer, out);
-}
-
-esp_err_t esp_lcd_new_panel_ili9341(esp_lcd_panel_io_handle_t io,
-                                    const esp_lcd_panel_dev_config_t *c,
-                                    esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_9341, c, -1, out); }
-esp_err_t esp_lcd_new_panel_st7789(esp_lcd_panel_io_handle_t io,
-                                   const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_7789, c, -1, out); }
-esp_err_t esp_lcd_new_panel_st7796(esp_lcd_panel_io_handle_t io,
-                                   const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_7796, c, -1, out); }
-esp_err_t esp_lcd_new_panel_gc9a01(esp_lcd_panel_io_handle_t io,
-                                   const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_9A01, c, -1, out); }
-esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
-                                    const esp_lcd_panel_dev_config_t *c,
-                                    size_t buffer_size, esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_9488, c, (buffer_size != 0), out); }
 
 /* board_io_rgb.c links for the shared panel code; the probe never asks for the vsync restart. */
 esp_err_t esp_lcd_rgb_panel_restart(esp_lcd_panel_handle_t panel) { (void) panel; return ESP_OK; }
@@ -1422,7 +1395,7 @@ esp_err_t esp_lcd_panel_init(esp_lcd_panel_handle_t p)
     (void) p;
     lcd_trace_line("panel_init");
     if (g_lcd.bus != BUS_RGB && !s_epd.live) {   /* an e-paper's bytes are components/board_io/test's epd.trace */
-        lcd_trace_panel_init(driver_trace_name(g_lcd.driver), g_lcd.bgr);
+        lcd_trace_panel_init(DRIVER_NAMES[g_lcd.driver], g_lcd.bgr);
     }
     if (g_lcd.bus != BUS_RGB && !g_lcd.fb) {
         /* The controller's own frame memory, addressed in its native order:
@@ -1732,54 +1705,6 @@ esp_err_t esp_lcd_touch_new_i2c_cst816s(esp_lcd_panel_io_handle_t io, const esp_
         return ESP_FAIL;
     }
     return handle_new(c, out);
-}
-
-esp_err_t esp_lcd_new_panel_axs15231b(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                      esp_lcd_panel_handle_t *out)
-{
-    (void) io;
-    const axs15231b_vendor_config_t *vendor = c->vendor_config;
-    return new_traced_panel(DRV_AXS15231B, c, vendor->flags.use_qspi_interface, -1, out);
-}
-
-esp_err_t esp_lcd_new_panel_sh8601(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out)
-{
-    (void) io;
-    const sh8601_vendor_config_t *vendor = c->vendor_config;
-    return new_traced_panel(DRV_SH8601, c, vendor->flags.use_qspi_interface, -1, out);
-}
-
-esp_err_t esp_lcd_new_panel_co5300(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *c,
-                                   esp_lcd_panel_handle_t *out)
-{
-    (void) io;
-    const co5300_vendor_config_t *vendor = c->vendor_config;
-    return new_traced_panel(DRV_CO5300, c, vendor->flags.use_qspi_interface, -1, out);
-}
-
-esp_err_t esp_lcd_new_panel_st7735(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
-                                   esp_lcd_panel_handle_t *out)
-{ (void) io; return new_panel(DRV_7735, config, -1, out); }
-
-static int dcs_driver(const dcs_panel_config_t *config)
-{
-    static const struct { board_io_panel_kind_t kind; int driver; } ROWS[] = {
-        {BOARD_IO_PANEL_SSD1963, DRV_1963}, {BOARD_IO_PANEL_SSD1351, DRV_1351}, {BOARD_IO_PANEL_GC9107, DRV_9107}, {BOARD_IO_PANEL_HX8357D, DRV_8357D}};
-    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
-        if (config->init == board_io_sequence(ROWS[row].kind)->steps) {
-            return ROWS[row].driver;
-        }
-    }
-    return DRV_NONE;
-}
-
-esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
-{
-    (void) io;
-    esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
-    int driver = dcs_driver(config);
-    return new_panel(driver, &device, -1, out);
 }
 
 esp_err_t esp_lcd_touch_new_i2c_tt21100(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,

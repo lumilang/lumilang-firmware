@@ -182,7 +182,439 @@ tx 11
 wait 150
 tx 29
 init_matches_table 1
+== ili9341
+sequence espressif/esp_lcd_ili9341 2.1.0
+tx 11 then 100
+tx 36 00
+tx 3A 55
+tx CF 00 AA E0
+tx ED 67 03 12 81
+tx E8 8A 01 78
+tx CB 39 2C 00 34 02
+tx F7 20
+tx F7 20
+tx EA 00 00
+tx C0 23
+tx C1 11
+tx C5 43 4C
+tx C7 A0
+tx B1 00 1B
+tx F2 00
+tx 26 01
+tx E0 1F 36 36 3A 0C 05 4F 87 3C 08 11 35 19 13 00
+tx E1 00 09 09 05 13 0A 30 78 43 07 0E 0A 26 2C 1F
+tx B7 07
+tx B6 08 82 27
 wait 50
+gpio 4=0
+wait 10
+gpio 4=1
+wait 10
+tx 11
+wait 100
+tx 36 00
+tx 3A 55
+tx CF 00 AA E0
+tx ED 67 03 12 81
+tx E8 8A 01 78
+tx CB 39 2C 00 34 02
+tx F7 20
+tx F7 20
+tx EA 00 00
+tx C0 23
+tx C1 11
+tx C5 43 4C
+tx C7 A0
+tx B1 00 1B
+tx F2 00
+tx 26 01
+tx E0 1F 36 36 3A 0C 05 4F 87 3C 08 11 35 19 13 00
+tx E1 00 09 09 05 13 0A 30 78 43 07 0E 0A 26 2C 1F
+tx B7 07
+tx B6 08 82 27
+init_matches_table 1
+== ili9488
+sequence atanisoft/esp_lcd_ili9488 1.1.1
+tx E0 00 03 09 08 16 0A 3F 78 4C 09 0A 08 16 1A 0F
+tx E1 00 16 19 03 0F 05 32 45 46 04 0E 0D 35 37 0F
+tx C0 17 15
+tx C1 41
+tx C5 00 12 80
+tx 36 40
+tx 3A 55
+tx B0 00
+tx B1 A0
+tx B4 02
+tx B6 02 02 3B
+tx B7 C6
+tx F7 A9 51 2C 02
+tx 11 then 100
+tx 38
+tx 29 then 100
+gpio 4=0
+wait 10
+gpio 4=1
+wait 10
+tx E0 00 03 09 08 16 0A 3F 78 4C 09 0A 08 16 1A 0F
+tx E1 00 16 19 03 0F 05 32 45 46 04 0E 0D 35 37 0F
+tx C0 17 15
+tx C1 41
+tx C5 00 12 80
+tx 36 40
+tx 3A 55
+tx B0 00
+tx B1 A0
+tx B4 02
+tx B6 02 02 3B
+tx B7 C6
+tx F7 A9 51 2C 02
+tx 11
+wait 100
+tx 38
+tx 29
+init_matches_table 1
+== gc9a01
+sequence espressif/esp_lcd_gc9a01 2.0.4
+tx 11 then 100
+tx 36 00
+tx 3A 55
+tx FE
+tx EF
+tx EB 14
+tx 84 60
+tx 85 FF
+tx 86 FF
+tx 87 FF
+tx 8E FF
+tx 8F FF
+tx 88 0A
+tx 89 23
+tx 8A 00
+tx 8B 80
+tx 8C 01
+tx 8D 03
+tx 90 08 08 08 08
+tx FF 60 01 04
+tx C3 13
+tx C4 13
+tx C9 30
+tx BE 11
+tx E1 10 0E
+tx DF 21 0C 02
+tx F0 45 09 08 08 26 2A
+tx F1 43 70 72 36 37 6F
+tx F2 45 09 08 08 26 2A
+tx F3 43 70 72 36 37 6F
+tx ED 1B 0B
+tx AE 77
+tx CD 63
+tx 70 07 07 04 0E 0F 09 07 08 03
+tx E8 34
+tx 60 38 0B 6D 6D 39 F0 6D 6D
+tx 61 38 F4 6D 6D 38 F7 6D 6D
+tx 62 38 0D 71 ED 70 70 38 0F 71 EF 70 70
+tx 63 38 11 71 F1 70 70 38 13 71 F3 70 70
+tx 64 28 29 F1 01 F1 00 07
+tx 66 3C 00 CD 67 45 45 10 00 00 00
+tx 67 00 3C 00 00 00 01 54 10 32 98
+tx 74 10 45 80 00 00 4E 00
+tx 98 3E 07
+tx 99 3E 07
+wait 100
+gpio 4=0
+wait 10
+gpio 4=1
+wait 10
+tx 11
+wait 100
+tx 36 00
+tx 3A 55
+tx FE
+tx EF
+tx EB 14
+tx 84 60
+tx 85 FF
+tx 86 FF
+tx 87 FF
+tx 8E FF
+tx 8F FF
+tx 88 0A
+tx 89 23
+tx 8A 00
+tx 8B 80
+tx 8C 01
+tx 8D 03
+tx 90 08 08 08 08
+tx FF 60 01 04
+tx C3 13
+tx C4 13
+tx C9 30
+tx BE 11
+tx E1 10 0E
+tx DF 21 0C 02
+tx F0 45 09 08 08 26 2A
+tx F1 43 70 72 36 37 6F
+tx F2 45 09 08 08 26 2A
+tx F3 43 70 72 36 37 6F
+tx ED 1B 0B
+tx AE 77
+tx CD 63
+tx 70 07 07 04 0E 0F 09 07 08 03
+tx E8 34
+tx 60 38 0B 6D 6D 39 F0 6D 6D
+tx 61 38 F4 6D 6D 38 F7 6D 6D
+tx 62 38 0D 71 ED 70 70 38 0F 71 EF 70 70
+tx 63 38 11 71 F1 70 70 38 13 71 F3 70 70
+tx 64 28 29 F1 01 F1 00 07
+tx 66 3C 00 CD 67 45 45 10 00 00 00
+tx 67 00 3C 00 00 00 01 54 10 32 98
+tx 74 10 45 80 00 00 4E 00
+tx 98 3E 07
+tx 99 3E 07
+init_matches_table 1
+== st7735
+sequence waveshare/esp_lcd_st7735 2.0.0
+tx 11 then 100
+tx 36 00
+tx 3A 55
+tx 01 00 then 150
+tx 11 00 then 260
+tx B1 01 2C 2D
+tx B2 01 2C 2D
+tx B3 01 2C 2D 01 2C 2D
+tx B4 07
+tx C0 A2 02 84
+tx C1 C5
+tx C2 0A 00
+tx C3 8A 2A
+tx C4 8A EE
+tx C5 0E
+tx 20 00
+tx 3A 05
+tx E0 02 1C 07 12 37 32 29 2D 29 25 2B 39 00 01 03 10
+tx E1 03 1D 07 06 2E 2C 29 2D 2E 2E 37 3F 00 00 02 10
+tx 13 00
+tx 29 00
+gpio 4=0
+wait 10
+gpio 4=1
+wait 10
+tx 11
+wait 100
+tx 36 00
+tx 3A 55
+tx 01 00
+wait 150
+tx 11 00
+wait 260
+tx B1 01 2C 2D
+tx B2 01 2C 2D
+tx B3 01 2C 2D 01 2C 2D
+tx B4 07
+tx C0 A2 02 84
+tx C1 C5
+tx C2 0A 00
+tx C3 8A 2A
+tx C4 8A EE
+tx C5 0E
+tx 20 00
+tx 3A 05
+tx E0 02 1C 07 12 37 32 29 2D 29 25 2B 39 00 01 03 10
+tx E1 03 1D 07 06 2E 2C 29 2D 2E 2E 37 3F 00 00 02 10
+tx 13 00
+tx 29 00
+init_matches_table 1
+== st7789
+sequence ESP-IDF v6.1.1 esp_lcd_panel_st7789.c
+tx 11 then 100
+tx 36 00
+tx 3A 55
+tx B0 00 F0
+gpio 4=0
+wait 10
+gpio 4=1
+wait 10
+tx 11
+wait 100
+tx 36 00
+tx 3A 55
+tx B0 00 F0
+init_matches_table 1
+== st7796
+sequence espressif/esp_lcd_st7796 1.5.0
+tx 11 then 100
+tx 36 00
+tx 3A 05
+tx F0 C3
+tx F0 96
+tx B4 01
+tx B7 C6
+tx E8 40 8A 00 00 29 19 A5 33
+tx C1 06
+tx C2 A7
+tx C5 18
+tx E0 F0 09 0B 06 04 15 2F 54 42 3C 17 14 18 1B
+tx E1 F0 09 0B 06 04 03 2D 43 42 3B 16 14 17 1B
+tx F0 3C
+tx F0 69
+gpio 4=0
+wait 10
+gpio 4=1
+wait 120
+tx 11
+wait 100
+tx 36 00
+tx 3A 05
+tx F0 C3
+tx F0 96
+tx B4 01
+tx B7 C6
+tx E8 40 8A 00 00 29 19 A5 33
+tx C1 06
+tx C2 A7
+tx C5 18
+tx E0 F0 09 0B 06 04 15 2F 54 42 3C 17 14 18 1B
+tx E1 F0 09 0B 06 04 03 2D 43 42 3B 16 14 17 1B
+tx F0 3C
+tx F0 69
+init_matches_table 1
+== axs15231b
+sequence espressif/esp_lcd_axs15231b 2.1.1~1
+tx 11 then 100
+tx 36 00
+tx 3A 55
+tx BB 00 00 00 00 00 00 5A A5
+tx A0 00 10 00 02 00 00 64 3F 20 05 3F 3F 00 00 00 00 00
+tx A2 30 04 0A 3C EC 54 C4 30 AC 28 7F 7F 7F 20 F8 10 02 FF FF F0 90 01 32 A0 91 C0 20 7F FF 00 54
+tx D0 30 AC 21 24 08 09 10 01 AA 14 C2 00 22 22 AA 03 10 12 40 14 1E 51 15 00 40 10 00 03 3D 12
+tx A3 A0 06 AA 08 08 02 0A 04 04 04 04 04 04 04 04 04 04 04 04 00 55 55
+tx C1 33 04 02 02 71 05 24 55 02 00 41 00 53 FF FF FF 4F 52 00 4F 52 00 45 3B 0B 02 0D 00 FF 40
+tx C3 00 00 00 50 03 00 00 00 01 80 01
+tx C4 00 24 33 90 50 EA 64 32 C8 64 C8 32 90 90 11 06 DC FA 04 03 80 FE 10 10 00 0A 0A 44 50
+tx C5 18 00 00 03 FE 78 33 20 30 10 88 DE 0D 08 0F 0F 01 78 33 20 10 10 80
+tx C6 05 0A 05 0A 00 E0 2E 0B 12 22 12 22 01 00 00 3F 6A 18 C8 22
+tx C7 50 32 28 00 A2 80 8F 00 80 FF 07 11 9F 6F FF 26 0C 0D 0E 0F
+tx C9 33 44 44 01
+tx CF 34 1E 88 58 13 18 56 18 1E 68 F7 00 65 0C 22 C4 0C 77 22 44 AA 55 04 04 12 A0 08
+tx D5 3E 3E 88 00 44 04 78 33 20 78 33 20 04 28 D3 47 03 03 03 03 86 00 00 00 30 52 3F 40 40 96
+tx D6 10 32 54 76 98 BA DC FE 95 00 01 83 75 36 20 75 36 20 3F 03 03 03 10 10 00 04 51 20 01 00
+tx D7 0A 08 0E 0C 1E 18 19 1F 00 1F 1A 1F 3E 3E 04 00 1F 1F 1F
+tx D8 0B 09 0F 0D 1E 18 19 1F 01 1F 1A 1F
+tx D9 00 0D 0F 09 0B 1F 18 19 1F 01 1E 1A 1F
+tx DD 0C 0E 08 0A 1F 18 19 1F 00 1E 1A 1F
+tx DF 44 73 4B 69 00 0A 02 90
+tx E0 19 20 0A 13 0E 09 12 28 D4 24 0C 35 13 31 36 2F 03
+tx E1 38 20 09 12 0E 08 12 28 C5 24 0C 34 12 31 36 2F 27
+tx E2 19 20 0A 11 09 06 11 25 D4 22 0B 33 12 2D 32 2F 03
+tx E3 38 20 0A 11 09 06 11 25 C4 21 0A 32 11 2C 32 2F 27
+tx E4 19 20 0D 14 0D 08 12 2A D4 26 0E 35 13 34 39 2F 03
+tx E5 38 20 0D 13 0D 07 12 29 C4 25 0D 35 12 33 39 2F 27
+tx BB 00 00 00 00 00 00 00 00
+tx 13
+tx 11 then 200
+tx 29 then 200
+tx 2C 00 00 00 00
+tx 22 then 200
+gpio 4=1
+wait 10
+gpio 4=0
+wait 10
+gpio 4=1
+wait 120
+tx 11
+wait 100
+tx 36 00
+tx 3A 55
+tx BB 00 00 00 00 00 00 5A A5
+tx A0 00 10 00 02 00 00 64 3F 20 05 3F 3F 00 00 00 00 00
+tx A2 30 04 0A 3C EC 54 C4 30 AC 28 7F 7F 7F 20 F8 10 02 FF FF F0 90 01 32 A0 91 C0 20 7F FF 00 54
+tx D0 30 AC 21 24 08 09 10 01 AA 14 C2 00 22 22 AA 03 10 12 40 14 1E 51 15 00 40 10 00 03 3D 12
+tx A3 A0 06 AA 08 08 02 0A 04 04 04 04 04 04 04 04 04 04 04 04 00 55 55
+tx C1 33 04 02 02 71 05 24 55 02 00 41 00 53 FF FF FF 4F 52 00 4F 52 00 45 3B 0B 02 0D 00 FF 40
+tx C3 00 00 00 50 03 00 00 00 01 80 01
+tx C4 00 24 33 90 50 EA 64 32 C8 64 C8 32 90 90 11 06 DC FA 04 03 80 FE 10 10 00 0A 0A 44 50
+tx C5 18 00 00 03 FE 78 33 20 30 10 88 DE 0D 08 0F 0F 01 78 33 20 10 10 80
+tx C6 05 0A 05 0A 00 E0 2E 0B 12 22 12 22 01 00 00 3F 6A 18 C8 22
+tx C7 50 32 28 00 A2 80 8F 00 80 FF 07 11 9F 6F FF 26 0C 0D 0E 0F
+tx C9 33 44 44 01
+tx CF 34 1E 88 58 13 18 56 18 1E 68 F7 00 65 0C 22 C4 0C 77 22 44 AA 55 04 04 12 A0 08
+tx D5 3E 3E 88 00 44 04 78 33 20 78 33 20 04 28 D3 47 03 03 03 03 86 00 00 00 30 52 3F 40 40 96
+tx D6 10 32 54 76 98 BA DC FE 95 00 01 83 75 36 20 75 36 20 3F 03 03 03 10 10 00 04 51 20 01 00
+tx D7 0A 08 0E 0C 1E 18 19 1F 00 1F 1A 1F 3E 3E 04 00 1F 1F 1F
+tx D8 0B 09 0F 0D 1E 18 19 1F 01 1F 1A 1F
+tx D9 00 0D 0F 09 0B 1F 18 19 1F 01 1E 1A 1F
+tx DD 0C 0E 08 0A 1F 18 19 1F 00 1E 1A 1F
+tx DF 44 73 4B 69 00 0A 02 90
+tx E0 19 20 0A 13 0E 09 12 28 D4 24 0C 35 13 31 36 2F 03
+tx E1 38 20 09 12 0E 08 12 28 C5 24 0C 34 12 31 36 2F 27
+tx E2 19 20 0A 11 09 06 11 25 D4 22 0B 33 12 2D 32 2F 03
+tx E3 38 20 0A 11 09 06 11 25 C4 21 0A 32 11 2C 32 2F 27
+tx E4 19 20 0D 14 0D 08 12 2A D4 26 0E 35 13 34 39 2F 03
+tx E5 38 20 0D 13 0D 07 12 29 C4 25 0D 35 12 33 39 2F 27
+tx BB 00 00 00 00 00 00 00 00
+tx 13
+tx 11
+wait 200
+tx 29
+wait 200
+tx 2C 00 00 00 00
+tx 22
+init_matches_table 1
+== sh8601
+sequence espressif/esp_lcd_sh8601 2.0.1~1
+tx 36 00
+tx 3A 55
+tx 44 00 C8
+tx 35
+tx 53 20 then 30
+wait 200
+gpio 4=0
+wait 10
+gpio 4=1
+wait 150
+tx 36 00
+tx 3A 55
+tx 44 00 C8
+tx 35
+tx 53 20
+init_matches_table 1
+== co5300
+sequence espressif/esp_lcd_co5300 2.2.0
+tx 36 00
+tx 3A 55
+tx FE 00
+tx C4 80
+tx 35 then 10
+tx 53 20 then 10
+tx 51 FF then 10
+tx 63 FF then 10
+tx 2A 00 06 01 DD
+tx 2B 00 00 01 D1
+tx 11 then 60
+tx 29
+wait 30
+gpio 4=0
+wait 10
+gpio 4=1
+wait 150
+tx 36 00
+tx 3A 55
+tx FE 00
+tx C4 80
+tx 35
+wait 10
+tx 53 20
+wait 10
+tx 51 FF
+wait 10
+tx 63 FF
+wait 10
+tx 2A 00 06 01 DD
+tx 2B 00 00 01 D1
+tx 11
+wait 60
+tx 29
+init_matches_table 1
 gpio 4=0
 wait 20
 gpio 4=1

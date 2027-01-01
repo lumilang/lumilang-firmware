@@ -3,33 +3,6 @@ source is. Not every image holds every one of them; docs/licences.md says which.
 are in NOTICE and lumilang-engine/NOTICE. Written by tools/thirdparty_notices.py; not edited by hand.
 
 ====================================================================================================
-atanisoft/esp_lcd_ili9488
-licence: MIT
-source: https://github.com/atanisoft/esp_lcd_ili9488
-
-MIT License
-
-Copyright (c) 2022 Mike Dunston
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-====================================================================================================
 atanisoft/esp_lcd_touch_xpt2046
 licence: MIT
 source: https://github.com/atanisoft/esp_lcd_touch_xpt2046
@@ -834,44 +807,12 @@ SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 The text is LICENSES/Apache-2.0.txt.
 
 ====================================================================================================
-espressif/esp_lcd_co5300
-licence: Apache-2.0
-source: https://github.com/espressif/esp-iot-solution
-
-SPDX-FileCopyrightText: 2023 Espressif Systems (Shanghai) CO LTD
-SPDX-FileCopyrightText: 2023-2024 Espressif Systems (Shanghai) CO LTD
-SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
-SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
-
-The text is LICENSES/Apache-2.0.txt.
-
-====================================================================================================
 espressif/esp_lcd_ek79007
 licence: Apache-2.0
 source: https://github.com/espressif/esp-iot-solution
 
 SPDX-FileCopyrightText: 2023-2024 Espressif Systems (Shanghai) CO LTD
 SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
-
-The text is LICENSES/Apache-2.0.txt.
-
-====================================================================================================
-espressif/esp_lcd_gc9a01
-licence: Apache-2.0
-source: https://github.com/espressif/esp-bsp
-
-SPDX-FileCopyrightText: 2021-2023 Espressif Systems (Shanghai) CO LTD
-SPDX-FileCopyrightText: 2021-2025 Espressif Systems (Shanghai) CO LTD
-
-The text is LICENSES/Apache-2.0.txt.
-
-====================================================================================================
-espressif/esp_lcd_ili9341
-licence: Apache-2.0
-source: https://github.com/espressif/esp-bsp
-
-SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
-SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
 
 The text is LICENSES/Apache-2.0.txt.
 
@@ -902,15 +843,6 @@ source: https://github.com/espressif/esp-iot-solution
 
 SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
 SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
-
-The text is LICENSES/Apache-2.0.txt.
-
-====================================================================================================
-espressif/esp_lcd_sh8601
-licence: Apache-2.0
-source: https://github.com/espressif/esp-iot-solution
-
-SPDX-FileCopyrightText: 2023 Espressif Systems (Shanghai) CO LTD
 
 The text is LICENSES/Apache-2.0.txt.
 
@@ -951,16 +883,6 @@ source: https://github.com/espressif/esp-iot-solution
 
 SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
 SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
-
-The text is LICENSES/Apache-2.0.txt.
-
-====================================================================================================
-espressif/esp_lcd_st7796
-licence: Apache-2.0
-source: https://github.com/espressif/esp-bsp
-
-SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD
-SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 
 The text is LICENSES/Apache-2.0.txt.
 
@@ -8333,16 +8255,6 @@ SPDX-FileCopyrightText: 2006-2016 Matthew Conte
 SPDX-License-Identifier: BSD-3-Clause
 
 The text of the BSD 3-clause licence stands in lumilang-engine/NOTICE, under TLSF.
-
-====================================================================================================
-waveshare/esp_lcd_st7735
-licence: MIT
-source: https://github.com/waveshareteam/Waveshare-ESP32-components
-
-The text is LICENSES/Apache-2.0.txt.
-
-The component has no licence file: its manifest says MIT, its files and its repository Apache-2.0.
-It states no copyright line for what is linked.
 
 ====================================================================================================
 waveshare/esp_lcd_touch_cst328

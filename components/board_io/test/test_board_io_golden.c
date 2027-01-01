@@ -69,67 +69,15 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t bus, const esp_lcd_p
     return ESP_OK;
 }
 
-static esp_err_t new_panel(const char *driver, const esp_lcd_panel_dev_config_t *config, int quad, int buffer,
-                           esp_lcd_panel_handle_t *out)
-{
-    lcd_trace_panel_new(driver, config, quad, buffer);
-    s_panel_object.driver = driver;
-    s_panel_object.bgr = config->rgb_ele_order == LCD_RGB_ELEMENT_ORDER_BGR;
-    *out = &s_panel_object;
-    return ESP_OK;
-}
-
-#define PLAIN_DRIVER(function, name) \
-    esp_err_t function(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config, \
-                       esp_lcd_panel_handle_t *out) \
-    { \
-        (void) io; \
-        return new_panel(name, config, -1, -1, out); \
-    }
-PLAIN_DRIVER(esp_lcd_new_panel_ili9341, "ili9341")
-PLAIN_DRIVER(esp_lcd_new_panel_st7789, "st7789")
-PLAIN_DRIVER(esp_lcd_new_panel_st7796, "st7796")
-PLAIN_DRIVER(esp_lcd_new_panel_gc9a01, "gc9a01")
-PLAIN_DRIVER(esp_lcd_new_panel_st7735, "st7735")
-
-static const char *dcs_driver_name(const dcs_panel_config_t *config)
-{
-    static const struct { board_io_panel_kind_t kind; const char *name; } ROWS[] = {
-        {BOARD_IO_PANEL_SSD1963, "ssd1963"}, {BOARD_IO_PANEL_SSD1351, "ssd1351"}, {BOARD_IO_PANEL_GC9107, "gc9107"}, {BOARD_IO_PANEL_HX8357D, "hx8357d"}};
-    for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
-        if (config->init == board_io_sequence(ROWS[row].kind)->steps) {
-            return ROWS[row].name;
-        }
-    }
-    return "unknown";
-}
-
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out)
 {
     (void) io;
-    esp_lcd_panel_dev_config_t device = lcd_trace_dcs_device(config);
-    /* the dcs_panel.c rows; test_board_io_dcs.c holds their bytes */
-    return new_panel(dcs_driver_name(config), &device, -1, -1, out);
+    lcd_trace_dcs(config);   /* test_board_io_dcs.c holds the bytes */
+    s_panel_object.driver = config->name;
+    s_panel_object.bgr = config->bgr;
+    *out = &s_panel_object;
+    return ESP_OK;
 }
-
-esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config,
-                                    size_t buffer_size, esp_lcd_panel_handle_t *out)
-{
-    (void) io;
-    return new_panel("ili9488", config, -1, buffer_size != 0, out);
-}
-
-#define QUAD_DRIVER(function, name, vendor_type) \
-    esp_err_t function(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config, \
-                       esp_lcd_panel_handle_t *out) \
-    { \
-        (void) io; \
-        const vendor_type *vendor = config->vendor_config; \
-        return new_panel(name, config, vendor->flags.use_qspi_interface, -1, out); \
-    }
-QUAD_DRIVER(esp_lcd_new_panel_axs15231b, "axs15231b", axs15231b_vendor_config_t)
-QUAD_DRIVER(esp_lcd_new_panel_sh8601, "sh8601", sh8601_vendor_config_t)
-QUAD_DRIVER(esp_lcd_new_panel_co5300, "co5300", co5300_vendor_config_t)
 
 /* epd_panel.c needs timers and GPIOs; its bytes are epd.trace's (test_board_io_epd.c), so here only the construction is recorded. */
 esp_err_t epd_panel_new(esp_lcd_panel_io_handle_t io, const epd_panel_config_t *config, esp_lcd_panel_handle_t *out)
@@ -293,7 +241,6 @@ static void run_case(const golden_case_t *golden)
         .data = golden->data, .data_width = golden->data_width,
         .miso_fallback = -1,
         .busy_gpio = golden->pins[7],
-        .buffer_pixels = 1,   /* the panel passes its draw-buffer pixels; the host cannot size them */
         .bgr = has_flag(golden, "bgr"), .colour = false,
         .gap_x = golden->gap_x, .gap_y = golden->gap_y, .invert = has_flag(golden, "invert"),
     };
@@ -330,7 +277,7 @@ static void open_limits_case(void)
     for (size_t index = 0; index < sizeof rows / sizeof rows[0]; index++) {
         board_io_screen_config_t config = {.controller = rows[index].controller, .bus = BOARD_IO_SCREEN_SPI, .width = 80, .height = 160,
                                            .signals = {5, 3, -1, 4, 2, 1, -1, -1}, .miso_fallback = 9, .busy_gpio = 6,
-                                           .buffer_pixels = 1, .max_transfer = 7};
+                                           .max_transfer = 7};
         board_io_screen_t screen;
         lcd_trace_reset();
         s_spi_max_transfer = -1;

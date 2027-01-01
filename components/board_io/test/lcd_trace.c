@@ -119,10 +119,9 @@ void lcd_trace_rgb(const esp_lcd_rgb_panel_config_t *config)
                    config->de_gpio_num, config->pclk_gpio_num, pins);
 }
 
-void lcd_trace_panel_new(const char *driver, const esp_lcd_panel_dev_config_t *config, int quad, int buffer)
+void lcd_trace_dcs(const dcs_panel_config_t *config)
 {
-    lcd_trace_line("panel_new driver=%s reset=%d bgr=%d bits=%u quad=%d buffer=%d", driver, config->reset_gpio_num,
-                   config->rgb_ele_order == LCD_RGB_ELEMENT_ORDER_BGR, config->bits_per_pixel, quad, buffer);
+    lcd_trace_line("panel_new driver=%s reset=%d bgr=%d quad=%d", config->name, config->reset_gpio, config->bgr, config->quad);
 }
 
 static const struct {
@@ -159,10 +158,4 @@ void lcd_trace_panel_init(const char *driver, bool bgr)
         lcd_trace_line("tx_param 0x%02X%s", INIT_ROWS[row].command, bytes);
     }
     lcd_trace_line("tx_param 0x36 %02X", bgr ? 0x08 : 0x00);
-}
-
-esp_lcd_panel_dev_config_t lcd_trace_dcs_device(const dcs_panel_config_t *config)
-{
-    return (esp_lcd_panel_dev_config_t){.reset_gpio_num = config->reset_gpio, .bits_per_pixel = 16,
-                                        .rgb_ele_order = config->bgr ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB};
 }

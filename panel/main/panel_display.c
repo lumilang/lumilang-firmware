@@ -419,7 +419,7 @@ void panel_display_describe(panel_display_desc_t *out)
     *out = s_desc;
     out->ctrl = s_cfg.controller;
     out->bus = bus_name(s_cfg.bus);
-    /* esp_lcd_ili9488 converts each RGB565 pixel to RGB666 on its way out. */
+    /* What a report calls an ILI9488; dcs_panel.c sends it 16 bits a pixel. */
     bool rgb666 = !s_is_epd && strstr(s_cfg.controller, "9488");
     out->wire = s_four_bit ? "inks4" : s_is_epd ? (INK_IS_FOUR ? "bwry" : "bw") : rgb666 ? "rgb666" : "rgb565";
     out->bits = s_four_bit ? 4 : s_is_epd ? (INK_IS_FOUR ? 2 : 1) : rgb666 ? 18 : 16;
@@ -761,27 +761,9 @@ static int draw_buffer_lines(const panel_config_t *c, int span)
     return n < 1 ? 1 : n;
 }
 
-/* What one pixel actually costs on the wire, which is not what it costs in
- * the draw buffer.
- *
- * LVGL renders RGB565, two bytes a pixel, and this file sized the bus from
- * `sizeof(uint16_t)` accordingly. But the ILI9488 in 18-bit mode does not
- * transmit what LVGL rendered: `esp_lcd_ili9488.c`'s draw_bitmap converts
- * RGB565 to RGB666 into a staging buffer of its own and sends
- * `color_data_len * 3`. Three bytes reach the bus for every two the draw
- * buffer holds, so every figure derived from `sizeof(uint16_t)` here was
- * short by half again - including the one the DMA descriptor pool is
- * computed from.
- *
- * 3 is the worst case across the controllers this file drives; an ILI9341
- * sends its 16 bits through unconverted, and so does the ILI9488 when it is
- * opened at 16 bits a pixel, as this file opens it - `dlc35010r`'s log proved
- * that: `need=10` is 38,400 bytes, two a pixel, not three. Assuming the worst
- * everywhere costs a handful of descriptors - a few hundred bytes of internal
- * RAM - and is worth more than a per-controller table that the next
- * controller would be added without. What it does not do is fix anything:
- * the pool was never the reason this board showed stripes (see dma_chunk.h),
- * and the register's HW-15 records how that was believed twice. @req HW-15 */
+/* Bytes one pixel costs on the wire, for the DMA descriptor pool. Every controller here is opened at 16 bits a pixel, two bytes as in
+ * the draw buffer; 3 is the worst case, a controller in 18-bit mode. Assuming it everywhere costs a few hundred bytes of internal RAM
+ * and spares a per-controller table. The pool was never why this board showed stripes (dma_chunk.h). @req HW-15 */
 #define WIRE_BYTES_PER_PIXEL 3
 
 /* The largest a single GDMA descriptor can ever describe: the length field is
@@ -791,34 +773,10 @@ static int draw_buffer_lines(const panel_config_t *c, int span)
  * cannot see that size. @req HW-15 */
 #define GDMA_DESCRIPTOR_MAX_BYTES 4095
 
-/* Headroom the colour data does not account for, in descriptors.
- *
- * Two of them are CASET and RASET. Every `draw_bitmap` is bracketed by that
- * pair - `esp_lcd_ili9488.c` sends the column and row windows immediately
- * before the pixels - and those commands mount into the *same* descriptor
- * pool as the colour data between them. A pool sized for the colour transfer
- * alone therefore has exactly nothing left for the two commands that must
- * accompany it, which is the whole fault: on a 480-wide, 40-line buffer the
- * pool held ten descriptors and the colour transfer wanted all ten, so CASET
- * found none and the panel got a window it never set followed by pixels it
- * had nowhere to put. `gdma-link: ... lli full ... need=10 avail=0` and
- * `need=1 avail=0`, alternating, are those two failures - the colour data and
- * the commands - and they are one cause, not two.
- *
- * The third covers the gap between how the pool is sized and how it is spent:
- * esp_dma_calculate_node_count() ceil-divides one combined byte count once,
- * while gdma_link_mount_buffers() ceil-divides each mount separately, and
- * those disagree whenever a transfer is not an exact multiple of the node
- * size.
- *
- * Nothing here is reported. `esp_lcd_ili9488.c` discards the return value of
- * both its `esp_lcd_panel_io_tx_color()` calls and returns ESP_OK
- * regardless, so a refused transfer is indistinguishable from a sent one all
- * the way up through `flush()`. The completion callback never fires, HW-13's
- * `flushes` counter never moves, and the only evidence a person gets is the
- * glass. That is why this arrived as stripes rather than as an error, and it
- * is the reason to keep the headroom honest here rather than rely on being
- * told when it runs out. @req HW-15 */
+/* Headroom the colour data does not account for, in descriptors. Two are CASET and RASET, which `dcs_panel.c` sends right before the
+ * pixels and which mount into the same pool: sized for the colours alone, it has none left and the window is never set. The third
+ * covers rounding: esp_dma_calculate_node_count() ceil-divides once, gdma_link_mount_buffers() each mount. A refused transfer is one
+ * error line of `dcs_panel.c`, and its completion callback never fires (HW-13's `flushes`). @req HW-15 */
 #define POOL_SPARE_DESCRIPTORS 3
 
 #if SOC_LCD_RGB_SUPPORTED || SOC_MIPI_DSI_SUPPORTED
@@ -929,7 +887,6 @@ static board_io_screen_config_t screen_config(const panel_config_t *config, int 
         .busy_gpio = s_is_epd ? config->sig[panel_busy_slot(config->bus)] : -1,
         .max_transfer = buffer_pixels * (config->bus == PANEL_BUS_QSPI ? DRAW_BYTES_PER_PIXEL : WIRE_BYTES_PER_PIXEL)
                         + POOL_SPARE_DESCRIPTORS * GDMA_DESCRIPTOR_MAX_BYTES,
-        .buffer_pixels = buffer_pixels,
         .bgr = config->bgr, .colour = s_ink != EPD_INK_BW && !INK_IS_FOUR,   /* the SSD1683's colour plane */
         .gap_x = config->gap_x, .gap_y = config->gap_y, .invert = config->invert,
     };

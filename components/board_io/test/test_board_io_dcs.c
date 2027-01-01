@@ -1,6 +1,7 @@
 /* @req HW-165. dcs_panel.c on a fake io, clock and GPIO: the bytes a table goes out as, the pauses between them, and what mirror, swap, invert,
  * the window and bgr add. "sequence" lines are the table board_io_sequence() holds (golden/<name>.sequence is the same bytes read out of the pinned
- * source); "wire" lines are what reached the io. Nothing here ran on a display. */
+ * source); "wire" lines are what reached the io. With a file of golden/drivers.tsv's
+ * rows it prints each row's hash instead. Nothing here ran on a display. */
 #include <stdio.h>
 #include <string.h>
 
@@ -51,7 +52,7 @@ static void on_gpio(int pin, int level)
     printf("gpio %d=%d\n", pin, level);
 }
 
-static int print_sequence(const board_io_sequence_t *sequence, const char *source, char lines[][160])
+static int print_sequence(const dcs_table_t *sequence, const char *source, char lines[][160])
 {
     printf("sequence %s\n", source);
     int count = 0;
@@ -70,10 +71,10 @@ static int print_sequence(const board_io_sequence_t *sequence, const char *sourc
     return count;
 }
 
-static const board_io_sequence_t *open_table(board_io_panel_kind_t kind, dcs_panel_config_t *config, esp_lcd_panel_handle_t *panel)
+static const dcs_table_t *open_table(board_io_panel_kind_t kind, dcs_panel_config_t *config, esp_lcd_panel_handle_t *panel)
 {
-    const board_io_sequence_t *sequence = board_io_sequence(kind);
-    *config = (dcs_panel_config_t) {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = RESET_PIN, .bgr = false, .init = sequence->steps, .init_size = sequence->size};
+    const dcs_table_t *sequence = board_io_sequence(kind);
+    *config = (dcs_panel_config_t) {.table = *sequence, .name = board_io_panel_name(kind), .reset_gpio = RESET_PIN, .bgr = false};
     return dcs_panel_new((esp_lcd_panel_io_handle_t) 1, config, panel) == ESP_OK ? sequence : NULL;
 }
 
@@ -82,7 +83,7 @@ static int check_table(board_io_panel_kind_t kind, const char *name, const char 
     char table[64][160];
     esp_lcd_panel_handle_t panel;
     dcs_panel_config_t config;
-    const board_io_sequence_t *sequence = open_table(kind, &config, &panel);
+    const dcs_table_t *sequence = open_table(kind, &config, &panel);
     if (!sequence) {
         return 1;
     }
@@ -100,15 +101,89 @@ static int check_table(board_io_panel_kind_t kind, const char *name, const char 
     return 0;
 }
 
-int main(void)
+/* ---- one hash per line of settings: every byte, command and reset level a start, three draws and a display off make (golden/drivers.tsv) ---- */
+
+static uint32_t s_hash;
+
+static void hash_bytes(const void *bytes, size_t length)
 {
+    for (size_t index = 0; index < length; index++) {
+        s_hash = (s_hash ^ ((const uint8_t *) bytes)[index]) * 16777619u;   /* FNV-1a */
+    }
+}
+
+static void hash_event(char kind, int value, const void *data, size_t length)
+{
+    const uint32_t head[3] = {(uint32_t) kind, (uint32_t) value, (uint32_t) length};
+    hash_bytes(head, sizeof head);
+    hash_bytes(data, data ? length : 0);
+}
+
+static void hash_tx(int command, const uint8_t *data, size_t length) { hash_event('t', command, data, length); }
+static void hash_color(int command, const void *color, size_t length) { (void) color; hash_event('p', command, NULL, length); }
+static void hash_gpio(int pin, int level) { (void) pin; hash_event('g', level, NULL, 0); }
+
+static int hash_rows(const char *path)
+{
+    static const uint16_t pixels[1];
+    FILE *file = fopen(path, "r");
+    char line[200], name[16];
+    int reset, bgr, invert, mirror_x, mirror_y, swap, gap_x, gap_y, width, height, quad;
+    epd_stub_on_tx = hash_tx, epd_stub_on_color = hash_color, epd_stub_on_gpio = hash_gpio;
+    while (file && fgets(line, sizeof line, file)) {
+        if (sscanf(line, "%15s %d %d %d %d %d %d %d %d %d %d %d", name, &reset, &bgr, &invert, &mirror_x, &mirror_y, &swap, &gap_x, &gap_y, &width, &height,
+                   &quad) != 12) {
+            continue;
+        }
+        int kind = BOARD_IO_PANEL_UNKNOWN + 1;
+        while (strcmp(board_io_panel_name(kind), name)) {
+            kind++;
+        }
+        const dcs_panel_config_t config = {.table = *board_io_sequence(kind), .name = name, .reset_gpio = reset ? RESET_PIN : -1, .bgr = bgr, .quad = quad};
+        esp_lcd_panel_handle_t panel;
+        s_hash = 2166136261u;
+        if (dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel) != ESP_OK) {
+            return 1;
+        }
+        panel->reset(panel), panel->init(panel), panel->set_gap(panel, gap_x, gap_y), panel->invert_color(panel, invert);
+        if (mirror_x || mirror_y) {
+            panel->mirror(panel, mirror_x, mirror_y);
+        }
+        if (swap) {
+            panel->swap_xy(panel, true);
+        }
+        panel->disp_on_off(panel, true);
+        panel->draw_bitmap(panel, 0, 0, width, 10, pixels);
+        panel->draw_bitmap(panel, 0, 10, width, 20, pixels);
+        panel->draw_bitmap(panel, width - 8, height - 8, width, height, pixels);
+        panel->disp_on_off(panel, false);
+        panel->del(panel);
+        printf("%.*s\t%08x\n", (int) strcspn(line, "\n"), line, s_hash);
+    }
+    return !file || fclose(file);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2) {
+        return hash_rows(argv[1]);
+    }
     epd_stub_on_tx = on_tx;
     epd_stub_on_color = on_color;
     epd_stub_on_gpio = on_gpio;
     if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h:308-395 SSD1963_800BD_DRIVER, PLL wait 100 ms per datasheet")
         || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h:2-34 and SSD1351_Rotation.h:6-32 rotation 0")
         || check_table(BOARD_IO_PANEL_GC9107, "gc9107", "espressif/esp-iot-solution@4962410c80 esp_lcd_gc9107.c:94,179-206,211-213 with FE EF per datasheet V1.2")
-        || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d", "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd")) {
+        || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d", "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd")
+        || check_table(BOARD_IO_PANEL_ILI9341, "ili9341", "espressif/esp_lcd_ili9341 2.1.0")
+        || check_table(BOARD_IO_PANEL_ILI9488, "ili9488", "atanisoft/esp_lcd_ili9488 1.1.1")
+        || check_table(BOARD_IO_PANEL_GC9A01, "gc9a01", "espressif/esp_lcd_gc9a01 2.0.4")
+        || check_table(BOARD_IO_PANEL_ST7735, "st7735", "waveshare/esp_lcd_st7735 2.0.0")
+        || check_table(BOARD_IO_PANEL_ST7789, "st7789", "ESP-IDF v6.1.1 esp_lcd_panel_st7789.c")
+        || check_table(BOARD_IO_PANEL_ST7796, "st7796", "espressif/esp_lcd_st7796 1.5.0")
+        || check_table(BOARD_IO_PANEL_AXS15231B, "axs15231b", "espressif/esp_lcd_axs15231b 2.1.1~1")
+        || check_table(BOARD_IO_PANEL_SH8601, "sh8601", "espressif/esp_lcd_sh8601 2.0.1~1")
+        || check_table(BOARD_IO_PANEL_CO5300, "co5300", "espressif/esp_lcd_co5300 2.2.0")) {
         return 1;
     }
     esp_lcd_panel_handle_t panel;
@@ -151,7 +226,7 @@ int main(void)
     panel->del(panel);
 
     puts("-- refused");
-    config.init = NULL;
+    config.table.steps = NULL;
     printf("no table %d\n", dcs_panel_new((esp_lcd_panel_io_handle_t) 1, &config, &panel) == ESP_ERR_INVALID_ARG);
     return 0;
 }

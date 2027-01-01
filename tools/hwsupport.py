@@ -114,13 +114,13 @@ def support_exceptions():
 
 
 def display_rows():
-    """One row per driver-table row of board_io_panel.c; its switch and constructor names exist only in that source."""
+    """One row per driver-table row of board_io_panel.c; its switch names exist only in that source."""
     on = {firmware: set(driver_table.switches_on(firmware)) for firmware in ("panel", "probe")}
     on["experimental"] = on["panel"] | set(driver_table.experimental_switches())   # @req HW-274: what the experimental images add
-    return [{"family": family.lower(), "switch": f"CONFIG_{switch}", "constructor": f"create_{constructor}",
+    return [{"family": family.lower(), "switch": f"CONFIG_{switch}",
              "buses": sorted({BUS_OF_FLAG[flag.strip()] for flag in buses.split("|")}), "epd": "BOARD_IO_BUS_EPD" in buses,
              "firmwares": [firmware for firmware in ("panel", "probe", "experimental") if switch in on[firmware]]}
-            for switch, family, buses, constructor in driver_table.table_rows()]
+            for switch, family, buses, _ in driver_table.table_rows()]
 
 
 def display_section(tables):

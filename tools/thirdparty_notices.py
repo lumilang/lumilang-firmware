@@ -46,8 +46,6 @@ SAID = {
     "mbedtls": MBEDTLS, "tf-psa-crypto": MBEDTLS, "wpa_supplicant": BSD_3,
     "esp-wifi-phy-blobs": "Holds FreeBSD's net80211, Copyright (C) 2004-2008 Sam Leffler, Errno Consulting, under the BSD 2-clause licence, whose\n"
                           "text stands in NOTICE under Seeed_GFX. Espressif publishes these libraries as binaries only.",
-    "waveshare/esp_lcd_st7735": "The component has no licence file: its manifest says MIT, its files and its repository Apache-2.0.\n"
-                                "It states no copyright line for what is linked.",
     "Bluetooth controller libraries": "Published by Espressif as binaries only; the folder states no copyright line.",
     "esp_crt_bundle": "The certificate list is Mozilla's, under MPL-2.0 (https://mozilla.org/MPL/2.0/), unmodified;\n"
                       "its source form is components/mbedtls/esp_crt_bundle/cacrt_all.pem of ESP-IDF at the version above.\n"

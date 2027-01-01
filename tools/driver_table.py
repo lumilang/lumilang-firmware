@@ -72,9 +72,9 @@ def switches_of_some_images():
 
 
 def table_rows():
-    """(switch, family, buses, driver) for each row of board_io_panel.c's driver table."""
+    """(switch, family, buses, driver) for each row of board_io_panel.c's driver table; a row of dcs_panel.c's tables goes by its family."""
     table = TABLE_SOURCE.read_text().split("DRIVERS[] = {", 1)[1].split("};", 1)[0]
     rows = re.findall(r"#if CONFIG_(\w+)\n\s+\{BOARD_IO_PANEL_(\w+), ([^,]+), create_(\w+)\},\n#endif", table)
     if not rows:
         sys.exit("board_io_panel.c: the DRIVERS table is not where tools/driver_table.py looks")
-    return rows
+    return [(switch, family, buses, family.lower() if driver == "from_table" else driver) for switch, family, buses, driver in rows]

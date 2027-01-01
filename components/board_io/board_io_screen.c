@@ -134,11 +134,11 @@ esp_err_t board_io_screen_open(const board_io_screen_config_t *config, board_io_
     }
     const board_io_screen_bus_t bus = config->bus;
     board_io_panel_args_t args = {
+        .kind = screen->kind,
         .io = screen->io,
         .reset_gpio = config->signals[bus == BOARD_IO_SCREEN_SPI ? 5 : bus == BOARD_IO_SCREEN_QSPI ? 6 : 4],
         .quad = bus == BOARD_IO_SCREEN_QSPI,
         .bgr = config->bgr,
-        .buffer_pixels = config->buffer_pixels,
         .busy_gpio = screen->epd ? config->busy_gpio : -1,
         .width = config->width,
         .height = config->height,

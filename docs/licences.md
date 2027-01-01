@@ -19,6 +19,10 @@ project; `holds` in `dependencies.yml` names every one.
 
 | Table | Licence | In | Boards |
 |---|---|---|---|
+| `ILI9341`, `GC9A01`, `ST7789`, `ST7796` | Apache-2.0 | all | boards with these controllers, SPI or i80 |
+| `ST7735` | Apache-2.0; the manifest says MIT | all | SPI ST7735 boards |
+| `AXS15231B`, `SH8601`, `CO5300` | Apache-2.0 | all | QSPI boards: Guition JC3248W535, Waveshare and LilyGO AMOLEDs |
+| `ILI9488` | MIT | all | i80 ILI9488 boards |
 | `HX8357D` | BSD, version not stated | all | Adafruit 3.5" FeatherWing |
 | `SSD1963`, `SSD1351` | BSD-2-Clause; see the note below | all | parallel SSD1963 and SPI SSD1351 modules |
 | `GC9107` | Apache-2.0 | all | M5Stack AtomS3, LilyGO T-QT Pro, Waveshare ESP32-S3-LCD-0.85 |
@@ -47,8 +51,9 @@ for which we found no licence.
 
 | What | Licence | In |
 |---|---|---|
-| Display, touch and port expander drivers of Espressif and Waveshare | Apache-2.0 | all; the MIPI-DSI ones esp32p4 only |
-| ILI9488 and XPT2046 drivers (atanisoft) | MIT | ILI9488 all; XPT2046 the panel on esp32 and esp32s3, every probe |
+| Touch and port expander drivers of Espressif and Waveshare | Apache-2.0 | all |
+| MIPI-DSI display drivers of Espressif | Apache-2.0 | esp32p4 |
+| XPT2046 driver (atanisoft) | MIT | the panel on esp32 and esp32s3, every probe |
 | BMI270 configuration | BSD-3-Clause | panel on esp32p4 |
 | ESP-IDF and its parts | Apache-2.0, BSD, MIT, MPL-2.0 (certificate list) | all |
 | Compiler runtime (libgcc, libstdc++) | GPL-3.0-or-later WITH GCC-exception-3.1 | all |

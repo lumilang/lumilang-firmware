@@ -16,26 +16,10 @@ dependencies:
     why: the widget tree, layout and software renderer LumiLang draws through
     patches: [panel/main/patches/lvgl/*.patch, panel/test/lvglcmp/reference/*.patch]
     note: its built-in allocator, TLSF (lv_tlsf.c, BSD-3-Clause), is compiled into host builds only; the firmware's pool runs on ESP-IDF's multi_heap
-  idf-component atanisoft/esp_lcd_ili9488:
-    license: MIT
-    source: https://github.com/atanisoft/esp_lcd_ili9488
-    why: ILI9488 panel driver
   idf-component atanisoft/esp_lcd_touch_xpt2046:
     license: MIT
     source: https://github.com/atanisoft/esp_lcd_touch_xpt2046
     why: XPT2046 resistive touch; declared by the probe image, driven by the panel on the CrowPanel 2.4 (HW-40)
-  idf-component espressif/esp_lcd_ili9341:
-    license: Apache-2.0
-    source: https://github.com/espressif/esp-bsp
-    why: ILI9341 panel driver
-  idf-component espressif/esp_lcd_st7796:
-    license: Apache-2.0
-    source: https://github.com/espressif/esp-bsp
-    why: ST7796 panel driver, tried by the probe image
-  idf-component espressif/esp_lcd_gc9a01:
-    license: Apache-2.0
-    source: https://github.com/espressif/esp-bsp
-    why: GC9A01 round panel driver, tried by the probe image and driven by the panel (HW-32)
   idf-component espressif/esp_lcd_touch_cst816s:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
@@ -47,7 +31,7 @@ dependencies:
   idf-component espressif/esp_lcd_axs15231b:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
-    why: the AXS15231B's touch half, Guition JC3248W535 (HW-66), its QSPI display later; licence.txt read, Apache-2.0, 2026-10-12
+    why: the AXS15231B's touch half, Guition JC3248W535 (HW-66); its QSPI display is dcs_panel.c's; licence.txt read, Apache-2.0, 2026-10-12
   idf-component espressif/esp_io_expander_tca9554:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
@@ -65,14 +49,6 @@ dependencies:
     source: https://github.com/espressif/esp-bsp
     why: the interface the TCA9554 and TCA95xx expander drivers implement (HW-67)
     via: [espressif/esp_io_expander_tca9554, espressif/esp_io_expander_tca95xx_16bit]
-  idf-component espressif/esp_lcd_sh8601:
-    license: Apache-2.0
-    source: https://github.com/espressif/esp-iot-solution
-    why: SH8601 QSPI AMOLED controller (HW-68); licence.txt read, Apache-2.0, 2026-10-12
-  idf-component espressif/esp_lcd_co5300:
-    license: Apache-2.0
-    source: https://github.com/espressif/esp-iot-solution
-    why: CO5300 QSPI AMOLED controller (HW-68); the registry says Custom, licence.txt and every source file say Apache-2.0 (read 2026-10-12)
   idf-component espressif/esp_lcd_jd9365:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
@@ -131,10 +107,6 @@ dependencies:
     license: Apache-2.0
     source: https://github.com/espressif/esp-bsp
     why: STMPE610 resistive touch on the panel's SPI bus, esp32 only (HW-66); the registry says Custom, license.txt is Apache-2.0 (read 2026-10-14)
-  idf-component waveshare/esp_lcd_st7735:
-    license: MIT
-    source: https://github.com/waveshareteam/Waveshare-ESP32-components
-    why: ST7735 panel driver (HW-65); the package has no licence file, its manifest says MIT and the repository's LICENSE Apache-2.0 (read 2026-10-14)
   idf-component espressif/esp_lcd_ek79007:
     license: Apache-2.0
     source: https://github.com/espressif/esp-iot-solution
@@ -566,6 +538,42 @@ dependencies:
     note: >-
       esp_lcd_st7703.c's vendor_specific_init_default, read out by a script; the file's SPDX line and the repository say Apache-2.0, the component's
       manifest says MIT and its license.txt is an MIT template without a name
+  asset esp-bsp display init tables:
+    files: [components/board_io/board_io_sequences.c]
+    holds: [ILI9341, GC9A01, ST7796]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-bsp
+    version: esp_lcd_ili9341 2.1.0, esp_lcd_gc9a01 2.0.4, esp_lcd_st7796 1.5.0
+    why: the three controllers' start-up commands and timing, which dcs_panel.c sends (HW-32, HW-64)
+  asset esp-iot-solution display init tables:
+    files: [components/board_io/board_io_sequences.c]
+    holds: [AXS15231B, SH8601, CO5300]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-iot-solution
+    version: esp_lcd_axs15231b 2.1.1~1, esp_lcd_sh8601 2.0.1~1, esp_lcd_co5300 2.2.0
+    why: the three QSPI controllers' start-up commands and timing, which dcs_panel.c sends (HW-68)
+  asset ESP-IDF ST7789 init table:
+    files: [components/board_io/board_io_sequences.c]
+    holds: [ST7789]
+    license: Apache-2.0
+    source: https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_lcd/src/esp_lcd_panel_st7789.c
+    version: v6.1.1
+    why: the ST7789's start-up commands and timing, which dcs_panel.c sends (HW-64)
+  asset Waveshare ST7735 init table:
+    files: [components/board_io/board_io_sequences.c]
+    holds: [ST7735]
+    license: Apache-2.0
+    source: https://github.com/waveshareteam/Waveshare-ESP32-components
+    version: waveshare/esp_lcd_st7735 2.0.0
+    why: the ST7735's start-up commands and timing, which dcs_panel.c sends (HW-65)
+    note: the component has no licence file; its manifest says MIT, its files and its repository Apache-2.0
+  asset ILI9488 init table:
+    files: [components/board_io/board_io_sequences.c]
+    holds: [ILI9488]
+    license: MIT
+    source: https://github.com/atanisoft/esp_lcd_ili9488
+    version: atanisoft/esp_lcd_ili9488 1.1.1
+    why: the ILI9488's start-up commands and timing, which dcs_panel.c sends (HW-64)
   asset HX8357D init table:
     files: [components/board_io/board_io_sequences.c, components/board_io/test/golden/hx8357d.sequence]
     holds: [HX8357D]

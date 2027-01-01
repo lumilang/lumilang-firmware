@@ -2,7 +2,6 @@
 # clock: before the person confirmed the screen the probe opens its panel io at 10 MHz at most; the panel at 40 MHz (spi, qspi), 20 MHz (i80) or an e-paper's own (HW-8)
 # queue: probe queues 4 transfers; the panel 10
 # callback: probe registers the transfer-done callback when it opens the io; the panel registers it after LVGL starts
-# buffer: the panel gives the ILI9488 a staging buffer sized from its draw buffer; the probe lets the driver choose
 # i80-options: the probe's ladder can set the byte swap, clock edge and D/C polarity of an i80 io; the panel has no field
 # rgb-timing: the probe derives an rgb timing from the resolution; the panel takes the board's own figures
 # order: after create the probe orients before disp_on and sets the gap after it; the panel sets gap, invert, disp_on
@@ -37,17 +36,15 @@ st7735_class	clock	io_spi.pclk_hz probe=10000000 panel=40000000
 st7735_class	queue	io_spi.queue probe=4 panel=10
 st7735_class	probe-only	panel_swap_xy draw_bitmap panel_del io_del spi_bus_free
 st7735_class	order	probe: panel_reset panel_init tx_param 0x11 tx_param 0xB1 01 2C 2D tx_param 0xC0 A2 02 84 tx_param 0x36 08 panel_mirror panel_disp_on panel_gap panel_invert | panel: panel_reset panel_init tx_param 0x11 tx_param 0xB1 01 2C 2D tx_param 0xC0 A2 02 84 tx_param 0x36 08 panel_gap panel_invert panel_mirror panel_disp_on
-unnamed_spi	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=ili9341 reset=14 bgr=0 bits=16 quad=-1 buffer=-1
+unnamed_spi	refused	probe: (no esp_lcd call: the probe refuses this map) | panel: builds panel_new driver=ili9341 reset=14 bgr=0 quad=0
 dlc35010r	callback	io_i80.done probe=1 panel=0
 dlc35010r	clock	io_i80.pclk_hz probe=10000000 panel=20000000
 dlc35010r	queue	io_i80.queue probe=4 panel=10
-dlc35010r	buffer	panel_new.buffer probe=0 panel=1
 dlc35010r	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
 dlc35010r_swapped	callback	io_i80.done probe=1 panel=0
 dlc35010r_swapped	clock	io_i80.pclk_hz probe=10000000 panel=20000000
 dlc35010r_swapped	queue	io_i80.queue probe=4 panel=10
 dlc35010r_swapped	i80-options	io_i80.swap_bytes probe=1 panel=0
-dlc35010r_swapped	buffer	panel_new.buffer probe=0 panel=1
 dlc35010r_swapped	probe-only	panel_swap_xy panel_mirror panel_invert draw_bitmap panel_del io_del i80_bus_del
 dis08070h	rgb-timing	rgb_panel.bounce_px probe=0 panel=3200
 dis08070h	rgb-timing	rgb_panel.fbs probe=1 panel=2

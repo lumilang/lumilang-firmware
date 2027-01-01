@@ -33,7 +33,6 @@ KNOWN_KINDS = {
     "clock": "before the person confirmed the screen the probe opens its panel io at 10 MHz at most; the panel at 40 MHz (spi, qspi), 20 MHz (i80) or an e-paper's own (HW-8)",
     "queue": "probe queues 4 transfers; the panel 10",
     "callback": "probe registers the transfer-done callback when it opens the io; the panel registers it after LVGL starts",
-    "buffer": "the panel gives the ILI9488 a staging buffer sized from its draw buffer; the probe lets the driver choose",
     "i80-options": "the probe's ladder can set the byte swap, clock edge and D/C polarity of an i80 io; the panel has no field",
     "rgb-timing": "the probe derives an rgb timing from the resolution; the panel takes the board's own figures",
     "order": "after create the probe orients before disp_on and sets the gap after it; the panel sets gap, invert, disp_on",
@@ -43,7 +42,7 @@ KNOWN_KINDS = {
     "refused": "one side builds a driver the other refuses or does not have",
 }
 FIELD_KIND = {
-    "pclk_hz": "clock", "queue": "queue", "done": "callback", "buffer": "buffer",
+    "pclk_hz": "clock", "queue": "queue", "done": "callback",
     "driver": "driver", "swap_bytes": "i80-options", "pclk_neg": "i80-options", "dc_cmd_level": "i80-options", "dc_data_level": "i80-options",
 }
 RGB_VERBS = ("rgb_panel", "rgb_pins")

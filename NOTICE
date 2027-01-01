@@ -150,10 +150,22 @@ Under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt):
 - components/board_io/board_io_panel_id.c, WAVESHARE_86_ST7703: waveshareteam/Waveshare-ESP32-components at 9daffb71,
   display/lcd/esp_lcd_st7703/esp_lcd_st7703.c; SPDX-FileCopyrightText: 2024 Espressif Systems (Shanghai) CO LTD. The
   file's SPDX line and the repository say Apache-2.0, the component's idf_component.yml says MIT.
+- components/board_io/board_io_sequences.c, ILI9341, GC9A01 and ST7796: components espressif/esp_lcd_ili9341 2.1.0,
+  esp_lcd_gc9a01 2.0.4 and esp_lcd_st7796 1.5.0; SPDX-FileCopyrightText: 2022-2026, 2021-2023 and 2024-2026 Espressif
+  Systems (Shanghai) CO LTD.
+- components/board_io/board_io_sequences.c, AXS15231B, SH8601 and CO5300: components espressif/esp_lcd_axs15231b 2.1.1~1,
+  esp_lcd_sh8601 2.0.1~1 and esp_lcd_co5300 2.2.0; SPDX-FileCopyrightText: 2021-2026, 2023 and 2023 Espressif Systems
+  (Shanghai) CO LTD.
+- components/board_io/board_io_sequences.c, ST7789: espressif/esp-idf at v6.1.1, components/esp_lcd/src/esp_lcd_panel_st7789.c;
+  SPDX-FileCopyrightText: 2021-2024 Espressif Systems (Shanghai) CO LTD.
+- components/board_io/board_io_sequences.c, ST7735: component waveshare/esp_lcd_st7735 2.0.0, esp_lcd_st7735.c. It states no
+  copyright line and has no licence file; its manifest says MIT, its file and its repository Apache-2.0.
 - components/board_io/epd_colour.c, T133_WAVESHARE: waveshareteam/ESP32-S3-ePaper-13.3E6 at
   f8e9456bd1ca520f638786142fc17a74154f4e05, epaper_port.c; Copyright 2026 Waveshare.
 
 Under the MIT licence:
+- components/board_io/board_io_sequences.c, ILI9488: component atanisoft/esp_lcd_ili9488 1.1.1, esp_lcd_ili9488.c;
+  Copyright (c) 2022 Mike Dunston (atanisoft).
 - components/board_io/epd_colour.c, ACEP73_WAVESHARE: waveshareteam/e-Paper at d28b3c4c,
   Arduino/epd7in3f/epd7in3f.cpp; the file's header, "Waveshare team", names no copyright year.
 - components/board_io/epd_colour.c, PHOTOPAINTER: waveshareteam/ESP32-S3-PhotoPainter at
@@ -182,11 +194,9 @@ Under the MIT licence:
 
 Drivers the build fetches and links as they are:
 
-- atanisoft/esp_lcd_ili9488 and atanisoft/esp_lcd_touch_xpt2046, under the MIT licence (the text above):
-  Copyright (c) 2022 Mike Dunston (atanisoft).
+- atanisoft/esp_lcd_touch_xpt2046, under the MIT licence (the text above): Copyright (c) 2022 Mike Dunston (atanisoft).
 - The other esp_lcd_*, esp_lcd_touch_* and esp_io_expander* components of Espressif and Waveshare, under the Apache
-  License, Version 2.0 (LICENSES/Apache-2.0.txt): Copyright Espressif Systems (Shanghai) CO LTD. waveshare/esp_lcd_st7735
-  carries no licence file: its manifest says MIT, its files and its repository Apache-2.0.
+  License, Version 2.0 (LICENSES/Apache-2.0.txt): Copyright Espressif Systems (Shanghai) CO LTD.
 - The BMI270 configuration array of the esp32p4 images, taken at build time from boschsensortec/BMI270_SensorAPI at
   41129fcfe39c583ee5462d79195741945d51c1fe, bmi270_maximum_fifo.c, under the BSD 3-clause licence:
 

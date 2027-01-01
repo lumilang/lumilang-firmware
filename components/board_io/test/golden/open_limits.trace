@@ -2,7 +2,7 @@
 -- spi result=0 max_transfer=7
 spi_bus sclk=5 mosi=3 miso=9
 io_spi cs=4 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
-panel_new driver=st7789 reset=1 bgr=0 bits=16 quad=-1 buffer=-1
+panel_new driver=st7789 reset=1 bgr=0 quad=0
 panel_reset
 panel_init
 tx_param 0x11
@@ -20,7 +20,7 @@ panel_disp_on 1
 -- st7735 result=0 max_transfer=7
 spi_bus sclk=5 mosi=3 miso=9
 io_spi cs=4 dc=2 pclk_hz=40000000 queue=10 mode=0 cmd_bits=8 param_bits=8 quad=0 done=0
-panel_new driver=st7735 reset=1 bgr=0 bits=16 quad=-1 buffer=-1
+panel_new driver=st7735 reset=1 bgr=0 quad=0
 panel_reset
 panel_init
 tx_param 0x11

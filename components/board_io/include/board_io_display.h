@@ -98,10 +98,10 @@ esp_err_t board_io_i80_io_open(esp_lcd_i80_bus_handle_t bus, const board_io_i80_
 /* ---- a controller driver on an SPI, i80, QSPI or e-paper panel IO (HW-97) ---- */
 
 typedef struct {
+    board_io_panel_kind_t     kind;
     esp_lcd_panel_io_handle_t io;
     int    reset_gpio;            /* -1 = none */
     bool   bgr;
-    size_t buffer_pixels;         /* ILI9488's RGB666 staging buffer; 0 lets the driver choose */
     bool   quad;                  /* the IO is QSPI (HW-68) */
     int    busy_gpio;             /* e-paper: BUSY, required; reset_gpio is its RST */
     int    width, height;         /* e-paper: the glass, width a multiple of 8 */
@@ -159,7 +159,6 @@ typedef struct {
     int                   miso_fallback;  /* SPI: the pin an XPT2046's DOUT shares when the display has no MISO, else -1 */
     int                   busy_gpio;      /* e-paper */
     size_t                max_transfer;   /* the bus's largest single transfer, from the caller's draw buffer; an e-paper's is fixed here */
-    size_t                buffer_pixels;  /* ILI9488's RGB666 staging buffer */
     bool                  bgr, colour;
     int                   gap_x, gap_y;
     bool                  invert;
