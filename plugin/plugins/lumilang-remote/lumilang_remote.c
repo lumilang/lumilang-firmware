@@ -790,12 +790,10 @@ static bool offers(const char *start)
 }
 
 /* An own server's words, English and German. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
-enum { OWN_NONE, OWN_JOINED_BEFORE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
+enum { OWN_NONE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
 static const char *const own_words[][2][2] = {
     [OWN_NONE] = {{"No MQTT server yet", "Tap Set up and type the server's address."},
                   {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
-    [OWN_JOINED_BEFORE] = {{"No MQTT server yet", "Restart the panel to set one up."},
-                           {"Noch kein MQTT-Server", "Starte das Panel neu, um einen einzurichten."}},
     [OWN_REACHING] = {{"Connecting to MQTT\u2026", "The panel keeps trying: "},
                       {"Verbinde mit MQTT\u2026", "Das Panel versucht es weiter: "}},
     [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to "},
@@ -812,7 +810,7 @@ static const char *const own_words[][2][2] = {
 static int own_row(void)
 {
     switch (s_conn) {
-    case CAP_MQTT_UNSET:    return !s_net ? -1 : cap_mqtt_join_open() ? OWN_NONE : OWN_JOINED_BEFORE;
+    case CAP_MQTT_UNSET:    return s_net ? OWN_NONE : -1;
     case CAP_MQTT_JOINING:
     case CAP_MQTT_LOST:     return -1;
     case CAP_MQTT_REACHING: return OWN_REACHING;
