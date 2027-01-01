@@ -617,7 +617,7 @@ static bool dispatch_or_stop(void)
     python_vm_abandon();
     doc_guard_script_stalled();
     s_job.result = false;
-    python_say("the interpreter stalled in a call: script off");
+    python_say("the interpreter stalled in a call: no script runs until the panel restarts");
     return false;
 }
 

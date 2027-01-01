@@ -25,7 +25,7 @@
 #define MICROPY_PY_BUILTINS_STR_SPLITLINES      (1)   /* @req PLG-171 */
 #define MICROPY_PY_ERRNO                        (1)   /* @req PLG-171 */
 #define MICROPY_CPYTHON_COMPAT                  (1)   /* @req PLG-171 */
-#define MICROPY_PY_STRUCT                       (1)   /* @req PLG-171 */
+#define MICROPY_PY_STRUCT                       (0)   /* left out for its size: PLG-171 */
 #define MICROPY_PY_BUILTINS_REVERSED            (1)   /* @req PLG-171 */
 #define MICROPY_PY_BUILTINS_ENUMERATE           (1)   /* @req PLG-171 */
 #define MICROPY_PY_BUILTINS_STR_UNICODE         (1)   /* @req PLG-183: len, index and slice count characters, as CPython */
