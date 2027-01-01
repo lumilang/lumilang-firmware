@@ -46,7 +46,15 @@ static void fake_emit(const char *verb, const double *value)
     else snprintf(s_last_emit, sizeof s_last_emit, "%s", verb);
 }
 
-static const cap_python_host_t HOST = { fake_get, fake_set, fake_redraw, fake_emit, fake_now, fake_get_text };
+/* The value of `never` is a call into C that does not come back: the --stall cases. */
+static bool get_or_stay(const char *key, cap_python_value_t *out)
+{
+    static volatile bool s_done;
+    while (!strcmp(key, "never") && !s_done) {}
+    return fake_get(key, out);
+}
+
+static const cap_python_host_t HOST = { get_or_stay, fake_set, fake_redraw, fake_emit, fake_now, fake_get_text };
 
 static bool start(const char *source) { return cap_python_start(source, strlen(source)); }
 
@@ -202,6 +210,24 @@ static void test_budget(void)
     check(strstr(cap_python_report(), "200 ms") != NULL, "the top level's budget is named");
 }
 
+/* The budget holds inside one built-in call too, and what a script compares and hashes stays as it was. @req PLG-197 */
+static void test_built_in_calls(void)
+{
+    check(!start("max(range(10**9))\n") && strstr(cap_python_report(), "200 ms budget"), "a long call at the top level is stopped");
+    check(start("lumilang.on('long', lambda: max(range(10**9)))\n") && !cap_python_verb("long") &&
+              strstr(cap_python_report(), "20 ms budget"), "and one in a handler");
+    check(start("a = [1, [2, (3, 'x')], {'k': [4]}]\n"
+                "b = [1, [2, (3, 'x')], {'k': [4]}]\n"
+                "lumilang.set(same=a == b, less=[1, 2] < [1, 3], held={(1, (2, 3)): 5}[(1, (2, 3))], most=max(range(3000)))\n"),
+          "a script compares and hashes nested values");
+    check(!strcmp(literal_of("same"), "true") && !strcmp(literal_of("less"), "true") && !strcmp(literal_of("held"), "5") &&
+              !strcmp(literal_of("most"), "2999"), "with the results Python gives");
+    check(start("n = [0]\ndef tap():\n    n[0] += 1\n    lumilang.set(n=n[0])\nlumilang.on('tap', tap)\n"), "a script waits for taps");
+    usleep(250000);   /* longer than either budget: the time between two calls is nobody's */
+    for (int tap = 0; tap < 200 && cap_python_running(); tap++) cap_python_verb("tap");
+    check(cap_python_running() && !strcmp(literal_of("n"), "200"), "and hears 200 of them, however long it waited");
+}
+
 static bool refused_with(const char *source, const char *message)
 {
     return !start(source) && strstr(cap_python_report(), message) != NULL;
@@ -270,6 +296,8 @@ static void test_refusals(void)
     check(start("import json\nlumilang.set(n=json.loads('[7]')[0])\n"), "json is importable in a document's script (PLG-119)");
     check(!start("import os\n"), "os is not importable");
     check(strstr(cap_python_report(), "ImportError") != NULL, "the refused import is reported");
+    check(!start("import struct\n") && cap_python_over() && !strcmp(cap_python_over(), "ImportError: no module named 'struct'"),
+          "an app that imports a module this panel has not is told its name on the screen");   /* @req PLG-190 */
     check(!start("open('x')\n"), "there is no open()");
     check(refused_with("z = 1j\n", "complex values not supported"), "a complex literal does not compile");
     check(refused_with("complex(1, 2)\n", "NameError"), "there is no complex()");
@@ -452,8 +480,8 @@ static void test_stops_outside_handlers(void)
                 "    raise Slow()\n"
                 "lumilang.on('slow', slow)\n"), "a script whose error's __repr__ loops starts");
     check(!cap_python_verb("slow"), "its handler is stopped");
-    check(strstr(cap_python_report(), "ran past its budget outside a handler") != NULL,
-          "the loop while its error is reported is stopped by the budget");
+    check(strstr(cap_python_report(), "on(\"slow\") raised, script stopped: RuntimeError: an error whose text takes too long") != NULL,
+          "the loop while its error is reported is stopped by the budget, and the report names the handler");
     check(start("lumilang.set(after=1)\n") && !strcmp(literal_of("after"), "1"), "the next script runs");
 }
 
@@ -574,7 +602,7 @@ static int run_fault_case(const char *name)
     return failures != 0;
 }
 
-/* One built-in call no budget reaches, from the top level, a timer or a tap (`--stall <where>`, one per process: the
+/* One call into C that never returns (the host's get), from the top level, a timer or a tap (`--stall <where>`, one per process: the
  * interpreter is still inside it when the case ends). The caller must be back within 2 s of the process's CPU time, the
  * clock the wait is timed on, and the script off. */
 static int64_t clock_ms(void)
@@ -595,11 +623,11 @@ static int run_stall_case(const char *where)
     bool stopped;
     int64_t began = clock_ms();
     if (!strcmp(where, "start")) {
-        stopped = !start("max(range(10**9))\n");
+        stopped = !start("lumilang.get('never')\n");
     } else {
         bool timer = !strcmp(where, "tick");
-        check(start(timer ? "def long():\n    max(range(10**9))\nlumilang.every(100, long)\n"
-                          : "def long():\n    max(range(10**9))\nlumilang.on('long', long)\n"), "the script starts");
+        check(start(timer ? "def long():\n    lumilang.get('never')\nlumilang.every(100, long)\n"
+                          : "def long():\n    lumilang.get('never')\nlumilang.on('long', long)\n"), "the script starts");
         began = clock_ms();
         stopped = timer ? !cap_python_tick(s_now += 200) : !cap_python_verb("long");
     }
@@ -671,6 +699,7 @@ int main(int count, char **arguments)
     test_plain_text();
     test_nesting();
     test_repetition();
+    test_built_in_calls();
     test_replace();
     test_stops_outside_handlers();
     test_pending_abort();
