@@ -119,6 +119,9 @@ int main(void)
     hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.31:1883", "then the address is completed");
     char linked[] = "ws://df-1:minted@192.168.1.10:8123/api/lumilang/mqtt#proof";
     hp_check(cap_mqtt_server_line_keep(linked) && !fake_keep_peek("mqtt-link", "own", NULL), "Home Assistant's install link is not");
+    char unproved[] = "mqtt://df-1:minted@192.168.1.10:1883#";
+    hp_check(cap_mqtt_server_line_keep(unproved) && !fake_keep_peek("mqtt-link", "own", NULL) && !fake_keep_peek("mqtt-link", "claim", NULL),
+             "nor is one with no claim, which the setup page marks with an empty one");
     up();
     hp_check(cap_mqtt_own() == NULL, "nor is the server it names");
     hp_check(topics_answered() > 0, "and that one's topics are answered, so the silence above was the rule's");

@@ -181,7 +181,8 @@ int main(int count, char **arguments)
                 "panel", "");
     server_sent("an empty server line", "ssid=Home&pass=correcthorse&server=", NULL, NULL, "");
     server_sent("no server field", "ssid=Home&pass=correcthorse", NULL, NULL, "");
-    server_refused("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2:1883");
+    server_sent("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
+    server_sent("an address alone", "ssid=Home&pass=correcthorse&server=10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
     server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
     server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
     server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");

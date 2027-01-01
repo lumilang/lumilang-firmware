@@ -76,8 +76,8 @@ typedef enum {
 cap_mqtt_state_t cap_mqtt_state(const char **why);
 
 /* The broker line of the panel's own setup page, `scheme://login:password@address#claim` (1.5): kept for the next boot, or
- * false with no broker kept. `line` is changed. One without a claim, which only Home Assistant's install link has, is a
- * person's own server; over mqtt:// or mqtts:// its login may be left out. @req PROV-1 @req SEC-72 */
+ * false with no broker kept. `line` is changed. The `#`, a claim after it or not, is an install link's; an mqtt:// or
+ * mqtts:// line without it, or an address alone, is a person's own server. @req PROV-1 @req SEC-72 */
 bool cap_mqtt_server_line_keep(char *line);
 
 /* (1.9) A person's own MQTT server: what it may send is design, state, patch and theme (mqtt_link.c, server_may()).

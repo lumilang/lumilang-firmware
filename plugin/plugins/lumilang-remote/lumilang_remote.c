@@ -802,8 +802,8 @@ static const char *const own_words[][2][2] = {
                      {"Wartet auf ein Design", "Sende es mit Retain an "}},
     [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in "},
                        {"Dieses Design geht nicht", "Der Grund steht in "}},
-    [OWN_REFUSED] = {{"Refused by the server", "Check the user name and password."},
-                     {"Vom Server abgelehnt", "Prüfe Benutzername und Passwort."}},
+    [OWN_REFUSED] = {{"Refused by the server", "Tap Change to type it again."},
+                     {"Vom Server abgelehnt", "Tippe auf Ändern und gib es neu ein."}},
     [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
                     {"Server nicht erreichbar", "Starte das Panel neu."}},
 };
