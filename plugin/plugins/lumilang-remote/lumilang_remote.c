@@ -1611,6 +1611,11 @@ static void watch(void)
     cam_drop_unseen();   /* all of them: no image of this app is on the glass */
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
     follow_sources();
+    static bool s_own_opened;
+    if (!s_own_opened && cap_mqtt_own()) {   /* once a boot: an own server's panel opens here, where the topic and any fault are said @req UI-216 */
+        s_own_opened = true;
+        plug_front(NULL);
+    }
     if (!s_box_front) return;
     char name[sizeof s_box_name], json[160];
     cap_control_critical_enter();
