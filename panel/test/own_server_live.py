@@ -29,7 +29,7 @@ DESIGN = {"lumilang": 1, "id": "kitchen",
           "classes": {"key": {"background-color": "accent", "border-radius": "2mm"}, "ink": {"color": "on-accent"}},
           "root": {"type": "col", "width": "fill", "height": "fill", "justify": "center", "align": "center", "gap": "3mm", "children": [
               {"type": "label", "id": "temp", "text": "Kitchen {temp} °C"},
-              {"type": "button", "id": "light", "class": "key", "width": "40mm", "height": "12mm", "on": {"tap": {"emit": "light.toggle"}},
+              {"type": "row", "id": "light", "class": "key", "align": "center", "justify": "center", "width": "40mm", "height": "12mm", "on": {"tap": {"emit": "light.toggle"}},
                "children": [{"type": "label", "class": "ink", "text": "{light ? 'Light on' : 'Light off'}"}]}]}}
 CLOSED = {"ctrl": "HEALTH", "update": '{"version":"9.9.9"}', "confirm": "1", "brightness": "40", "config/power": '{"mode":"battery"}',
           "config/time": '{"posix":"UTC0"}', "out/relay": "1", "claim": '{"adopted":true}', "login": '{"password":"x"}', "adopt": "{}", "verify": "{}"}
@@ -193,7 +193,7 @@ class Steps:
         self.check(self.words["waits"] in panel.tree() and self.words["plain"] in panel.tree(), "and says that the connection is not encrypted")
         panel.picture("07-waiting")
         down = f"disp/{identity}/dn/lumilang"
-        self.server.publish(f"{down}/state", '{"temp":21.5,"light":false}', "-r")
+        self.server.publish(f"{down}/state", '{"temp":21.5,"light":0}', "-r")
         self.server.publish(f"{down}/doc", json.dumps(DESIGN), "-r")
         self.check(panel.shows("Kitchen 21.5 °C"), "a published design is on the glass")
         panel.picture("08-design")

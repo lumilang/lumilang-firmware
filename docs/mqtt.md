@@ -8,11 +8,14 @@ the server's address, user name and password. It restarts and shows the topic it
 
 ```sh
 P="mosquitto_pub -h 192.168.1.20 -u kitchen -P secret"; T=disp/a931e514
-$P -r -t $T/dn/lumilang/state -m '{"temp":21.5,"on":false}'
+$P -r -t $T/dn/lumilang/state -m '{"temp":21.5,"on":0}'
 $P -r -t $T/dn/lumilang/doc -m '{"lumilang":1,"id":"kitchen","root":{"type":"col","children":[{"type":"label","text":"Kitchen {temp} °C"},{"type":"button","text":"Light","on":{"tap":{"emit":"light.toggle"}}}]}}'
 $P -t $T/dn/lumilang/patch -m '{"temp":22}'
 mosquitto_sub -h 192.168.1.20 -u kitchen -P secret -v -t "$T/up/lumilang/emit"   # a tap: {"doc":"kitchen","v":"light.toggle"}
 ```
+
+Send 1 and 0 for on and off: a design's expression reads `true` as no number. Put colours and borders into the design's `classes`;
+written on a node itself they are ignored, and `up/lumilang/report` counts them.
 
 ## Address
 
