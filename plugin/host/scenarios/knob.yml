@@ -37,7 +37,7 @@ steps:
   - name: show
     do: doc
     doc: lumilang/examples/composites/composites-thermostat-c3.lumi.json
-    state: {"setpoint": 22.0, "hvac": 1, "mode_text": "Heat, auto", "now_text": "now 19.8°", "caption": "Heating to"}
+    state: {setpoint: 22, hvac: 1, mode_text: Heating, caption: Living room, now_text: now 19.8°}
   - name: turned
     do: key
     target: turn+3
