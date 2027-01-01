@@ -320,7 +320,7 @@ static void record_patch(const plug_entry_t *app, const char *state_json)
     }
 }
 
-/* plug_builtin_text() on this tier: the screen's file in panel/main/screens (HOST_SCREENS_DIR, set by harness.py). */
+/* plug_builtin() on this tier: the screen's file in panel/main/screens (HOST_SCREENS_DIR, set by harness.py). */
 static char *host_builtin(const char *name)
 {
 #ifndef HOST_SCREENS_DIR
@@ -353,7 +353,7 @@ int hp_boot(void)
     plug_set_render(record_render);
     plug_set_patch(record_patch);
     plug_set_glass(host_glass);
-    plug_set_builtin(host_builtin_read, host_builtin);
+    plug_set_builtin(host_builtin_read);
     plug_set_quiet(quiet);
     plug_start_all();
     /* plug_start_all() reports each plugin on stdout; the count of failures is

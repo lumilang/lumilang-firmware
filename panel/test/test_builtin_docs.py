@@ -141,14 +141,10 @@ def strings(value):
             yield from strings(item)
 
 
-# Where a document's whole decoded text may still stand, and how many calls or declarations name it; the reasons are in FMT-31's note.
-WHOLE_TEXTS = {"panel/main/builtin_doc.c": 2,   # builtin_text() and its read: consent_ask's text
-               "panel/main/builtin_doc.h": 1,
-               "panel/main/plug_bundle.c": 2,   # a stored app's script and document, joined
-               "panel/components/plug/plug.c": 1,   # plug_builtin_text()
-               "panel/components/plug/include/plug.h": 1,
-               "plugin/plugins/python-host/python_host.c": 1}   # consent_ask, completed in its text
-WHOLE_READERS = re.compile(r"\b(?:lumibundle_read|plug_builtin_text|builtin_text)\s*\(")
+# Where a packed document's whole decoded text may still stand, and in how many calls; the reasons are in FMT-31's note.
+WHOLE_TEXTS = {"panel/main/plug_bundle.c": 2,   # a stored app's script and document, joined
+               "plugin/plugins/python-host/python_host.c": 1}   # the question before an app runs, completed in its text
+WHOLE_READERS = re.compile(r"\blumibundle_read\s*\(|\bplug_builtin\s*\((?!const char|[^;]*plug_doc_sink)|\bbuiltin_read\s*\((?!const char)")
 
 
 def whole_texts():

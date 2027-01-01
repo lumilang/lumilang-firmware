@@ -217,7 +217,7 @@ static void the_switch_stays_without_room_for_the_screen(void)
 {
     const plug_entry_t *self = hp_open("local-edit");
     hp_check(self->api->view() == plug_view_doc, "the screen is read and parsed");
-    plug_set_builtin(no_memory, NULL);
+    plug_set_builtin(no_memory);
     const char *bare = self->api->view();
     hp_check(bare != plug_view_doc && strstr(bare, "\"emit\":\"local.toggle\"") != NULL, "without memory the switch is still there");
 }

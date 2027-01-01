@@ -66,17 +66,3 @@ const char *builtin_document(const char *name)
     s_document.fingerprint = lumilang_fnv64(LUMILANG_FNV64_BASIS, name, s_document.length);
     return lumilang_document_pour(&s_document);
 }
-
-char *builtin_text(const char *name)
-{
-    lumibundle_t bundle;
-    lumibundle_entry_t entry;
-    size_t got = 0;
-    if (lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops(), NULL) != LUMIBUNDLE_OK) return NULL;
-    int found = lumibundle_find(&bundle, name, strlen(name));
-    char *text = lumibundle_entry(&bundle, found, &entry) ? calloc(1, entry.raw_len + 1) : NULL;
-    if (text && lumibundle_read(&bundle, found, text, entry.raw_len, &got) == LUMIBUNDLE_OK) return text;
-    ESP_LOGE(TAG, "the %s text did not load", name);
-    free(text);
-    return NULL;
-}

@@ -368,11 +368,9 @@ void plug_set_glass(plug_glass_fn fn);
 
 typedef bool (*plug_sink_fn)(void *ctx, const char *p, size_t n);
 /* One of the panel's own screens (panel/main/screens) into `sink` a piece at a time, plug_doc_sink() with a reader; false when
- * it was cut short. plug_builtin_text(): the whole text, the caller's to free, NULL without one, for one completed in its
- * text before it is parsed. @req FMT-31 */
-void plug_set_builtin(bool (*read)(const char *name, plug_sink_fn sink, void *context), char *(*text)(const char *name));
+ * it was cut short. @req FMT-31 */
+void plug_set_builtin(bool (*read)(const char *name, plug_sink_fn sink, void *context));
 bool plug_builtin(const char *name, plug_sink_fn sink, void *context);
-char *plug_builtin_text(const char *name);
 
 /* What stays free of internal RAM for WiFi, TLS and LVGL whatever a document
  * or message asks for: mbedtls_ssl_setup()'s internal DRAM, measured at
