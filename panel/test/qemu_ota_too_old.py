@@ -21,7 +21,6 @@ Exit 0 when every check passed. Run before each firmware release with the oldest
 @req OTA-24 @req PRO-1
 """
 import argparse
-import http.server
 import re
 import shutil
 import signal
@@ -38,17 +37,6 @@ from qemu_ota_https import Board, KEPT, RUNNING_NUMBER, bench_environment, check
 FEED = f"http://10.0.2.2:{offer.SERVER_PORT}/firmware.json"
 SET_NAME = "otatooold"
 ONE, TWO = b'"home":[1,1]', b'"home":[2,2]'
-
-
-def files(folder):
-    """A handler that serves `folder`."""
-    class Files(http.server.SimpleHTTPRequestHandler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(folder), **kwargs)
-
-        def log_message(self, *args):
-            pass
-    return Files
 
 
 def build(tree, key, fresh, *more):
@@ -86,28 +74,28 @@ class Home:
         from ha import HA
         from stack import LATEST, Stack
         self.stack = Stack(LATEST, "native", ha_port=port, mqtt_port=offer.MQTT_PORT).up()
-        self.ha = HA(self.stack.url, self.stack.token)
+        self.client = HA(self.stack.url, self.stack.token)
 
     def notice(self):
-        found = self.ha.ws(type="repairs/list_issues")["issues"]
+        found = self.client.ws(type="repairs/list_issues")["issues"]
         return next((one["issue_id"] for one in found if one["issue_id"].startswith("panel_outdated.")), None)
 
     def press(self):
         """The repair's button; why it ended, as the integration names it."""
-        flow = self.ha.rest("POST", "/api/repairs/issues/fix", {"handler": "lumilang", "issue_id": self.notice()})
-        return self.ha.rest("POST", f"/api/repairs/issues/fix/{flow['flow_id']}", {}).get("reason")
+        flow = self.client.rest("POST", "/api/repairs/issues/fix", {"handler": "lumilang", "issue_id": self.notice()})
+        return self.client.rest("POST", f"/api/repairs/issues/fix/{flow['flow_id']}", {}).get("reason")
 
     def add(self, panel):
         """The discovered panel added, as a person does on the Integrations page; its device."""
         def found():
-            flows = self.ha.ws(type="config_entries/flow/progress")
+            flows = self.client.ws(type="config_entries/flow/progress")
             return next((one["flow_id"] for one in flows if one["context"].get("unique_id") == panel), None)
 
-        entry = self.ha.flow(f"/{until(found, 60)}", {})["result"]["entry_id"]
-        return next(one["id"] for one in self.ha.ws(type="config/device_registry/list") if entry in one["config_entries"])
+        entry = self.client.flow(f"/{until(found, 60)}", {})["result"]["entry_id"]
+        return next(one["id"] for one in self.client.ws(type="config/device_registry/list") if entry in one["config_entries"])
 
     def show(self, device):
-        answer = self.ha.call("lumilang.show", True, device_id=device, spec={"title": "Hall", "tiles": ["switch.coffee"]}, page=0)
+        answer = self.client.call("lumilang.show", True, device_id=device, spec={"title": "Hall", "tiles": ["switch.coffee"]}, page=0)
         return next(iter(answer["service_response"]["reports"].values()))
 
 
@@ -175,7 +163,7 @@ def main():
               for more, (name, source) in enumerate(zip(("old", "new"), sources, strict=True))]
     feed = work / "served"
     offer.bundle(feed, images[0][0], images[0][1], key_file.read_text())
-    servers = [offer.serve(offer.Store, offer.STORE_PORT), offer.serve(files(feed), offer.SERVER_PORT)]
+    servers = [offer.serve(offer.Store, offer.STORE_PORT), offer.serve(offer.files(feed), offer.SERVER_PORT)]
     home = Home(integration(arguments.plugin.resolve(), work), arguments.ha_port)
     heard = Heard(work)
     board = Board(flash_image(work, images[0][0], folder, ota_rows=[f"url,data,string,{offer.STORE}firmware.json"]), psram=False)
