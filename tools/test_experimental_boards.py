@@ -220,6 +220,20 @@ def test_the_light_driver_is_on_exactly_where_a_board_carries_one():
         check(f"image class {image}: the light driver is {'on' if image in needed else 'off'}", on == (image in needed), sorted(needed))
 
 
+def test_the_knob_driver_is_on_exactly_for_a_chip_a_board_with_one_has():
+    """HW-42: CONFIG_PANEL_KNOB is on in the image classes of a chip only when a hand-written or experimental board of that chip has an encoder."""
+    import test_boards
+    import yaml
+    offered, _ = generator.plan(SUPPORT, ROOT)
+    needed = {generator.image_class_of(record) for record in offered.values() if record.get("knob")}
+    needed |= {board["mcu"]["image_class"] for board in (yaml.safe_load(path.read_text()) for path in sorted((ROOT / "boards").glob("*.yml")))
+               if boardgen.knob_fields(board)}
+    chips = {image.split("-")[0] for image in needed}
+    for image in test_boards.json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"]:
+        on = test_boards.class_switch(image, "CONFIG_PANEL_KNOB")
+        check(f"image class {image}: the knob driver is {'on' if image.split('-')[0] in chips else 'off'}", on == (image.split("-")[0] in chips), sorted(needed))
+
+
 RGB_TIMING = {"pclk_hz": 16000000, "hsync_pulse_width": 4, "hsync_back_porch": 8, "hsync_front_porch": 8, "vsync_pulse_width": 4,
               "vsync_back_porch": 8, "vsync_front_porch": 8, "hsync_idle_low": True, "vsync_idle_low": False, "pclk_active_neg": True}
 RGB_PINS = {"de": 40, "vsync": 41, "hsync": 39, "pclk": 42, "backlight": 2, "data": [1, *range(3, 18)]}   # R0-R4 1, 3-6; G0-G5 7-12; B0-B4 13-17
