@@ -857,6 +857,7 @@
 "panel/test/test_rast_units.py": ["tools/firmware_headers.py"],
 "panel/test/test_row_stretch.c": ["tools/firmware_headers.py"],
 "panel/test/test_scene3d_touch.mjs": ["tools/firmware_headers.py"],
+"panel/test/test_scratch_pool.c": ["tools/firmware_headers.py"],
 "panel/test/test_screen_confirm.c": ["tools/firmware_headers.py"],
 "panel/test/test_scroll_keep.mjs": ["tools/firmware_headers.py"],
 "panel/test/test_setup_door.c": ["tools/firmware_headers.py"],

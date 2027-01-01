@@ -345,8 +345,7 @@ static void handle_patch(void)
     s_drawn = s_handle;
     if (s_handle_loaded && lumilang_layer_patch(HANDLE_LAYER, state) != LUMILANG_ERR_INVALID_STATE) return;
     if (s_handle_refused) return;
-    lumilang_report_t report;   /* first use, or the layer lost it */
-    s_handle_loaded = lumilang_layer_load(HANDLE_LAYER, builtin_document(HANDLE_LAYER), state, &report) == LUMILANG_OK;
+    s_handle_loaded = builtin_layer(HANDLE_LAYER, state) == LUMILANG_OK;   /* first use, or the layer lost it */
     s_handle_refused = !s_handle_loaded;
     if (s_handle_refused) ESP_LOGW(TAG, "the gesture handle's document was refused");
 }

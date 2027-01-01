@@ -119,6 +119,13 @@ def layer_failures(sources):
         yield "sys_console: the strip's max-lines is not net_console.c's LINES"
 
 
+def loader_failures(sources):
+    """A layer loaded past builtin_layer(), which alone closes one whose load was refused."""
+    for name, source in sources.items():
+        if name != "builtin_doc.c" and "lumilang_layer_load(" in source:
+            yield f"{name}: loads a layer itself; builtin_layer() closes it when the load is refused"
+
+
 def boot_failures(sources):
     """The boot screen against the state ui_boot.c writes: each key it writes, the document reads. @req UI-210"""
     written = re.search(r'snprintf\(state, room, "((?:[^"\\]|\\.)*)"', sources["ui_boot.c"])
@@ -171,6 +178,7 @@ def failures():
     yield from entry_failures(sources)
     yield from confirm_failures(sources)
     yield from layer_failures(sources)
+    yield from loader_failures(sources)
     yield from boot_failures(sources)
     yield from whole_texts()
     for name, source in sources.items():

@@ -28,6 +28,7 @@
 #include "lumilang_imath.h"
 #include "lumilang_icons.h"
 #include "lumilang_assets.h"
+#include "lvhook/pool_hook.h"
 #include "lumilang_theme.h"
 #include "panel_theme.h"
 #include "images/icons_compiled.h"
@@ -748,6 +749,7 @@ static bool probation_step(uint32_t loop_ms)
  * here; everything else leaves a value behind for a timer to pick up. */
 static void lvgl_task(void *arg)
 {
+    panel_scratch_start();
 #if PANEL_SIM
     /* The bench boots straight into the set. Provisioning screens want a radio
      * and a person standing at the glass, and the emulator models neither. */

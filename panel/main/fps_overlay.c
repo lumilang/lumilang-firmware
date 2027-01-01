@@ -76,8 +76,7 @@ static void sample(lv_timer_t *timer)
 
 static void create(lv_display_t *display)
 {
-    lumilang_report_t report;
-    lumilang_err_t result = lumilang_layer_load("sys_fps", builtin_document("sys_fps"), "{\"fps\":30,\"idle\":1}", &report);
+    lumilang_err_t result = builtin_layer("sys_fps", "{\"fps\":30,\"idle\":1}");
     if (result != LUMILANG_OK) {
         ESP_LOGW(TAG, "the FPS graph was refused (%s)", lumilang_err_name(result));
         return;

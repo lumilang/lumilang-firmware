@@ -329,6 +329,7 @@ static void begin(void)
     keep_lit();
     lumilang_err_t shown = put_state(true);
     if (shown != LUMILANG_OK) {
+        lumilang_overlay_close();
         ESP_LOGE(TAG, "the board-settings picture is not shown (%s): the trial reverts unless the page answers", lumilang_err_name(shown));
     }
     panel_gesture_enable(false);

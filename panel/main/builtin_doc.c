@@ -23,12 +23,24 @@ static const struct {
 #include "builtin_plain.inc"
 };
 
-/* Entry `name` into `sink`, its decoder in LVGL's pool, idle while a screen loads, or in the heap when the pool has no room. */
+/* The decoder's memory: LVGL's pool, idle while its task loads a screen, or the heap above what Wi-Fi and TLS need. */
+static void *take(size_t bytes)
+{
+    void *room = panel_scratch_take(bytes);
+    return room ? room : luminode_mem(NULL, bytes, true);
+}
+
+static void give(void *room)
+{
+    if (!panel_scratch_give(room)) free(room);
+}
+
+/* Entry `name` into `sink`. */
 static lumibundle_err_t read_entry(const char *name, bool (*sink)(void *user, const char *text, size_t length), void *user)
 {
     lumibundle_t bundle;
     lumibundle_entry_t entry;
-    lumibundle_err_t result = lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops_in(panel_scratch_take, panel_scratch_give), NULL);
+    lumibundle_err_t result = lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops_in(take, give), NULL);
     if (result == LUMIBUNDLE_OK && !lumibundle_entry(&bundle, lumibundle_find(&bundle, name, strlen(name)), &entry)) result = LUMIBUNDLE_ERR_NOT_FOUND;
     if (result == LUMIBUNDLE_OK) result = lumibundle_pour_entry(&bundle, &entry, sink, user);
     if (result != LUMIBUNDLE_OK && result != LUMIBUNDLE_ERR_REFUSED) ESP_LOGE(TAG, "the %s document did not load (%s)", name, lumibundle_err_name(result));
@@ -65,4 +77,12 @@ const char *builtin_document(const char *name)
     s_document.length = strlen(name);   /* an image has one document of a name: the name is its identity */
     s_document.fingerprint = lumilang_fnv64(LUMILANG_FNV64_BASIS, name, s_document.length);
     return lumilang_document_pour(&s_document);
+}
+
+lumilang_err_t builtin_layer(const char *name, const char *state)
+{
+    lumilang_report_t report;
+    lumilang_err_t result = state ? lumilang_layer_load(name, builtin_document(name), state, &report) : LUMILANG_ERR_NO_MEM;
+    if (result != LUMILANG_OK) lumilang_layer_close(name);
+    return result;
 }
