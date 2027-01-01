@@ -91,11 +91,15 @@ int main(void)
     refused_with(BADCERT_NOT_TRUSTED, "Server nicht bestätigt",
                  "Prüfe das Netzwerk: jemand könnte stören.", "the same in German, not proved");
     start("mqtts://mqtt.example.org:8883", NULL);
+    fake_mqtt_connect();
+    pass();
     refused_with(BADCERT_NOT_TRUSTED, "Server nicht bestätigt",
                  "Sein Zertifikat muss von einer öffentlichen Stelle sein. Ein eigenes geht nicht.", "a typed server with a certificate of its own");
     shows_key("Ändern");
     s_language = "en";
     start("mqtts://mqtt.example.org:8883", NULL);
+    fake_mqtt_connect();
+    pass();
     refused_with(BADCERT_NOT_TRUSTED, "Server could not be proved",
                  "Its certificate must come from a public authority. A private one does not work.", "the same in English");
     return hp_done("lumilang-remote says what is wrong with a certificate and the way out (plugin)");
