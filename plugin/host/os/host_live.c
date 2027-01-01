@@ -1,7 +1,7 @@
 /* @req PLG-30 @req PROV-2
  * The operating system as a panel that stays on: app_main() unchanged, the clock the machine's own, the network real
  * (real_esp_mqtt.c, mqtt_link_lan.c) and a person's hand on stdin, one command a line:
- *   tap X Y | touch X Y | release | tree | shot PATH | pair [STEP [TEXT]] | forget | server LINE | quit
+ *   tap X Y | touch X Y | release | tree | shot PATH | pair [STEP [TEXT]] | enter [TEXT] | forget | server LINE | quit
  * `pair` prints the pairing's state with its code, which the tree does not carry, after the step a button would take.
  * Each answer ends with a line `@@DONE`. plugin/host/live_panel.py builds and starts it. */
 #include <errno.h>
@@ -22,6 +22,7 @@
 #include "host_os_env.h"
 #include "lumilang.h"
 #include "lumilang_dump.h"
+#include "panel.h"
 #include "platform.h"
 #include "png_write.h"
 #include "fakes.h"
@@ -54,6 +55,10 @@ static void identity(const char *words)
     ident_be_sha256((const uint8_t *) words, strlen(words), public_key + 1);
     fake_ident_set_pub(public_key);
 }
+
+/* The language setting, `PANEL_LANGUAGE`. */
+const char *plug_language(void);
+const char *plug_language(void) { return getenv("PANEL_LANGUAGE"); }
 
 static void frames(int milliseconds)
 {
@@ -100,6 +105,8 @@ static bool command(char *line)
         lumilang_dump_tree();
     } else if (!strncmp(line, "pair", 4) && (!line[4] || line[4] == ' ')) {
         pair(line + 4 + (line[4] == ' '));
+    } else if (!strncmp(line, "enter", 5) && (!line[5] || line[5] == ' ')) {   /* the server screen's field, sent with this text */
+        if (!ui_server_verb("sys.server.type", line + 5 + (line[5] == ' '))) printf("@@ERR no field is up\n");
     } else if (!strcmp(line, "forget")) {
         if (!cap_mqtt_forget()) printf("@@ERR nothing to forget\n");
     } else if (!strncmp(line, "server ", 7)) {   /* what the setup page's server line keeps, for the next start */
