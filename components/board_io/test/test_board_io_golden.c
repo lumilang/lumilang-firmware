@@ -118,6 +118,14 @@ esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io, const esp_lcd_
     return new_panel("ili9488", config, -1, buffer_size != 0, out);
 }
 
+/* Reached only through a handle's disp_on_off, which this trace records at esp_lcd_panel_disp_on_off; test_board_io_axs15231b.c holds its bytes. */
+esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int command, const void *parameters, size_t size)
+{
+    (void) io;
+    lcd_trace_line("io_param %X %p %zu", (unsigned) command, parameters, size);
+    return ESP_OK;
+}
+
 #define QUAD_DRIVER(function, name, vendor_type) \
     esp_err_t function(esp_lcd_panel_io_handle_t io, const esp_lcd_panel_dev_config_t *config, \
                        esp_lcd_panel_handle_t *out) \
