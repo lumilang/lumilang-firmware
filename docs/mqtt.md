@@ -17,6 +17,12 @@ mosquitto_sub -h 192.168.1.20 -u kitchen -P secret -v -t "$T/up/lumilang/emit"  
 Send 1 and 0 for on and off: a design's expression reads `true` as no number. Put colours and borders into the design's `classes`;
 written on a node itself they are ignored, and `up/lumilang/report` counts them.
 
+Whoever else can log in to the server can read and send on these topics too, unless the server limits them: show a design on the
+panel, and read what is tapped and typed there. If others use your server, give the panel a login of its own and limit each login
+to its topics; for the panel's that is `disp/<id>/#`.
+
+A design's `script` is not run when it comes from your own server.
+
 ## Address
 
 `192.168.1.20`, `broker.local:1884` or `mqtt://…` is not encrypted: others in the same network can read everything, the password too.
@@ -56,7 +62,7 @@ All begin with `disp/<id>/up/`.
 | `lumilang/report` | yes | the last design: `built`, or `refused` and why |
 | `lumilang/theme` | yes | the theme in use, or why one was refused |
 | `status` | yes | `online`; `sleeping` while it sleeps; `offline` from the server when the panel is gone |
-| `announce` | yes | id, screen size in pixels and millimetres, firmware |
+| `announce` | yes | id, screen size in pixels and millimetres, firmware; no user name |
 | `device`, `fingerprint` | yes | the parts of the board |
 | `health`, `input`, `env`, `power`, `brightness`, `out` | yes | memory and signal, touch, sensors, battery, backlight, outputs |
 | `ctrl`, `update`, `confirm` | no | answers to the closed topics, so never to an own server |

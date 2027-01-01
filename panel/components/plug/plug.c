@@ -470,7 +470,7 @@ const plug_entry_t *plug_open(const char *id)
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
         const char *tail = strncmp(id, p->id, strlen(p->id)) ? NULL : id + strlen(p->id);
-        bool tile = tail && *tail == '_' && p->tiles;
+        bool tile = tail && *tail == '_' && p->tiles && tail[1] >= '0' && tail[1] <= '9' && !tail[2];
         if (openable(p) && tail && (tile || !*tail)) {
             if (s_active && s_active != p) {
                 nav_push(s_active);

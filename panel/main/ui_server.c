@@ -164,7 +164,7 @@ static const screen_t OWN_SCREENS[] = {
         {"Not encrypted: others in your network could read it.", "Nicht verschlüsselt: Andere im Netzwerk könnten es lesen."},
         {"Password", "Passwort"}, NULL, &BACK},
     [OWN_NOT_KEPT] = {NO_HOUSE, "bad", {"This could not be saved", "Das ließ sich nicht speichern"},
-        {"User name: 31 letters at most.", "Benutzername: höchstens 31 Zeichen."},
+        {"A shorter user name or password may help.", "Kürzerer Benutzername oder kürzeres Passwort hilft vielleicht."},
         {"Not saved", "Nicht gespeichert"}, NULL, &BACK},
 };
 /* What was typed so far, on the heap while the steps are up; the password is never here, it is kept as it is entered. */

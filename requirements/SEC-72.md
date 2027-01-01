@@ -8,7 +8,10 @@ switch its outputs. Home Assistant's server has shown by the code on the glass o
 
 ## accepts
 
-- from a typed server, or an mqtt:// line of the setup page that is no install link, the panel subscribes only to topics under `dn/lumilang/` and acts on no other, subscribed or not; a topic added later is closed until it is put there (`test_mqtt_link_own.c`: every closed topic sent, nothing answered, and the same topics answered for Home Assistant's)
+- only an install link, which the setup page marks with `#`, gives a server Home Assistant's rights, whatever its scheme; any other line is a typed server's, with mqtt:// or mqtts://, and a ws:// one is refused (`test_mqtt_link_own.c`, `test_wifi_portal.c`)
+- from a typed server the panel subscribes only to topics under `dn/lumilang/` and acts on no other, subscribed or not; a topic added later is closed until it is put there (`test_mqtt_link_own.c`: every closed topic sent, nothing answered, and the same topics answered for Home Assistant's)
+- a design from a typed server goes up without its `script` (`test_confirm_guard.c`, `test_lumilang_remote_tiles.c`)
+- what the panel announces there has no user name (`test_mqtt_link_own.c`)
 - `docs/mqtt.md` names every topic of the sources and says of each whether a typed server may send it, as the code does (`panel/test/test_mqtt_topics.py`)
 - the recovery image takes no order from such a server either (read in `loader/main/link.c`, no test)
 - replacing a server leaves nothing of the earlier one: no claim, no pairing, no certificate check (`test_mqtt_link_own.c`)

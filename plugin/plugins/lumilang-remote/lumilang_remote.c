@@ -829,7 +829,7 @@ static const char *own_plain(void)
 }
 
 /* `passing`: what passing_fault_words() says of the refusal. */
-static setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
+static __attribute__((noinline)) setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
 {
     switch (st) {
     case CAP_MQTT_UNSET:
@@ -882,7 +882,7 @@ static void write_key(plug_doc_writer_t *w, int own)
 
 /* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
  * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
-static void write_setup(plug_doc_writer_t *w)
+static __attribute__((noinline)) void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words;
     char why[48] = "";
@@ -1883,6 +1883,13 @@ static void stop(void)
 }
 
 static const char *const hand_verbs[] = {VERB_SERVER, NULL};
+
+/* A design from a person's own server draws and reports; its script is not run, as the server may show and no more. @req SEC-72 */
+bool plug_script_barred(void)
+{
+    const plug_entry_t *active = plug_active();
+    return cap_mqtt_own() && active && active->api == &lumilang_remote_api;
+}
 
 const plug_api_t lumilang_remote_api = {
     .hand_verbs  = hand_verbs,

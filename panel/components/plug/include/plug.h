@@ -225,6 +225,8 @@ const plug_entry_t *plug_open(const char *id);
 
 /* `id` may be `<app>_<tile>`: then this is that tile's number, else 0. @req PLG-196 */
 int plug_opened_tile(void);
+/* Whether the document on the glass may run no script; the app that shows a server's documents defines it, its reader has it weak. @req SEC-72 */
+bool plug_script_barred(void);
 
 /* Where plug_open() looks when the set has no app by that id. @req PLG-49
  *

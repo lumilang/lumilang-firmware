@@ -87,6 +87,10 @@ int main(void)
     snprintf(topic, sizeof topic, "disp/%.8s/dn/lumilang/doc", FAKE_IDENT_ID);
     says("Waiting for a design", topic, "connected, the whole topic");
     says("Waiting for a design", "\nNot encrypted", "connected, that it is not encrypted");
+    hp_check(plug_script_barred(), "its design runs no script");
+    hp_check(!plug_open("lumilang-remote_1x") && !plug_open("lumilang-remote_x"), "only one digit names a tile");
+    hp_open("launcher");
+    hp_check(!plug_script_barred(), "another app's is not barred");
     s_language = "de";
     hp_open("launcher");
     hp_open("lumilang-remote");
@@ -97,5 +101,7 @@ int main(void)
     cap_mqtt_server_line_keep(linked);
     link_again();
     hp_check(tile(HOME_ASSISTANT) && !tile(MQTT), "with Home Assistant kept only its tile is left");
+    hp_open("lumilang-remote");
+    hp_check(!plug_script_barred(), "a design from Home Assistant runs its script as before");
     return hp_done("lumilang-remote's two tiles (plugin)");
 }

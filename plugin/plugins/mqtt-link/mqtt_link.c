@@ -1682,7 +1682,7 @@ static void snapshot_announce(void)
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
                      "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
-                     s_ns, s_account, s_ns,
+                     s_ns, s_own ? "" : s_account, s_ns,   /* a person's own login is nobody else's business, and may hold a quote */
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
                      plug_find("lumilang-remote") ? "true" : "false",

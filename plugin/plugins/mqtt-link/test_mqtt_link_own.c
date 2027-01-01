@@ -100,6 +100,10 @@ int main(void)
     hp_eq_str(fake_mqtt_last_username(), "kitchen", "with its user name");
     hp_check(cap_mqtt_own() && !strcmp(cap_mqtt_own(), "mqtt://192.168.1.20:1883"), "and told as an own server");
     hp_eq_int(fake_mqtt_subscribe_count() - asked, 1, "only the screen's topic is asked for");
+    char announce[80];
+    snprintf(announce, sizeof announce, "disp/%.8s/up/announce", FAKE_IDENT_ID);
+    const char *told = fake_mqtt_published(announce, NULL, NULL);
+    hp_check(told && !strstr(told, "kitchen"), "what the panel announces there has no user name");
     char theme[80];
     snprintf(theme, sizeof theme, "disp/%.8s/dn/lumilang/theme", FAKE_IDENT_ID);
     hp_eq_str(fake_mqtt_last_subscribe_topic(), theme, "the one under lumilang/, by the id's first eight digits");
@@ -115,10 +119,17 @@ int main(void)
 
     char line[] = "mqtt://kitchen:s3cret@192.168.1.30:1883", bare[] = "mqtt://192.168.1.31";
     hp_check(cap_mqtt_server_line_keep(line) && fake_keep_peek("mqtt-link", "own", NULL), "a server line with no claim is an own server's");
+    char portless[] = "mqtt://kitchen:s3cret@192.168.1.30";
+    hp_check(cap_mqtt_server_line_keep(portless), "it may leave the port out");
+    hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.30:1883", "which is then completed");
     hp_check(cap_mqtt_server_line_keep(bare), "a server line may have no login");
     hp_eq_str(fake_keep_peek("mqtt-link", "uri", NULL), "mqtt://192.168.1.31:1883", "then the address is completed");
     char linked[] = "ws://df-1:minted@192.168.1.10:8123/api/lumilang/mqtt#proof";
     hp_check(cap_mqtt_server_line_keep(linked) && !fake_keep_peek("mqtt-link", "own", NULL), "Home Assistant's install link is not");
+    char socket[] = "ws://df-1:minted@192.168.1.10:8123/api/lumilang/mqtt";
+    hp_check(!cap_mqtt_server_line_keep(socket) && !fake_keep_peek("mqtt-link", "own", NULL), "the same line without its # is refused, and the server kept stays");
+    char path[] = "mqtt://kitchen:s3cret@192.168.1.30/x";
+    hp_check(!cap_mqtt_server_line_keep(path), "an own server's address is checked with a login too");
     char unproved[] = "mqtt://df-1:minted@192.168.1.10:1883#";
     hp_check(cap_mqtt_server_line_keep(unproved) && !fake_keep_peek("mqtt-link", "own", NULL) && !fake_keep_peek("mqtt-link", "claim", NULL),
              "nor is one with no claim, which the setup page marks with an empty one");
