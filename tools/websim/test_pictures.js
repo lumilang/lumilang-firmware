@@ -1,8 +1,8 @@
 /* The pictures of `image` links in a browser host: pictures.js's store and panel.js, through render.wasm and a fake
  * server. A link's frame is asked for at the box its node is drawn in, drawn on a later frame, kept while the link
- * rotates (a 304), replaced when it changes, said to have failed with its reason, never fetched while its node is not
- * built or the page is hidden or its address is the host's own, fetched once for two panels and freed once nobody
- * names it.
+ * rotates (a 304), kept young by "unchanged" answers (`age`), replaced when it changes, said to have failed with its
+ * reason, never fetched while its node is not built or the page is hidden or its address is the host's own, fetched once
+ * for two panels and freed once nobody names it.
  *
  *   node tools/websim/test_pictures.js [render.wasm]
  *
@@ -268,6 +268,27 @@ const f12 = server(), n12 = asked.length;
 const g12 = await glass(f12, door, { pic: "https://server.test/api/fast/tok" });
 await until(g12, () => false, 1500);
 check(asked.slice(n12).filter((a) => a.url.includes("/api/fast")).length <= 8, `a link with no pace is asked at most four times a second (${asked.slice(n12).length} asks in 1.5 s)`);
+
+/* An image that goes when its picture is older than 30 s: "unchanged" answers keep it, no answers take it away. The
+ * test moves the store's clock with the panel's, a second a frame. */
+served.set("/api/still", { colour: RED, mode: "frame" });
+let second = 0, silent = false;
+const f16 = server(), still = async (...a) => { if (silent) throw new Error("no answer"); return f16(...a); };
+picturesOf(still, { clock: () => second * 1000 });
+const g16 = await glass(still, lumi([{ ...image, age: "cam_age", hidden: "{cam_age > 30}" }]), { pic: "https://server.test/api/still/tok" });
+const pass = async (seconds) => {   // the colours last drawn
+    let last = null;
+    for (const end = second + seconds; second < end;) { second++; last = await g16.centre(1000) ?? last; await sleep(5); }
+    return last;
+};
+await pass(5);
+const n16 = asked.length, kept = await pass(45), answers = asked.slice(n16);
+check(isRed(kept) && answers.length > 20 && answers.every((a) => a.init.headers["If-None-Match"]),
+    `45 s of "unchanged" answers keep a picture that goes after 30 s (red pixels ${kept}, ${answers.length} asks)`);
+silent = true;
+const early = await pass(20), late = await pass(20);
+check(!(early && early[0] === 0) && late?.[0] === 0, `with no answers it goes after 30 s (red pixels ${early} after 20 s, ${late} after 40 s)`);
+g16.panel.close();
 
 /* What is not a picture, too long a body (chunked, no length), a frame the module refuses: each says so, and asks afresh. */
 served.set("/api/chunked", { mode: "chunked" });
