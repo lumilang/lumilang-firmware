@@ -1,25 +1,11 @@
 #pragma once
 /*
- * The plugin contract.
+ * The plugin contract: the only core header a plugin includes. What is not here is asked for as a capability, by name
+ * and version, which the composer satisfies at build time or refuses the build.
  *
- * This is the only core header a plugin includes, and everything a plugin may
- * do to the core is in it. A plugin that needs something not reachable from
- * here does not get a private arrangement with the core; it asks for a
- * capability by name and version, and the composer either satisfies that at
- * build time or refuses the build.
- *
- * Nine entry points, deliberately (`reload` @req PLG-50, `event_value`
- * @req PLG-92, `event_text` @req UI-106, `offers` @req PLG-196 came later).
- * PLUG_API_ENTRY_POINTS below is asserted against the struct by
- * plugin/test/test_boundaries.py, so a seventh costs an edit to a test's
- * expected number: the integration surface can still grow, but only by
- * someone saying in a diff that it is growing. That is the
- * difference between an architecture and an intention.
- *
- * There are no plugin names in this file, and none anywhere else in the core.
- * What is in an image is a table generated from the manifests by
- * plugin/plugc.py, and the same test fails if a plugin identifier ever appears
- * in hand-written core code.
+ * Nine entry points, deliberately (`reload` @req PLG-50, `event_value` @req PLG-92, `event_text` @req UI-106, `offers`
+ * @req PLG-196 came later): plugin/test/test_boundaries.py holds PLUG_API_ENTRY_POINTS to the struct, so another one
+ * costs an edit there. The same test fails if the core names a plugin; an image's table comes from plugin/plugc.py.
  */
 /* @req PLG-2 */
 #include <stdbool.h>

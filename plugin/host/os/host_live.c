@@ -2,8 +2,8 @@
  * The operating system as a panel that stays on: app_main() unchanged, the clock the machine's own, the network real
  * (real_esp_mqtt.c, mqtt_link_lan.c) and a person's hand on stdin, one command a line:
  *   tap X Y | touch X Y | release | tree | shot PATH | pair [STEP [TEXT]] | enter [TEXT] | forget | server LINE | quit
- * `pair` prints the pairing's state with its code, which the tree does not carry, after the step a button would take.
- * Each answer ends with a line `@@DONE`. plugin/host/live_panel.py builds and starts it. */
+ * `pair` prints the pairing's state with its code, after the step a button would take. Each answer ends with a line
+ * `@@DONE`. plugin/host/live_panel.py starts it. */
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>
