@@ -1,5 +1,5 @@
 # A 240x240 round panel with a knob and touch shows a thermostat made for touch: a turn sets the value and reports it once
-# at rest, as the finger's drag does; after a press it moves the focus to the buttons, and a press there acts.
+# at rest, as the finger's drag does; a press sends nothing, and the only control on the screen keeps the knob.
 #
 # the knob's contacts, and what a turn and a press do:
 # @req HW-42 @req UI-100
@@ -37,7 +37,7 @@ steps:
   - name: show
     do: doc
     doc: lumilang/examples/composites/composites-thermostat-c3.lumi.json
-    state: {setpoint: 21}
+    state: {"setpoint": 22.0, "hvac": 1, "mode_text": "Heat, auto", "now_text": "now 19.8°", "caption": "Heating to"}
   - name: turned
     do: key
     target: turn+3
@@ -58,13 +58,19 @@ steps:
   - name: let-go
     do: key
     target: act
-  - name: to-a-button
+    expect:
+      dispatched: []
+  - name: still-the-only-control
     do: key
     target: turn+1
+    after_ms: 1200
     expect:
-      hit: down
-  - name: pressed
-    do: key
-    target: act
+      dispatched: [thermostat.setpoint]
+  - name: a-finger-sends-the-same
+    do: drag
+    x: 120
+    y: 20
+    dx: 70
+    dy: 30
     expect:
       dispatched: [thermostat.setpoint]
