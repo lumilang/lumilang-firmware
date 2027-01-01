@@ -24,7 +24,7 @@ bool address_plain(const char *text, size_t room)
     return length && length < room && address_printable(text, "\"\\/@#?+");
 }
 
-bool address_uri(char uri[MQTT_LINK_URI_MAX], const char *scheme, const char *host, unsigned long port, const char *path)
+__attribute__((cold, noinline)) bool address_uri(char uri[MQTT_LINK_URI_MAX], const char *scheme, const char *host, unsigned long port, const char *path)
 {
     if (!address_plain(host, MQTT_LINK_URI_MAX) || !port || port > 65535) {
         return false;
@@ -33,7 +33,7 @@ bool address_uri(char uri[MQTT_LINK_URI_MAX], const char *scheme, const char *ho
     return written > 0 && written < MQTT_LINK_URI_MAX;
 }
 
-const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], unsigned long *port)
+__attribute__((cold, noinline)) const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], unsigned long *port)
 {
     size_t length = strcspn(text, ":/");
     if (!length || length >= MQTT_LINK_URI_MAX) {
@@ -50,7 +50,7 @@ const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], unsigne
     return text[1] >= '0' && text[1] <= '9' ? end : NULL;
 }
 
-bool address_own(const char *typed, char uri[MQTT_LINK_URI_MAX])
+__attribute__((cold, noinline)) bool address_own(const char *typed, char uri[MQTT_LINK_URI_MAX])
 {
     bool tls = !strncasecmp(typed, "mqtts://", 8);
     typed += tls ? 8 : !strncasecmp(typed, "mqtt://", 7) ? 7 : 0;

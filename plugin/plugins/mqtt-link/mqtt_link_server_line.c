@@ -44,7 +44,7 @@ bool mqtt_link_login_erase(void)
 
 /* All of the earlier server goes first and the new address comes last: cut in between, no server is kept, and none has
  * another's rights. `own`: a person's own MQTT server. @req SEC-72 */
-static bool login_keep(const char *address, const char *login, const char *password, const char *claim, bool own)
+static __attribute__((cold, noinline)) bool login_keep(const char *address, const char *login, const char *password, const char *claim, bool own)
 {
     return mqtt_link_login_erase() &&
            (!claim || !claim[0] || cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim) == ESP_OK) &&
@@ -54,7 +54,7 @@ static bool login_keep(const char *address, const char *login, const char *passw
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, address) == ESP_OK;
 }
 
-bool cap_mqtt_own_keep(const char *address, const char *user, const char *password)
+__attribute__((cold, noinline)) bool cap_mqtt_own_keep(const char *address, const char *user, const char *password)
 {
     return strlen(address) < MQTT_LINK_URI_MAX && strlen(user) < MQTT_LINK_ID_MAX && strlen(password) < MQTT_LINK_PASS_MAX &&
            login_keep(address, user, password, NULL, true);
@@ -69,7 +69,7 @@ bool cap_mqtt_own_address(const char *typed, char address[CAP_MQTT_ADDRESS_MAX])
 /* The server line `scheme://login:password@address#claim` into keep, login and password escaped as in any URI. Only the `#`,
  * a claim after it or not, makes it Home Assistant's install link; any other line is a person's own server, its address
  * read as one typed on the panel. False when a part is missing or does not fit. @req SEC-72 */
-bool cap_mqtt_server_line_keep(char *server)
+__attribute__((cold, noinline)) bool cap_mqtt_server_line_keep(char *server)
 {
     bool known = !strncmp(server, "mqtt", 4) || !strncmp(server, "ws", 2);
     char *login = strstr(server, "://"), *address = login ? strrchr(login, '@') : NULL;

@@ -828,8 +828,8 @@ static const char *own_plain(void)
     return !address || address[4] == 's' ? "" : german() ? "\\nNicht verschlüsselt" : "\\nNot encrypted";
 }
 
-/* `passing`: what passing_fault_words() says of the refusal. */
-static __attribute__((noinline)) setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
+/* `passing`: what passing_fault_words() says of the refusal. Cold: run once a change, so built for size on every chip. */
+static __attribute__((cold, noinline)) setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
 {
     switch (st) {
     case CAP_MQTT_UNSET:
@@ -882,7 +882,7 @@ static void write_key(plug_doc_writer_t *w, int own)
 
 /* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
  * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
-static __attribute__((noinline)) void write_setup(plug_doc_writer_t *w)
+static __attribute__((cold, noinline)) void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words;
     char why[48] = "";

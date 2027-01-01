@@ -409,7 +409,7 @@ static void own_drop(void)
 
 /* Typing a server of one's own: while none is kept, or in place of the own one kept; Home Assistant's login is forgotten
  * in Settings first, which asks. */
-static bool own_open(void)
+static __attribute__((cold, noinline)) bool own_open(void)
 {
     bool open = cap_mqtt_join_open && cap_mqtt_join_open();
     if (!cap_mqtt_own_keep || !(open || cap_mqtt_own())) return false;
@@ -439,7 +439,7 @@ static void own_back(void)
 }
 
 /* Enter in a step's field. The last one keeps the server and restarts into it, as forgetting one does; no user name has no password. */
-static void own_take(const char *text)
+static __attribute__((cold, noinline)) void own_take(const char *text)
 {
     bool last = s_own->step == OWN_PASSWORD;
     if (s_own->step == OWN_ADDRESS) {
