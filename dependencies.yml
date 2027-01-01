@@ -622,6 +622,7 @@ dependencies:
   asset OpenPaper init tables:
     files: [components/board_io/epd_colour.c]
     holds: [OPENPAPER7, T133_OPENPAPER]
+    covers: [copied smarthomeagentur/GxEPD2]
     license: GPL-3.0-only
     source: https://github.com/smarthomeagentur/GxEPD2/tree/342480045137990d993462b8061242499560a8b6/src/epd7c
     version: 342480045137990d993462b8061242499560a8b6
@@ -630,6 +631,7 @@ dependencies:
   asset Inkplate init tables:
     files: [components/board_io/epd_colour.c]
     holds: [UC8159_INKPLATE, UC8159_INKPLATE_DATA, T133_INKPLATE]
+    covers: [copied SolderedElectronics/Inkplate-Arduino-library]
     license: LGPL-3.0-only
     source: https://github.com/SolderedElectronics/Inkplate-Arduino-library/tree/a2d19fca7982e05d019676c55c5b7df845287972/src/boards
     version: a2d19fca7982e05d019676c55c5b7df845287972
@@ -646,6 +648,7 @@ dependencies:
   asset TRMNL X touch bar settings:
     files: [components/board_io/board_io_touch_bar.c]
     holds: [SETTINGS]
+    covers: [copied usetrmnl/trmnl-firmware]
     license: GPL-3.0-only
     source: https://github.com/usetrmnl/trmnl-firmware/blob/5109f49bdf17acd6bdd135c816a8c41e6887fad2/lib/IQS323/IQS323_config_LP.h
     version: 5109f49bdf17acd6bdd135c816a8c41e6887fad2
