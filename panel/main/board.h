@@ -67,3 +67,8 @@ extern board_pointer_t g_board_pointer;
 /* @req HW-33. A board key, active low: set up as an input with its pull-up, then read; true while held. */
 esp_err_t board_key_init(int gpio);
 bool board_key_held(int gpio);
+
+/* @req HW-42. The board's rotary encoder on GPIOs `a` and `b`, `edges` changes a click (knob.h), its pull-ups on; then the
+ * clicks since the last call, clockwise above 0. Left out of an image class none of whose boards has one (PANEL_KNOB). */
+esp_err_t board_knob_open(int a, int b, int edges);
+int board_knob_clicks(void);

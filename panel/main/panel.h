@@ -153,6 +153,9 @@ typedef struct {
     /* @req DEV-69. A light sensor on an ADC pin, as the line's `light=` carries it (adc_light.h): pin, kind, load and pull-up
      * ohms, power pin and the level that powers it; -1 for what the board lacks. */
     int         light_sensor[6];
+    /* @req HW-42. A rotary encoder, as the line's `knob=` carries it: its two GPIOs, clockwise a before b, and the changes per
+     * click (-1: 4); -1 none. Its press is the first of `keys`. */
+    int         knob[3];
     bool        power_refused;           /* a stored pwr that did not parse: nothing of it is driven */
     bool        from_nvs;                /* false: nothing stored */
     const char *unset_why;               /* @req HW-1. Set (a literal) when no board is known: nothing is driven, and this says what is missing */

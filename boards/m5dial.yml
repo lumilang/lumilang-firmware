@@ -60,10 +60,10 @@ mcu:
   psram_mb: none                 # no PSRAM: the C3-class RAM rules apply
   unverified: true
 
-# Input has no section the firmware reads yet; listed here so boardgen counts
-# the pins as in use and the probe never drives them.
 buses:
-  encoder: {a: 41, b: 40}        # BSP_ENCODER_A/B, quadrature (espressif/knob)
+  # BSP_ENCODER_A/B. M5Stack states 16 clicks and 64 pulses a turn: four changes of the two contacts a click. Which way
+  # counts as clockwise is not seen on a board: swap a and b if it runs backwards.
+  encoder: {a: 41, b: 40, edges_per_click: 4}
   button: 42                     # BSP_BTN_PRESS, the under-screen press key
 
   port_a: {sda: 13, scl: 15, plugins: true}   # Grove Port A; HW-58: I2C bus 0 for plugins
@@ -71,7 +71,7 @@ buses:
   buzzer: 3
   power_hold: 46                 # drive high at boot or a battery-powered Dial switches off
 
-# HW-42: the encoder turns next and previous; its press is act (held: back). The board also has touch.
+# HW-42: the encoder is the knob (UI-100); its press is act (held: back). The board also has touch.
 keys:
   - {pin: button, role: act}
 

@@ -153,7 +153,7 @@ def board_fields(board):
     variant = boardgen.variant_of(board.get("panel") or {})   # @req HW-46: the tri-colour variant EPDVARIANT may select
     keys = [max(-1, key) for key in boardgen.key_gpios(board)]   # @req HW-42: role-set order
     return {"keys": keys or None, "sdio": boardgen.sdio_pins(board) or None, "colink": boardgen.coprocessor_link_pins(board) or None, "batt": boardgen.battery_fields(board),   # @req HW-88 @req HW-132
-            "bsense": boardgen.battery_sense_text(board) or None, "light": boardgen.light_fields(board),   # @req HW-183 @req DEV-69
+            "bsense": boardgen.battery_sense_text(board) or None, "light": boardgen.light_fields(board), "knob": boardgen.knob_fields(board),   # @req HW-183 @req DEV-69
             "pwr": boardgen.power_enable_text(board) or None, "out": boardgen.outputs_text(board) or None, "wake": boardgen.wake_text(board) or None, "part": boardgen.parts_text(board) or None, "epdopt": variant or None, "epd": "proven" if variant else None}
 
 

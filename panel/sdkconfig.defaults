@@ -344,6 +344,7 @@ CONFIG_LV_USE_THEME_MONO=n
 # CONFIG_PANEL_SENSOR_SHTC3 is not set
 # CONFIG_PANEL_CLOCK_CHIP is not set
 # CONFIG_PANEL_SENSOR_PRESENCE is not set
+# CONFIG_PANEL_KNOB is not set
 # CONFIG_PANEL_SENSOR_ADC_LIGHT is not set
 
 # @req PWR-8 @req PWR-11 @req PWR-12 @req PWR-13 @req PWR-14 @req PWR-15: each battery and charger chip's reader only in a board class

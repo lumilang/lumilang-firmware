@@ -62,6 +62,8 @@ static void test_tables(void)
     table("four keys", 4, false, KS_QUAD, (ks_role_t[][2]){{PREV, J_P}, {NEXT, J_N}, {ACT, N}, {BACK, HOME}});
     table("direction pad", 5, false, KS_DPAD,
           (ks_role_t[][2]){{KR_UP, N}, {KR_DOWN, N}, {KR_LEFT, N}, {KR_RIGHT, N}, {ACT, BACK}});
+    ok(ks_pick_knob(0) == KS_KNOB && ks_pick_knob(1) == KS_KNOB && ks_pick_knob(2) == KS_KNOB && ks_pick_knob(3) == KS_NONE, "a knob stands with its press and a back key");
+    ok(ks_role(KS_KNOB, 0, false) == ACT && ks_role(KS_KNOB, 0, true) == BACK && ks_role(KS_KNOB, 1, false) == BACK, "its press acts, held it is back");
     table("direction pad with back", 6, false, KS_DPAD_BACK,
           (ks_role_t[][2]){{KR_UP, N}, {KR_DOWN, N}, {KR_LEFT, N}, {KR_RIGHT, N}, {ACT, N}, {BACK, HOME}});
     /* A touch board with two or more keys gets the full scheme; only the single key differs. */
@@ -99,7 +101,7 @@ static void test_gestures(void)
 {
     ks_t s;
     sim_key_t k[2] = {0};
-    ks_init(&s, 2, false);
+    ks_init(&s, ks_pick(2, false));
     gkey_init(&k[0].g, 0);
     gkey_init(&k[1].g, 0);
     run(&s, k, 2, 0, 100);   /* released once: armed */
@@ -146,7 +148,7 @@ static void test_gestures(void)
     /* A key held across a hold that means nothing stays silent and still frees the owner. */
     ks_t q;
     sim_key_t kq[4] = {0};
-    ks_init(&q, 4, false);
+    ks_init(&q, ks_pick(4, false));
     for (int i = 0; i < 4; i++) gkey_init(&kq[i].g, 0);
     clear();
     run(&q, kq, 4, 0, 100);
@@ -303,11 +305,13 @@ static void test_hold(void)
     ok(!key_hold_chording(&one, 0), "a single key is no chord");
 }
 
+#include "test_knob.inc"
+
 int main(void)
 {
     test_tables();
     test_gestures();
     test_hold();
     printf("test_keyscheme: %d checks, %d failed\n", checks, fails);
-    return fails ? 1 : 0;
+    return test_knob() + fails ? 1 : 0;
 }

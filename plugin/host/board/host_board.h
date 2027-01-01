@@ -55,3 +55,4 @@ void host_board_reset(void);
 
 /* @req HW-33. Holds (or lets go of) the key on `gpio`, 0..63; panel_keys.c polls it through board.h. */
 void host_board_key(int gpio, bool held);
+void host_board_turn(int clicks);   /* the knob, clockwise above 0: each click its contact changes, bouncing, through knob.c */

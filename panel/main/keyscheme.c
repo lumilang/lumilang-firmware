@@ -14,6 +14,8 @@ ks_scheme_t ks_pick(int n, bool touch)
     }
 }
 
+ks_scheme_t ks_pick_knob(int n) { return n >= 0 && n <= 2 ? KS_KNOB : KS_NONE; }
+
 /* Short and hold of each key, per scheme; the table is lumilang/SPEC.md 12 "Keys". */
 static const ks_role_t ROLES[][KS_MAX_KEYS][2] = {
     [KS_SCAN]   = {{KR_NEXT, KR_ACT}},
@@ -23,19 +25,20 @@ static const ks_role_t ROLES[][KS_MAX_KEYS][2] = {
     [KS_DPAD]   = {{KR_UP}, {KR_DOWN}, {KR_LEFT}, {KR_RIGHT}, {KR_ACT, KR_BACK}},
     [KS_DPAD_BACK] = {{KR_UP}, {KR_DOWN}, {KR_LEFT}, {KR_RIGHT}, {KR_ACT}, {KR_BACK, KR_HOME}},
     [KS_SYSTEM] = {{KR_BACK, KR_HOME}},
+    [KS_KNOB]   = {{KR_ACT, KR_BACK}, {KR_BACK, KR_HOME}},
 };
 
 ks_role_t ks_role(ks_scheme_t s, int k, gkey_event_t e)
 {
-    if ((e != GKEY_SHORT && e != GKEY_LONG) || s <= KS_NONE || s > KS_SYSTEM || k < 0 || k >= KS_MAX_KEYS) {
+    if ((e != GKEY_SHORT && e != GKEY_LONG) || s <= KS_NONE || s > KS_KNOB || k < 0 || k >= KS_MAX_KEYS) {
         return KR_NONE;
     }
     return ROLES[s][k][e == GKEY_LONG];
 }
 
-void ks_init(ks_t *s, int n, bool touch)
+void ks_init(ks_t *s, ks_scheme_t scheme)
 {
-    *s = (ks_t) {.scheme = ks_pick(n, touch), .owner = -1};
+    *s = (ks_t) {.scheme = scheme, .owner = -1};
 }
 
 ks_role_t ks_feed(ks_t *s, int k, gkey_event_t e, bool held)

@@ -60,6 +60,7 @@ static void blank(panel_config_t *c)
     memset(c->expander_pins, -1, sizeof c->expander_pins);
     memset(c->coprocessor_pins, -1, sizeof c->coprocessor_pins);   /* @req HW-88 */
     memset(c->light_sensor, -1, sizeof c->light_sensor);   /* @req DEV-69 */
+    memset(c->knob, -1, sizeof c->knob);
     memset(c->coprocessor_uart, -1, sizeof c->coprocessor_uart);   /* @req DEV-70 */
     c->battery[0] = c->battery[2] = -1;   /* @req HW-132: no ADC pin, no enable pin; divider 0 and chemistry 0 (lipo) */
     c->madctl = -1;   /* @req HW-70 */
@@ -519,12 +520,13 @@ static bool bus_scans(panel_bus_t b)
     return b == PANEL_BUS_RGB || b == PANEL_BUS_DSI;
 }
 
-/* @req HW-42. The board file's keys for `id`; false, keys untouched, for a board that declares none. */
-static bool board_keys_of(const char *id, int keys[6])
+/* @req HW-42. The board file's keys and knob for `id`; false, both untouched, for a board that declares none. */
+static bool board_keys_of(const char *id, int keys[6], int knob[3])
 {
     for (const board_keys_t *row = BOARD_KEYS; row->board; row++) {
         if (!strcmp(row->board, id)) {
             memcpy(keys, row->keys, sizeof row->keys);
+            memcpy(knob, row->knob, sizeof row->knob);
             return true;
         }
     }
@@ -647,6 +649,7 @@ static const field_t FIELDS[] = {
     ROW_TEXT("bsense", battery_sense),                                                /* @req HW-183 */
     ROW_LIST("lt", light_sensor, NONE),                                               /* @req DEV-69 */
     ROW_LIST("colink", coprocessor_uart, NONE),                                       /* @req DEV-70 */
+    ROW_LIST("kn", knob, NONE),                                                       /* @req HW-42 */
     ROW_TEXT("src", src),                                                             /* @req DEV-28 */
     ROW_FLAG("tswap_xy", touch_swap_axes), ROW_FLAG("tmirror_x", touch_mirror_x), ROW_FLAG("tmirror_y", touch_mirror_y),   /* @req HW-191 */
 };
@@ -719,7 +722,7 @@ static inline __attribute__((always_inline)) esp_err_t read_fields(const config_
     /* @req HW-42. With no k0 (set up before the setup line carried keys) the board file's: an update never writes NVS. */
     if (!keys_stored(source)) {
         memset(out->keys, -1, sizeof out->keys);
-        board_keys_of(out->id, out->keys);
+        board_keys_of(out->id, out->keys, out->knob);
     }
     /* @req HW-172 @req PWR-8. With no `part` (set up before the line carried it) the board file's, as the keys. */
     if (!text_stored(source, "part")) {

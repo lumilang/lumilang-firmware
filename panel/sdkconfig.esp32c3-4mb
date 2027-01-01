@@ -11,6 +11,9 @@ CONFIG_PANEL_LVGL_POOL_SIZE=20480
 # No PSRAM, and the e-paper frame is allocated there (panel_display.c), so nothing draws L8.
 CONFIG_LV_DRAW_SW_SUPPORT_L8=n
 
+# @req HW-42: Espressif's ESP32-C3-LCDkit has a knob.
+CONFIG_PANEL_KNOB=y
+
 # 4 MB: no A/B pair holds a ~2 MB image, so the app chain-loads (partitions.chain-4mb.csv). @req OTA-11
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"

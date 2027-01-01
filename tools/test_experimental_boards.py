@@ -335,6 +335,22 @@ def test_a_held_level_role_is_a_hold_and_moves_nothing_else():
     check("lcd_cs beside the init clock and data is the init chip select", " expio=-1,-1,-1,-1,1,2,3 " in lines("init_cs"), lines("init_cs"))
 
 
+def test_a_rotary_encoder_reaches_the_line():
+    """HW-42: the contacts of an entry's encoder travel as knob= with the changes a click, 4 unless the entry says another, and its
+    press as the one key; a contact on a display pin, or only one stated, adds nothing."""
+    def encoder(a, b, **more):
+        return [{"name": "ENCODER_A", "pin": a, **more}, {"name": "ENCODER_B", "pin": b}, {"name": "ENCODER_PRESS", "pin": 41, "active": "low"}]
+    offered, why = planned([entry("dial", "https://example.org/a", buttons=encoder(45, 42)),
+                            entry("half_steps", "https://example.org/b", buttons=encoder(45, 42, edges_per_click=2), pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 6}),
+                            entry("clash", "https://example.org/c", buttons=encoder(12, 42), pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 5}),
+                            entry("one", "https://example.org/d", buttons=encoder(45, 42)[:1], pins={"sck": 12, "mosi": 11, "miso": 13, "cs": 10, "dc": 9, "rst": 8, "backlight": 4})])
+    lines = {name: line_of(record).split() for name, record in offered.items()}
+    check("the contacts and the press reach the line", {"knob=45,42,4", "keys=41"} <= set(lines.get("dial", [])), lines.get("dial") or why)
+    check("the entry's own count of changes", "knob=45,42,2" in lines.get("half_steps", []), lines.get("half_steps") or why)
+    for name in ("clash", "one"):
+        check(f"{name}: no knob, and no key", name in lines and not any(word.startswith(("knob=", "keys=")) for word in lines[name]), lines.get(name) or why)
+
+
 def test_a_uart_coprocessor_reaches_the_line_and_its_reset_is_held():
     """DEV-70: a COBS UART co-processor's tx and rx travel as colink=, the expander line holding it in reset is held high, another
     rate adds nothing, and an expander holding only that line is not the screen's."""

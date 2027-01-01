@@ -115,6 +115,11 @@ config PANEL_SENSOR_SHTC3
 	default y
 	select PANEL_SENSOR_ON_BOARD
 
+# @req HW-42 A rotary encoder that the knob= line names: off in panel/sdkconfig.defaults, on in a board class a board with one runs.
+config PANEL_KNOB
+	bool "Read a rotary encoder as a knob"
+	default y
+
 # @req DEV-71 A presence sensor on a GPIO that the wake= line names: off in panel/sdkconfig.defaults, on in a board class whose
 # boards declare a presence wake source (tools/test_boards.py holds both ways).
 config PANEL_SENSOR_PRESENCE

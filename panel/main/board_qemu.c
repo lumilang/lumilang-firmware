@@ -292,6 +292,14 @@ bool board_key_held(int gpio)
     return false;
 }
 
+esp_err_t board_knob_open(int a, int b, int edges)
+{
+    (void) a, (void) b, (void) edges;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+int board_knob_clicks(void) { return 0; }
+
 /* The emulated panel is never an EPD. @req UI-35 */
 bool panel_display_is_epd(void)
 {

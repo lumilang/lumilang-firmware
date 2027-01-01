@@ -539,6 +539,24 @@ def light_beside(entry, used, extra, table):
     return light_of(entry, taken, chip_key(entry["mcu"]), table, takes_psram_pins(entry))
 
 
+def knob_beside(entry, used, extra, table):
+    """The entry's rotary encoder as {a, b, edges, press} from its `buttons` ENCODER_A, ENCODER_B and, where stated, an active low
+    ENCODER_PRESS; `edges_per_click` stands on ENCODER_A, 4 when no source says. None when a contact is unstated, or on a pin
+    another role holds. @req HW-42"""
+    stated = {item.get("name"): item for item in entry.get("buttons") or [] if isinstance(item, dict)}
+    contacts = {name: whole_pin((stated.get(f"ENCODER_{name}") or {}).get("pin")) for name in ("A", "B", "PRESS")}
+    if (stated.get("ENCODER_PRESS") or {}).get("active") != "low":
+        contacts["PRESS"] = None
+    taken = {pin for _, pin in used} | set(extra["scan"].get("init_spi") or []) | {gpio for gpio, _ in extra["supplies"]}
+    taken |= {pin for pin in ((extra["coprocessor"] or {}).get("pins") or {}).values()}
+    pins = [(f"encoder {name.lower()}", pin) for name, pin in contacts.items() if pin is not None]
+    edges = (stated.get("ENCODER_A") or {}).get("edges_per_click", 4)
+    if None in (contacts["A"], contacts["B"]) or edges not in boardgen.KNOB_EDGES or any(pin > 48 or pin in taken for _, pin in pins) \
+            or pin_use_problem(pins, chip_key(entry["mcu"]), table, takes_psram_pins(entry)):
+        return None
+    return {"a": contacts["A"], "b": contacts["B"], "edges": edges, "press": contacts["PRESS"]}
+
+
 def relay_of(part, taken, chip, table, psram_pins_taken):
     """The part as a relay {gpio, active} when it is named relayN, states a GPIO 0-48 and a level, and nothing else holds the pin."""
     pin = whole_pin(part.get("pin"))
@@ -704,6 +722,7 @@ def candidate(entry, table, support, taken):
     if why:
         return None, why
     extra["light"] = light_beside(entry, pins_in_use(shown, data, touch), extra, table)
+    extra["knob"] = knob_beside(entry, pins_in_use(shown, data, touch), extra, table)
     return build_record(entry, shown, data, touch, touch_note, taken) | extra, None
 
 
@@ -1073,6 +1092,15 @@ def battery_lines(record):
         if sensed else []
 
 
+def knob_lines(record):
+    knob = record.get("knob")
+    if not knob:
+        return []
+    press = knob["press"]
+    return ["", "buses:   # @req HW-42", f"  encoder: {{a: {knob['a']}, b: {knob['b']}, edges_per_click: {knob['edges']}}}"] \
+        + ([f"  knob_press: {press}", "", "keys:", "  - {pin: knob_press, role: act}"] if press is not None else [])
+
+
 def light_lines(record):
     light = record.get("light")
     if not light:
@@ -1141,7 +1169,7 @@ def render(record):
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
     return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record) + relay_lines(record)
-                     + battery_lines(record) + light_lines(record) + expander_lines(record) + coprocessor_lines(record) + part_lines(record) + [""])
+                     + battery_lines(record) + light_lines(record) + knob_lines(record) + expander_lines(record) + coprocessor_lines(record) + part_lines(record) + [""])
 
 
 def catalogue(support=None, root=ROOT):

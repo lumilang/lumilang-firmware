@@ -39,6 +39,8 @@ CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=2560
 CONFIG_PANEL_SENSOR_AHT20=y
 # @req DEV-43: and the Smart 86 Box, whose board file names a PCF85063A.
 CONFIG_PANEL_CLOCK_CHIP=y
+# @req HW-42: the M5Dial (4 MB) and the CrowPanel 1.28 have a knob.
+CONFIG_PANEL_KNOB=y
 # @req DEV-44: and the Waveshare Smart 86 Box, whose board file declares a QMI8658; the 4 MB S3 classes switch it off again.
 CONFIG_BOARD_IO_MOTION_QMI8658=y
 

@@ -862,6 +862,7 @@ static void test_pins(void)
     stored_dlc();
     CHECK(strstr(door("setup batt=4,200,31,0"), "own flash bus") && s_stored.battery[2] != 31, "and a cell switched by one");
     CHECK(strstr(door("setup light=30,2,1000000,1000000,-1,1"), "own flash bus") && s_stored.light_sensor[0] != 30, "a light sensor read on an S3 flash pin is refused");
+    CHECK(strstr(door("setup knob=30,4"), "own flash bus") && s_stored.knob[0] != 30, "a knob on an S3 flash pin is refused");   /* @req HW-42 */
     CHECK(strstr(door("setup light=4,2,1000000,1000000,31,1"), "own flash bus") && s_stored.light_sensor[4] != 31, "and one powered by one");
     stored_dlc();
     CHECK(strstr(door("setup tsda=35"), "own PSRAM bus") && s_stored.touch_sda == 38, "35 with octal PSRAM");
@@ -1151,7 +1152,7 @@ static void test_field_classes(void)
     static const char CONFIRM_KEYS[] = " id ctrl bus w h dw sig data bl_low swap_xy mirror_x mirror_y swap_bytes rot rotm rotby madctl "
             "tsda tscl trst tctrl tirq tadr tcs tmiso tsck tmosi tcal pxby dsicopy epd rgb rgbrst bb gap ispi keys dsi exp expa expbus expio explow expup "
             "exhold pwr sdio blhz thz tswap_xy tmirror_x tmirror_y ";
-    static const char FREE_KEYS[] = " bgr invert wmm hmm dmm pxa shape epdopt batt out wake part bsense chg colink light ";
+    static const char FREE_KEYS[] = " bgr invert wmm hmm dmm pxa shape epdopt batt out wake part bsense chg colink light knob ";
     size_t listed = 0;
     for (const char *at = CONFIRM_KEYS; *at; at++) {
         listed += *at == ' ' && at[1] ? 1 : 0;
@@ -1580,7 +1581,7 @@ static void test_announce_lacks(void)
     CHECK(strstr(s_logged, "no size: the panel assumes 150 dpi"), "the first announce logs what is missing and what follows");
     const char *said = said_by(announce, &config);
     CHECK(strstr(said, "\"lacks\":[\"size\"]}"), "a stored line with no size lacks it");
-    CHECK(strstr(said, "\"caps\":[\"setup_batt\",\"setup_blhz\",\"setup_bsense\",\"setup_chg\",\"setup_colink\",\"setup_dsicopy\",\"setup_light\",\"setup_out\",\"setup_part\",\"setup_pxa\",\"setup_pxby\",\"setup_rotby_ppa\",\"setup_thz\",\"setup_tmirror_x\",\"setup_tmirror_y\",\"setup_tsck\",\"setup_tswap_xy\",\"setup_wake\"]"), "and the caps name every key a sender may drop");
+    CHECK(strstr(said, "\"caps\":[\"setup_batt\",\"setup_blhz\",\"setup_bsense\",\"setup_chg\",\"setup_colink\",\"setup_dsicopy\",\"setup_knob\",\"setup_light\",\"setup_out\",\"setup_part\",\"setup_pxa\",\"setup_pxby\",\"setup_rotby_ppa\",\"setup_thz\",\"setup_tmirror_x\",\"setup_tmirror_y\",\"setup_tsck\",\"setup_tswap_xy\",\"setup_wake\"]"), "and the caps name every key a sender may drop");
     logged_by(announce, &config);
     CHECK(!strstr(s_logged, "no size"), "and the log does not say it again");
     config.width_mm = 100;

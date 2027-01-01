@@ -725,6 +725,8 @@ def part_switches_of(board):
     switches = {boardgen.PART_FLAGS[chip] for chip in chips}
     if any(source.get("class") == "presence" for source in (board.get("wake") or {}).get("sources") or []):   # @req DEV-71
         switches.add("CONFIG_PANEL_SENSOR_PRESENCE")
+    if (board.get("buses") or {}).get("encoder"):   # @req HW-42
+        switches.add("CONFIG_PANEL_KNOB")
     if any(":" in fact for fact in boardgen.battery_sense_text(board).split(",")[:2]):   # @req PWR-14
         switches.add("CONFIG_PANEL_CHARGE_STATUS")
     return switches
@@ -1282,10 +1284,17 @@ def check_keys_line():
         gpios = boardgen.key_gpios(b)
         want = [f"keys={','.join(map(str, gpios))}"] if gpios else []
         check(boardsite.keys_field(boardsite.read_board(path)) == want, f"{path.name}: the setup line's keys are {want} in boardgen, not on the page")
+        knob = boardgen.knob_fields(b)
+        check(boardsite.knob_setup(boardsite.read_board(path)) == ([f"knob={','.join(map(str, knob))}"] if knob else []), f"{path.name}: the setup line's knob is {knob} in boardgen, not on the page")
+    for broken in ({"a": 41}, {"a": 41, "b": 41}, {"a": 41, "b": 40, "edges_per_click": 3}):
+        try:
+            check(False, f"boardgen: an encoder {broken} should be refused, got {boardgen.knob_fields({'id': 'x', 'buses': {'encoder': broken}})}")
+        except SystemExit:
+            pass
     check(boardgen.key_gpios(yaml.safe_load((ROOT / "boards" / "nm-epd-420.yml").read_text())) == [45, 0], "nm-epd-420: keys are USER 45, BOOT 0")
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("nm-epd-420.yml", "m5dial.yml")])
-    check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}},' in header and "m5dial" not in header,
-          f"board_keys.h: nm-epd-420 carries its two keys, an encoder board none: {header}")
+    check('{"nm-epd-420", {45, 0, -1, -1, -1, -1}, {-1, -1, -1}},' in header and '{"m5dial", {42, -1, -1, -1, -1, -1}, {41, 40, 4}},' in header,
+          f"board_keys.h: nm-epd-420 carries its two keys, the M5Dial its press and its knob: {header}")
     header = boardgen.keys_header([yaml.safe_load((ROOT / "boards" / name).read_text()) for name in ("m5stack-tab5.yml", "m5dial.yml")])
     check('{"m5stack-tab5", "bmi270:touch:0x68:-,rx8130:touch:0x32:-,ina226:touch:0x41:-:5000:-1:2"},' in header and '{"m5dial", "' not in header,
           f"board_keys.h: the Tab5 carries its part= text for a configuration stored without one, a board with no part none: {header}")

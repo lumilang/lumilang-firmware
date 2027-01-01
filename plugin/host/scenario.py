@@ -259,7 +259,9 @@ OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any o
 KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
                  ("up", "down", "left", "right", "act"), ("up", "down", "left", "right", "act", "back"),
                  ("system",)]
+KNOB_KEY_ROLE_SETS = [(), ("act",), ("act", "back")]   # beside `panel: knob:`, the setup line's knob=
 KEY_ROLES = {r for s in KEY_ROLE_SETS for r in s}
+TURN = re.compile(r"turn[+-][1-9][0-9]?")
 
 
 def _check_action(st, n, path):
@@ -275,10 +277,10 @@ def _check_action(st, n, path):
                       f"`line:`, and only a console step has one")
     if st.get("do") in ("doc", "send") and not Path(st.get("doc") or "").is_file():
         raise Refused(f"{path}: step {n} ({st.get('name')}) shows `doc: {st.get('doc')}`, which is not a file")
-    if st.get("do") == "key" and st.get("target") not in KEY_ROLES:
+    if st.get("do") == "key" and st.get("target") not in KEY_ROLES and not TURN.fullmatch(str(st.get("target"))):
         raise Refused(f"{path}: step {n} ({st.get('name')}) presses "
                       f"`{st.get('target')}`; a key step's target is a role of "
-                      f"the board's `keys` ({', '.join(sorted(KEY_ROLES))}; HW-42)")
+                      f"the board's `keys` ({', '.join(sorted(KEY_ROLES))}), or turn+N, turn-N of its `knob`; HW-42)")
 
 
 def _check_serves(step, index, path):
@@ -292,10 +294,15 @@ def _check_serves(step, index, path):
 def _check_keys(scn, path):
     """`panel: keys:` is {role: gpio} in one of the role sets, and every key step presses one of them."""
     keys = (scn.get("panel") or {}).get("keys") or {}
-    if keys and (not isinstance(keys, dict) or tuple(keys) not in KEY_ROLE_SETS
+    knob = (scn.get("panel") or {}).get("knob")
+    if knob is not None and not (isinstance(knob, list) and len(knob) == 3 and all(type(value) is int for value in knob)):
+        raise Refused(f"{path}: `panel: knob:` is [a, b, changes per click], as the setup line's knob=")
+    if keys and (not isinstance(keys, dict) or tuple(keys) not in (KNOB_KEY_ROLE_SETS if knob else KEY_ROLE_SETS)
                  or not all(type(g) is int and 0 <= g <= 48 for g in keys.values())):
         raise Refused(f"{path}: `panel: keys:` is {{role: gpio, ...}} in one of the role sets {KEY_ROLE_SETS}")
     for n, st in enumerate(scn.get("steps") or []):
+        if st.get("do") == "key" and knob and TURN.fullmatch(str(st.get("target"))):
+            continue
         if st.get("do") == "key" and st.get("target") not in keys:
             raise Refused(f"{path}: step {n} ({st.get('name')}) presses `{st.get('target')}`, a key `panel: keys:` does not declare")
 
@@ -705,7 +712,7 @@ def _panel_doc(panel):
     """The panel a run starts as: its size, shape, nav, keys with their roles, touch, dpi and density."""
     keys = panel.get("keys") or {}
     return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"), "density": panel.get("density", 1),
-            "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
+            "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys), "knob": panel.get("knob"),
             "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0),
             "language": panel.get("language", "en"), "dimmable": panel.get("dimmable", False), "backlight": panel.get("backlight")}
 

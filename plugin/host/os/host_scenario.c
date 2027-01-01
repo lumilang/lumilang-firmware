@@ -142,6 +142,12 @@ static int deliver_key(cJSON *run, const char *which, int32_t hold, int32_t afte
 {
     int slot = 0, gpio = -1;
     cJSON *role = NULL;
+    if (!strncmp(which, "turn", 4)) {   /* turn+3, turn-1: clicks of the knob, in one read */
+        host_board_turn(atoi(which + 4));
+        pump_ms(after);
+        if (!lumilang_tree_focused_debug(hit, hitn)) snprintf(hit, hitn, "%s", "");
+        return 0;
+    }
     cJSON_ArrayForEach(role, cJSON_GetObjectItem(run, "key_roles")) {
         if (cJSON_IsString(role) && !strcmp(role->valuestring, which)) {
             cJSON *g = cJSON_GetArrayItem(cJSON_GetObjectItem(run, "keys"), slot);
@@ -515,6 +521,8 @@ static bool board_overrides(cJSON *run, int32_t width, int32_t height, panel_con
     int key_count = cJSON_GetArraySize(keys);
     bool touchless = !flag(run, "touch", true);   /* host_os_store_board gives every panel a touch bus */
     int32_t dpi = num(run, "dpi", 0);             /* the glass's size in whole mm, as boards/*.yml states it */
+    cJSON *knob = cJSON_GetObjectItem(run, "knob");
+    for (int slot = 0; slot < 3 && cJSON_GetArraySize(knob) == 3; slot++) config->knob[slot] = cJSON_GetArrayItem(knob, slot)->valueint;
     if (key_count == 0 && !touchless && dpi <= 0) {
         return false;
     }

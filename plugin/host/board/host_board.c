@@ -25,6 +25,7 @@
  * comment. panel_display.c is 397 lines and none of them run here.
  * plugin/host/README.md says so again where it will be read.
  */
+#include "knob.h"
 #include "board_io_backlight.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -387,6 +388,37 @@ bool board_key_held(int gpio)
 void host_board_key(int gpio, bool held)
 {
     s_keys_held = held ? s_keys_held | 1ULL << gpio : s_keys_held & ~(1ULL << gpio);
+}
+
+/* @req HW-42. The knob of a scenario's board, on the real decoder. */
+static knob_t s_knob;
+static int s_clicks;
+
+esp_err_t board_knob_open(int a, int b, int edges)
+{
+    if (a < 0 || b < 0 || a == b) return ESP_ERR_INVALID_ARG;
+    knob_start(&s_knob, edges, 3);
+    s_clicks = 0;
+    return ESP_OK;
+}
+
+int board_knob_clicks(void)
+{
+    int clicks = s_clicks;
+    s_clicks = 0;
+    return clicks;
+}
+
+void host_board_turn(int clicks)
+{
+    static const uint8_t CONTACTS[4] = {3, 1, 0, 2};   /* clockwise from rest */
+    int direction = clicks < 0 ? 3 : 1;
+    for (int left = (clicks < 0 ? -clicks : clicks) * s_knob.edges, at = s_knob.levels == 0 ? 2 : 0; left > 0; left--) {
+        unsigned before = s_knob.levels;
+        at = (at + direction) % 4;
+        s_clicks += knob_edge(&s_knob, CONTACTS[at]);
+        s_clicks += knob_edge(&s_knob, before) + knob_edge(&s_knob, CONTACTS[at]);   /* it bounces once */
+    }
 }
 
 void host_board_reset(void)

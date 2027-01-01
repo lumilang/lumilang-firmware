@@ -260,7 +260,7 @@ def board_setup(b, unverified_ok=False):
     # keeps them further in. A derived "rect" is the panel's own assumption and stays out. @req HW-109
     if p.get("shape") == "round" or (p.get("shape") == "rect" and p.get("shape_source", "declared") == "declared"):
         words.append(f"shape={p['shape']}")
-    return composed_line(words + rgb + keys_field(b) + expander_setup(b, t) + power_setup(b) + output_setup(b) + wake_setup(b) + part_setup(b) + battery_sense_setup(b) + light_setup(b) + coprocessor_setup(b) + rotation_setup(p))
+    return composed_line(words + rgb + keys_field(b) + expander_setup(b, t) + power_setup(b) + output_setup(b) + wake_setup(b) + part_setup(b) + battery_sense_setup(b) + light_setup(b) + coprocessor_setup(b) + knob_setup(b) + rotation_setup(p))
 
 
 def composed_line(words):
@@ -408,7 +408,14 @@ def keys_field(board):
     buses, keys = board.get("buses") or {}, board.get("keys") or []
     gpios = [buses.get(k.get("pin")) for k in keys if isinstance(k, dict)]
     ok = gpios and len(gpios) == len(keys) and all(type(g) is int and 0 <= g <= 48 for g in gpios)
-    return [f"keys={','.join(map(str, gpios))}"] if ok and not buses.get("encoder") else []   # boardgen.key_gpios, by the small reader
+    return [f"keys={','.join(map(str, gpios))}"] if ok else []   # boardgen.key_gpios, by the small reader
+
+
+def knob_setup(board):
+    """@req HW-42: `knob=` from `buses.encoder`, as boardgen.knob_fields() reads it."""
+    import boardgen
+    fields = boardgen.knob_fields(board)
+    return [f"knob={','.join(map(str, fields))}"] if fields else []
 
 
 def rgb_fields(p):

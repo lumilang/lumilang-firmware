@@ -60,6 +60,8 @@ uint64_t panel_lumip_owned(const panel_config_t *c)
     }
     own(&m, c->coprocessor_uart[0]);   /* @req DEV-70 */
     own(&m, c->coprocessor_uart[1]);
+    own(&m, c->knob[0]);
+    own(&m, c->knob[1]);
     own(&m, c->battery[0]);   /* @req HW-132: the divider's ADC pin and its switch are not for probing */
     own(&m, c->battery[2]);
     own(&m, c->light_sensor[0]);   /* @req DEV-69: the light sensor's ADC pin and its power pin */
