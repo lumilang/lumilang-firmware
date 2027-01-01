@@ -220,13 +220,15 @@ static void show_password(const char *status, bool naming)
     }
 }
 
-/* One tick between saying so and doing it: panel_wifi_provision() restarts the board. */
+/* One tick between saying so and doing it: panel_wifi_provision() restarts the board, unless it could not save. */
 static void do_join(lv_timer_t *t)
 {
     lv_timer_delete(t);
     __typeof__(s_confirmed) taken = s_confirmed;
     memset(&s_confirmed, 0, sizeof s_confirmed);
-    panel_wifi_provision(taken.ssid, taken.password);
+    if (panel_wifi_provision(taken.ssid, taken.password) != ESP_OK) {
+        show_password("The panel could not save it. Try again.", false);
+    }
 }
 
 /* Any verb of this screen: the first letters every one of them has. */

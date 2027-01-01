@@ -127,9 +127,12 @@ int         fake_wifi_start_count(void);
 /* Every esp_event base+id the OS registered a handler for, in order. */
 int         fake_wifi_handler_count(void);
 
-/* Fault injection on the configuration calls, so the aborting path is still
- * reachable from a scenario. */
+/* Fault injection on the configuration calls: the init or the start answers `err`, the next `count` joins are refused. */
 void fake_wifi_init_fail(esp_err_t err);
+void fake_wifi_start_fail(esp_err_t err);
+void fake_wifi_refuse_connects(int count);
+/* The driver was initialised and not given back. */
+bool fake_wifi_holds_driver(void);
 
 /* ------------------------------------------------------------ the portal */
 
