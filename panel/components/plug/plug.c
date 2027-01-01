@@ -765,11 +765,17 @@ void plug_set_glass(plug_glass_fn fn)
     s_glass = fn;
 }
 
-static plug_builtin_function s_builtin;
+static bool (*s_builtin)(const char *name, plug_sink_fn sink, void *context);
+static char *(*s_builtin_text)(const char *name);
 
-void plug_set_builtin(plug_builtin_function function) { s_builtin = function; }
+void plug_set_builtin(bool (*read)(const char *name, plug_sink_fn sink, void *context), char *(*text)(const char *name))
+{
+    s_builtin = read;
+    s_builtin_text = text;
+}
 
-char *plug_builtin(const char *name) { return s_builtin ? s_builtin(name) : NULL; }
+bool plug_builtin(const char *name, plug_sink_fn sink, void *context) { return s_builtin && s_builtin(name, sink, context); }
+char *plug_builtin_text(const char *name) { return s_builtin_text ? s_builtin_text(name) : NULL; }
 
 bool plug_view_on_glass(void)
 {

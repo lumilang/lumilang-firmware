@@ -201,6 +201,9 @@ idf_component_register(SRCS ${PANEL_SRCS} INCLUDE_DIRS "."
 if(NOT CONFIG_PANEL_PLUG_BUNDLE)   # @req PLG-126: the installer refuses a bundle and the announce names none
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PLUG_BUNDLE_OPENS=0)
 endif()
+if(screens_without)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE BUILTIN_TEXTS=0)
+endif()
 if("$ENV{PANEL_SYS_TEMP}" STREQUAL "1")   # @req UI-164: g.sys.temp's sensor driver, linked only when asked for
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_SYS_TEMP=1)
 endif()

@@ -3,7 +3,7 @@
 reads (the navigation bar's), reads back as its file minified, every `sys.` verb a document emits is a string
 panel/main defines, and the board-settings check's document says what confirm_pattern.c measures for it, the
 navigation bar's height navbar.h's inset, the console's line count net_console.c's and the boot screen reads what ui_boot.c writes. No C literal in panel/main
-holds a document but the fallbacks below.
+holds a document but the fallbacks below, and no C reads a packed one into a whole text but the files listed.
 
     python3 panel/test/test_builtin_docs.py          run
     python3 panel/test/test_builtin_docs.py --help   this text
@@ -138,12 +138,37 @@ def strings(value):
             yield from strings(item)
 
 
+# Where a document's whole decoded text may still stand, and how many calls or declarations name it; the reasons are in FMT-31's note.
+WHOLE_TEXTS = {"panel/main/builtin_doc.c": 2,   # builtin_text() and its read: consent_ask's text
+               "panel/main/builtin_doc.h": 1,
+               "panel/main/plug_bundle.c": 2,   # a stored app's script and document, joined
+               "panel/components/plug/plug.c": 1,   # plug_builtin_text()
+               "panel/components/plug/include/plug.h": 1,
+               "plugin/plugins/python-host/python_host.c": 1}   # consent_ask, completed in its text
+WHOLE_READERS = re.compile(r"\b(?:lumibundle_read|plug_builtin_text|builtin_text)\s*\(")
+
+
+def whole_texts():
+    """A call that reads a packed document into one text, beyond the counted ones: it is to be poured."""
+    for folder in ("panel/main", "panel/components", "plugin/plugins", "plugin/caps"):
+        for path in sorted((ROOT / folder).rglob("*.[chi]*")):
+            name = path.relative_to(ROOT)
+            if path.suffix not in (".c", ".h", ".inc") or "test" in name.parts or path.name.startswith("test_"):
+                continue
+            source = re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(encoding="utf-8"), flags=re.S)
+            calls = len(WHOLE_READERS.findall(source))
+            if calls != WHOLE_TEXTS.get(str(name), 0):
+                yield (f"{name}: {calls} calls unpack a document into one text, {WHOLE_TEXTS.get(str(name), 0)} are listed; "
+                       "pour it into the parse (builtin_document(), lumibundle_pour())")
+
+
 def failures():
     sources = {path.name: path.read_text(encoding="utf-8") for path in MAIN.glob("*.[ch]")}
     yield from entry_failures(sources)
     yield from confirm_failures(sources)
     yield from layer_failures(sources)
     yield from boot_failures(sources)
+    yield from whole_texts()
     for name, source in sources.items():
         for literal in re.findall(r'const char\s*\*?\s*(\w+)(?:\[\])?\s*=\s*"\{\\"lumilang\\"', source):
             if literal not in FALLBACKS:

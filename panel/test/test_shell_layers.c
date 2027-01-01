@@ -271,7 +271,7 @@ static void the_navigation_bar_loads_without_the_bundle(void)
     int loads = s_layer_loads;
     int entry = lumibundle_open(&bundle, BUNDLE, sizeof BUNDLE, lumibundle_port_ops(), NULL) == LUMIBUNDLE_OK
                     ? lumibundle_find(&bundle, "sys_nav", strlen("sys_nav")) : -2;
-    lumilang_err_t result = builtin_layer_load("sys_nav", "{\"bar\":1,\"pill\":0,\"hint\":0}", &report);
+    lumilang_err_t result = lumilang_layer_load("sys_nav", builtin_document("sys_nav"), "{\"bar\":1,\"pill\":0,\"hint\":0}", &report);
     rig_run(rig_now() + 5);
     bool shown = rig_record_in(rig_overlay(), "nav_back", &row);
     start("the navigation bar loads once into its layer from its plain text while the bundle holds no entry for it");

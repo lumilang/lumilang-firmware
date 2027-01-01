@@ -77,7 +77,7 @@ static void nav_show(bool build)
     lumilang_report_t report;
     int inset = lumilang_screen().bar_inset;
     LUMILANG_SCREEN_SET(bar_inset, 0);   /* the bar's own room is the glass; every other document stops above the bar */
-    s_up = builtin_layer_load(NAV_LAYER, state, &report) == LUMILANG_OK;
+    s_up = lumilang_layer_load(NAV_LAYER, builtin_document(NAV_LAYER), state, &report) == LUMILANG_OK;
     LUMILANG_SCREEN_SET(bar_inset, inset);
     if (!s_up) ESP_LOGE(TAG, "the navigation bar did not render");
 }

@@ -75,18 +75,15 @@ bool ui_boot_up(void)
     return s_shown && s_shown == lumilang_doc_id();
 }
 
-/* The document inflated and loaded with its status: a local one takes no patch, so a new status loads it again. */
+/* The document loaded with its status: a local one takes no patch, so a new status loads it again. */
 static esp_err_t load(void)
 {
     const char *status = status_now();
-    char *text = builtin_doc("boot");
     s_status = status;
-    if (!text) return ESP_ERR_NO_MEM;
     char state[192];
     state_write(state, sizeof state, status);
     lumilang_report_t report;
-    esp_err_t result = lumilang_load_local(text, state, &report);
-    free(text);   /* lumilang reads a document's text only while it parses it */
+    esp_err_t result = lumilang_load_local(builtin_document("boot"), state, &report);
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "the boot screen did not render (%s) at line %d", esp_err_to_name(result), report.err_line);
         return result;

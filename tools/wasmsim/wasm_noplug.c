@@ -63,3 +63,9 @@ const lumibundle_ops_t *lumibundle_port_ops(void)
     fprintf(stderr, "wasmsim: the panel's screen bundle is not in this build; a document render reads none of it\n");
     exit(3);
 }
+
+const lumibundle_ops_t *lumibundle_port_ops_in(void *(*take)(size_t), void (*give)(void *))
+{
+    (void) take, (void) give;
+    return lumibundle_port_ops();
+}

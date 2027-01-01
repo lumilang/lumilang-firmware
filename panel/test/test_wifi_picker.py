@@ -70,7 +70,7 @@ def nodes(output):
 
 
 # The named parts of a join screen that are no button, field or text, and are cut like one.
-PAIR_PARTS = ("pair_body", "pair_head", "pair_mark", "pair_code", "pair_code_small", "pair_time", "pair_buttons")
+PAIR_PARTS = ("pair_body", "pair_head", "pair_mark", "pair_code", "pair_time", "pair_buttons")
 
 
 def join_shortened(drawn_nodes):
@@ -84,7 +84,7 @@ def join_shortened(drawn_nodes):
 
 def taller_than_code(at):
     """A label as tall as one digit of the code, in words, or nothing."""
-    code = at.get("pair_code") or at.get("pair_code_small")
+    code = at.get("pair_code")
     if code:
         digit = code["h"] if code["w"] >= 2.5 * code["h"] else code["h"] / 2.17   # or two lines of three
         taller = [name for name, node in at.items() if node["type"] == "label" and not name.startswith("pair_help")
@@ -98,7 +98,7 @@ def join_misplaced(drawn_nodes):
     """What of a join screen is cut by the part above its buttons, or as tall as the code."""
     at = {node["name"]: node for node in drawn_nodes if not node["hidden"]}
     body = at["pair_body"]
-    for name in ("pair_head", "pair_title", "pair_brief", "pair_code", "pair_code_small", "pair_time", "pair_valid",
+    for name in ("pair_head", "pair_title", "pair_brief", "pair_code", "pair_time", "pair_valid",
                  "pair_note", "pair_text", "pair_help", "pair_address"):
         node = at.get(name)
         if node and (node["y"] < body["y"] or node["y"] + node["h"] > body["y"] + body["h"] + 1

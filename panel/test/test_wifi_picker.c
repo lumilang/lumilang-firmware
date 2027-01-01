@@ -30,7 +30,7 @@ void panel_restart_planned(void) { s_restarts++; }
 
 /* ---- lumilang, the screens and LVGL's timers, faked ------------------------------------------------------------- */
 
-char *builtin_doc(const char *name) { return strdup(name); }
+const char *builtin_document(const char *name) { return name; }
 
 lumilang_err_t lumilang_load_local(const char *doc_json, const char *state_json, lumilang_report_t *report)
 {

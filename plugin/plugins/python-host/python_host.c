@@ -92,7 +92,7 @@ static void show_panel(panel_view_t shown)
     s_panel = shown;
     s_own_view = shown != PANEL_NONE;
     s_drawn = false;
-    s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
+    s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin_text("consent_ask");
     if (shown == PANEL_ASK) name_the_question();
 }
 

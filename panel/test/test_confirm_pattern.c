@@ -67,10 +67,8 @@ static bool put(const confirm_geometry_t *geometry, const confirm_ask_t *ask, co
     document_text_t text = {.text = state, .size = sizeof state};
     confirm_pattern_state(&text, geometry, ask, view, paper);
     lumilang_report_t report;
-    char *doc = load ? builtin_doc("confirm") : NULL;
-    bool done = text.used < text.size && (load ? doc && lumilang_overlay_load("confirm", doc, state, &report) == LUMILANG_OK :
-                                                 lumilang_overlay_patch(state) == LUMILANG_OK);
-    free(doc);
+    bool done = text.used < text.size && (load ? lumilang_overlay_load("confirm", builtin_document("confirm"), state, &report) :
+                                                 lumilang_overlay_patch(state)) == LUMILANG_OK;
     rig_run(rig_now() + 20);
     return done;
 }

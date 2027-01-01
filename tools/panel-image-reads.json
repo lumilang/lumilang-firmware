@@ -815,6 +815,7 @@
 "panel/test/test_ota_screen.py": ["tools/firmware_headers.py"],
 "panel/test/test_panel_brightness.c": ["tools/firmware_headers.py"],
 "panel/test/test_aht20.c": ["tools/firmware_headers.py"],
+"panel/test/test_builtin_load.c": ["tools/firmware_headers.py"],
 "panel/test/test_reading.c": ["tools/firmware_headers.py"],
 "panel/test/test_panel_fp.c": ["tools/firmware_headers.py"],
 "panel/test/test_panel_fp.py": ["tools/firmware_headers.py"],

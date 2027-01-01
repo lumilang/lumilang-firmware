@@ -6,7 +6,7 @@
     python3 panel/main/screens/screenpack.py --cached      print a cached directory holding them, for the host tiers
 
 Every <name>.lumi.json beside this file becomes the entry <name>; builtin_doc.c includes builtin_docs.inc (the
-bundle as C bytes) and inflates one entry at load through the port's ops (the ROM's tinfl on a chip). A document
+bundle as C bytes) and pours one entry into the parse through a 4 KB window. A document
 in PLAIN is no entry: builtin_plain.inc holds its minified text as a C string, loaded with no inflate. A string
 "$NAME" for a MACROS name becomes its #define's value and unit (a number when it has none), so the C's copy is the only one. Exit 0 wrote or
 printed, 2 could not (a file that is not JSON, or a macro not found, is named). @req FMT-31
@@ -61,7 +61,7 @@ def texts(without=()):
 
 
 def bundle(without=()) -> bytes:
-    return pack([Entry(name, "document", text, "deflate") for name, text in texts(without) if name not in PLAIN])
+    return pack([Entry(name, "document", text, "deflate4k") for name, text in texts(without) if name not in PLAIN])
 
 
 def string_literal(text: bytes) -> str:
