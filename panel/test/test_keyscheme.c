@@ -178,7 +178,7 @@ static void rig_build(hold_rig_t *hold_rig, int key_count, bool already_down)
 {
     *hold_rig = (hold_rig_t) {.key_count = key_count};
     key_hold_init(&hold_rig->hold, key_count);
-    ks_init(&hold_rig->scheme, key_count, false);
+    ks_init(&hold_rig->scheme, ks_pick(key_count, false));
     for (int key_index = 0; key_index < key_count; key_index++) {
         gkey_init(&hold_rig->key[key_index].g, 0);
         hold_rig->key[key_index].down = already_down;
