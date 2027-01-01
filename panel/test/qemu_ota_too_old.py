@@ -21,6 +21,7 @@ Exit 0 when every check passed. Run before each firmware release with the oldest
 @req OTA-24 @req PRO-1
 """
 import argparse
+import importlib
 import re
 import shutil
 import signal
@@ -71,10 +72,9 @@ class Home:
 
     def __init__(self, tree, port):
         sys.path[:0] = [str(tree / "harness"), str(tree)]
-        from ha import HA
-        from stack import LATEST, Stack
-        self.stack = Stack(LATEST, "native", ha_port=port, mqtt_port=offer.MQTT_PORT).up()
-        self.client = HA(self.stack.url, self.stack.token)
+        harness = importlib.import_module("stack")   # lumilang-homeassistant's own, from the checkout --plugin names
+        self.stack = harness.Stack(harness.LATEST, "native", ha_port=port, mqtt_port=offer.MQTT_PORT).up()
+        self.client = harness.HA(self.stack.url, self.stack.token)
 
     def notice(self):
         found = self.client.ws(type="repairs/list_issues")["issues"]
