@@ -130,9 +130,9 @@ class Panel:
 
 
 HA_TILE, MQTT_TILE = "open_lumilang-remote_0", "open_lumilang-remote_1"
-WORDS = {"en": {"none": "No MQTT server yet", "waits": "Waiting for a design", "plain": "not encrypted", "refused": "Refused by the server",
+WORDS = {"en": {"none": "No MQTT server yet", "waits": "Waiting for a design", "plain": "Not encrypted", "refused": "Refused by the server",
                 "plain_password": "Not encrypted"},
-         "de": {"none": "Noch kein MQTT-Server", "waits": "Wartet auf ein Design", "plain": "nicht verschlüsselt", "refused": "Vom Server abgelehnt",
+         "de": {"none": "Noch kein MQTT-Server", "waits": "Wartet auf ein Design", "plain": "Nicht verschlüsselt", "refused": "Vom Server abgelehnt",
                 "plain_password": "Nicht verschlüsselt"}}
 
 

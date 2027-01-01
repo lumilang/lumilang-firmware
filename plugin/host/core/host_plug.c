@@ -426,6 +426,15 @@ const char *hp_active_id(void)  { return s_app ? s_app->id : NULL; }
 int  hp_render_count(void)      { return s_renders; }
 void hp_render_reset(void)      { s_renders = 0; }
 
+/* The character at `*at`, an escape's own, and `*at` past it. */
+static char unescaped(const char **at)
+{
+    const char *p = *at;
+    bool escape = *p == '\\' && p[1];
+    *at += escape ? 2 : 1;
+    return !escape ? *p : p[1] == 'n' ? '\n' : p[1];
+}
+
 /* A deliberately small JSON reach-in. cJSON is available in tier 2 and not
  * linked into tier 1, and a logic test that had to pull a JSON parser in to
  * read one string would stop being the cheap thing it is meant to be. Handles
@@ -452,10 +461,7 @@ const char *hp_state_str(const char *key)
     p++;
     size_t n = 0;
     while (*p && *p != '"' && n < sizeof(out) - 1) {
-        bool escaped = *p == '\\' && p[1];
-        if (escaped) p++;
-        out[n++] = escaped && *p == 'n' ? '\n' : *p;
-        p++;
+        out[n++] = unescaped(&p);
     }
     out[n] = '\0';
     return out;
