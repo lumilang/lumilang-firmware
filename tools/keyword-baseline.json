@@ -11,6 +11,8 @@
   "key:min-radius:example",
   "key:overscan:example",
   "key:pattern:example",
+  "key:poc-trend:example",
+  "key:poc-trend:test",
   "key:provider:example",
   "key:pushed:example",
   "key:right:example",
