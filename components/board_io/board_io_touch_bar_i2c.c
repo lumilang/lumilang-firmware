@@ -43,9 +43,10 @@ bool board_io_touch_bar_ready(const board_io_touch_bar_bus_t *bus)
     return gpio_get_level(bus->ready_pin) == 0;
 }
 
-bool board_io_touch_bar_open(board_io_touch_bar_t *bar, board_io_touch_bar_bus_t *bus, const uint8_t channels[BOARD_IO_TOUCH_BAR_ZONES])
+bool board_io_touch_bar_open(board_io_touch_bar_t *bar, board_io_touch_bar_bus_t *bus, const uint8_t channels[BOARD_IO_TOUCH_BAR_ZONES],
+                             bool maker_settings)
 {
     const gpio_config_t ready = {.pin_bit_mask = 1ULL << bus->ready_pin, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
     const board_io_registers_t io = {bus, read_registers, write_registers, board_io_registers_wait};
-    return gpio_config(&ready) == ESP_OK && board_io_touch_bar_start(bar, &io, channels);
+    return gpio_config(&ready) == ESP_OK && board_io_touch_bar_start(bar, &io, channels, maker_settings);
 }

@@ -176,7 +176,18 @@ static const struct {
     {"seeed_ee02", "T133A01",
      "M:74 00 0C 0C D9 DD DD 15 15 55; F0 49 55 13 5D 05 10; 00 DF 69; 30 08; M:A5 44 54 00; 50 37; 60 03 03; 86 10; E3 22;"
      "61 04 B0 03 20; M:01 0F 00 28 2C 28 38; M:B6 07; M:06 E0 20; M:B7 01; M:05 E0 20; M:B0 01; M:B1 02", 41},
+    {"paperlesspaper_openpaper_7", "ED2208",
+     "AA 49 55 20 08 09 18; 01 3F 00 32 2A 0E 2A; 00 5F; 13 00 04; 30 02; 41 00; 50 3F; 60 02 00; 61 03 20 01 E0; 82 1E; 84 01; 86 00;"
+     "E3 2F; E0 00; E6 00", -1},
     {"soldered_inkplate_6color", "UC8159",
+     "00 EF 08; 01 37 00 05 05; 03 00; 06 C7 C7 1D; 41 00; 50 37; 60 20; 61 02 58 01 C0; E3 AA; 50 37", -1},
+    {"soldered_inkplate_13spectra", "T133A01",
+     "M:74 C0 1C 1C CC CC CC 15 15 55; F0 49 55 13 5D 05 10; 00 DF 6B; 30 08; 50 F7; 60 03 03; 86 10; E3 22; E0 01; 61 04 B0 03 20;"
+     "M:01 0F 00 28 2C 28 38; M:B6 07; M:06 D8 18; M:B7 01; M:05 D8 18; M:B0 01; M:B1 02", 39},
+    {"paperlesspaper_openpaper_l", "T133A01",
+     "M:74 C0 1C 1C CC CC CC 15 15 55; F0 49 55 13 5D 05 10; 00 DF 69; 50 F7; 60 03 03; 86 10; E3 22; E0 01; 61 04 B0 03 20;"
+     "M:01 0F 00 28 2C 28 38; M:B6 07; M:06 D8 18; M:B7 01; M:05 D8 18; M:B0 01; M:B1 02", 19},
+    {"soldered_inkplate_6color_datasheet", "UC8159",
      "00 CF 08; 01 07 00 05 05; 03 00; 06 C7 C7 1D; 30 3C; 41 00; 50 37; 60 22; 61 02 58 01 C0", -1},
     {"waveshare_133e6", "T133A01",
      "M:74 C0 1C 1C CC CC CC 15 15 55; F0 49 55 13 5D 05 10; 00 DF 69; 50 F7; 60 03 03; 86 10; E3 22; E0 01; 61 04 B0 03 20;"
@@ -278,7 +289,7 @@ static void check_one_controller(void)
     draw(panel, profile, frame);
     expect(s_data_bytes[1] == 300u * 448u && s_data_bytes[2] == 0, "one controller takes the whole of every row");
     expect(s_first_data[1] == 0x01 && s_last_data[1] == 0x66, "ACeP codes: black 0, white 1, orange 6");
-    expect(!strcmp(s_log, "M:10 <data>; M:04; M:12; M:02; "), "the data, then a bare DRF and POF");
+    expect(!strcmp(s_log, "M:61 02 58 01 C0; M:10 <data>; M:04; M:12; M:02; "), "TRES before the data, then a bare DRF and POF");
     printf("inkplate 6color refresh: %s\n", s_log);
     panel->mirror(panel, true, false);
     draw(panel, profile, frame);
@@ -290,8 +301,9 @@ static void check_one_controller(void)
 /* @req HW-251. Bring-up and one frame, byte for byte, as the reference drivers send them (licences: NOTICE; log notation of on_tx):
  * Seeed_GFX2 src/driver/epaper/Driver_ED2208.cpp and Driver_T133A01.cpp @81680a7 (MIT) for init, CCSET and PON/DRF/POF to both;
  * Waveshare e-Paper Arduino/epd7in3f/epd7in3f.cpp and epd5in65f/epd5in65f.cpp @d28b3c4c (MIT) for the per-frame PON, DRF 00, POF 00
- * (7.3") and the bare PON, DRF, POF of a UC8159. Seeed sends PON last in its init; here it goes per frame as Waveshare's. The
- * 6COLOR's init is epd_colour.c's own, from datasheets. */
+ * (7.3") and the bare PON, DRF, POF of a UC8159; Soldered Inkplate src/boards/Inkplate6COLOR/Inkplate6COLORDriver.cpp @a2d19fc
+ * (LGPL-3.0) for the 6COLOR's init and TRES before DTM. Seeed sends PON last in its init; here it goes per frame as Waveshare's.
+ * soldered_inkplate_6color_datasheet's init is epd_colour.c's own. */
 static const struct {
     const char *board, *controller, *sequence;
 } REFERENCE[] = {
@@ -308,9 +320,23 @@ static const struct {
      "B:E3 22; B:61 04 B0 03 20; M:01 0F 00 28 2C 28 38; M:B6 07; M:06 E0 20; M:B7 01; M:05 E0 20; M:B0 01; M:B1 02; "
      "B:E0 01; M:10 <data>; S:10 <data>; B:04; B:12 00; B:02 00; "},
     {"soldered_inkplate_6color", "SPD1656",
+     "M:00 EF 08; M:01 37 00 05 05; M:03 00; M:06 C7 C7 1D; M:41 00; M:50 37; M:60 20; M:61 02 58 01 C0; M:E3 AA; M:50 37; "
+     "M:61 02 58 01 C0; M:10 <data>; M:04; M:12; M:02; "},
+    {"soldered_inkplate_6color_datasheet", "SPD1656",
      "M:00 CF 08; M:01 07 00 05 05; M:03 00; M:06 C7 C7 1D; M:30 3C; M:41 00; M:50 37; M:60 22; M:61 02 58 01 C0; "
      "M:10 <data>; M:04; M:12; M:02; "},
 };
+
+/* One start and one frame, logged from a clear log. */
+static void start_and_draw(esp_lcd_panel_handle_t panel, const epd_colour_profile_t *profile, const uint8_t *frame)
+{
+    clear_log();
+    panel->reset(panel);
+    panel->init(panel);
+    panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
+    esp_task_wdt_reset();
+    epd_stub_advance(40000);
+}
 
 static void check_reference_sequences(void)
 {
@@ -323,12 +349,7 @@ static void check_reference_sequences(void)
         }
         esp_lcd_panel_handle_t panel = open_panel(profile);
         uint8_t *frame = halves(profile->width, profile->height, EPD_COLOUR_WHITE, EPD_COLOUR_BLACK);
-        clear_log();
-        panel->reset(panel);
-        panel->init(panel);
-        panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
-        esp_task_wdt_reset();
-        epd_stub_advance(40000);
+        start_and_draw(panel, profile, frame);
         if (strcmp(s_log, REFERENCE[row].sequence)) {
             fprintf(stderr, "%s against its reference drivers\n sent   %s\n wanted %s\n", REFERENCE[row].board, s_log, REFERENCE[row].sequence);
             s_failures++;
@@ -354,7 +375,7 @@ static void check_uc8159_after_power_off(void)
     clear_log();
     panel->draw_bitmap(panel, 0, 0, profile->width, profile->height, frame);
     expect(epd_stub_now_ms - started < 1000, "the next UC8159 frame starts at once, not after BUSY_N's cap");
-    expect(!strncmp(s_log, "M:00 CF 08;", 11), "the next UC8159 frame resets and inits first");
+    expect(!strncmp(s_log, "M:00 EF 08;", 11), "the next UC8159 frame resets and inits first, as Inkplate 6COLOR does");
     esp_task_wdt_reset();
     epd_stub_advance(40000);
     clear_log();
@@ -371,8 +392,11 @@ static void check_refusals(void)
     int second_cs;
     expect(!epd_colour_profile("unknown_board", "T133A01", &second_cs), "two controllers without a board row are refused");
     expect(!epd_colour_profile("seeed_reterminal_e1002", "UC8179", &second_cs), "UC8179 is not a colour family");
+    expect(!epd_colour_profile("gooddisplay_esp32_133c02", "T133A01", &second_cs), "Good Display's board has no table here");
     const epd_colour_profile_t *standard = epd_colour_profile(NULL, "ED2208", &second_cs);
     expect(standard && !strcmp(standard->name, "ed2208 (Seeed)"), "ED2208 alone takes Seeed's table");
+    expect(epd_colour_profile("paperlesspaper_openpaper_7_datasheet", "ED2208", &second_cs) == standard, "OpenPaper 7's second choice is that table");
+    expect(epd_colour_profile("paperlesspaper_openpaper_7", "ED2208", &second_cs) != standard, "its first choice is its vendor's");
     expect(epd_colour_profile("seeed_reterminal_e1004", "ED2208", &second_cs) == standard,
            "a two-controller row does not lend its table to a one-controller name");
     esp_lcd_panel_handle_t panel = NULL;
@@ -385,10 +409,33 @@ static void check_refusals(void)
     expect(epd_panel_new(PANEL_IO, &one_select, &panel) != ESP_OK, "two controllers need two chip selects");
 }
 
-int main(void)
+/* One line a board: its id and everything its glass is sent for a start and one frame; test_board_io.py holds each to a recorded digest. */
+static void print_sequences(void)
+{
+    for (size_t row = 0; row < sizeof DOCUMENTED / sizeof DOCUMENTED[0]; row++) {
+        int second_cs;
+        const epd_colour_profile_t *profile = epd_colour_profile(DOCUMENTED[row].board, DOCUMENTED[row].controller, &second_cs);
+        if (!profile) {
+            printf("%s none\n", DOCUMENTED[row].board);
+            continue;
+        }
+        esp_lcd_panel_handle_t panel = open_panel(profile);
+        uint8_t *frame = halves(profile->width, profile->height, EPD_COLOUR_WHITE, EPD_COLOUR_BLACK);
+        start_and_draw(panel, profile, frame);
+        printf("%s %d %s\n", DOCUMENTED[row].board, second_cs, s_log);
+        panel->del(panel);
+        free(frame);
+    }
+}
+
+int main(int argc, char **argv)
 {
     epd_stub_on_tx = on_tx;
     epd_stub_on_gpio = on_gpio;
+    if (argc > 1 && !strcmp(argv[1], "sequences")) {
+        print_sequences();
+        return 0;
+    }
     check_documented_inits();
     check_two_controllers();
     check_one_controller();

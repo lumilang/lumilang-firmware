@@ -619,6 +619,33 @@ dependencies:
     source: https://github.com/waveshareteam/ESP32-S3-ePaper-13.3E6
     version: f8e9456bd1ca520f638786142fc17a74154f4e05
     why: the ESP32-S3-ePaper-13.3E6's glass (HW-251)
+  asset OpenPaper init tables:
+    files: [components/board_io/epd_colour.c]
+    holds: [OPENPAPER7, T133_OPENPAPER]
+    covers: [copied smarthomeagentur/GxEPD2]
+    license: GPL-3.0-only
+    source: https://github.com/smarthomeagentur/GxEPD2/tree/342480045137990d993462b8061242499560a8b6/src/epd7c
+    version: 342480045137990d993462b8061242499560a8b6
+    why: the OpenPaper 7 and OpenPaper L start with their vendor's values (HW-251)
+    note: register values only; in no published image, as both boards are ESP32-C6; GPL-3.0 parts go with our AGPL-3.0 (its section 13)
+  asset Inkplate init tables:
+    files: [components/board_io/epd_colour.c]
+    holds: [UC8159_INKPLATE, UC8159_INKPLATE_DATA, T133_INKPLATE]
+    covers: [copied SolderedElectronics/Inkplate-Arduino-library]
+    license: LGPL-3.0-only
+    source: https://github.com/SolderedElectronics/Inkplate-Arduino-library/tree/a2d19fca7982e05d019676c55c5b7df845287972/src/boards
+    version: a2d19fca7982e05d019676c55c5b7df845287972
+    why: the Inkplate 6COLOR and 13SPECTRA start with their vendor's values (HW-251)
+    note: register values only; LGPL-3.0 parts go with our AGPL-3.0
+  asset TRMNL X touch bar settings:
+    files: [components/board_io/board_io_touch_bar.c]
+    holds: [SETTINGS]
+    covers: [copied usetrmnl/trmnl-firmware]
+    license: GPL-3.0-only
+    source: https://github.com/usetrmnl/trmnl-firmware/blob/5109f49bdf17acd6bdd135c816a8c41e6887fad2/lib/IQS323/IQS323_config_LP.h
+    version: 5109f49bdf17acd6bdd135c816a8c41e6887fad2
+    why: the only values for this three-zone bar; the chip's datasheet gives none (HW-260)
+    note: register values only; in no published image
   asset JD79676 start values:
     files: [components/board_io/include/epd_jd79676.h]
     holds: [epd_jd79676.h]

@@ -18,6 +18,7 @@ HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-21
 mutant per rule. HW-273: the esp-at modem's command lines and answer parsing, with a mutant per rule. HW-40: the SPI touch's own bus, with a
 mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
+import hashlib
 import json
 import os
 import re
@@ -228,10 +229,42 @@ def epd_colour_run(directory, colour_source=COMPONENT / "epd_colour.c", panel_so
     return run.returncode, run.stdout + run.stderr
 
 
+# @req HW-251. SHA-256 of what each board's glass is sent for a start and one frame. The five vendor tables that came back were recorded
+# from 7b44187b~1's epd_colour.c, the others and the `_datasheet` one from d8c447d1's.
+EPD_COLOUR_SENT = {
+    "paperlesspaper_openpaper_7": "b52e5e8bb08fafaf4c1cfab4b58cfbd7c9b12567a8521f1b3ab1f92060d008d5",
+    "soldered_inkplate_6color": "85a03faa7d2d274834f4aed71f6e8f77af577c8887f139124a7773a86525599f",
+    "soldered_inkplate_13spectra": "61411595e3a2337f8f4e8cf466725ae9cc0c931fa6024d4433904c6a03549147",
+    "paperlesspaper_openpaper_l": "4d730d9974945aa39bb0e26972993d61ae7344330aa38b2bf133a48a05aeec58",
+    "seeed_reterminal_e1002": "ddf22793c95160e72f3360f6207f7f96ea8f59a5f54cf8734425ff271b4d3ee8",
+    "seeed_ee04_73e6": "ddf22793c95160e72f3360f6207f7f96ea8f59a5f54cf8734425ff271b4d3ee8",
+    "waveshare_photopainter_73": "b4290013b5652e72f7a994c8926ae1169003cf232b961fc30e83986661b75afc",
+    "waveshare_epaper_73f": "0ec1eacd16901b71e8a3eb683fb8ba09d68bb676bb4a7e4070dbd4786b214bb4",
+    "seeed_reterminal_e1004": "9dcdd050e42099d61ffb133e651c1b7c10f0fc2ae7ca7b33c0dbde2bda3346fc",
+    "seeed_ee02": "e92cdc79e056cc7411969d129bcf2b89904b29af3ff81d6502ab1a83a5023d41",
+    "soldered_inkplate_6color_datasheet": "7c3e1ec13b0e3ab99d5363d6caa37d1cc7daf91220eb26c787752a343e0cfb61",
+    "waveshare_133e6": "cdfa2b6ed62ef07925fd2adc6183b4936493f48c997b69cf10e8eeb8136e8f9a",
+}
+TOUCH_BAR_SETTINGS = "a147a1d8c38d0a3e9911510c8bf4548c1481b1eb5ce2b16ee7a65d4ba586e7ca"   # the bytes of SETTINGS at 7b44187b~1
+
+
+def check_epd_colour_sent(directory):
+    """HW-251 @req HW-260: every colour board is sent the recorded bytes, and the TRMNL X's bar settings are the recorded ones."""
+    run = subprocess.run([str(Path(directory) / "epd_colour"), "sequences"], capture_output=True, text=True, check=True)
+    sent = {board: hashlib.sha256(rest.encode()).hexdigest() for board, rest in (line.split(" ", 1) for line in run.stdout.splitlines())}
+    changed = sorted(board for board in {*sent, *EPD_COLOUR_SENT} if sent.get(board) != EPD_COLOUR_SENT.get(board))
+    check(not changed, f"sent other bytes than recorded: {changed}")
+    table = re.search(r"SETTINGS\[\] = \{(.*?)\};", (COMPONENT / "board_io_touch_bar.c").read_text(), re.S).group(1)
+    words = re.sub(r"/\*.*?\*/", "", table, flags=re.S).replace("SYSTEM_CONTROL", "0xC0").replace("CONTROL_LOW_POWER", "0x10")
+    settings = bytes(int(word, 0) for word in re.findall(r"\w+", words))
+    check(hashlib.sha256(settings).hexdigest() == TOUCH_BAR_SETTINGS, "the touch bar's settings are not the recorded ones")
+
+
 def check_epd_colour(directory):
     """HW-251: every colour table equals its board document's bytes, and the test fails when one byte of a table moves."""
     code, output = epd_colour_run(directory)
     check(code == 0, f"test_board_io_epd_colour: {output.strip()}")
+    check_epd_colour_sent(directory)
     source = (COMPONENT / "epd_colour.c").read_text()
     for name, old, new in (("a vendor byte", "ED2208_BOOSTERS(0x16, 0x25)", "ED2208_BOOSTERS(0x17, 0x25)"),
                            ("a master-only step sent to both", "0xa5, MASTER | 3", "0xa5, 3"),
