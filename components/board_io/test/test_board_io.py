@@ -355,25 +355,26 @@ GOLDEN = COMPONENT / "test" / "golden"
 DCS_KINDS = ("ili9341", "ili9488", "gc9a01", "st7735", "st7789", "st7796", "axs15231b", "sh8601", "co5300")
 
 
+def driver_row(entry, kind, bus):
+    """The line of golden/drivers.tsv a board's settings make."""
+    panel, pins = entry["panel"], entry.get("pins") or entry["panel"].get("pins") or {}
+    panel = {**panel, **(panel["rotation"] if isinstance(panel.get("rotation"), dict) else {})}
+    reset = pins.get("rst", pins.get("reset", -1))
+    flags = [isinstance(reset, int) and reset >= 0, panel.get("rgb_order") == "bgr"] + [panel.get(key) for key in ("invert", "mirror_x", "mirror_y", "swap_xy")]
+    return "\t".join(map(str, (kind, *(int(bool(flag)) for flag in flags), *(panel.get("offset") or [0, 0])[:2], panel["width"], panel["height"], int(bus == "QSPI"))))
+
+
 def driver_rows(program, entries):
     """{settings: [board ids]} of every board one of DCS_KINDS drives, as golden/drivers.tsv lists them."""
-    buses = {family.lower(): text for _, family, text, _ in lcdgolden.table_rows()}
-    names = [str((entry.get("panel") or {}).get("controller") or "") for entry in entries]
-    families = classify(program, names)
+    buses = {family.lower(): text.split(" | ") for _, family, text, _ in lcdgolden.table_rows()}
+    entries = [entry for entry in entries if (entry.get("panel") or {}).get("width")]
+    families = classify(program, [str(entry["panel"].get("controller") or "") for entry in entries])
     rows = {}
-    for entry, name in zip(entries, names):
-        panel, kind = entry.get("panel") or {}, families[name][0]
-        turned = panel.get("rotation")
-        panel = {**panel, **(turned if isinstance(turned, dict) else {})}
-        bus = str(panel.get("bus") or panel.get("interface") or "").upper()
-        if kind not in DCS_KINDS or f"BOARD_IO_BUS_{bus}" not in buses[kind].split(" | ") or not panel.get("width"):
-            continue
-        reset = (entry.get("pins") or {}).get("rst", (entry.get("pins") or {}).get("reset", -1))
-        offset = panel.get("offset") or [0, 0]
-        row = (kind, int(isinstance(reset, int) and reset >= 0), int(panel.get("rgb_order") == "bgr"), int(bool(panel.get("invert"))),
-               int(bool(panel.get("mirror_x"))), int(bool(panel.get("mirror_y"))), int(bool(panel.get("swap_xy"))), *offset[:2],
-               panel["width"], panel["height"], int(bus == "QSPI"))
-        rows.setdefault("\t".join(map(str, row)), []).append(entry["id"])
+    for entry in entries:
+        kind = families[str(entry["panel"].get("controller") or "")][0]
+        bus = str(entry["panel"].get("bus") or entry["panel"].get("interface")).upper()
+        if kind in DCS_KINDS and f"BOARD_IO_BUS_{bus}" in buses[kind]:
+            rows.setdefault(driver_row(entry, kind, bus), []).append(entry["id"])
     return rows
 
 

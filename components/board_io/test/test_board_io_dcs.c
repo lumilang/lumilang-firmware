@@ -163,6 +163,22 @@ static int hash_rows(const char *path)
     return !file || fclose(file);
 }
 
+static const struct { board_io_panel_kind_t kind; const char *name, *source; } TABLES[] = {
+    {BOARD_IO_PANEL_SSD1963, "ssd1963", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h:308-395 SSD1963_800BD_DRIVER, PLL wait 100 ms per datasheet"},
+    {BOARD_IO_PANEL_SSD1351, "ssd1351", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h:2-34 and SSD1351_Rotation.h:6-32 rotation 0"},
+    {BOARD_IO_PANEL_GC9107, "gc9107", "espressif/esp-iot-solution@4962410c80 esp_lcd_gc9107.c:94,179-206,211-213 with FE EF per datasheet V1.2"},
+    {BOARD_IO_PANEL_HX8357D, "hx8357d", "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd"},
+    {BOARD_IO_PANEL_ILI9341, "ili9341", "espressif/esp_lcd_ili9341 2.1.0"},
+    {BOARD_IO_PANEL_ILI9488, "ili9488", "atanisoft/esp_lcd_ili9488 1.1.1"},
+    {BOARD_IO_PANEL_GC9A01, "gc9a01", "espressif/esp_lcd_gc9a01 2.0.4"},
+    {BOARD_IO_PANEL_ST7735, "st7735", "waveshare/esp_lcd_st7735 2.0.0"},
+    {BOARD_IO_PANEL_ST7789, "st7789", "ESP-IDF v6.1.1 esp_lcd_panel_st7789.c"},
+    {BOARD_IO_PANEL_ST7796, "st7796", "espressif/esp_lcd_st7796 1.5.0"},
+    {BOARD_IO_PANEL_AXS15231B, "axs15231b", "espressif/esp_lcd_axs15231b 2.1.1~1"},
+    {BOARD_IO_PANEL_SH8601, "sh8601", "espressif/esp_lcd_sh8601 2.0.1~1"},
+    {BOARD_IO_PANEL_CO5300, "co5300", "espressif/esp_lcd_co5300 2.2.0"},
+};
+
 int main(int argc, char **argv)
 {
     if (argc == 2) {
@@ -171,20 +187,10 @@ int main(int argc, char **argv)
     epd_stub_on_tx = on_tx;
     epd_stub_on_color = on_color;
     epd_stub_on_gpio = on_gpio;
-    if (check_table(BOARD_IO_PANEL_SSD1963, "ssd1963", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1963_Init.h:308-395 SSD1963_800BD_DRIVER, PLL wait 100 ms per datasheet")
-        || check_table(BOARD_IO_PANEL_SSD1351, "ssd1351", "Bodmer/TFT_eSPI@16e3759504 TFT_Drivers/SSD1351_Init.h:2-34 and SSD1351_Rotation.h:6-32 rotation 0")
-        || check_table(BOARD_IO_PANEL_GC9107, "gc9107", "espressif/esp-iot-solution@4962410c80 esp_lcd_gc9107.c:94,179-206,211-213 with FE EF per datasheet V1.2")
-        || check_table(BOARD_IO_PANEL_HX8357D, "hx8357d", "adafruit/Adafruit_HX8357_Library@01709163bc Adafruit_HX8357.cpp:254-354 initd")
-        || check_table(BOARD_IO_PANEL_ILI9341, "ili9341", "espressif/esp_lcd_ili9341 2.1.0")
-        || check_table(BOARD_IO_PANEL_ILI9488, "ili9488", "atanisoft/esp_lcd_ili9488 1.1.1")
-        || check_table(BOARD_IO_PANEL_GC9A01, "gc9a01", "espressif/esp_lcd_gc9a01 2.0.4")
-        || check_table(BOARD_IO_PANEL_ST7735, "st7735", "waveshare/esp_lcd_st7735 2.0.0")
-        || check_table(BOARD_IO_PANEL_ST7789, "st7789", "ESP-IDF v6.1.1 esp_lcd_panel_st7789.c")
-        || check_table(BOARD_IO_PANEL_ST7796, "st7796", "espressif/esp_lcd_st7796 1.5.0")
-        || check_table(BOARD_IO_PANEL_AXS15231B, "axs15231b", "espressif/esp_lcd_axs15231b 2.1.1~1")
-        || check_table(BOARD_IO_PANEL_SH8601, "sh8601", "espressif/esp_lcd_sh8601 2.0.1~1")
-        || check_table(BOARD_IO_PANEL_CO5300, "co5300", "espressif/esp_lcd_co5300 2.2.0")) {
-        return 1;
+    for (size_t row = 0; row < sizeof TABLES / sizeof TABLES[0]; row++) {
+        if (check_table(TABLES[row].kind, TABLES[row].name, TABLES[row].source)) {
+            return 1;
+        }
     }
     esp_lcd_panel_handle_t panel;
     dcs_panel_config_t config;
