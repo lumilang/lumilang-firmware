@@ -234,10 +234,9 @@ static const struct {
 
 /* A board's own id takes its vendor's table: the vendor ships it for that glass. The id with "_datasheet" behind it has no row, so an
  * Inkplate 6COLOR or OpenPaper 7 that stays blank can be set up again as `soldered_inkplate_6color_datasheet` (UC8159_ACEP) or
- * `paperlesspaper_openpaper_7_datasheet` (the ED2208 family's table, Seeed's). Nothing changes over by itself: no source says that one
- * glass takes both tables one after the other. A glass with two controllers needs its row for the second chip select.
- * The sources are the reference entries' (boards/reference/boards/<id>.yaml) and their confirmations; the second chip select is the
- * right half's. */
+ * `paperlesspaper_openpaper_7_datasheet` (the ED2208 family's table, Seeed's). Nothing changes over by itself: no source says one glass
+ * takes both tables in turn. A glass with two controllers needs its row for the second chip select.
+ * Sources: boards/reference/boards/<id>.yaml; the second chip select is the right half's. */
 typedef struct {
     const char *board;
     uint8_t     profile;

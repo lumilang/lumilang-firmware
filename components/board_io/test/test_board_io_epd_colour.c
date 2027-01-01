@@ -305,8 +305,8 @@ static void check_one_controller(void)
  * Seeed_GFX2 src/driver/epaper/Driver_ED2208.cpp and Driver_T133A01.cpp @81680a7 (MIT) for init, CCSET and PON/DRF/POF to both;
  * Waveshare e-Paper Arduino/epd7in3f/epd7in3f.cpp and epd5in65f/epd5in65f.cpp @d28b3c4c (MIT) for the per-frame PON, DRF 00, POF 00
  * (7.3") and the bare PON, DRF, POF of a UC8159; Soldered Inkplate src/boards/Inkplate6COLOR/Inkplate6COLORDriver.cpp @a2d19fc
- * (LGPL-3.0) for the 6COLOR's init and TRES before DTM. Seeed sends PON last in its init; here it goes per frame as Waveshare's. The
- * init of soldered_inkplate_6color_datasheet is epd_colour.c's own, from datasheets. */
+ * (LGPL-3.0) for the 6COLOR's init and TRES before DTM. Seeed sends PON last in its init; here it goes per frame as Waveshare's.
+ * soldered_inkplate_6color_datasheet's init is epd_colour.c's own. */
 static const struct {
     const char *board, *controller, *sequence;
 } REFERENCE[] = {
