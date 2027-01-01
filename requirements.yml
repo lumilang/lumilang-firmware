@@ -2659,6 +2659,14 @@ requirements:
     depends_on: [HW-185, PLG-95]
     text: requirements/HW-282.md
 
+  - id: HW-283
+    title: An ILI9488 on SPI is sent 18-bit pixels
+    status: next
+    kind: capability
+    projects: [panel, probe]
+    depends_on: [HW-64, HW-65]
+    text: requirements/HW-283.md
+
   - id: HW-285
     title: A board whose display depends on an AXP2101 rail gets that rail at its maker's voltage and nothing else, in the experimental images only
     status: next

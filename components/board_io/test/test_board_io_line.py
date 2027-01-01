@@ -133,7 +133,7 @@ def check_line_check(failures, directory):
         (f"{base} ctrl=ILI9481 bus=spi", ok, no_driver, ok, no_driver),
         (f"{base} bus=spi", ok, no_driver, ok, no_driver),
         (f"{base} ctrl=XYZ9999 bus=spi", no_driver, no_driver, no_driver, no_driver),
-        (f"{base} ctrl=ILI9488 bus=spi", no_driver, no_driver, no_driver, no_driver),
+        (f"{base} ctrl=ILI9488 bus=spi", no_driver, no_driver, ok, ok),   # HW-283: proven images leave it out
         (f"{base} ctrl=ILI9488 bus=i80", ok, ok, ok, ok),
         (f"{base} ctrl=ST7701 bus=rgb", ok, ok, ok, ok),
         (f"{base} ctrl=ST7701 bus=dsi", no_bus, no_bus, no_bus, no_bus),

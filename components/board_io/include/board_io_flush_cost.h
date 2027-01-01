@@ -13,6 +13,7 @@ typedef enum {
     BOARD_IO_FLUSH_I80,
     BOARD_IO_FLUSH_RGB,
     BOARD_IO_FLUSH_DSI,
+    BOARD_IO_FLUSH_SPI_18BIT,   /* @req HW-283: an ILI9488 over SPI, 24 bits a pixel at its own clock */
 } board_io_flush_bus_t;
 
 /* The CPU's instruction set: a band and a pixel take about half the instructions on Xtensa (s3) as on RISC-V. */
@@ -29,6 +30,7 @@ typedef struct {
 /* The bus clocks board_io_screen.c opens each bus at, read here for the cost of a pixel on it, and the clocks the probe's
  * picture at the panel firmware's settings runs (HW-8). */
 #define BOARD_IO_SPI_PCLK_HZ  (40 * 1000 * 1000)
+#define BOARD_IO_SPI_ILI9488_PCLK_HZ (20 * 1000 * 1000)   /* @req HW-283. 4-line SPI write cycle >= 50 ns; some makers run 16-20 */
 #define BOARD_IO_QSPI_PCLK_HZ (40 * 1000 * 1000)
 #define BOARD_IO_I80_PCLK_HZ  (20 * 1000 * 1000)   /* ILI9488 8080 write cycle >= 40 ns (25 MHz ceiling) */
 #define BOARD_IO_EPD_PCLK_HZ  (10 * 1000 * 1000)   /* SSD1683 writes to 20 MHz, UC8179 to 10, IT8951 to 24 */

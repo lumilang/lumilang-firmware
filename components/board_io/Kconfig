@@ -23,6 +23,14 @@ menu "board_io display drivers"
         bool "ILI9488"
         default y
 
+    config BOARD_IO_DRIVER_ILI9488_SPI
+        bool "ILI9488 over SPI, 18 bits a pixel"
+        depends on BOARD_IO_DRIVER_ILI9488
+        default y
+        help
+            @req HW-283 @req HW-274. On in the probe and the experimental images (panel/sdkconfig.experimental), off in the
+            proven ones.
+
     config BOARD_IO_DRIVER_ST7789
         bool "ST7789"
         default y
