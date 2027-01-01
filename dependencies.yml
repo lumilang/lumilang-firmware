@@ -734,6 +734,7 @@ dependencies:
         checked: 2026-11-30
   pin https://github.com/micropython/micropython.git:
     match: {cpe: "cpe:2.3:a:micropython:micropython"}
+    covers: [import _panel]   # ours, in C: what panel_asyncio.py puts around MicroPython's asyncio
     advisories:
       CVE-2023-7152: &micropython_older {verdict: fixed, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "affects releases older than v1.27.0; the pin is v1.29.0"}
@@ -741,8 +742,8 @@ dependencies:
       CVE-2024-8946: *micropython_older
       CVE-2024-8947: *micropython_older
       CVE-2024-8948: *micropython_older
-      CVE-2026-1998: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
-        reason: "no script can put a non-module where import finds it: no __import__ override and no sys at ROM level MINIMUM"}
+      CVE-2026-1998: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-30,
+        reason: "no script can put a non-module where import finds it: no sys at ROM level MINIMUM, so none reaches the table of loaded modules, where asyncio alone is ever stored"}
       GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "framebuf is not built at ROM level MINIMUM"}
   pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}

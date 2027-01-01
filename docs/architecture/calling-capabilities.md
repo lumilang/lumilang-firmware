@@ -14,7 +14,7 @@ working through the lumilang-mcp server cannot read this tree: its copy of the s
 | capability | native C plugin | WASM module | dev Python script | MCP tool |
 |---|---|---|---|---|
 | `tcp` | `cap_tcp.h`, `"requires": [{"cap": "tcp", "range": "^1.0"}]` | none | none | none |
-| `https` (plain `http://` too) | `cap_https.h` | `cap_https_wasm.h` (get, post, body, why) | `lumilang.http.request()` | `panel_http` (through http-relay) |
+| `https` (plain `http://` too) | `cap_https.h` | `cap_https_wasm.h` (get, post, body, why) | `lumilang.http.request()`, `await lumilang.http.fetch()` | `panel_http` (through http-relay) |
 | `i2c` | `cap_i2c.h` | `cap_i2c_wasm.h` | `lumilang.i2c` | through `panel_py_run`'s `i2c` grant |
 | `reading` (a sensor reading to up/env, PLG-184) | `cap_reading.h` | `cap_reading_wasm.h` ("key value", "key" clears) | none | none |
 | `ble` (scan, one connection) | `cap_ble.h` | none yet | `lumilang.ble`, in a set with cap_ble | none yet: `BLESCAN` and `BLECONN` (ble-agent) are the panel half of the planned `panel_ble_*` (below) |
@@ -161,6 +161,112 @@ Against a server whose `/api/states` is 20000 bytes it prints `states 200 20000 
 `first: http: cut short by a later request() after 4096 bytes` (or fewer). `test_cap_python_dev.py` runs this block with
 `base` pointed at its loopback server (case `http_example`).
 
+### Waiting without blocking: `asyncio`
+
+| board | Python apps | `asyncio` |
+|---|---|---|
+| ESP32-S3 with PSRAM, ESP32-P4 | yes | in an app that was allowed the network |
+| ESP32-S3 with 4 MB flash and quad PSRAM | without the network | no: `import asyncio` raises ImportError |
+| ESP32-C3, ESP32, any board without PSRAM | no: the panel refuses the app, since it "needs the capability 'python', which this panel does not announce" | no |
+
+A panel says what it has: `python` among the `caps` it announces, and `python-async` where there is `asyncio`. The script inside a
+design has no `asyncio` on any board; it is told that async needs the network allowed.
+
+An app that uses `async` or `json.stream(filter)`, or imports `asyncio`, `time` or `calendar`, needs `python-async`. The store adds the name to the app's entry
+by itself. An app you push yourself (`dn/plug/begin`) names it in `caps`: `["python", "python-net", "python-async"]`. A panel whose
+firmware is too old then refuses it with "needs the capability 'python-async', which this panel does not announce", instead of storing
+an app whose first line is a syntax error to it.
+
+- There: `run` at the app's top level, `create_task`, `sleep`, `sleep_ms`, `gather`, `wait_for`, `wait_for_ms`, `Event`, `Lock`, `current_task`, `CancelledError`,
+  `TimeoutError`; `async def` handlers for `lumilang.on` and `lumilang.every`; `await lumilang.http.fetch()`.
+- Not there: streams and sockets, `ThreadSafeFlag`.
+- No `run()` is needed: the panel runs the tasks once the top level is over. In a handler or a task `run()` raises an error that says so.
+- Tasks that wait on each other wait for good. Cancelling one of them runs into the time limit and ends the app.
+- One step between two `await`s has the time of any handler, 10 s at most; a long computation holds up the app's other tasks, not the screen.
+- It is MicroPython's own asyncio, unchanged; wrong use raises MicroPython's own errors. A task that uses `yield` where it means `await` gets a
+  TypeError there.
+- An app that puts its own queue in asyncio's place and closes a wait in it does not end by itself; Stop ends it.
+
+An app awaits the same request instead, so that its taps and timers go on meanwhile (PLG-191): `lumilang.http.fetch()` takes
+`request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,
+`header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most), `async for one in r.each(filter)` or `async for chunk in r`,
+and `close()` for one not read to its end. Fetches wait their turn; a blocking `request()` still ends whichever transfer runs.
+A cancelled or closed fetch is over for the app at once, but the next one starts only when the network call returns: after
+4 s (http) or 12 s (https) from a server that sends nothing, and from one that goes on sending a little at a time when 1 KB
+or the body is full (7.5 s seen with a body of 10 s). So show the cancel at once and let the next request wait its turn.
+
+```python
+import asyncio
+
+async def refresh():
+    while True:
+        try:
+            r = await lumilang.http.fetch('GET', 'http://192.0.2.7/state')
+            lumilang.set(state=(await r.json())['state'])
+        except OSError:
+            lumilang.set(state='no answer')
+        await asyncio.sleep(60)
+
+asyncio.create_task(refresh())
+```
+
+A whole app of two buttons, `refresh` and `cancel` on its screen, with the keys `sentence` and `asking`; no timer and no tick
+(`test_cap_python_dev.py` runs it, case `async_example`):
+
+```python
+# One button asks a web service for a sentence, the other stops that while it runs.
+import asyncio
+
+ADDRESS = "https://api.github.com/zen"
+
+request = None                      # the task that asks, while it does
+
+
+async def refresh():
+    global request
+    request = asyncio.current_task()
+    lumilang.set(asking=1, sentence="Asking ...")
+    try:
+        answer = await lumilang.http.fetch("GET", ADDRESS, headers={"User-Agent": "lumilang-panel"})
+        sentence = await answer.text()
+        lumilang.set(sentence=sentence if answer.status == 200 else "Refused")
+    except asyncio.CancelledError:
+        lumilang.set(sentence="Cancelled")
+    except OSError:
+        lumilang.set(sentence="No answer")
+    finally:
+        request = None
+        lumilang.set(asking=0)
+
+
+def cancel():
+    if request:
+        request.cancel()
+
+
+lumilang.set(asking=0, sentence="Press Refresh")
+lumilang.on("refresh", refresh)     # a second press while it still asks does nothing
+lumilang.on("cancel", cancel)
+```
+
+`r.each(filter)` reads JSON of any length with a jq filter, one result at a time (PLG-193):
+
+```python
+async def read_pulls(r):
+    async for pull in r.each('.items[] | {number, title, author: .user.login, labels: [.labels[].name]}'):
+        print(pull['number'], pull['title'], pull['author'], pull['labels'])
+```
+
+| filter | gives |
+|---|---|
+| `.total_count`, `."odd key"`, `.["odd key"]` | the value there, None when it is missing or null |
+| `.items[]`, `.items[].id`, `.[].id` | one result for each element; for an object, each value |
+| `.items[] \| {id, name: .user.login}` | a dict of each |
+| `{names: [.labels[].name], open: [.items[] \| {id}]}` | lists in a dict, 4 deep at most |
+
+The results and their order are jq's (`plugin/test/test_cap_python_filter.py` runs both). Any other jq (`.[0]`, `?`, `..`,
+functions, sums) is a ValueError before the body is read. A result over 16,384 bytes (text, 16 a value, 48 a list or dict) is
+one that names its part. `lumilang.json.stream(filter)` is the same reader for text from elsewhere.
 A WASM module reaches the buffer calls only, through `cap_https_wasm.h`: `get`/`post` answer a length or a negated
 code, `body` copies the answer out, `why` the reason; its header has the argument shapes and bounds (a URL under 160 bytes,
 a POST body under 768, an answer under 1024).

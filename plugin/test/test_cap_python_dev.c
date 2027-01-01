@@ -643,7 +643,7 @@ static void case_argument_types(void)
     static const char SCRIPT[] =
         "import lumilang\nL = lumilang\nclass D(dict):\n    pass\nclass T(tuple):\n    pass\nclass O:\n    pass\n"
         "WRONG = (5, -1, 0x3ffffffe, 1.5, True, 'ab', b'\\x00\\x01', [1], [None] * 3, (1, 2), ('basic', 1, 2), ('bearer', O()), {}, {1: 2}, {'a': 5}, {'a': None}, D(), D(a='b'), T((1, 2)), O(), O, print, L, dict)\n"
-        "U = 'http://127.0.0.1:9/'\nask = L.http.request\nstream = L.json.stream(['/a'])\ntold = tries = 0\n"
+        "U = 'http://127.0.0.1:9/'\nask = L.http.request\nstream = L.json.stream('.a')\ntold = tries = 0\n"
         "def give(name, call, values=WRONG):\n    global tries\n    for value in values:\n        tries += 1\n        try:\n            call(value)\n"
         "        except (TypeError, ValueError, AttributeError, OSError, RuntimeError):\n            pass\n"
         "for value in WRONG:\n    if type(value) is not dict:\n        try:\n            ask('GET', U, headers=value)\n        except TypeError as error:\n            told += str(error) == 'http: headers is a dict'\n"
@@ -870,7 +870,8 @@ static const char *STREAMS =
     "inner = lumilang.xml.stream(['/DIDL-Lite/item/title', '/DIDL-Lite/item/creator', '/DIDL-Lite/item/res/@duration'])\n"
     "print('didl', [value for index, value, truncated in inner.feed(didl)])\n"
     "inner.end()\n"
-    "stream = lumilang.json.stream(['/items/^/id', '/count', '/ok'])\n"
+    "stream = lumilang.json.stream('.items[].id')\n"
+    "whole = lumilang.json.stream('{count, ok}')\n"
     "response = fetch('/big.json')\n"
     "count = 0\n"
     "last = None\n"
@@ -879,39 +880,36 @@ static const char *STREAMS =
     "size = 0\n"
     "while chunk:\n"
     "    size += len(chunk)\n"
-    "    for index, value, truncated in stream.feed(chunk):\n"
-    "        if index == 0:\n"
-    "            count += 1\n"
-    "            last = value\n"
-    "        else:\n"
-    "            tail.append(value)\n"
+    "    for last in stream.feed(chunk):\n"
+    "        count += 1\n"
+    "    tail += whole.feed(chunk)\n"
     "    chunk = response.read(509)\n"
     "response.close()\n"
-    "stream.end()\n"
-    "print('big', size > 2000000, count, last, tail)\n"
-    "short = lumilang.json.stream(['/a'], scratch=16)\n"
-    "print('short', short.feed('{\"a\": \"' + 'x' * 40 + '\"}'))\n"
-    "short.close()\n"
+    "tail += stream.end() + whole.end()\n"
+    "print('big', size > 2000000, count, last, len(tail), tail[0]['count'], tail[0]['ok'])\n"
     "def first(stream, text):\n"
     "    found = stream.feed(text)\n"
     "    stream.close()\n"
-    "    return found[0][1:]\n"
-    "print('cutoff', first(lumilang.json.stream(['/a'], scratch=16), '{\"a\": \"' + 'x' * 15 + '\\xf6\\xf6\"}'),\n"
-    "      first(lumilang.xml.stream(['/a'], scratch=16), '<a>' + 'x' * 15 + '\\u2588\\u2588</a>'))\n"
-    "print('latin', first(lumilang.json.stream(['/a']), b'{\"a\": \"Z\\xf6ne\\xe9\"}'), first(lumilang.xml.stream(['/a']), b'<a>Z\\xf6ne\\xe9</a>'))\n"
+    "    return found[0]\n"
+    "print('cutoff', first(lumilang.xml.stream(['/a'], scratch=16), '<a>' + 'x' * 15 + '\\u2588\\u2588</a>'))\n"
+    "print('latin', first(lumilang.json.stream('.a'), b'{\"a\": \"Z\\xf6ne\\xe9\"}'), first(lumilang.xml.stream(['/a']), b'<a>Z\\xf6ne\\xe9</a>'))\n"
     "for grammar, text in (('json', '{\"a\":1,}'), ('json', '[' * 17), ('xml', '<a></b>'), ('xml', '<a>&nbsp;</a>')):\n"
-    "    stream = (lumilang.json if grammar == 'json' else lumilang.xml).stream(['/a'])\n"
+    "    stream = lumilang.json.stream('.a' if text[0] == '{' else '.') if grammar == 'json' else lumilang.xml.stream(['/a'])\n"
     "    try:\n"
     "        stream.feed(text)\n"
     "        stream.end()\n"
     "    except ValueError as error:\n"
     "        print('refused', error)\n"
-    "for module, path in ((lumilang.json, '/items/'), (lumilang.xml, 'root')):\n"
+    "for module, path in ((lumilang.json, '/items/^/id'), (lumilang.json, ['.a']), (lumilang.xml, ['/a', 'root'])):\n"
     "    try:\n"
-    "        module.stream(['/a', path])\n"
-    "    except ValueError as error:\n"
+    "        module.stream(path)\n"
+    "    except (ValueError, TypeError) as error:\n"
     "        print('unparsed', error)\n"
-    "cut = lumilang.json.stream(['/a'])\n"
+    "try:\n"
+    "    lumilang.json.stream(['/items/^/id'], scratch=512)\n"
+    "except TypeError as error:\n"
+    "    print('before jq', error)\n"
+    "cut = lumilang.json.stream('.a')\n"
     "cut.feed('{\"a\":1')\n"
     "try:\n"
     "    cut.end()\n"
@@ -923,7 +921,14 @@ static const char *STREAMS =
     "    print('after', error)\n"
     "held = [lumilang.xml.stream(['/a']) for n in range(4)]\n"
     "try:\n"
-    "    lumilang.json.stream(['/a'])\n"
+    "    lumilang.xml.stream(['/a'])\n"
+    "except OSError as error:\n"
+    "    print('limit', error)\n"
+    "for n in range(6):\n"
+    "    lumilang.json.stream('.a')\n"
+    "kept = [lumilang.json.stream('.a') for n in range(4)]\n"
+    "try:\n"
+    "    lumilang.json.stream('.a')\n"
     "except OSError as error:\n"
     "    print('limit', error)\n";
 
@@ -937,22 +942,39 @@ static void case_stream(void)
        "recorded Sonos replies, read in 1- to 64-byte pieces of a chunked body, give their values");
     ok(out_has("didl ['0:04:26', 'A Test Track', 'Test Artist']\n") && !out_has("services 0\n"),
        "the DIDL-Lite escaped inside a reply parses in a second stream; a repeated element answers per element");
-    ok(out_has("big True 60000 59999 [60000, True]\n"), "a 2 MB JSON body, twice the session heap, streams to every value, typed");
-    ok(out_has("short [(0, 'xxxxxxxxxxxxxxxx', True)]\n"), "a value past the scratch is its first bytes, flagged truncated");
-    ok(out_has("cutoff ('xxxxxxxxxxxxxxx', True) ('xxxxxxxxxxxxxxx', True)\n"),
+    ok(out_has("big True 60000 59999 1 60000 True\n"), "a 2 MB JSON body, twice the session heap, streams to every value, typed");
+    ok(out_has("cutoff (0, 'xxxxxxxxxxxxxxx', True)\n"),
        "a character the scratch cuts in two is left out of the truncated value, not raised");
-    ok(out_has("latin ('Z\xef\xbf\xbdne\xef\xbf\xbd', False) ('Z\xef\xbf\xbdne\xef\xbf\xbd', False)\n"),
+    ok(out_has("latin Z\xef\xbf\xbdne\xef\xbf\xbd (0, 'Z\xef\xbf\xbdne\xef\xbf\xbd', False)\n"),
        "a device's bytes that are not UTF-8 read as U+FFFD, the last one too");
-    ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: the document is malformed by byte 17\n")
+    ok(out_has("refused json: the document is malformed by byte 8\n") && out_has("refused json: nested deeper than 16\n")
            && out_has("refused xml: the document is malformed by byte 7\n") && out_has("refused xml: the document is malformed by byte 13\n"),
        "a trailing comma, nesting past 16, a wrong end tag and an unknown entity are ValueErrors with the bytes fed");
-    ok(out_has("unparsed json: path 1 does not parse: '/items/'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
+    ok(out_has("unparsed json: '/items/^/id' is not supported in a filter;") && out_has("unparsed json: a filter is one str, as jq has it: '.items[].id'\n") && out_has("unparsed xml: path 1 does not parse: 'root'\n"),
        "a path that does not parse is named with its place in the list");
+    ok(out_has("before jq json: a filter is one str, as jq has it: '.items[].id'\n"), "a call written before jq is told the new form");
     ok(out_has("cut json: the document ends unfinished at byte 6\n") && out_has("after json: the stream is closed\n"),
        "a cut document fails at end(), and the stream is closed after");
-    ok(out_has("limit json: 4 streams are open; close one\n"), "a fifth open stream is refused");
-    run_script("j2", "import lumilang\nheld = [lumilang.json.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
-    ok(!strcmp(c.done, "ok") && out_has("fresh 4\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+    ok(out_has("limit xml: 4 streams are open; close one\n") && out_has("limit json: 4 documents are being read; close one\n"),
+       "a fifth open stream is refused, and a filter the script dropped is no longer one");
+    run_script("j2", "import lumilang\nheld = [lumilang.json.stream('.a') for n in range(4)] + [lumilang.xml.stream(['/a']) for n in range(4)]\nprint('fresh', len(held))\n", NULL, 1, 3000);
+    ok(!strcmp(c.done, "ok") && out_has("fresh 8\n"), "the streams a script left open are freed when it ends (%s)", c.done_detail);
+}
+
+/* A script of a file, its console on stdout under DEV_DUMP: test_cap_python_filter.py's. Named only, never part of a whole run. */
+static void case_script(void)
+{
+    FILE *file = fopen(getenv("SCRIPT_FILE") ? getenv("SCRIPT_FILE") : "", "rb");
+    ok(file != NULL, "SCRIPT_FILE names a script");
+    if (!file) return;
+    static char source[16384];
+    source[fread(source, 1, sizeof source - 1, file)] = '\0';
+    fclose(file);
+    uint32_t bound = python_dev_cpu_limit;
+    python_dev_cpu_limit = 300000;
+    run_script("sf1", source, NULL, 1, 300000);
+    python_dev_cpu_limit = bound;
+    ok(!strcmp(c.done, "ok"), "the script ran (%s: %s)", c.done, c.done_detail);
 }
 
 /* @req PLG-119 */
@@ -974,9 +996,9 @@ static void case_json(void)
     ok(out_has("ValueError: json: a number is finite"), "a non-finite number is refused (%s)", c.done_detail);
     run_script("js6", "import lumilang, json\n"
                "for text in ('1073741823', '-1073741823', '-1073741824', '1073741824', '2147483648', '9007199254740992', 'tru', 'nulls'):\n"
-               "    stream = lumilang.json.stream(['/n'])\n"
+               "    stream = lumilang.json.stream('.n')\n"
                "    try:\n"
-               "        streamed = stream.feed('{\"n\": ' + text + '}')[0][1]\n"
+               "        streamed = stream.feed('{\"n\": ' + text + '}')[0]\n"
                "        stream.end()\n"
                "    except ValueError:\n"
                "        print('refused', text)\n"
@@ -1997,6 +2019,8 @@ static void case_release(void)
     ok(held_back(0, s_held_at_up, named, sizeof named, 3000) && c.upload_errors == 1, "a refused PYGO gives them back too (%s)", named);
 }
 
+#include "python_async_cases.h"
+
 typedef struct { const char *name; void (*run)(void); } case_t;
 static const case_t CASES[] = {
     {"unarmed", case_unarmed}, {"remote_arm", case_remote_arm}, {"hello", case_hello}, {"traceback", case_traceback}, {"sha", case_sha},
@@ -2006,7 +2030,51 @@ static const case_t CASES[] = {
     {"upload", case_upload}, {"i2c", case_i2c}, {"network", case_network}, {"ssdp", case_ssdp}, {"slice", case_slice}, {"ble", case_ble}, {"ble_example", case_ble_example}, {"ble_connect", case_ble_connect}, {"ble_connect_example", case_ble_connect_example}, {"lumilang", case_lumilang}, {"render", case_render}, {"stream", case_stream}, {"json", case_json}, {"fstring", case_format_string}, {"compile_text", case_compile_text}, {"app", case_app}, {"secret", case_secret}, {"app_emits", case_app_emits}, {"app_edges", case_app_edges},
     {"document_exclusion", case_document_exclusion}, {"link", case_link}, {"state", case_state}, {"expiry", case_expiry},
     {"release", case_release}, {"render_blocks", case_render_blocks}, {"slow_report", case_slow_report}, {"check", case_check}, {"one_call", case_one_call},
+    {"async", case_async}, {"async_guards", case_async_guards}, {"async_handed", case_async_handed},
+    {"async_example", case_async_example}, {"clock", case_clock},
 };
+
+/* For test_python_walk.py: the script in the file at `path`, as an app or a document's, until it is over or has run 25 s. @req PLG-197 */
+static int walk(const char *kind, const char *path)
+{
+    static char source[60000];
+    FILE *file = fopen(path, "rb");
+    size_t length = file ? fread(source, 1, sizeof source - 1, file) : 0;
+    if (file) fclose(file);
+    if (!length || length == sizeof source - 1) return 2;
+    fake_set("walked", "0");
+    int after = 50;   /* what it left registered runs a little on */
+    if (!strcmp(kind, "app")) app_starts(source);
+    else {
+        cap_python_lend_network(NULL);
+        cap_python_start(source, length);
+    }
+    for (uint32_t began = python_dev_now_ms(); after && !cap_python_over() && python_dev_now_ms() - began < 25000; python_dev_sleep_ms(1)) {
+        cap_python_tick(python_dev_now_ms());
+        cap_python_verb("a");
+        after -= !strcmp(literal_of("walked"), "1");
+    }
+    fprintf(stderr, "WALKOVER %s\n", cap_python_over() ? cap_python_over() : "stopped");
+    cap_python_stop();
+    if (!app_gone(8000)) fprintf(stderr, "WALKSTUCK\n");
+    return 0;
+}
+
+/* The cases named on the command line, or all of them. */
+static void run_cases(int argc, char **argv)
+{
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        bool wanted = argc == 2;
+        for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);
+        if (!wanted) continue;
+        s_case = CASES[index].name;
+        if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
+        int before = fails;
+        CASES[index].run();
+        printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
+        fflush(stdout);
+    }
+}
 
 int main(int argc, char **argv)
 {
@@ -2028,18 +2096,18 @@ int main(int argc, char **argv)
         abort_in_held_search();
         return 1;
     }
-    if (argc == 3 && !strncmp(argv[2], "runs_on_", 8)) return runs_on(argv[2] + 8) ? 1 : 0;
-    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
-        bool wanted = argc == 2;
-        for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);
-        if (!wanted) continue;
-        s_case = CASES[index].name;
-        if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
-        int before = fails;
-        CASES[index].run();
-        printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
-        fflush(stdout);
+    if (argc == 3 && !strcmp(argv[2], "script")) {
+        cap_python_dev_arm(5);
+        case_script();
+        return fails ? 1 : 0;
     }
+    if (argc == 5 && !strcmp(argv[2], "walk")) {
+        int left = walk(argv[3], argv[4]);
+        fflush(NULL);
+        _exit(left);   /* past this machine's OpenSSL clean-up, which races its own in a worker that still ends */
+    }
+    if (argc == 3 && !strncmp(argv[2], "runs_on_", 8)) return runs_on(argv[2] + 8) ? 1 : 0;
+    run_cases(argc, argv);
     printf("test_cap_python_dev: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -39,10 +39,10 @@ A capability's `internal_dram` (cap_ble on esp32) makes plugc refuse a set befor
 ## MicroPython stays as upstream releases it (PLG-135)
 
 - MicroPython is fetched at an upstream release tag (`caps/cap_python/micropython.json`). It is never copied into the tree.
-- MicroPython's sources are never patched. The pin's `"patches"` stays empty.
+- MicroPython's sources are never patched. The pin's `"patches"` stays empty. That holds for `asyncio` too: `caps/cap_python/freeze_asyncio.py` freezes its files as released, `panel_asyncio.py` and `python_dev_async.c` stand around them.
 - Configure MicroPython only through its own documented options: `MICROPY_*` and `MP_*` in `caps/cap_python/port/mpconfigport.h`, and the build flags MicroPython documents.
 - Never redefine a MicroPython or libc macro (`assert`, `NDEBUG`, ...) to change how MicroPython behaves.
-- Upgrading MicroPython is changing the pin: its `commit` and its release `source`.
+- Upgrading MicroPython is changing the pin: its `commit` and its release `source`. Then read the release's changes to `extmod/asyncio/`, since `panel_asyncio.py` names parts of it; run `test/test_cap_python_dev.py` and the walk; set the version in `NOTICE`.
 - Our code is the port and the bindings; `python_math.c` is the `math` module (`MICROPY_PY_MATH` 0), over LumiLang's number functions: `host/python_number_host.c` is those functions on a host with no renderer.
 - `python3 tools/micropythoncheck.py check` enforces this in CI.
 

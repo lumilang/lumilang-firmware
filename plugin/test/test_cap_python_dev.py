@@ -24,6 +24,7 @@ import hashlib
 import http.server
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -56,9 +57,36 @@ MUTANTS = [
     ("secret_of_the_run", "python_dev_session.c", "memcpy(session.app_owner, s_lent_owner, sizeof session.app_owner);", "", ["secret"]),
     ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
      ["http_later", "http_example"]),
+    ("halves", "python_dev_async.c", "    if (name != MP_QSTR_asyncio && name", "    if (name == MP_QSTR__panel) return MP_OBJ_FROM_PTR(&panel_module);\n    if (name != MP_QSTR_asyncio && name",
+     ["async_guards"]),
+    ("overrun", "python_dev_async.c", "    python_dev_call_begin(true);\n", "", ["async"]),
+    ("handed", "python_dev_async.c", """    mp_obj_t moved = MP_STATE_VM(lumilang_moved);
+    if (moved == MP_OBJ_NULL) return MP_OBJ_STOP_ITERATION;
+    ((mp_obj_tuple_t *) MP_OBJ_TO_PTR(poll->pair))->items[0] = moved;   /* first: a collection may run in the next call */
+    MP_STATE_VM(lumilang_moved) = python_waits_serve();
+""", """    static mp_obj_t s_unseen;   /* where no collection looks */
+    mp_obj_t moved = MP_STATE_VM(lumilang_moved) ? MP_STATE_VM(lumilang_moved) : s_unseen;
+    MP_STATE_VM(lumilang_moved) = s_unseen = MP_OBJ_NULL;
+    if (moved == MP_OBJ_NULL) return MP_OBJ_STOP_ITERATION;
+    ((mp_obj_tuple_t *) MP_OBJ_TO_PTR(poll->pair))->items[0] = moved;
+    s_unseen = python_waits_serve();
+""", ["async_handed"]),
+    ("still", "python_dev_http.c", "if (!stands_still(job, bound, full && next)) continue;", "if (!stands_still(job, bound, full && next) || true) continue;", ["async"]),
+    ("dropped", "python_dev_http.c", "now | 1u;\n    gc_collect();\n", "now | 1u;\n", ["async"]),
+    ("own_answer", "python_dev_http.c", "if (own) answer_close", "if (own || answer) answer_close", ["async"]),
+    ("plain_generator", "python_dev_async.c", "bool coroutine = s_async && ", "bool coroutine = ", ["async"]),
+    ("bare_yield", "python_dev_async.c", " || !waits(task, mark)", " || (false && !waits(task, mark))", ["async"]),
     ("worker_watch", "python_dev_session.c", "bool stuck = quiet >= WATCH_ROUNDS;", "bool stuck = false;", ["runs_on_app"]),
 ]
 STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
+FIXED = {"/latin": (b"", "text/plain; name=Z\xf6ne"),   # a Latin-1 header, as an older device sends one
+         "/pulls.json": (b'{"total_count": 2, "items": [{"id": 1, "title": "one", "user": {"login": "a"}, "labels": [{"name": "x"}, {"name": "y"}]}, '
+                         b'{"title": "two", "labels": [], "id": 2}]}', "application/json"),   # @req PLG-193
+         "/title.json": (b'{"items": [{"id": 1, "title": "' + b"x" * 20000 + b'"}]}', "application/json"),
+         "/labels.json": (b'{"items": [{"id": 1, "labels": [' + b", ".join([b'{"name": "n"}'] * 2000) + b"]}]}", "application/json"),
+         "/bent.json": (b'{"items": [{"id": 1}, {"id": 2}, {"id": 3,}]}', "application/json"),
+         "/api/config": (b'{"version": 1}', "application/json")}
+BROKEN = {"/short": (STATES, 0), "/cut/": (2000, 0), "/stall/": (2000, 1.5)}   # /stall/: longer than the call bound
 COMPONENTS = ROOT / "panel" / "components"
 FIXTURES = ROOT / "plugin" / "host" / "fixtures" / "sonos-remote"
 BIG_JSON_ITEMS = 60000
@@ -72,6 +100,7 @@ def big_byte(index: int) -> int:
 class Server(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     seen: list = []
+    held = most = 0   # /after/ requests being answered, and the most at once
 
     def log_message(self, *args):   # quiet
         pass
@@ -121,21 +150,16 @@ class Server(http.server.BaseHTTPRequestHandler):
             return self.chunked()
         if self.path == "/big":
             return self.big()
-        if self.path == "/echo":   # what a header held, for the script to compare
-            return self.reply(200, (self.headers.get("X-Key") or "").encode())
+        if self.path in ("/echo", "/orders"):
+            return self.reply(200, self.told().encode())
         if self.path == "/api/states":
             return self.reply(200, bytes(big_byte(index) for index in range(STATES)), "application/json")
-        if self.path == "/latin":   # a Latin-1 header, as an older device sends one
-            return self.reply(200, b"", "text/plain; name=Z\xf6ne")
-        if self.path == "/api/config":
-            return self.reply(200, b'{"version": 1}', "application/json")
-        if self.path == "/short":   # declares STATES bytes, sends 1000, closes
-            self.send_response(200)
-            self.send_header("Content-Length", str(STATES))
-            self.end_headers()
-            self.wfile.write(bytes(1000))
-            self.close_connection = True
-            return None
+        if self.path in FIXED:
+            return self.reply(200, *FIXED[self.path])
+        if self.path.startswith("/after/"):   # PLG-191
+            return self.after(*self.path.split("/")[2:])
+        if self.path in BROKEN:
+            return self.broken(*BROKEN[self.path])
         if self.path == "/slow":   # headers past the test's 800 ms per-call bound
             time.sleep(1.2)
             return self.reply(200, b"late")
@@ -143,6 +167,27 @@ class Server(http.server.BaseHTTPRequestHandler):
             ok = self.headers.get("Authorization") == "Basic dXNlcjpwdy1TRUNSRVQtMg=="   # user:pw-SECRET-2
             return self.reply(200 if ok else 401, b"basic ok" if ok else b"no")
         return self.reply(404, b"none")
+
+    def told(self) -> str:
+        """What a header held, for the script to compare; or how often /order was asked for."""
+        return self.headers.get("X-Key") or "" if self.path == "/echo" else str(sum(path == "/order" for _, path, _ in Server.seen))
+
+    def after(self, wait: str, text: str):
+        """`text` after `wait` ms; how many were asked for at once is counted."""
+        Server.held += 1
+        Server.most = max(Server.most, Server.held)
+        time.sleep(int(wait) / 1000)
+        Server.held -= 1
+        self.reply(200, text.encode())
+
+    def broken(self, declared: int, stalls: float):
+        """1000 bytes of the `declared`, then nothing for `stalls` s, then the end."""
+        self.send_response(200)
+        self.send_header("Content-Length", str(declared))
+        self.end_headers()
+        self.wfile.write(bytes(1000))
+        time.sleep(stalls)
+        self.close_connection = True
 
     def do_PUT(self):
         Server.seen.append((self.command, self.path, dict(self.headers)))
@@ -231,19 +276,19 @@ def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
                                     "python_dev_http.c", "python_json.c", "python_math.c", "python_dev_codec.c",
-                                    "python_dev_stream.c")]
+                                    "python_dev_stream.c", "python_dev_filter.c", "python_dev_async.c", "python_dev_time.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
                    CAPS / "cap_ssdp" / "cap_ssdp_python.c", CAPS / "cap_ssdp" / "cap_ssdp.c", HOST / "fakes" / "fake_wall_clock.c",
-                   CAPS / "cap_secret" / "cap_secret.c", HOST / "fakes" / "fake_cap_keep.c",
+                   CAPS / "cap_time" / "cap_time.c", HOST / "fakes" / "fake_cap_time.c", CAPS / "cap_secret" / "cap_secret.c", HOST / "fakes" / "fake_cap_keep.c",
                    CAPS / "cap_ble" / "cap_ble_python.c", CAPS / "cap_ble" / "cap_ble.c", HOST / "fakes" / "fake_cap_ble.c",
                    HOST / "real" / "real_cap_https.c", HOST / "fakes" / "fake_cap_tcp.c",
                    COMPONENTS / "json_stream" / "json_stream.c", harness.lwjson_source(), COMPONENTS / "xml_stream" / "xml_stream.c"]
 
 
 def secret_includes() -> list:
-    return [CAPS / "cap_secret" / "include", CAPS / "cap_keep" / "include"]
+    return [CAPS / "cap_secret" / "include", CAPS / "cap_keep" / "include", CAPS / "cap_time" / "include"]
 
 
 def stream_includes() -> list:
@@ -321,6 +366,18 @@ def app_prints_to_the_log(binary: Path, port: str) -> bool:
     return held
 
 
+def tasks_report(binary: Path, port: str) -> bool:
+    """PLG-191: a task's exception is in the log whole, the line that names it led by the app; the requests went one at a time."""
+    Server.most = 0
+    run = subprocess.run([str(binary), port, "async"], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT)
+    wanted = ['pyapp:   File "script", line 10, in deep', 'the app: on("bad"), line 10: ValueError: lost?',
+              "RuntimeError: ran 0 s without an await; that task ended, the app goes on"]
+    missing = [text for text in wanted if text not in run.stderr]
+    held = run.returncode == 0 and not missing and Server.most <= 1
+    print(f"  {'ok  ' if held else 'FAIL'}  a task's fault goes to the log, requests one at a time{f' (missing {missing}, {Server.most} at once)' if not held else ''}")
+    return held
+
+
 def line_bounds_agree() -> bool:
     """mqtt-link's dev-image line bound is the session's longest line (it cannot include the dev header)."""
     header = (CAP / "include" / "cap_python_dev.h").read_text()
@@ -391,7 +448,8 @@ def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
         return False
-    for case, reads_the_log in (("app", app_prints_to_the_log), ("a whole run", held_search_aborts), ("runs_on", runs_on_ends)):
+    for case, reads_the_log in (("app", app_prints_to_the_log), ("async", tasks_report), ("a whole run", held_search_aborts),
+                                ("runs_on", runs_on_ends)):
         if (not cases or case in cases) and not reads_the_log(binary, port):
             return False
     for case, build_case in (("render_real", build_render), ("app_render", build_app_render)):
@@ -423,6 +481,15 @@ def mutants_caught(out: Path, port: str) -> bool:
     return True
 
 
+def filters_are_jq() -> int:
+    """test_cap_python_filter.py, which needs jq: the CI image has it, and a machine without it says what did not run."""
+    if not shutil.which("jq") and not os.environ.get("CI"):
+        print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
+        return 0
+    plain = {name: value for name, value in os.environ.items() if name != "HOST_SANITIZE"}
+    return subprocess.run([sys.executable, str(Path(__file__).with_name("test_cap_python_filter.py"))], env=plain).returncode
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not line_bounds_agree() or not build_gate_holds():
@@ -443,7 +510,7 @@ def main() -> int:
             return 1
         if mutants and not cases and not mutants_caught(out, port):
             return 1
-    return 0
+    return 0 if cases else filters_are_jq()
 
 if __name__ == "__main__":
     sys.exit(main())

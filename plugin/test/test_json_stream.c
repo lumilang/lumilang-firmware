@@ -66,7 +66,7 @@ static json_stream_t *open_and_feed(const char *const paths[], size_t n_paths,
 
 static void run_one(size_t chunk_size, const char *label)
 {
-    const char *paths[] = {"/device/modelName", "/device/wifiMac", "/items/^/id"};
+    const char *paths[] = {".device.modelName", ".device.wifiMac", ".items[].id"};
     rec_t recs[3] = {0};
     char scratch[64];
     json_stream_t *js = open_and_feed(paths, 3, scratch, sizeof(scratch),
@@ -121,7 +121,7 @@ static void on_wildcard_value(void *c, size_t idx, const char *data,
 
 static void test_wildcard_each_value(void)
 {
-    const char *paths[] = {"/items/^/id"};
+    const char *paths[] = {".items[].id"};
     wildcard_ctx_t ctx = {0};
     char scratch[32];
     json_stream_t *js = open_and_feed(paths, 1, scratch, sizeof(scratch),
@@ -145,7 +145,7 @@ static void test_wildcard_each_value(void)
 
 static void test_truncation_flagged(void)
 {
-    const char *paths[] = {"/device/modelName"};
+    const char *paths[] = {".device.modelName"};
     rec_t recs[1] = {0};
     char scratch[4];   /* far smaller than the real 32-byte model name */
     json_stream_t *js = open_and_feed(paths, 1, scratch, sizeof(scratch),
@@ -158,7 +158,7 @@ static void test_truncation_flagged(void)
 
 static void test_malformed_json_refused(void)
 {
-    const char *paths[] = {"/device/modelName"};
+    const char *paths[] = {".device.modelName"};
     rec_t recs[1] = {0};
     char scratch[64];
     json_stream_t *js = json_stream_open(paths, 1, scratch, sizeof(scratch),
@@ -172,7 +172,7 @@ static void test_malformed_json_refused(void)
 
 static void test_no_match_no_call(void)
 {
-    const char *paths[] = {"/nonexistent/field"};
+    const char *paths[] = {".nonexistent.field"};
     rec_t recs[1] = {0};
     char scratch[64];
     json_stream_t *js = open_and_feed(paths, 1, scratch, sizeof(scratch),
@@ -210,7 +210,7 @@ static void test_no_match_no_call(void)
 
 /* Builds an object with the same two small target fields near the front as
  * DOC above (so they resolve before most of the document has arrived),
- * followed by a several-hundred-plus-element "/items/^/id"-shaped array
+ * followed by a several-hundred-plus-element ".items[].id"-shaped array
  * that supplies the bulk of the size - built with a loop, not one giant
  * literal, stopping once at least `min_bytes` have been written. Caller
  * frees the result and learns the element count through *out_count (the
@@ -254,7 +254,7 @@ static void run_large_document(size_t min_bytes, const size_t *chunk_sizes,
     CHECK(doc != NULL);
     CHECK(doc_len > min_bytes);
 
-    const char *paths[] = {"/device/modelName", "/device/wifiMac", "/items/^/id"};
+    const char *paths[] = {".device.modelName", ".device.wifiMac", ".items[].id"};
 
     for (size_t ci = 0; ci < n_chunks; ci++) {
         rec_t recs[3] = {0};
@@ -313,8 +313,8 @@ static void test_query_sized_open(void)
         "\"id\":\"scarf-hare\",\"version\":\"1.2.0\",\"kind\":\"python\",\"size\":40960,\"sha256\":\"ab12\","
         "\"a_member_name_well_past_fifteen_bytes\":\"long\",\"idx\":\"not id\",\"signature\":\"sig\","
         "\"requires\":[\"display\",\"touch\"],\"title\":\"Scarf Hare\",\"store\":{\"origin\":\"https://x\"},\"min\":3}";
-    const char *paths[] = {"/id", "/version", "/kind", "/size", "/sha256", "/a_member_name_well_past_fifteen_bytes",
-                           "/signature", "/requires/^", "/list/origin", "/store/origin", "/min"};
+    const char *paths[] = {".id", ".version", ".kind", ".size", ".sha256", ".a_member_name_well_past_fifteen_bytes",
+                           ".signature", ".requires[]", ".list.origin", ".store.origin", ".min"};
     for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
         rec_t records[11] = {0};
         char scratch[64];
@@ -351,7 +351,7 @@ static void test_escapes_decoded_at_every_split(void)
 {
     static const char doc[] = "{\"name\":\"a\\u00e4\\uD83D\\uDE00\\\"\\\\\\/\\n\\u0000z\",\"n\":-1.5e3}";
     static const char want[] = "a\xc3\xa4\xf0\x9f\x98\x80\"\\/\n";
-    const char *paths[] = {"/name", "/n"};
+    const char *paths[] = {".name", ".n"};
     for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
         kind_record_t records[2] = {{0}};
         char scratch[64];
@@ -371,7 +371,7 @@ static void test_escapes_decoded_at_every_split(void)
 static void test_escaped_names_matched_at_every_split(void)
 {
     static const char doc[] = "{\"d\\u0069gits\":\"47\",\"long\\u00e4name\\uD83D\\uDE00tail\":1,\"\\u0064igitz\":2}";
-    const char *paths[] = {"/digits", "/long\xc3\xa4name\xf0\x9f\x98\x80tail", "/digitz"};
+    const char *paths[] = {".digits", ".\"long\xc3\xa4name\xf0\x9f\x98\x80tail\"", ".digitz"};
     for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
         kind_record_t records[3] = {{0}};
         char scratch[16];
@@ -387,7 +387,7 @@ static void test_escaped_names_matched_at_every_split(void)
 
 static bool whole_document(const char *doc, size_t chunk_size)
 {
-    const char *paths[] = {"/a"};
+    const char *paths[] = {".a"};
     kind_record_t records[1] = {{0}};
     char scratch[16];
     records[0].stream = json_stream_open(paths, 1, scratch, sizeof scratch, on_kind, records);
@@ -431,7 +431,7 @@ static bool nested_whole(const char *open, const char *close, int depth)
     for (int level = 0; level < depth; level++) {
         strcat(doc, close);
     }
-    const char *paths[] = {"/a"};
+    const char *paths[] = {".a"};
     rec_t records[1] = {0};
     json_stream_t *js = json_stream_open(paths, 1, scratch, sizeof scratch, on_value, records);
     bool whole = json_stream_feed(js, doc, strlen(doc)) && json_stream_end(js);
@@ -453,17 +453,45 @@ static void test_nesting_ceiling(void)
 static void test_open_refusals(void)
 {
     char scratch[8];
-    const char *bad[] = {"a", "/", "/a//b", "/a/"};
+    const char *bad[] = {"a", ".", "", "..", ".a..b", ".a.", "/a/" "^/b", "/a", ".a[0]", ".[0]", ".a[1:2]", ".a?", ".a | .b", ".a,.b", ".a b", ".a[",
+                         ".a[\"b]", ".a[\"b\"", ".a\"b\"", ".\"a\\\"b\"", ".a-b", ".1a", ".[a]", ".a[] ", "length", ".a[]b"};
     for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
         CHECK(json_stream_open(&bad[index], 1, scratch, sizeof scratch, on_value, NULL) == NULL);
     }
     const char *many[40];
     for (size_t index = 0; index < 40; index++) {
-        many[index] = "/a";
+        many[index] = ".a";
     }
     json_stream_t *js = json_stream_open(many, 40, scratch, sizeof scratch, on_value, NULL);
     CHECK(js != NULL);
     json_stream_close(js);
+}
+
+static void on_joined(void *context, size_t path_index, const char *data, size_t length, bool truncated)
+{
+    (void) path_index; (void) truncated;
+    snprintf((char *) context + strlen(context), 32 - strlen(context), "%.*s,", (int) length, data);
+}
+
+/* Every spelling of a path; `[]` finds nothing in an object. */
+static void test_path_spellings(void)
+{
+    static const char DOC[] = "{\"a b\":[{\"^\":1,\"c\":2},{\"c\":3}],\"o\":{\"x\":{\"c\":4},\"y\":{\"c\":5}},\"\":6,\"_z9\":7}";
+    static const struct { const char *path, *found; } CASES[] = {
+        {".\"a b\"[].c", "2,3,"}, {".[\"a b\"][].c", "2,3,"}, {".[\"a b\"][][\"c\"]", "2,3,"}, {".\"a b\"[].\"^\"", "1,"},
+        {".o[].c", ""}, {".o.x[]", ""}, {".[\"o\"].y.c", "5,"}, {".\"\"", "6,"}, {"._z9", "7,"}, {".o.z", ""}, {".a", ""}, {".o.c", ""},
+    };
+    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
+        for (size_t piece = 1; piece < sizeof DOC; piece++) {
+            char scratch[8], found[32] = "";
+            json_stream_t *js = json_stream_open(&CASES[index].path, 1, scratch, sizeof scratch, on_joined, found);
+            for (size_t at = 0; js && at < sizeof DOC - 1; at += piece) {
+                CHECK(json_stream_feed(js, DOC + at, at + piece < sizeof DOC - 1 ? piece : sizeof DOC - 1 - at));
+            }
+            CHECK(json_stream_end(js) && !strcmp(found, CASES[index].found));
+            json_stream_close(js);
+        }
+    }
 }
 
 /* What kind each value was, for the options case below. */
@@ -485,7 +513,7 @@ static void on_option(void *context, size_t path_index, const char *data, size_t
 static void test_options(void)
 {
     static const char doc[] = "{\"a\":{\"b\":[1,\"x\",null,{},[]]}} sig 0123";
-    const char *paths[] = {"/a", "/a/b", "/a/b/^"};
+    const char *paths[] = {".a", ".a.b", ".a.b[]"};
     for (size_t chunk_size = 1; chunk_size <= sizeof doc - 1; chunk_size++) {
         char scratch[8];
         option_record_t record = {0};
@@ -515,6 +543,7 @@ int main(void)
     test_query_sized_open();
     test_nesting_ceiling();
     test_open_refusals();
+    test_path_spellings();
     test_escapes_decoded_at_every_split();
     test_escaped_names_matched_at_every_split();
     test_lwjson_leniency_refused();

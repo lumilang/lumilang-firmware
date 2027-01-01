@@ -8,11 +8,11 @@
  * number of calls (test_json_stream.c's boundary-split cases prove it).
  */
 /*
- * PATH SYNTAX: a leading `/`, then `/`-separated segments, `^` matching any
- * array index at that position. `/device/modelName` is a nested scalar
- * (Samsung TV's :8001/api/v2/ reply); `/items/^/id` is one value per array
- * element; `/^/id` the same when the array is the document root. A `^` path
- * calls `on_value` once per element as it closes, never buffering the array.
+ * PATHS are jq's (https://jqlang.org/manual/): `.device.modelName` is a nested scalar; `.items[].id` one value per
+ * element; `.[].id` the same when the array is the document root; `."odd name"` and `.["odd name"]` a name that is no
+ * plain word, without backslashes. `[]` calls `on_value` once per element as it closes, never buffering the array.
+ * Unlike jq, `[]` finds nothing in an object, so an object never passes for a list, and a missing name is not
+ * reported as null. Any other jq (`.[0]`, `.a?`, `|`) and the older "/items/^/id" are refused at the open.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,7 +22,7 @@
 
 /* One resolved value. `path_index` indexes the `paths[]` given to
  * json_stream_open(): which query this answers, the same for every element a
- * `^` path matches. Hazard: `data`/`len` point into the scratch buffer and
+ * `[]` path matches. Hazard: `data`/`len` point into the scratch buffer and
  * last only for this call. `truncated`: the value did not fit the scratch,
  * and `data` is its first `len` bytes, never a silently short value. */
 typedef void (*json_stream_value_fn)(void *ctx, size_t path_index,
@@ -33,8 +33,18 @@ typedef void (*json_stream_value_fn)(void *ctx, size_t path_index,
 
 typedef struct json_stream json_stream_t;
 
-/* Whether json_stream_open() takes this path: it tells a refused path apart from no memory. */
-bool json_stream_path_parses(const char *path);
+/* One step of a path: into the member `name`, or with NULL into each element (`[]`). */
+typedef struct {
+    const char *name;
+    size_t      length;
+} json_path_step_t;
+
+/* Reads the step at *at and moves *at past it; `first` where the path starts. False, *at as it was, when none starts
+ * here: the path ended, or this is something else. */
+bool json_path_step(const char **at, bool first, json_path_step_t *step);
+
+/* How many bytes at `text` make a plain name, 0 for none: letters, `_` and, after the first, digits. */
+size_t json_path_word(const char *text);
 
 /* Start tracking `paths` (syntax above): one allocation, a fixed few hundred bytes plus one entry per
  * path. Hazard: the path strings are read in place and `value_scratch` - the one buffer a value is copied

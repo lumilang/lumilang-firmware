@@ -160,7 +160,7 @@ tv_hello_t tv_parse_hello(const char *msg, char *issued, size_t n)
     if (n) {
         issued[0] = 0;
     }
-    static const char *const paths[] = { "/event", "/data/token" };
+    static const char *const paths[] = { ".event", ".data.token" };
     char event[sizeof("ms.channel.unauthorized")] = "";
     message_field_t fields[] = { { .out = event, .size = sizeof event }, { .out = issued, .size = n } };
     tv_hello_t what = !read_message(msg, paths, fields, 2) || !fields[0].string || !fields[0].fits ? TV_HELLO_NOISE
@@ -249,7 +249,7 @@ bool tv_parse_device(const char *json, tv_device_t *out)
 {
     memset(out, 0, sizeof(*out));
     static const char *const paths[] = {
-        "/device/modelName", "/device/name", "/device/wifiMac", "/device/PowerState",
+        ".device.modelName", ".device.name", ".device.wifiMac", ".device.PowerState",
     };
     char model[sizeof(out->name)], mac[64], power[sizeof("on")];   /* tv_parse_mac() skips blanks: room for some */
     message_field_t fields[] = { { .out = model, .size = sizeof model }, { .out = out->name, .size = sizeof(out->name) },

@@ -61,8 +61,9 @@ extern size_t python_app_heap_limit;   /* a case runs an app in a smaller heap *
 #define PYTHON_DEV_I2C_OWNER "dev-python"
 #define PYTHON_APP_HEAP_SAY_MS 30000u           /* an app's heap and stack line in the log */
 #ifndef PYTHON_APP_CALL_CPU_MS
-#define PYTHON_APP_CALL_CPU_MS 10000u           /* an app's top level or one handler, waits excluded; lumilang.ssdp's 5 s counts */
+#define PYTHON_APP_CALL_CPU_MS 10000u           /* an app's top level, one handler or one step of a task, waits excluded; lumilang.ssdp's 5 s counts */
 #endif
+#define PYTHON_APP_STEP_GRACE_MS 1000u          /* for a task told that its step ran past it, before the app ends @req PLG-191 */
 
 typedef enum { DEV_OK, DEV_STOP, DEV_BUDGET, DEV_STALLED, DEV_ERROR } dev_wait_t;   /* DEV_ERROR: the script raised */
 
@@ -79,7 +80,7 @@ void python_dev_end(dev_wait_t why, const char *detail);
 /* The VM hook: CPU budget, PYSTOP, expiry; yields a tick now and then so the idle task runs. */
 void python_dev_poll(void);
 void python_dev_started(void);
-void python_dev_call_begin(void);        /* a top level or handler begins: an app's per-call bound restarts */
+void python_dev_call_begin(bool step);   /* a top level or handler begins, or a task's next step: an app's per-call bound restarts */
 void python_dev_error(const char *phase, const char *detail);
 uint32_t python_dev_now_ms(void);
 void python_dev_sleep_ms(uint32_t milliseconds);
@@ -104,6 +105,9 @@ dev_wait_t python_dev_document(char *out, size_t room, long *length);
 bool python_dev_take_verb(char *out, size_t room);
 /* A task for cap_https; false when none could be made. */
 bool python_dev_spawn(void (*body)(void *context), void *context);
+bool python_dev_transferring(void);   /* that task is taken: a spawn would be refused */
+/* A task ended by an exception nobody awaited: `text` names it; `alone`, only the task ended. @req PLG-191 */
+void python_dev_task_failed(const char *text, bool alone);
 void *python_dev_alloc(size_t bytes);   /* PSRAM where the board has it */
 void python_dev_free(void *memory);
 
@@ -113,9 +117,13 @@ void python_dev_free(void *memory);
  * or the session ends. Reports through python_dev_started/error/end. */
 void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t length);
 void python_dev_http_cancel_all(void);
+void python_dev_last_line(void *exception, char *out, size_t room);   /* its error, without the traceback */
+void python_dev_handlers_run(void);     /* the timers that are due and the taps that wait */
+void python_dev_step_overran(void);     /* raises in the running task at its next branch */
 void python_dev_http_stuck_locked(void);   /* the worker never reads on: its transfers end, their jobs stay */
-/* Closes every lumilang.json/lumilang.xml stream the script left open (python_dev_stream.c). */
+/* Closes every lumilang.xml stream and every JSON filter the script left open (python_dev_stream.c, python_dev_filter.c). */
 void python_dev_stream_release_all(void);
+void python_dev_filter_release_all(void);
 void python_dev_vm_abort(void);          /* the interpreter stops at its next pending check */
 /* A blocking call's outcome: back to the script on DEV_OK, else the session ends here (a budget names `what`). */
 void python_dev_waited(dev_wait_t outcome, const char *what);

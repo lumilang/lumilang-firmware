@@ -11,7 +11,7 @@
 /* An offer's members, at the top level or below chips.<chip>. */
 enum { VERSION, URL, TABLE, IMAGES, IMAGE, DIGEST, IMAGE_URL, MEMBERS };
 static const char *const MEMBER_PATHS[MEMBERS] = {
-    "/version", "/url", "/table", "/images", "/images/^", "/images/^/digest", "/images/^/url",
+    ".version", ".url", ".table", ".images", ".images[]", ".images[].digest", ".images[].url",
 };
 
 /* Path indices; the chip's come last, so a read with no chip passes the first CHIP of them. */
@@ -20,7 +20,7 @@ enum { APP, TARGET, CHIPS, TOP_OFFER, CHIP = TOP_OFFER + MEMBERS, CHIP_OFFER, PA
 typedef struct {
     ota_manifest_t manifest;   /* first, so a manifest pointer is the reading's */
     const char *paths[PATHS];
-    char chip_paths[];         /* "/chips/<chip>" and its members, `stride` bytes each */
+    char chip_paths[];         /* `.chips["<chip>"]` and its members, `stride` bytes each */
 } reading_t;
 
 /* The offer's first OTA_MANIFEST_IMAGES `images` entries. */
@@ -61,20 +61,20 @@ static void read_offer(ota_manifest_t *manifest, const char *chip)
 
 ota_manifest_t *ota_manifest_read(const char *body, size_t length, const char *chip)
 {
-    size_t stride = chip ? strlen("/chips/") + strlen(chip) + strlen("/images/^/digest") + 1 : 0;
+    size_t stride = chip ? strlen(".chips[\"\"]") + strlen(chip) + strlen(".images[].digest") + 1 : 0;
     reading_t *reading = body ? calloc(1, sizeof *reading + (MEMBERS + 1) * stride) : NULL;
     if (!reading) {
         return NULL;
     }
-    reading->paths[APP] = "/app";
-    reading->paths[TARGET] = "/target";
-    reading->paths[CHIPS] = "/chips";
+    reading->paths[APP] = ".app";
+    reading->paths[TARGET] = ".target";
+    reading->paths[CHIPS] = ".chips";
     for (size_t member = 0; member < MEMBERS; member++) {
         reading->paths[TOP_OFFER + member] = MEMBER_PATHS[member];
     }
     for (size_t slot = 0; chip && slot <= MEMBERS; slot++) {
         char *path = reading->chip_paths + slot * stride;
-        snprintf(path, stride, "/chips/%s%s", chip, slot ? MEMBER_PATHS[slot - 1] : "");
+        snprintf(path, stride, ".chips[\"%s\"]%s", chip, slot ? MEMBER_PATHS[slot - 1] : "");
         reading->paths[CHIP + slot] = path;
     }
     ota_manifest_t *manifest = &reading->manifest;

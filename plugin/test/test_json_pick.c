@@ -17,7 +17,7 @@ static int passed, failed;
     else { failed++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); } \
 } while (0)
 
-static const char *const PATHS[] = {"/id", "/set", "/set/^", "/set/^/id", "/inner", "/inner/name"};
+static const char *const PATHS[] = {".id", ".set", ".set[]", ".set[].id", ".inner", ".inner.name"};
 enum { ID, SET, MEMBER, MEMBER_ID, INNER, INNER_NAME };
 
 /* Every kept value as "path:kind:text;" in document order. */
@@ -81,7 +81,7 @@ static void test_each_element_counts(void)
     every_split("{\"set\":[{\"id\":\"a\",\"id\":\"b\"},{\"id\":\"c\"},\"d\",{}]}",
                 "1:a:[;2:o:{;3:s:a;2:o:{;3:s:c;2:s:d;2:o:{;");
     every_split("{\"set\":[],\"set\":[{\"id\":\"z\"}]}", "1:a:[;");
-    every_split("{\"set\":{\"id\":\"x\"}}", "1:o:{;");
+    every_split("{\"set\":{\"k\":{\"id\":\"x\"},\"id\":7}}", "1:o:{;");   /* an object is no list */
 }
 
 static void test_strings_whole(void)
@@ -106,9 +106,9 @@ static void test_refusals(void)
     CHECK(!strcmp(picked("\"id\"", 1, 64), "refused"));
     CHECK(!strcmp(picked("{\"id\":\"a\"}\nsig 00ff\n", 1, 64), "0:s:a;"));   /* the bytes after a document are not read */
     CHECK(!strcmp(picked("[1,{\"id\":\"a\"}]", 1, 64), ""));
-    const char *orphan[] = {"/set/^/id"};
+    const char *orphan[] = {".set[].id"};
     CHECK(json_pick_open(orphan, 1, 8) == NULL);   /* its parents are not in the set */
-    const char *missing[] = {"/id", NULL};
+    const char *missing[] = {".id", NULL};
     CHECK(json_pick_open(missing, 2, 8) == NULL);
     CHECK(json_pick_read(PATHS, 6, NULL, 0) == NULL);
     CHECK(json_pick_first(NULL, ID, JSON_STREAM_STRING) == NULL);

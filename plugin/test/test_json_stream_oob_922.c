@@ -30,7 +30,7 @@ int main(void)
         "{\"device\":{\"modelName\":\"UE48\",\"PowerState\":true\x00X}}";
     size_t n = sizeof(crafted) - 1;   /* keep the embedded NUL + trailing byte */
 
-    const char *paths[] = {"/device/modelName", "/device/PowerState"};
+    const char *paths[] = {".device.modelName", ".device.PowerState"};
     char scratch[64];
     json_stream_t *js = json_stream_open(paths, 2, scratch, sizeof scratch,
                                          on_value, NULL);

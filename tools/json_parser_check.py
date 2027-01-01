@@ -2,7 +2,8 @@
 """The panel and its plugins read JSON with json_stream, never cJSON (PLG-133).
 
     python3 tools/json_parser_check.py check      fail on cJSON.h included, espressif/cjson or IDF's `json` required
-                                                 under panel/ or plugin/, outside the files ALLOWED names
+                                                 under panel/ or plugin/, outside the files ALLOWED names; and on a
+                                                 JSON path in the spelling before jq's, "/items/^/id" (PLG-193)
     python3 tools/json_parser_check.py selftest   check fails on a planted include, manifest line, REQUIRES and `uses`
 
 LumiLang's document parser (lumilang/engine/luminode.c) is not looked at; it shares LwJSON with json_stream.
@@ -26,6 +27,8 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*[<"](?:[\w./-]*/)?(cJSON(?:_Utils)?\.h)
 MANIFEST = re.compile(r"^\s*espressif/cjson\s*:", re.MULTILINE)
 REQUIRES = re.compile(r"\b(?:PRIV_)?REQUIRES\b([^)]*)", re.DOTALL)
 USES = re.compile(r'"header"\s*:\s*"cJSON\.h"')
+JSON_PATHS = re.compile(r'^\s*#\s*include\s*"(?:json_stream|json_pick|https_json)\.h"', re.MULTILINE)
+OLD_PATH = re.compile(r'"(/(?:[^"/ ]+/)*\^(?:/[^" ]*)?)"')   # XML's paths keep `^`; none stands in a file that reads JSON
 SOURCE_SUFFIXES = (".c", ".h", ".inc", ".cpp", ".hpp")
 
 
@@ -44,6 +47,13 @@ def findings_in(path, text):
     elif path.endswith("plugin.json") and USES.search(text):
         found.append("declares cJSON.h in `uses`")
     return found
+
+
+def old_paths(files):
+    """JSON paths as they were before they were jq's; json_stream_open() takes none of them."""
+    return [f'{path}: the JSON path "{old}" is written `.a[].b`, as in jq (json_stream.h, PLG-193)'
+            for path, text in sorted(files.items()) if path.endswith(SOURCE_SUFFIXES) and JSON_PATHS.search(text)
+            for old in OLD_PATH.findall(text)]
 
 
 def problems(files, allowed=ALLOWED):
@@ -80,7 +90,7 @@ def check():
     if len(files) < 100:
         print(f"json_parser_check: read only {len(files)} files under {', '.join(TREES)}; the scan did not run")
         return 1
-    found = problems(files)
+    found = problems(files) + old_paths(files)
     for line in found:
         print(f"json_parser_check: {line}")
     print(f"json_parser_check: {'FAIL' if found else 'ok'} ({len(files)} files)")
@@ -107,6 +117,15 @@ def selftest():
     for what, files in planted.items():
         if not problems({**clean, **files}, allowed):
             failures.append(f"{what} passes")
+    json_reader = '#include "json_stream.h"\nstatic const char *const PATHS[] = {"%s"};\n'
+    for old in ("/items/^/id", "/^/id", "/items/^"):
+        if not old_paths({"panel/main/a.c": json_reader % old}):
+            failures.append(f"the old path {old} passes")
+    for fine in (".items[].id", "/etc/hosts", "a ^ b"):
+        if old_paths({"panel/main/a.c": json_reader % fine}):
+            failures.append(f"{fine} fails")
+    if old_paths({"panel/main/x.c": '#include "xml_stream.h"\nconst char *path = "/root/^/name";\n'}):
+        failures.append("an XML path fails")
     for line in failures:
         print(f"json_parser_check selftest: {line}")
     print(f"json_parser_check selftest: {'FAIL' if failures else 'ok'} ({len(planted)} plantings)")

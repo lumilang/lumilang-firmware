@@ -25,6 +25,7 @@
 #endif
 #include "python_lumilang_core.h"
 #include "python_dev.h"
+#include "python_dev_async.h"
 #include "python_json.h"
 #include "python_vm.h"
 
@@ -215,7 +216,7 @@ static bool session_read(const char *key, cap_python_value_t *out)
 static void session_begin(uint32_t budget_ms)
 {
     (void) budget_ms;   /* an app's own per-call bound, and a dev run's whole-run one, are the session's */
-    python_dev_call_begin();
+    python_dev_call_begin(false);
 }
 
 /* An exception's last line, for the `error` event; the whole traceback goes to the console. */
@@ -233,6 +234,14 @@ static void tail_write(void *data, const char *text, size_t length)
     }
 }
 
+void python_dev_last_line(void *exception, char *out, size_t room)
+{
+    out[0] = '\0';
+    tail_t tail = { out, 0, room };
+    mp_print_t print = { &tail, tail_write };
+    mp_obj_print_exception(&print, MP_OBJ_FROM_PTR(exception));
+}
+
 static void session_failed(void *exception, const char *what, uint32_t budget_ms)
 {
     (void) budget_ms;
@@ -241,10 +250,8 @@ static void session_failed(void *exception, const char *what, uint32_t budget_ms
         return;
     }
     mp_obj_print_exception(&mp_plat_print, MP_OBJ_FROM_PTR(exception));
-    char last[120] = "";
-    tail_t tail = { last, 0, sizeof last };
-    mp_print_t print = { &tail, tail_write };
-    mp_obj_print_exception(&print, MP_OBJ_FROM_PTR(exception));
+    char last[120];
+    python_dev_last_line(exception, last, sizeof last);
     python_dev_error(what ? "run" : "compile", last);
     python_dev_end(DEV_ERROR, last);
 }
@@ -263,14 +270,22 @@ static bool never(void *unused)
     return false;
 }
 
-/* every() and on() after the top level, on the worker, until the session ends. @cost O(timers) per pass */
+/* @cost O(timers) per pass */
+void python_dev_handlers_run(void)
+{
+    python_vm_tick(python_dev_now_ms());
+    char verb[CAP_PYTHON_VERB_BYTES];
+    while (python_vm_running() && python_dev_take_verb(verb, sizeof verb)) python_vm_verb(verb);
+}
+
+/* every(), on() and the tasks after the top level, on the worker, until the session ends. While a task is left asyncio's
+ * loop runs, whose wait serves the handlers too (python_dev_async.c). */
 static void serve(void)
 {
-    while (python_vm_serving()) {
-        if (python_dev_wait(never, NULL, 5) == DEV_STOP) return;
-        python_vm_tick(python_dev_now_ms());
-        char verb[CAP_PYTHON_VERB_BYTES];
-        while (python_vm_running() && python_dev_take_verb(verb, sizeof verb)) python_vm_verb(verb);
+    for (;;) {
+        if (!python_tasks_run()) return;
+        if (!python_vm_serving() || python_dev_wait(never, NULL, 5) == DEV_STOP) return;
+        python_dev_handlers_run();
     }
 }
 
@@ -317,6 +332,7 @@ void python_dev_vm_run(void *heap, size_t heap_bytes, const char *source, size_t
     }
     s_live = false;
     python_dev_stream_release_all();
+    python_dev_filter_release_all();
     python_vm_stop();
     MP_STATE_THREAD(stack_top) = saved_top;
     MP_STATE_THREAD(stack_limit) = saved_limit;
