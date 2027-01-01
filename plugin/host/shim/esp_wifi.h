@@ -21,6 +21,7 @@
 #define ESP_ERR_WIFI_BASE          0x3000
 #define ESP_ERR_WIFI_NOT_INIT      (ESP_ERR_WIFI_BASE + 1)
 #define ESP_ERR_WIFI_NOT_STARTED   (ESP_ERR_WIFI_BASE + 2)
+#define ESP_ERR_WIFI_NOT_STOPPED   (ESP_ERR_WIFI_BASE + 3)
 #define ESP_ERR_WIFI_CONN          (ESP_ERR_WIFI_BASE + 13)
 #define ESP_ERR_WIFI_SSID          (ESP_ERR_WIFI_BASE + 14)
 #define ESP_ERR_WIFI_STATE         (ESP_ERR_WIFI_BASE + 7)
@@ -117,6 +118,8 @@ esp_err_t esp_wifi_set_config(wifi_interface_t interface, wifi_config_t *conf);
 esp_err_t esp_wifi_get_config(wifi_interface_t interface, wifi_config_t *config);
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *access_point);
 esp_err_t esp_wifi_start(void);
+esp_err_t esp_wifi_stop(void);
+esp_err_t esp_wifi_deinit(void);
 esp_err_t esp_wifi_connect(void);
 esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool block);
 esp_err_t esp_wifi_scan_get_ap_records(uint16_t *number, wifi_ap_record_t *ap_records);
