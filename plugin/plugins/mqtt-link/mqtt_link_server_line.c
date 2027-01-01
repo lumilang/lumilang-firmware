@@ -4,7 +4,7 @@
 #include "cap_keep.h"
 #include "cap_mqtt.h"
 #include "hex_text.h"
-#include "mqtt_link_join.h"
+#include "mqtt_link_address.h"
 #include "mqtt_link_keep.h"
 
 /* `text` cut at its first `mark`: what follows it, or NULL. */
@@ -51,7 +51,7 @@ bool cap_mqtt_own_keep(const char *address, const char *user, const char *passwo
 _Static_assert(CAP_MQTT_ADDRESS_MAX == MQTT_LINK_URI_MAX, "a consumer's buffer holds any address kept");
 bool cap_mqtt_own_address(const char *typed, char address[CAP_MQTT_ADDRESS_MAX])
 {
-    return join_own_take(typed, address);
+    return address_own(typed, address);
 }
 
 /* The server line `scheme://login:password@address#claim` into keep, login and password escaped
@@ -62,7 +62,7 @@ bool cap_mqtt_server_line_keep(char *server)
     char *login = strstr(server, "://"), *address = login ? strrchr(login, '@') : NULL;
     if (!address) {   /* an address alone: a person's own server with no login */
         char uri[MQTT_LINK_URI_MAX];
-        return join_own_take(server, uri) && cap_mqtt_own_keep(uri, "", "");
+        return address_own(server, uri) && cap_mqtt_own_keep(uri, "", "");
     }
     if (!known || !address) {
         return false;

@@ -16,6 +16,7 @@ void fake_keep_reset(void);   /* fake_cap_keep.c's, which fakes.h leaves to fake
 #include "panel.h"
 #include "platform.h"
 #include "power_sleep.h"
+#include "../../plugin/plugins/mqtt-link/mqtt_link_address.c"   /* mqtt_link_server_line.c needs it; CI names that file alone */
 
 static int s_failures, s_restarts, s_piece;
 
