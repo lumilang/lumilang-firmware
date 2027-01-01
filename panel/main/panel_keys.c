@@ -19,6 +19,7 @@
 #include "lumilang_input.h"
 #include "gesture.h"
 #include "keyscheme.h"
+#include "knob.h"
 #include "navbar.h"
 #include "panel.h"
 #include "panel_gesture.h"
@@ -149,7 +150,7 @@ esp_err_t panel_keys_start(const panel_config_t *c)
     if (!s_k.n) s_k.n = touch_bar_open(c);   /* its keys keep GPIO -1 */
 #endif
     s_k.touch = c->touch_sda >= 0;
-    s_k.knob = BOARD_KNOB && c->knob[0] >= 0 && board_knob_open(c->knob[0], c->knob[1], c->knob[2]) == ESP_OK;
+    s_k.knob = BOARD_KNOB && c->knob[0] >= 0 && (c->knob[2] < 0 || knob_edges_ok(c->knob[2])) && board_knob_open(c->knob[0], c->knob[1], c->knob[2]) == ESP_OK;
     ks_init(&s_k.scheme, BOARD_KNOB && s_k.knob ? ks_pick_knob(s_k.n) : ks_pick(s_k.n, s_k.touch));
     key_hold_init(&s_k.hold, s_k.n);
     if (s_k.scheme.scheme == KS_NONE) {

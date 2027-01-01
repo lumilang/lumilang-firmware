@@ -56,9 +56,10 @@ void panel_confirm_key(void) { s_answers++; }
 void hand_key_note(uint32_t now_ms) { (void) now_ms; s_hand++; }
 
 /* The two keys of a board, GPIO 0 and 1 (a step scheme: next and act, each with a hold), read every 5 ms from `s_now`. */
+static int s_edges = 4;
 static void start_board_with(int key_count, int touch_sda, bool knob)
 {
-    panel_config_t config = {.touch_sda = touch_sda, .knob = {knob ? 45 : -1, 42, 4}};
+    panel_config_t config = {.touch_sda = touch_sda, .knob = {knob ? 45 : -1, 42, s_edges}};
     for (int key = 0; key < 4; key++) config.keys[key] = key < key_count ? key : -1;
     s_read = NULL;
     memset(s_down, 0, sizeof s_down);
@@ -119,6 +120,15 @@ int main(void)
     s_testing = false;
     start_board_with(1, -1, true);
     check(panel_keys_navigate(), "without touch the bar's buttons are the way through the panel");
+    s_edges = -1;
+    start_board_with(1, 6, true);
+    press(0, 200);
+    check(s_role == KR_ACT, "the changes a click may be left out");
+    s_edges = 0;
+    start_board_with(1, 6, true);
+    press(0, 200);
+    check(s_role == KR_BACK, "a count no encoder has opens no knob, and is not taken for another");
+    s_edges = 4;
     s_has_knob = false;
     start_board_with(1, 6, true);
     check(!panel_keys_navigate(), "a knob this image cannot read leaves the key a touch board's back");

@@ -416,8 +416,8 @@ void host_board_turn(int clicks)
     for (int left = (clicks < 0 ? -clicks : clicks) * s_knob.edges, at = s_knob.levels == 0 ? 2 : 0; left > 0; left--) {
         unsigned before = s_knob.levels;
         at = (at + direction) % 4;
-        s_clicks += knob_edge(&s_knob, CONTACTS[at], true);
-        s_clicks += knob_edge(&s_knob, before, false) + knob_edge(&s_knob, CONTACTS[at], false);   /* it bounces once */
+        s_clicks += knob_edge(&s_knob, CONTACTS[at]);
+        s_clicks += knob_edge(&s_knob, before) + knob_edge(&s_knob, CONTACTS[at]);   /* it bounces once */
     }
 }
 

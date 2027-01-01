@@ -7,14 +7,14 @@
 
 static int knob_fails, knob_checks;
 
-/* The clicks `levels` ("01 00 10 11"; "01~": within 5 ms of the change before) gives from rest at 11; the turns there and back apart in `*back`. */
+/* The clicks `levels` ("01 00 10 11") gives from rest at 11; the turns there and back apart in `*back`. */
 static int clicks(int edges, const char *levels, int *back)
 {
     knob_t knob;
     int there = 0, returned = 0;
     knob_start(&knob, edges, 3);
     for (const char *at = levels; *at; at += at[2] ? 3 : 2) {
-        int found = knob_edge(&knob, (unsigned) ((at[0] - '0') << 1 | (at[1] - '0')), at[2] != '~');
+        int found = knob_edge(&knob, (unsigned) ((at[0] - '0') << 1 | (at[1] - '0')));
         if (found > 0) there += found;
         else returned -= found;
     }
@@ -54,8 +54,6 @@ static int test_knob(void)
     check_clicks("two changes: back", 2, "10 00 01 11 ", 0, 2);
     check_clicks("two changes: bouncing", 2, "01 11 01 00 01 00 ", 1, 0);
     check_clicks("one change a click", 1, THERE, 4, 0);
-    check_clicks("two switches: one clockwise, one back", 0, "01 11 01 11 10 11 ", 2, 1);
-    check_clicks("two switches: each bounces as it closes and opens", 0, "01 11~01~11~01~11 01~11~10 11~10~11 ", 1, 1);
     check_clicks("a count no click has reads as four", 3, THERE THERE, 2, 0);
     check_clicks("an unstated count too", -1, THERE, 1, 0);
     printf("test_knob: %d checks, %d failed\n", knob_checks, knob_fails);
