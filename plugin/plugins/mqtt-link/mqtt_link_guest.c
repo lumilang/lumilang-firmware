@@ -299,7 +299,7 @@ static bool check_keep(const char *tls)
     return tls[0] ? cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CN, tls) == ESP_OK : mqtt_link_erased(MQTT_LINK_KEEP_CN);
 }
 
-/* The address last: it marks a server kept. A typed one is dialed where it was typed and never looked for, so it keeps
+/* The earlier address first, the new one last: it marks a server kept, and a cut between leaves none. A typed one is dialed where it was typed and never looked for, so it keeps
  * no pairing key; only when the server names an HTTPS address for a plain one does that take its place. */
 static bool login_keep(join_login_t *login, const join_server_t *server)
 {
@@ -312,7 +312,7 @@ static bool login_keep(join_login_t *login, const join_server_t *server)
     }
     bool key = typed ? mqtt_link_erased(MQTT_LINK_KEEP_PAIRING)
                      : cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PAIRING, login->key) == ESP_OK;
-    return key && check_keep(login->tls) && mqtt_link_erased(MQTT_LINK_KEEP_OWN) &&
+    return key && mqtt_link_erased(MQTT_LINK_KEEP_URI) && mqtt_link_erased(MQTT_LINK_KEEP_OWN) && check_keep(login->tls) &&
            cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PASS, login->password) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login->login) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_SERVER, login->server) == ESP_OK &&

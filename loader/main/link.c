@@ -264,8 +264,10 @@ void link_start(void)
     bool named = keep_get(handle, MQTT_LINK_KEEP_NAMESPACE, s_panel_id, sizeof(s_panel_id));
     keep_get(handle, "!" MQTT_LINK_KEEP_PASS, s_pass, sizeof(s_pass));   /* cap_keep marks a secret with '!' */
     keep_get(handle, MQTT_LINK_KEEP_CN, s_cn, sizeof(s_cn));
-    size_t own_size = 0;
-    bool own = nvs_get_str(handle, MQTT_LINK_KEEP_OWN, NULL, &own_size) != ESP_ERR_NVS_NOT_FOUND;
+    char typed[sizeof s_uri];
+    size_t typed_size = sizeof typed;
+    esp_err_t got = nvs_get_str(handle, MQTT_LINK_KEEP_OWN, typed, &typed_size);
+    bool own = got == ESP_OK ? !strcmp(typed, s_uri) : got != ESP_ERR_NVS_NOT_FOUND;   /* unreadable: the fewer rights */
     nvs_close(handle);
     if (own) {   /* a person's own MQTT server shows designs; what is installed here is not its to say. @req SEC-72 */
         ESP_LOGI(TAG, "the kept server only shows designs: installing without reporting");

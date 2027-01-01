@@ -138,8 +138,15 @@ int main(void)
     hp_check(topics_answered() > 0, "and that one's topics are answered, so the silence above was the rule's");
 
     hp_check(cap_mqtt_own_keep("mqtt://192.168.1.20:1883", "kitchen", "s3cret"), "an own server again");
-    fake_keep_seed_secret("mqtt-link", "claim", "proof");
+    fake_keep_seed_secret("mqtt-link", "claim", "proof");   /* an install link by cable, cut before its address */
     up();
-    hp_check(cap_mqtt_own() == NULL && !fake_keep_peek("mqtt-link", "own", NULL), "an install link written over it by cable is Home Assistant's");
+    hp_check(cap_mqtt_own() != NULL, "a link by cable cut before its address leaves the typed server typed");
+    hp_eq_int(topics_answered(), 0, "with none of Home Assistant's rights");
+    told = fake_mqtt_published(announce, NULL, NULL);
+    hp_check(told && !strstr(told, "proof"), "and it is not told the link's proof");
+    fake_keep_seed("mqtt-link", "id", "df-1");
+    fake_keep_seed("mqtt-link", "uri", "mqtt://192.168.1.10:1883");
+    up();
+    hp_check(cap_mqtt_own() == NULL && topics_answered() > 0, "with its address the link is whole, and Home Assistant's");
     return hp_done("mqtt-link lets a person's own server show designs and nothing else (plugin)");
 }

@@ -595,6 +595,27 @@ static void last_word(void)
     at(CAP_MQTT_JOIN_LOST, "and the code stands until it is back");
 }
 
+#define TYPED "mqtt://192.168.1.20:1883"
+
+/* Pairing over a server the person typed, cut short at each write in turn: that address never stays without its mark. @req SEC-72 */
+static void cut_short(void)
+{
+    int whole = 0, none = 0;
+    for (size_t spare = 0; spare <= 600; spare += 24) {
+        code_up(2);
+        fake_keep_seed("mqtt-link", "uri", TYPED);
+        fake_keep_seed("mqtt-link", "own", TYPED);
+        fake_keep_fill("mqtt-link", spare);
+        typed_at(BEGIN("a1b2"), true);
+        ticks(1);
+        const char *uri = fake_keep_peek("mqtt-link", "uri", NULL), *own = fake_keep_peek("mqtt-link", "own", NULL);
+        hp_check(!uri || !strcmp(uri, KEPT) || (own && !strcmp(own, uri)), "with %u bytes free", (unsigned) spare);
+        whole += uri && !strcmp(uri, KEPT);
+        none += !uri;
+    }
+    hp_check(whole && none, "the cuts reach from the first write to past the last (%d whole, %d with no server)", whole, none);
+}
+
 /* A server that floods its topic takes no other server's turn. */
 static void flooded(void)
 {
@@ -743,6 +764,7 @@ int main(void)
     held_by_the_last_session();
     busy_for_ever();
     last_word();
+    cut_short();
     closed_elsewhere();
     flooded();
     browse_lost();

@@ -28,6 +28,8 @@
 
 static int fails, checks;
 static const char *s_case = "";
+static bool s_barred;   /* the design shown is a typed server's */
+bool plug_script_barred(void) { return s_barred; }
 
 static void ok(int condition, const char *format, ...)
 {
@@ -1179,6 +1181,13 @@ static void case_app(void)
     ok(cap_python_start(other, strlen(other)), "a script that is not the grant's runs as a document's");
     ok(!strcmp(literal_of("reached"), "0"), "and has no lumilang.http (%s)", literal_of("reached"));
     cap_python_stop();
+    sha_of(other, digest);
+    cap_python_lend_network(digest);
+    s_barred = true;
+    fake_set("reached", "9");
+    ok(cap_python_start(other, strlen(other)) && !strcmp(literal_of("reached"), "0"), "nor a typed server's copy of the granted one (%s)", literal_of("reached"));
+    cap_python_stop();
+    s_barred = false;
 
     const char *spin = "import lumilang\nlumilang.set(spun=1)\nwhile True:\n    pass\n";
     sha_of(spin, digest);

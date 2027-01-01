@@ -2205,6 +2205,15 @@ static void tick(void)
     guest_closing_step();   /* last: a check or a browse goes before it on the worker */
 }
 
+/* Whether the address kept in s_uri is the one a person typed. A link written over it by cable is another address, and its
+ * address comes last (WEB-16), so a cut before that leaves the typed server with its few rights. @req SEC-72 */
+static bool own_kept(void)
+{
+    char own[MQTT_LINK_URI_MAX];
+    esp_err_t got = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_OWN, own, sizeof own);
+    return got == ESP_OK ? !strcmp(own, s_uri) : got != ESP_ERR_NOT_FOUND;   /* unreadable: the fewer rights */
+}
+
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
 static esp_err_t load_kept(void)
 {
@@ -2228,9 +2237,8 @@ static esp_err_t load_kept(void)
         memset(s_claim, 0, sizeof(s_claim));   /* no install link: nothing to prove */
     }
     s_claim_spent = s_password_new = s_redial = false;
-    char own[2];
-    if (s_claim[0]) mqtt_link_erased(MQTT_LINK_KEEP_OWN);   /* the install page put its link over an own server, key by key (WEB-16) */
-    s_own = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_OWN, own, sizeof own) != ESP_ERR_NOT_FOUND;   /* unreadable: the fewer rights */
+    s_own = own_kept();
+    if (s_own) memset(s_claim, 0, sizeof s_claim);   /* an install link half written by cable: its proof is not this server's */
     return ESP_OK;
 }
 

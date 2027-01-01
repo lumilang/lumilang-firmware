@@ -48,7 +48,7 @@ static __attribute__((cold, noinline)) bool login_keep(const char *address, cons
 {
     return mqtt_link_login_erase() &&
            (!claim || !claim[0] || cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CLAIM, claim) == ESP_OK) &&
-           (!own || cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_OWN, "1") == ESP_OK) &&
+           (!own || cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_OWN, address) == ESP_OK) &&
            cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PASS, password) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_URI, address) == ESP_OK;

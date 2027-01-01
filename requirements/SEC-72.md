@@ -14,7 +14,7 @@ switch its outputs. Home Assistant's server has shown by the code on the glass o
 - what the panel announces there has no user name (`test_mqtt_link_own.c`)
 - `docs/mqtt.md` names every topic of the sources and says of each whether a typed server may send it, as the code does (`panel/test/test_mqtt_topics.py`)
 - the recovery image takes no order from such a server either (read in `loader/main/link.c`, no test)
-- an install link the install page writes over a typed server by cable, key by key, makes it Home Assistant's again (`test_mqtt_link_own.c`)
+- the mark is the typed address itself: an install link written over it by cable, its address last, is Home Assistant's once whole, and a cut before the address leaves the typed server as it was (`test_mqtt_link_own.c`; the recovery image compares the same way, read only)
 - replacing a server leaves nothing of the earlier one: no claim, no pairing, no certificate check (`test_mqtt_link_own.c`)
 - a server kept by an earlier firmware keeps what it could do (host tests over a kept server with no mark)
 - the address, user and password are typed by hand, never confirmed by a press over the control topic (SEC-63, `test_hand_verbs.py`); the password is in no log line, screen state or report (`test_mqtt_link_own.c`, `test_wifi_picker.c`, `own_server_live.py`)
