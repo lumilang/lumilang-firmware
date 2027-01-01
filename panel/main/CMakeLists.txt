@@ -255,6 +255,12 @@ if("$ENV{PANEL_EPD_COLOUR}" STREQUAL "0" OR panel_epaper STREQUAL "0")
     target_compile_definitions(${board_io_library} PRIVATE PANEL_EPD_COLOUR=0)
 endif()
 
+# @req HW-42 @req UI-208: an image that reads no encoder carries none of the engine's knob.
+if(NOT CONFIG_PANEL_KNOB)
+    idf_component_get_property(lumilang_library lumilang COMPONENT_LIB)
+    target_compile_definitions(${lumilang_library} PRIVATE LUMILANG_KNOB=0)
+endif()
+
 # PANEL_WAKE_PAD_SELFTEST=1 (test builds only, @req PWR-9): board_wake_selftest logs every pad where target_wake.h and ESP-IDF's esp_sleep_is_valid_wakeup_gpio differ.
 if("$ENV{PANEL_WAKE_PAD_SELFTEST}" STREQUAL "1")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_WAKE_PAD_SELFTEST=1)
