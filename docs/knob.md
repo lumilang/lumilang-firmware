@@ -51,7 +51,7 @@ Nothing to add: a slider, an arc or a `drag` node that works under a finger work
 
 ```json
 {"lumilang": 1, "id": "thermostat",
- "root": {"type": "box", "width": "fill", "height": "fill",
+ "root": {"type": "box", "id": "ring", "width": "fill", "height": "fill",
   "drag": {"angle": {"set": "target", "min": 16, "max": 30, "step": 0.5}}, "on": {"drag-end": "target.set"},
   "children": [{"type": "arc", "width": "fill", "height": "fill", "value": {"$": "target", "min": 16, "max": 30}},
                {"type": "label", "text": "{target}", "font": "display", "at": {"x": 50, "y": 50}}]}}
