@@ -96,6 +96,8 @@ size_t cap_python_log(char *out, size_t room);
 /* The network grant of a Python app (PLG-124): a script whose sha256 is `digest` runs on the session's worker with
  * lumilang.http, lumilang.ssdp and the streams; NULL lends none and ends the app. False: this build runs no such app. */
 bool cap_python_lend_network(const uint8_t digest[32]);
+/* Whether `script` is the one the grant `digest` was made for; also asked before anything is lent. */
+bool cap_python_grant_fits(const uint8_t digest[32], const char *script, size_t length);
 /* The app whose stored secrets (cap_secret) the script under the network grant may send; NULL for none. @req SEC-67 */
 void cap_python_lend_secrets(const char *app);
 /* The first secret kept for `app` at or after `*row`, as "<name> to <origin>" and never its value, `*row` then past it; false: no more. @req SEC-67 */

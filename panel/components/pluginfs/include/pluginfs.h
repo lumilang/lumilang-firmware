@@ -687,6 +687,8 @@ pluginfs_err_t pluginfs_defragment(pluginfs_t *fs, pluginfs_halt_instances_fn ha
 /* Reads an occupied, non-dirty entry's bytes back out. Does not verify them
  * - see pluginfs_verify() for that. */
 pluginfs_err_t pluginfs_read(const pluginfs_t *fs, const char *plugin_id, void *out, uint32_t out_len);
+/* As pluginfs_read(), at most `room` bytes from `at` on: how many, 0 at the end, -1 for no such entry or a failed read. */
+long pluginfs_read_at(const pluginfs_t *fs, const char *plugin_id, uint32_t at, void *out, uint32_t room);
 
 /* Recomputes the digest of an occupied entry's stored bytes and compares it
  * against the manifest's own recorded sha256. A data-integrity check, not

@@ -206,7 +206,7 @@ __attribute__((weak)) void cap_plugins_provide_install(
 __attribute__((weak)) void cap_plugins_provide_local(
     bool (*put)(const char *id, const char *kind, uint32_t bytes, int (*pull)(void *, void *, size_t), void *context,
                 char *why, size_t why_size),
-    long (*read)(const char *id, void *out, size_t room));
+    long (*read)(const char *id, uint32_t at, void *out, size_t room), uint32_t (*stamp)(void));
 
 /* The install in flight: the plugin worker writes it, the UI task reads it; `active` publishes `id` (release/acquire). */
 static struct {
@@ -328,15 +328,22 @@ static bool put_local(const char *id, const char *kind, uint32_t bytes, int (*pu
     return done;
 }
 
-/* `id`'s stored bytes into `out`; their length, or -1 when absent, busy or larger than `room`. */
-static long read_local(const char *id, void *out, size_t room)
+/* `id`'s stored bytes from `at` on into `out`; how many, or -1 when absent. */
+static long read_local(const char *id, uint32_t at, void *out, size_t room)
 {
-    panel_plugfs_entry_t entry;
-    if (!panel_plugfs_find(id, &entry) || entry.length > room) return -1;
     panel_plugfs_lock();
-    pluginfs_err_t result = pluginfs_read(panel_plugfs_fs(), id, out, (uint32_t) room);
+    long got = pluginfs_read_at(panel_plugfs_fs(), id, at, out, (uint32_t) room);
     panel_plugfs_unlock();
-    return result == PLUGINFS_OK ? (long) entry.length : -1;
+    return got;
+}
+
+/* The table's number: every commit raises it, and no byte a table names is written over before the next one. */
+static uint32_t stamp_local(void)
+{
+    panel_plugfs_lock();
+    uint32_t stamp = panel_plugfs_fs()->table_seq;
+    panel_plugfs_unlock();
+    return stamp;
 }
 
 /* Whether an app needing `caps` could install on this panel: the one allowed kind's capability and every name of `caps` announced. */
@@ -354,7 +361,7 @@ void panel_plug_install_start(void)
         cap_plugins_provide_install(install, can_install);
     }
     if (cap_plugins_provide_local != NULL && panel_plugfs_fs() != NULL) {
-        cap_plugins_provide_local(put_local, read_local);
+        cap_plugins_provide_local(put_local, read_local, stamp_local);
     }
 }
 

@@ -8,8 +8,10 @@ with the longest id and no secret, one, and six of the longest name and address 
 `python_host_allow` must lie inside the screen without scrolling (and their centres inside a round one), at least 7 mm wide and
 high (lumilang/TOUCH.md) and not on top of each other; no text is cut; without a secret nothing scrolls, and all of it is centred;
 and the question's line stands at least a fifth taller than the explanation's, so it reads as the heading.
+Local editing's screen says its texts whole, and its sheet (sys_agent) each of its questions, in both languages: a value past the engine's bounds is
+shown as written, or cut.
 
-@req PLG-150
+@req PLG-150 @req PLG-198
 """
 import json
 import re
@@ -134,6 +136,36 @@ def heading_problems(panel: dict) -> list:
     return []
 
 
+def screen_said(scratch: Path, name: str, state: dict) -> tuple:
+    """What the panel's screen `name` says with `state`, and what is wrong with its values' bounds."""
+    told, dump = scratch / "state.json", scratch / "sheet.json"
+    told.write_text(json.dumps(state))
+    ran = subprocess.run([str(HARNESS), "--doc", str(ROOT / "panel" / "main" / "screens" / f"{name}.lumi.json"), "--state", str(told),
+                          "--size", "320x240", "--dpi", "167", "--out", str(scratch / "sheet.png"), "--dump", str(dump)],
+                         capture_output=True, text=True)
+    log = ran.stderr + ran.stdout
+    if ran.returncode or "does not compile" in log or "text is cut" in log:
+        return [], [f"{name} with {state}: {log[-200:]}"]
+    texts = [node.get("text", "") for node in json.loads(dump.read_text())["nodes"]]
+    return texts, [f"{name} shows a formula: {text}" for text in texts if "{" in text]
+
+
+def sheet_problems(scratch: Path) -> list:
+    """Every question local_edit_session.c asks with sys_agent, its button in the question's word, and local_edit.c's states. @req PLG-198"""
+    problems, said = [], set()
+    for german, ask in ((german, ask) for german in (0, 1) for ask in range(5)):
+        texts, wrong = screen_said(scratch, "sys_agent", {"k": 2, "t": 1, "left": "4:59", "n": LONGEST_APP, "de": german, "ask": ask,
+                                                         "app": " App" if ask > 2 else "", "said": ""})
+        heading = next((text for text in texts if LONGEST_APP in text), "?")
+        if heading.split()[0].rstrip(":") not in texts:
+            wrong.append(f"no button says what '{heading}' asks: {texts}")
+        said.add(tuple(texts))
+        problems += wrong
+    for on in range(5):
+        problems += screen_said(scratch, "local_edit", {"on": on, "py": 1, "address": "192.168.100.100", "code": "123 456"})[1]
+    return problems + ([] if len(said) == 10 else [f"{len(said)} different questions, not 10"])
+
+
 def render(document: Path, scratch: Path, size: str, dpi: int, shape: str) -> dict:
     dump = scratch / "dump.json"
     ran = subprocess.run([str(HARNESS), "--doc", str(document), "--size", size, "--dpi", str(dpi), "--shape", shape,
@@ -191,6 +223,9 @@ def main() -> int:
         document.write_text(json.dumps(question()))
         lines = scratch / "heading_probe.lumi.json"
         lines.write_text(json.dumps(line_heights(question())))
+        sheet = sheet_problems(scratch)
+        print(f"  {'ok  ' if not sheet else 'FAIL'}  Local editing's questions: {'; '.join(sheet) or 'whole in both languages'}")
+        failures += bool(sheet)
         for size, dpi, shape in SCREENS:
             heading = heading_problems(render(lines, scratch, size, dpi, shape))
             panel = render(document, scratch, size, dpi, shape)

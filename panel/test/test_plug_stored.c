@@ -138,6 +138,18 @@ static const plug_entry_t *boot(esp_reset_reason_t reason)
     return plug_resume(saved[0] ? saved : NULL, reason);
 }
 
+/* The store answers to every name here, those of the image's apps too. @req PLG-198 */
+static void image_before_store(void)
+{
+    plug_start(entry("plain"));
+    plug_home();
+    int given = gives;
+    CHECK(plug_open("plain") == entry("plain") && plug_open("host") == entry("host"), "a name of the image opens the image's app");
+    CHECK(plug_resume("plain", ESP_RST_POWERON) == entry("plain"), "at a start too");
+    CHECK(!pinned_id[0] && gives == given && !plug_loan_id()[0], "and a stored entry of that name is not even read");
+    plug_home();
+}
+
 static void resume_checks(void)
 {
     /* PLG-101: what a boot opens, and what the front hook is told */
@@ -173,6 +185,24 @@ static void wake_cycle_checks(void)
     CHECK(boot(ESP_RST_SW) == entry("plain"), "an update restart after the wakes reopens it");
     CHECK(boot(ESP_RST_DEEPSLEEP) == entry("plain"), "and the wake after that");
     CHECK(boot(ESP_RST_POWERON) == entry("home") && !saved[0], "a power-on that never proved the app: home, id gone");
+    plug_set_front(NULL);
+}
+
+/* A design on trial passes: the power going during it brings back what was there before. @req PLG-198 */
+static void trial_checks(void)
+{
+    plug_set_front(front_saved);
+    plug_home();
+    plug_open("plain");
+    snprintf(saved, sizeof saved, "plain");   /* 20 s later */
+    CHECK(plug_open(".trial") == entry("host") && !strcmp(saved, "plain"), "a trial leaves the saved app as it is");
+    CHECK(boot(ESP_RST_POWERON) == entry("plain"), "a power cut during it: the app before it opens");
+    plug_open(".trial");
+    plug_back(true);
+    CHECK(!strcmp(saved, "!plain"), "its end is told as any app that comes to the front");
+    plug_open("mod");
+    CHECK(!saved[0], "a stored app that stays is still not the saved one");
+    plug_home();
     plug_set_front(NULL);
 }
 
@@ -259,8 +289,10 @@ int main(void)
     CHECK(plug_open("plain") == NULL, "stopped set app refused, even with bytes stored");
     CHECK(gives == g && pinned_id[0] == '\0' && plug_at_home(), "nothing taken");
 
+    image_before_store();
     resume_checks();
     wake_cycle_checks();
+    trial_checks();
     open_line_checks();
     consent_checks();
 

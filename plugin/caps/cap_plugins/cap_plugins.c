@@ -28,7 +28,8 @@ static bool (*s_install)(const char *, const char *, const char *, uint32_t, con
                          const char *, char *, size_t);
 static bool (*s_can_install)(const char *);
 static bool (*s_put)(const char *, const char *, uint32_t, cap_plugins_pull_t, void *, char *, size_t);
-static long (*s_read)(const char *, void *, size_t);
+static long (*s_read)(const char *, uint32_t, void *, size_t);
+static uint32_t (*s_stamp)(void);
 
 void cap_plugins_provide(
     size_t (*list)(char *ids, size_t idn, char *versions, size_t vern,
@@ -86,7 +87,10 @@ size_t cap_plugins_installed(cap_plugins_entry_t *out, size_t max)
      * contract this call passes on to its own caller. Only what fits was
      * written, so only that much may be copied out. */
     size_t have = got < CAP_PLUGINS_MAX ? got : CAP_PLUGINS_MAX;
-    for (size_t i = 0; i < have && i < max && out != NULL; i++) {
+    size_t shown = 0;
+    for (size_t index = 0; index < have; index++) {
+        if (ids[index][0] == '.') { got--; continue; }   /* a design on trial (PLG-198): nobody installed it */
+        if (shown >= max || out == NULL) continue;
         /* A precision, not a bare %s: the arrays and the struct fields are the
          * same width, and gcc cannot see that a provider terminated what it
          * wrote, so it reads the copy as up to a whole row into a field of one
@@ -94,11 +98,11 @@ size_t cap_plugins_installed(cap_plugins_entry_t *out, size_t max)
          * 32-bit build - the host tier does not run this warning). Saying the
          * bound out loud is also the honest thing: a provider that did not
          * terminate is exactly the case this stops. */
-        snprintf(out[i].id, sizeof(out[i].id), "%.*s",
-                 (int) (CAP_PLUGINS_ID_LEN - 1), ids[i]);
-        snprintf(out[i].version, sizeof(out[i].version), "%.*s",
-                 (int) (CAP_PLUGINS_VERSION_LEN - 1), versions[i]);
-        out[i].length = lengths[i];
+        snprintf(out[shown].id, sizeof(out[shown].id), "%.*s",
+                 (int) (CAP_PLUGINS_ID_LEN - 1), ids[index]);
+        snprintf(out[shown].version, sizeof(out[shown].version), "%.*s",
+                 (int) (CAP_PLUGINS_VERSION_LEN - 1), versions[index]);
+        out[shown++].length = lengths[index];
     }
     return got;
 }
@@ -186,10 +190,11 @@ esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url,
 void cap_plugins_provide_local(
     bool (*put)(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
                 char *why, size_t why_size),
-    long (*read)(const char *id, void *out, size_t room))
+    long (*read)(const char *id, uint32_t at, void *out, size_t room), uint32_t (*stamp)(void))
 {
     s_put = put;
     s_read = read;
+    s_stamp = stamp;
 }
 
 esp_err_t cap_plugins_put(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
@@ -203,7 +208,9 @@ esp_err_t cap_plugins_put(const char *id, const char *kind, uint32_t bytes, cap_
     return done ? ESP_OK : s_put ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_SUPPORTED;
 }
 
-long cap_plugins_read(const char *id, void *out, size_t room)
+long cap_plugins_read(const char *id, uint32_t at, void *out, size_t room)
 {
-    return s_read ? s_read(id, out, room) : -1;
+    return s_read ? s_read(id, at, out, room) : -1;
 }
+
+uint32_t cap_plugins_stamp(void) { return s_stamp ? s_stamp() : 0; }

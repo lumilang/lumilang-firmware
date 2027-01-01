@@ -17,6 +17,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "esp_log.h"
 #include "freertos/task.h"
 #include "host_board.h"
 #include "host_os_env.h"
@@ -118,7 +119,9 @@ int main(int argc, char **argv)
     fake_heap_spiram_free = 8u << 20;   /* a board with PSRAM, which `python` asks for */
     fake_platform_reset_all();
     host_board_reset();
-    host_board_set_shape("rect");
+    const char *shape = getenv("LAN_SHAPE");
+    host_board_set_shape(shape ? shape : "rect");
+    esp_log_level_set("*", ESP_LOG_INFO);   /* as a release image: a program reads the log */
     host_clock_set_us(0);
     fake_app_desc("0.1.0+hosted", "panel");
     host_os_store_board(width, height, "dlc35010r");

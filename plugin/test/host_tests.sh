@@ -413,6 +413,23 @@ $CC -pthread -o "$OUT/test_cap_control_replies" test_cap_control_replies.c ../ca
     -I../caps/cap_control/include -I../host/shim
 run test_cap_control_replies
 
+# PLG-198: documents parsed on other tasks while the screen looks names up in its own; with a second looker it must fail.
+if [ "${HOST_SANITIZE:-1}" != "0" ]; then
+    ENGINE=../../lumilang/engine
+    LWJSON=$(python3 -c 'import sys; sys.path.insert(0, "../host"); import harness; print(harness.lwjson_source())')
+    parse_tasks() {   # parse_tasks <name> [flags]
+        ${CC%% *} -Wall -Wextra -fsanitize=thread -g -O1 -pthread "${@:2}" -o "$OUT/$1" test_parse_tasks.c "$ENGINE/luminode.c" "$ENGINE/luminode_merge.c" \
+            "$ENGINE/generated/lumilang_words.c" "$ENGINE/generated/lumilang_value.c" ../../lumilang/ports/host/lumilang_port_host.c "$LWJSON" \
+            -I../../panel/main -I../../lumilang/include -I"$ENGINE" -I"$ENGINE/generated" -I../host/shim -I"$(dirname "$LWJSON")/../include"
+    }
+    parse_tasks test_parse_tasks
+    echo "== test_parse_tasks"
+    fixed=(setarch "$(uname -m)" -R)   # the sanitizer wants its addresses where it put them
+    "${fixed[@]}" "$OUT/test_parse_tasks"
+    parse_tasks test_parse_tasks_both -DBOTH_LOOK
+    if "${fixed[@]}" "$OUT/test_parse_tasks_both" >/dev/null 2>&1; then echo "test_parse_tasks misses a second task that looks names up"; exit 1; fi
+fi
+
 [ "$MODE" = cc ] && exit 0
 
 # PLG-102: the python capability's real interpreter (MicroPython's embed port, fetched) against a fake renderer.

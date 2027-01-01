@@ -1,0 +1,302 @@
+{
+  "lumilang": 1,
+  "id": "sys_agent",
+  "classes": {
+    "tab": {
+      "background-color": "accent",
+      "border-radius": "1mm"
+    },
+    "card": {
+      "background-color": "surface-1",
+      "border-color": "accent",
+      "border-width": "0.4mm",
+      "border-radius": "2.4mm",
+      "when": {
+        "round": {
+          "border-radius": 0,
+          "border-width": 0
+        }
+      }
+    },
+    "title": {
+      "font": "title",
+      "color": "fg",
+      "text-align": "center",
+      "text-overflow": "wrap",
+      "when": {
+        "round": {
+          "font": "body"
+        }
+      }
+    },
+    "body": {
+      "font": "label",
+      "color": "fg",
+      "text-align": "center",
+      "text-overflow": "wrap",
+      "when": {
+        "wide": {
+          "font": "body"
+        }
+      }
+    },
+    "btn": {
+      "border-radius": "1.5mm",
+      "font": "body",
+      "when": {
+        "round": {
+          "font": "label"
+        }
+      }
+    },
+    "main": {
+      "background-color": "accent",
+      "color": "on-accent"
+    },
+    "side": {
+      "background-color": "surface-3",
+      "color": "fg"
+    }
+  },
+  "root": {
+    "type": "box",
+    "width": "fill",
+    "height": "fill",
+    "children": [
+      {
+        "type": "col",
+        "at": [
+          50,
+          50
+        ],
+        "width": "fill",
+        "height": "fill",
+        "justify": "center",
+        "align": "start",
+        "hidden": "{k != 0}",
+        "children": [
+          {
+            "type": "button",
+            "id": "agent_tab",
+            "class": "tab",
+            "width": "2mm",
+            "height": "14mm",
+            "on": {
+              "tap": {
+                "emit": "sys.agent.more"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "col",
+        "at": [
+          50,
+          50
+        ],
+        "width": "fill",
+        "height": "fill",
+        "justify": "end",
+        "align": "center",
+        "hidden": "{k == 0}",
+        "children": [
+          {
+            "type": "col",
+            "id": "agent_card",
+            "class": "card",
+            "width": "fill",
+            "margin-left": "1mm",
+            "margin-right": "1mm",
+            "margin-bottom": "1mm",
+            "padding": "1.5mm",
+            "gap": "1.2mm",
+            "align": "center",
+            "when": {
+              "wide": {
+                "padding": "3mm",
+                "width": "70%"
+              },
+              "round": {
+                "margin-left": 0,
+                "margin-right": 0,
+                "margin-bottom": 0
+              }
+            },
+            "children": [
+              {
+                "type": "label",
+                "id": "agent_title",
+                "class": "title",
+                "width": "fill",
+                "max-lines": 4,
+                "hidden": "{k == 2}",
+                "text": "{t ? 'Trial, {left} left' : 'A program is connected'}"
+              },
+              {
+                "type": "label",
+                "id": "agent_ask",
+                "class": "title",
+                "width": "fill",
+                "max-lines": 4,
+                "hidden": "{k != 2}",
+                "text": "{ask==2?(de?'Entfernen:':'Remove'):ask%3==1?(de?'Ersetzen:':'Replace'):de?'Behalten:':'Keep'}{app} \"{n}\"?"
+              },
+              {
+                "type": "label",
+                "id": "agent_said",
+                "class": "body",
+                "width": "fill",
+                "max-lines": 4,
+                "when": {
+                  "round": {
+                    "width": "80%"
+                  }
+                },
+                "hidden": "{said == ''}",
+                "text": "{said}"
+              },
+              {
+                "type": "label",
+                "id": "agent_what",
+                "class": "body",
+                "width": "fill",
+                "max-lines": 4,
+                "when": {
+                  "round": {
+                    "width": "80%"
+                  }
+                },
+                "hidden": "{said != '' || k != 1}",
+                "text": "{t ? 'Shown for a short time. Nothing is stored unless you press Keep.' : 'It can show designs for a short time. It stores one only when you press Keep.'}"
+              },
+              {
+                "type": "label",
+                "id": "agent_result",
+                "class": "body",
+                "width": "fill",
+                "max-lines": 4,
+                "when": {
+                  "round": {
+                    "width": "80%"
+                  }
+                },
+                "hidden": "{said != '' || k != 2}",
+                "text": "{ask==2?(de?'Wird gelöscht.':'It is deleted from this panel.'):ask%3==1?(de?'Ersetzt das alte.':'It replaces the stored one.'):de?'Bleibt hier, öffnet beim Start.':'Stored here, it opens at start.'}"
+              },
+              {
+                "type": "row",
+                "width": "fill",
+                "height": "8mm",
+                "gap": "1.5mm",
+                "wrap": false,
+                "hidden": "{k != 2 && !t}",
+                "when": {
+                  "wide": {
+                    "height": "11mm"
+                  },
+                  "round": {
+                    "width": "72%",
+                    "height": "7mm"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "agent_no",
+                    "class": [
+                      "btn",
+                      "side"
+                    ],
+                    "width": "fill",
+                    "height": "fill",
+                    "text": "{k != 2 ? 'Back' : de ? 'Nein' : 'No'}",
+                    "on": {
+                      "tap": {
+                        "emit": "sys.agent.no"
+                      }
+                    }
+                  },
+                  {
+                    "type": "button",
+                    "id": "agent_keep",
+                    "class": [
+                      "btn",
+                      "main"
+                    ],
+                    "width": "fill",
+                    "height": "fill",
+                    "text": "{ask==2&&k==2?(de?'Entfernen':'Remove'):ask%3==1&&k==2?(de?'Ersetzen':'Replace'):de&&k==2?'Behalten':'Keep'}",
+                    "on": {
+                      "tap": {
+                        "emit": "sys.agent.keep"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "row",
+                "width": "fill",
+                "height": "8mm",
+                "gap": "1.5mm",
+                "wrap": false,
+                "hidden": "{k == 2}",
+                "when": {
+                  "wide": {
+                    "height": "11mm"
+                  },
+                  "round": {
+                    "width": "72%",
+                    "height": "7mm"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "agent_end",
+                    "class": [
+                      "btn",
+                      "side"
+                    ],
+                    "width": "fill",
+                    "height": "fill",
+                    "style": {
+                      "when": {
+                        "round": {
+                          "font": "caption"
+                        }
+                      }
+                    },
+                    "text": "Disconnect",
+                    "on": {
+                      "tap": {
+                        "emit": "sys.agent.end"
+                      }
+                    }
+                  },
+                  {
+                    "type": "button",
+                    "id": "agent_less",
+                    "class": [
+                      "btn",
+                      "side"
+                    ],
+                    "width": "fill",
+                    "height": "fill",
+                    "text": "Close",
+                    "on": {
+                      "tap": {
+                        "emit": "sys.agent.more"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

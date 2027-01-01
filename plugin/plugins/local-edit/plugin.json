@@ -8,11 +8,18 @@
   "symbol": "local_edit_api",
   "icon": "",
   "shape": "any",
-  "summary": "The panel starts a small web server, off until turned on at the panel: a browser on the same Wi-Fi that types the code shown on the glass stores screens and Python apps in this panel's plugin storage, shows one, stops it and removes it, with no server, broker or internet. Shows a stored plain document itself; one with a script is python-host's.",
+  "summary": "The panel's own web interface, off until turned on at the panel: a browser or a coding agent on the same Wi-Fi that sends the code shown on the glass reads the panel's facts, log and screen, shows a design for up to five minutes, and stores or removes one after a press at the panel, with no server, broker or internet. Shows a stored plain document itself; one with a script is python-host's.",
+  "handles": [
+    "sys.agent."
+  ],
   "requires": [
     {
+      "cap": "control",
+      "range": "^1.0"
+    },
+    {
       "cap": "plugins",
-      "range": "^1.1"
+      "range": "^1.3"
     },
     {
       "cap": "keep",
@@ -26,8 +33,12 @@
   "provides": [],
   "uses": [
     {
+      "header": "strings.h",
+      "why": "strncasecmp, which finds the words that make a log line a secret one in any case."
+    },
+    {
       "header": "esp_http_server.h",
-      "why": "The page and its API. Every image links this server already for the Wi-Fi setup page; its task is ESP-IDF's, and its handlers only store through `plugins` and leave a show or stop in a one-slot mailbox the UI task takes."
+      "why": "The page and its API. Every image links this server already for the Wi-Fi setup page; its task is ESP-IDF's, and its handlers reach the app only through one call the UI task takes."
     },
     {
       "header": "esp_netif.h",
@@ -35,15 +46,35 @@
     },
     {
       "header": "esp_random.h",
-      "why": "The six-digit code shown on the glass: drawn when local editing is turned on, at boot and after five wrong tries."
+      "why": "The six-digit code shown on the glass and the token a connection gets for it."
     },
     {
       "header": "esp_timer.h",
-      "why": "The minute the API rests after five wrong codes in a row, so the code cannot be guessed at network speed."
+      "why": "The minute the API rests after five wrong codes, the end of a trial, of a question and of a connection."
     },
     {
       "header": "esp_log.h",
-      "why": "One line when the server starts or cannot start; the glass says the second too."
+      "why": "One line when the server starts or cannot start, and the log's last lines for a connected program, held only while local editing is on."
+    },
+    {
+      "header": "esp_heap_caps.h",
+      "why": "The free memory a connected program is told, so it sizes its design to the board."
+    },
+    {
+      "header": "esp_app_desc.h",
+      "why": "The firmware version a connected program is told, so it reads the matching documentation."
+    },
+    {
+      "header": "sys/socket.h",
+      "why": "recv() under the server's own reads, so that a request's head that trickles in is given up after five seconds in all, one after another that never came whole."
+    },
+    {
+      "header": "errno.h",
+      "why": "Tells a read that came to its time from one whose connection broke."
+    },
+    {
+      "header": "unistd.h",
+      "why": "usleep(): the server's task waits for the UI task to answer a call."
     }
   ],
   "designed_for": {
@@ -64,5 +95,5 @@
       "plugin/test/test_boundaries.py"
     ]
   },
-  "runtime_bounds": "one HTTP server task of 6,144 bytes while turned on, at most 3 sockets; a stored document of at most 64 KB read into the heap only while a browser views it; nothing while turned off."
+  "runtime_bounds": "one HTTP server task of 7,168 bytes while turned on, at most 3 sockets, and a log ring of 2 KB (16 KB in PSRAM); a design on trial of at most 128 KB in plugin storage, for at most five minutes, read from the socket in pieces; 2.6 KB for one answer at a time; nothing while turned off."
 }

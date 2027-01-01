@@ -19,6 +19,10 @@
       "why": "The lent app's document is copied into PSRAM (MALLOC_CAP_SPIRAM) where the board has some: a Python app's scene is tens of kilobytes, which internal RAM cannot spare. A host with one heap (the Android app) gets the plain heap."
     },
     {
+      "header": "json_stream.h",
+      "why": "json-stream, the panel's JSON reader (PLG-59), an ESP-IDF component in every panel image: it decodes the script's string once, to compare it with the network grant before the person is asked. It reaches no network or hardware."
+    },
+    {
       "header": "esp_log.h",
       "why": "One line per refused app (no heap, over the bound, no memory), so no refusal is silent."
     }

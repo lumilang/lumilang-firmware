@@ -52,7 +52,7 @@ MUTANTS = [
     ("sha256", "python_dev_session.c", "whole && !memcmp(digest, session.sha, sizeof digest)", "whole", ["sha"]),
     ("window", "python_dev_session.c", "offset >= session.in_said + CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES",
      "false", ["window"]),
-    ("grant", "cap_python.c", "return !memcmp(digest, s_network_digest, sizeof digest);", "return true;", ["app"]),
+    ("grant", "cap_python.c", "return cap_python_grant_fits(s_network_digest, source, length);", "return true;", ["app"]),
     ("secret_of_the_run", "python_dev_session.c", "memcpy(session.app_owner, s_lent_owner, sizeof session.app_owner);", "", ["secret"]),
     ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
      ["http_later", "http_example"]),

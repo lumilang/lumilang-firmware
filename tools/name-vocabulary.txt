@@ -29,6 +29,7 @@ xml  # data format name
 html  # data format name
 css  # data format name
 dom  # browser Document Object Model
+pluginfs  # the plugin partition's file system, panel/components/pluginfs, prefix of its functions
 png  # image format name
 jpeg  # image format name, ISO/IEC 10918
 mjpeg  # Motion JPEG, the stream of JPEG frames a camera serves (APP-25)

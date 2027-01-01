@@ -42,6 +42,8 @@
 #include "panel_outputs_esp.h"
 #include "panel_rotation.h"
 #include "screen_confirm.h"
+#include "lumilang_dump.h"   /* LUMILANG_TREE_DUMP */
+#include "screen_over.h"
 #include "store_url.h"
 #include "navbar.h"
 #include "panel_gesture.h"
@@ -169,7 +171,7 @@ static void on_event(const lumilang_event_t *event)
 }
 
 /* The panel's own parts over the app, bottom to top. @req UI-162 */
-static const char *const s_layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_gesture", "sys_console", "sys_fps" };
+static const char *const s_layer_names[] = { "sys_settings", "sys_nav", "sys_overlay", "sys_agent", "sys_gesture", "sys_console", "sys_fps" };
 
 /* What the renderer needs from the panel once the display is up. */
 static void lumilang_hooks(void)
@@ -243,7 +245,7 @@ static void on_emit(const char *verb, const char *from)
          * before it is acted on; then the display test's and the sheet's own
          * verbs; then the three navigation verbs, which go where the gestures go. */
         if (navbar_event(verb) || display_test_event(verb) || display_options_event(verb) || panel_touch_test_event(verb) ||
-            own_screen_event(verb) || panel_gesture_verb(verb)) {
+            own_screen_event(verb) || panel_gesture_verb(verb) || (!strncmp(verb, PLUG_VERB_OVER, sizeof PLUG_VERB_OVER - 1) && plug_over_verb(verb))) {
             return;
         }
 #if PANEL_HOST_VERBS
@@ -624,6 +626,11 @@ static void plug_hooks(void)
     plug_set_patch(patch);
     plug_set_glass(on_glass);
     plug_set_builtin(builtin_read);
+    plug_set_stored(stored_read);
+    plug_set_over(screen_over);
+#if LUMILANG_TREE_DUMP
+    plug_set_screen_rows(screen_rows);
+#endif
     plug_set_quiet(panel_quiet_ms);
     plug_set_theme(lumilang_theme_view);
     plug_set_front(on_front);

@@ -129,7 +129,7 @@ import csource  # noqa: E402  - blanks comments/strings; tools/csource.py
 
 # The size of the integration surface. Changing this number is the point of it
 # existing: it cannot be done without saying so here.
-EXPECTED_ENTRY_POINTS = 9  # PLG-196 added `offers`, optional, for an app with several tiles; PLG-50 added `reload`, optional, for a plugin
+EXPECTED_ENTRY_POINTS = 10  # PLG-198 added `script_barred`, optional, as a second app shows documents whose script may not run; PLG-196 added `offers`, optional, for an app with several tiles; PLG-50 added `reload`, optional, for a plugin
                             # whose bytes are an argument rather than a symbol;
                             # PLG-92 added `event_value`, optional, the number
                             # a control's on.change carried; UI-106 added

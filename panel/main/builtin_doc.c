@@ -10,6 +10,7 @@
 #include "lumilang_doc.h"
 
 static const char *TAG = "builtin_doc";
+#define STORED_MOST (256u * 1024u)   /* what a gzip member may say it unpacks to */
 
 static const uint8_t BUNDLE[] __attribute__((aligned(4))) = {
 #include "builtin_docs.inc"
@@ -60,4 +61,17 @@ lumilang_err_t builtin_layer(const char *name, const char *state)
     lumilang_err_t result = state ? lumilang_layer_load(name, builtin_document(name), state, &report) : LUMILANG_ERR_NO_MEM;
     if (result != LUMILANG_OK) lumilang_layer_close(name);
     return result;
+}
+
+bool stored_read(const uint8_t *bytes, size_t length, bool (*sink)(void *user, const char *text, size_t size), void *user)
+{
+    if (length < 3 || bytes[0] != 0x1f || bytes[1] != 0x8b || bytes[2] != 8) return sink(user, (const char *) bytes, length);
+    enum { HEAD = 10, TAIL = 8 };   /* RFC 1952; what the head may hold beside that (a name) is not taken */
+    if (length <= HEAD + TAIL || bytes[3]) return false;
+    uint32_t raw;
+    memcpy(&raw, bytes + length - sizeof raw, sizeof raw);   /* little-endian, as every chip here */
+    long read = raw > STORED_MOST ? -1 : lumibundle_port_ops()->inflate(NULL, raw, bytes + HEAD, length - HEAD - TAIL, sink, user);
+    if (read >= 0 && (uint32_t) read == raw) return true;
+    ESP_LOGW(TAG, "a stored gzip document did not unpack: window over 4 KB?");
+    return false;
 }

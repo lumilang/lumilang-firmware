@@ -14,12 +14,14 @@
 #include "cap_python.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "json_stream.h"
 #include "plug.h"
 
 static const char *TAG = "python.host";
 
 /* Linked only where the image carries the session's worker (PLG-134); NULL elsewhere, so a grant is refused. */
 __attribute__((weak)) bool cap_python_lend_network(const uint8_t digest[32]);
+__attribute__((weak)) bool cap_python_grant_fits(const uint8_t digest[32], const char *script, size_t length);
 __attribute__((weak)) const char *cap_python_over(void);
 
 __attribute__((weak)) void cap_python_lend_secrets(const char *app);
@@ -79,7 +81,7 @@ static void name_the_question(void)
         count[0]++;
         say_in_question("|| 1", "|| 0");   /* the line about secrets is hidden until there is one */
         /* A label each: the renderer cuts a text at 256 bytes, and a secret cut off would go unasked. */
-        snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"max-lines\":8,\"text\":\"%s$", kept);
+        snprintf(said, sizeof said, "\"},{\"type\":\"label\",\"class\":\"reach\",\"hidden\":\"{refused}\",\"max-lines\":8,\"text\":\"%s$", kept);
         say_in_question("$", said);
     }
     say_in_question("$", "");
@@ -133,10 +135,13 @@ static const char *over_view(void)
         "{\"lumilang\":1,\"id\":\"python_host_over\",\"classes\":{\"heading\":{\"font\":\"title\",\"color\":\"fg\"},\"words\":{\"font\":\"label\",\"color\":\"fg\"},"
         "\"answer\":{\"font\":\"label\",\"color\":\"fg\",\"background-color\":\"surface-3\",\"border-radius\":6}},"
         "\"root\":{\"type\":\"col\",\"width\":\"fill\",\"height\":\"fill\",\"padding\":\"4mm\",\"gap\":\"2mm\",\"justify\":\"center\",\"align\":\"center\",\"children\":["
-        "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"App stopped\"},"
+        "{\"type\":\"label\",\"id\":\"python_host_over_title\",\"class\":\"heading\",\"width\":\"fill\",\"text-align\":\"center\",\"text\":\"");
+    plug_doc_write(writer, s_doc ? "App stopped" : "App not started");   /* without a document nothing of it ran */
+    plug_doc_write(writer,
+        "\"},"
         "{\"type\":\"label\",\"id\":\"python_host_over_why\",\"class\":\"words\",\"width\":\"fill\",\"text-align\":\"center\",\"text-overflow\":\"wrap\",\"max-lines\":3,\"text\":\"");
     plug_doc_write_text(writer, s_panel_doc);   /* an exception's text is the app's own @req SEC-30 */
-    plug_doc_write(writer,
+    plug_doc_write(writer, !s_doc ? "\"}]}}" :
         "\"},"
         "{\"type\":\"button\",\"id\":\"python_host_again\",\"class\":\"answer\",\"width\":\"30mm\",\"height\":\"9mm\",\"text\":\"Start again\",\"on\":{\"tap\":{\"emit\":\"app.again\"}}}]}}");
     return plug_view_written(writer);
@@ -159,7 +164,11 @@ static bool is_python_app(const uint8_t *bytes, size_t len)
     return false;
 }
 
-typedef enum { GRANT_NONE, GRANT_LENT, GRANT_MALFORMED } grant_shape_t;
+/* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. */
+static uint32_t app_memory(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
+}
 
 static int hex_digit(uint8_t character)
 {
@@ -167,23 +176,129 @@ static int hex_digit(uint8_t character)
          : character >= 'a' && character <= 'f' ? character - 'a' + 10 : -1;
 }
 
-/* The leading `{"hardware":{"network":"<64 lowercase hex>"},` exactly as plugc writes it, into `digest`, `*rest` at
- * the member after it; NONE when the bytes do not lead with `"hardware"`, MALFORMED for any other shape. */
-static grant_shape_t lead_grant(const uint8_t *bytes, size_t length, uint8_t digest[32], size_t *rest)
+/* Some of an app's JSON text. */
+typedef struct { const uint8_t *at, *end; } span_t;
+
+static const uint8_t *past_space(const uint8_t *at, const uint8_t *end)
 {
-    static const char HEAD[] = "{\"hardware\":", NETWORK[] = "{\"network\":\"", TAIL[] = "\"},\"";
-    size_t head = sizeof HEAD - 1, network = sizeof NETWORK - 1, tail = sizeof TAIL - 1;
-    if (length < head || memcmp(bytes, HEAD, head)) return GRANT_NONE;
-    if (length < head + network + 64 + tail || memcmp(bytes + head, NETWORK, network)) return GRANT_MALFORMED;
-    const uint8_t *hex = bytes + head + network;
+    while (at < end && memchr(" \t\r\n", *at, 4)) at++;
+    return at;
+}
+
+/* Past the JSON value at `at`, whatever it nests; `end` when it is not finished. */
+static const uint8_t *past_value(const uint8_t *at, const uint8_t *end)
+{
+    unsigned depth = 0;
+    bool quoted = false;
+    for (; at < end; at++) {
+        if (quoted) {
+            if (*at == '\\' && at + 1 < end) at++;
+            else if (*at == '"') quoted = false;
+        } else if (*at == '"') quoted = true;
+        else if (*at == '{' || *at == '[') depth++;
+        else if (!depth && (*at == ',' || *at == '}' || *at == ']')) return at;
+        else if (*at == '}' || *at == ']') depth--;
+    }
+    return end;
+}
+
+/* The app's top-level members the host reads: `script` and `hardware` with the one comma that goes with it; `at` NULL for an absent one. */
+typedef struct { span_t script, hardware, cut; bool twice; } members_t;
+
+static bool named(span_t name, const char *wanted)
+{
+    size_t length = strlen(wanted);
+    return (size_t) (name.end - name.at) == length && !memcmp(name.at, wanted, length);
+}
+
+/* The member after the brace or comma at `before`; false when there is none to read. */
+static bool member_read(const uint8_t *before, const uint8_t *end, span_t *name, span_t *value)
+{
+    name->at = past_space(before + 1, end);
+    const uint8_t *quote = name->at < end && *name->at == '"' ? memchr(name->at + 1, '"', (size_t) (end - name->at - 1)) : NULL;
+    if (!quote) return false;
+    name->end = quote + 1;
+    const uint8_t *colon = past_space(name->end, end);
+    if (colon == end || *colon != ':') return false;
+    value->at = past_space(colon + 1, end);
+    value->end = past_value(value->at, end);
+    return true;
+}
+
+/* @cost O(length) once an app opens; length <= PYTHON_HOST_DOC_MAX */
+static members_t members_of(const uint8_t *bytes, size_t length)
+{
+    members_t found = { 0 };
+    const uint8_t *end = bytes + length, *before = past_space(bytes, end);   /* at the brace or comma before a member */
+    span_t name, value;
+    while (before < end && *before != '}' && member_read(before, end, &name, &value)) {
+        if (!found.script.at && named(name, "\"script\"")) found.script = value;
+        if (named(name, "\"hardware\"")) {
+            found.twice = found.hardware.at != NULL;
+            found.hardware = value;
+            bool last = value.end == end || *value.end != ',';
+            found.cut = last && *before == ',' ? (span_t) { before, value.end } : (span_t) { name.at, last ? value.end : value.end + 1 };
+        }
+        before = value.end;
+    }
+    return found;
+}
+
+/* `{"network":"<64 lowercase hex>"}`, spaced as it may be, into `digest`; anything else is no grant this panel knows. */
+static bool grant_read(const members_t *app, uint8_t digest[32])
+{
+    static const char NETWORK[] = "{\"network\":\"", TAIL[] = "\"}";
+    enum { HEX = sizeof NETWORK - 1, WHOLE = HEX + 64 + sizeof TAIL - 1 };
+    char text[WHOLE];
+    size_t held = 0;
+    for (const uint8_t *at = app->hardware.at; (at = past_space(at, app->hardware.end)) < app->hardware.end; at++) {
+        if (held == WHOLE) return false;
+        text[held++] = (char) *at;
+    }
+    if (app->twice || held != WHOLE || memcmp(text, NETWORK, HEX) || memcmp(text + HEX + 64, TAIL, sizeof TAIL - 1)) return false;
     for (size_t index = 0; index < 32; index++) {
-        int high = hex_digit(hex[index * 2]), low = hex_digit(hex[index * 2 + 1]);
-        if (high < 0 || low < 0) return GRANT_MALFORMED;
+        int high = hex_digit((uint8_t) text[HEX + index * 2]), low = hex_digit((uint8_t) text[HEX + index * 2 + 1]);
+        if (high < 0 || low < 0) return false;
         digest[index] = (uint8_t) (high << 4 | low);
     }
-    if (memcmp(hex + 64, TAIL, tail)) return GRANT_MALFORMED;
-    *rest = head + network + 64 + tail - 1;   /* at the next member's opening quote */
-    return GRANT_LENT;
+    return true;
+}
+
+typedef struct { const uint8_t *digest; bool other; } compared_t;
+
+static void compare_script(void *context, size_t path, const char *script, size_t length, bool truncated)
+{
+    compared_t *compared = context;
+    (void) path;
+    compared->other = !truncated && !cap_python_grant_fits(compared->digest, script, length);
+}
+
+/* True when the grant is another script's: said before the question, as the network would be refused after a yes all the same. */
+static bool script_changed(span_t script, const uint8_t digest[32])
+{
+    static const char *const PATHS[] = { "/s" };
+    compared_t compared = { digest, false };
+    size_t room = script.at ? (size_t) (script.end - script.at) : 0;
+    char *decoded = room && cap_python_grant_fits ? heap_caps_malloc(room, app_memory()) : NULL;
+    json_stream_t *stream = decoded ? json_stream_open(PATHS, 1, decoded, room, compare_script, &compared) : NULL;
+    if (stream && json_stream_feed(stream, "{\"s\":", 5) && json_stream_feed(stream, script.at, room)) json_stream_feed(stream, "}", 1);
+    json_stream_close(stream);
+    heap_caps_free(decoded);
+    return compared.other;   /* no memory to look: the capability compares again before it lends anything */
+}
+
+/* The panel's words in place of an app that is not started, which then asks for nothing and runs nothing. */
+static esp_err_t not_started(const char *why)
+{
+    ESP_LOGW(TAG, "not started: %s", why);
+    lend_network(NULL);
+    show_panel(PANEL_NONE);
+    heap_caps_free(s_doc);
+    s_doc = NULL;
+    s_panel_doc = strdup(why);
+    if (!s_panel_doc) return ESP_ERR_NO_MEM;
+    s_panel = PANEL_OVER;
+    return ESP_OK;
 }
 
 /* Lends a granted app's network on a kept yes, else asks for it; any other app is lent none. @req PLG-150 */
@@ -193,6 +308,15 @@ static void settle_grant(bool granted, const uint8_t digest[32])
     show_panel(CAN_ASK && granted && !allowed ? PANEL_ASK : PANEL_NONE);
     if (s_panel) memcpy(s_digest, digest, sizeof s_digest);   /* held for the answer */
     lend_network(allowed ? digest : NULL);
+}
+
+/* What keeps the app of `members` from starting, for the person to read; else NULL, and its grant in `digest`. */
+static const char *grant_fault(const members_t *app, uint8_t digest[32])
+{
+    if (!app->hardware.at) return NULL;
+    if (!grant_read(app, digest)) return "Its network grant cannot be read. It is \"hardware\": {\"network\": the script's sha256}.";
+    if (!app->script.at) return "Its text ends before its script: it is not whole JSON.";
+    return script_changed(app->script, digest) ? "Its script was changed after it got its network grant. Install the app again." : NULL;
 }
 
 /* plug.h's reload(): NULL gives the lent document back; bytes are copied, so the caller keeps its own. */
@@ -216,28 +340,25 @@ static esp_err_t reload(const uint8_t *bytes, size_t len)
         return ESP_ERR_INVALID_SIZE;
     }
     uint8_t digest[32];
-    size_t rest = 0;
-    grant_shape_t shape = lead_grant(bytes, len, digest, &rest);
-    if (shape == GRANT_MALFORMED) {
-        ESP_LOGW(TAG, "a Python app's hardware grant is not the shape plugc writes: not opened");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (shape == GRANT_LENT && !cap_python_lend_network) {
+    members_t app = members_of(bytes, len);
+    bool granted = app.hardware.at != NULL;
+    if (granted && !cap_python_lend_network) {
         ESP_LOGW(TAG, "a Python app granted the network, and this image runs no such app: not opened");
         return ESP_ERR_NOT_SUPPORTED;
     }
-    /* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. */
-    uint32_t caps = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
-    size_t head = shape == GRANT_LENT ? 1 : 0, kept = head + len - rest;   /* a grant is cut: "{" and the members after it */
-    char *copy = heap_caps_malloc(kept + 1, caps);
+    const char *fault = grant_fault(&app, digest);
+    if (fault) return not_started(fault);
+    if (!granted) app.cut = (span_t) { bytes + len, bytes + len };   /* only a grant is cut */
+    size_t head = (size_t) (app.cut.at - bytes), rest = (size_t) (app.cut.end - bytes);
+    char *copy = heap_caps_malloc(head + len - rest + 1, app_memory());
     if (copy == NULL) {
-        ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
+        ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) len);
         return ESP_ERR_NO_MEM;
     }
-    settle_grant(shape == GRANT_LENT, digest);   /* a question that stood is closed and asked anew for this app */
-    copy[0] = '{';
+    settle_grant(granted, digest);   /* a question that stood is closed and asked anew for this app */
+    memcpy(copy, bytes, head);
     memcpy(copy + head, bytes + rest, len - rest);
-    copy[kept] = '\0';
+    copy[head + len - rest] = '\0';
     heap_caps_free(s_doc);
     s_doc = copy;
     return ESP_OK;
@@ -261,12 +382,13 @@ static const char *view(void)
 /* An app's verbs reach its script from the renderer (lumilang.on); the host takes only the question's answer. @req PLG-150 */
 static void event(const char *verb)
 {
-    if (s_panel == PANEL_OVER && verb && !strcmp(verb, "app.again")) {
+    if (!verb) return;
+    if (s_panel == PANEL_OVER && s_doc && !strcmp(verb, "app.again")) {
         show_panel(PANEL_NONE);
         plug_refresh(NULL);   /* the app's document is loaded anew, and its script with it */
         return;
     }
-    if (s_panel != PANEL_ASK || verb == NULL) return;   /* only the question takes an answer */
+    if (s_panel != PANEL_ASK) return;   /* only the question takes an answer */
     bool allowed = !strcmp(verb, "network.allow");
     if (!allowed && strcmp(verb, "network.deny")) return;
     if (allowed && !s_drawn) return;   /* a yes answers a question that was drawn, and this one has not been (it changed under the press) */

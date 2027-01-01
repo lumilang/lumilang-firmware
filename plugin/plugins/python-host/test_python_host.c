@@ -168,6 +168,16 @@ static void asked_before_the_network(void)
     hp_open("python-host");
 }
 
+static bool not_started(const char *why) { return has("App not started") && has(why) && !has("python_host_again") && !has("python_host_ask\"") && nothing_lent(); }
+
+static void opens(const char *copy)
+{
+    hp_open("python-host");
+    s_copy = copy;
+    hp_open("tiny");
+}
+
+/* A grant this panel cannot read: the app does not run, and the person reads why in place of a question. */
 static void other_shapes_are_refused(void)
 {
     static const char *const MALFORMED[] = {
@@ -175,19 +185,58 @@ static void other_shapes_are_refused(void)
         "{\"hardware\":{\"network\":true},\"script\":\"x\"}",
         "{\"hardware\":{\"network\":\"00FF10AB00000000000000000000000000000000000000000000000000000042\"},\"script\":\"x\"}",
         "{\"hardware\":{\"network\":\"00ff\"},\"script\":\"x\"}",
-        "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\"}},\"script\":\"x\"}",
+        "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\",\"i2c\":1},\"script\":\"x\"}",
+        "{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\"},\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\"},\"script\":\"x\"}",
     };
     s_allowed = true;
-    hp_open("tiny");
-    for (size_t index = 0; index < sizeof MALFORMED / sizeof MALFORMED[0]; index++)
-        hp_check(python_host_api.reload((const uint8_t *) MALFORMED[index], strlen(MALFORMED[index])) == ESP_ERR_INVALID_ARG,
-                 "a grant of another shape refuses the app (%u)", (unsigned) index);
-    hp_check(lent(), "and the app before keeps its grant");
+    for (size_t index = 0; index < sizeof MALFORMED / sizeof MALFORMED[0]; index++) {
+        opens(MALFORMED[index]);
+        hp_check(not_started("Its network grant cannot be read."), "a grant of another shape says so (%u): %s", (unsigned) index, hp_doc());
+        hp_emit("network.allow");
+        hp_emit("app.again");
+        hp_tick();
+        hp_check(not_started("Its network grant cannot be read."), "and no answer starts it");
+    }
+    opens("{\"hardware\":{\"network\":\"00ff10ab00000000000000000000000000000000000000000000000000000042\"}},\"script\":\"x\"}");
+    hp_check(not_started("not whole JSON"), "a brace too many is said");
+    opens(GRANTED);
+    hp_check(app_shown() && lent(), "the next app opens as ever");
     hp_open("python-host");
 
     hp_check(python_host_api.reload((const uint8_t *) GRANTED, strlen(GRANTED)) == ESP_OK && nothing_lent(),
              "granted bytes that are no loan of the store have no yes");
     python_host_api.reload(NULL, 0);
+}
+
+#define GRANT "\"network\" : \"00ff10ab00000000000000000000000000000000000000000000000000000042\""
+#define REST "\"root\": {\"type\": \"label\", \"id\": \"tiny_n\", \"text\": \"a, \\\"b\\\" }\"}"
+
+/* JSON as an editor or json.dumps() spaces it, and in any order, is the same app. */
+static void the_grant_is_read_as_json(void)
+{
+    static const char *const SPACED[] = {
+        "{\n  \"hardware\": {\n    " GRANT "\n  },\n  \"lumilang\": 1,\n  \"script\": \"x=1\\n\",\n  " REST "\n}\n",
+        "{\"lumilang\": 1, \"script\": \"x=1\\n\", \"hardware\": {" GRANT "}, " REST "}",
+        "{\"lumilang\": 1, \"script\": \"x=1\\n\", " REST ", \"hardware\" : {" GRANT "} }",
+    };
+    fake_python_granted = "x=1\n";
+    for (size_t index = 0; index < sizeof SPACED / sizeof SPACED[0]; index++) {
+        s_allowed = false;
+        opens(SPACED[index]);
+        hp_check(asks() && nothing_lent(), "it asks (%u): %s", (unsigned) index, hp_doc());
+        hp_emit("network.allow");
+        hp_check(lent() && has("tiny_n") && !has("hardware") && !has(",}") && !has(", }") && !has(",,") && !has(", ,"), "a yes lends the grant, which is cut from the document: %s", hp_doc());
+    }
+    s_allowed = false;
+    opens("{\"lumilang\": 1, \"meta\": {\"hardware\": {" GRANT "}}, \"script\": \"x=1\\n\", " REST "}");
+    hp_check(has("tiny_n") && nothing_lent(), "a member of that name deeper down is no grant");
+    s_allowed = true;
+    opens("{\"hardware\": {" GRANT "}, \"lumilang\": 1, \"script\": \"x=2\\n\", " REST "}");
+    hp_check(not_started("Its script was changed"), "a script that is not the grant's is said, and nothing is asked: %s", hp_doc());
+    fake_python_granted = NULL;
+    opens(GRANTED);
+    s_allowed = false;
+    hp_open("python-host");
 }
 
 static bool lent_digest_ends(uint8_t last)
@@ -262,6 +311,9 @@ static void the_question_names_the_secrets(void)
     hp_open("tiny");
     hp_check(asks() && nothing_lent() && secrets_of(""), "a replaced script asks again and has neither yet");
     hp_check(has("\"text\":\"github to https://api.example.com\"") && has("\"text\":\"mail to https://mail.example.com\"") && has("secrets (2):"), "and the person reads every secret that would go with it");
+    const char *line = strstr(hp_doc(), "\"text\":\"mail to");
+    while (line && *line != '{' ) line--;   /* to the label's own brace, or that of its `hidden` */
+    hp_check(line && !strncmp(line, "{refused}", 9), "a Deny hides each of those lines with the heading over them");
     hp_open("python-host");
     fake_python_kept[0] = fake_python_kept[1] = NULL;
     s_copy = GRANTED;
@@ -340,6 +392,7 @@ int main(void)
     taken_and_left();
     asked_before_the_network();
     other_shapes_are_refused();
+    the_grant_is_read_as_json();
     the_question_is_for_the_app_drawn();
     the_question_names_the_secrets();
     a_stopped_app_says_so();

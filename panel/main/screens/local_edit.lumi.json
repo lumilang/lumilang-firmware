@@ -120,7 +120,7 @@
             "class": "body",
             "width": "fill",
             "hidden": "{on < 2}",
-            "text": "{on == 2 ? 'Turned on, but the panel has no network yet. Check Wi-Fi in Settings.' : 'The web server could not start, maybe for lack of memory. Try again, or restart the panel.'}"
+            "text": "{on == 4 ? 'Starting.' : on == 2 ? 'On, but the panel has no network yet. Check Wi-Fi in Settings.' : 'The web server did not start, maybe too little memory. Try again, or restart the panel.'}"
           },
           {
             "type": "col",

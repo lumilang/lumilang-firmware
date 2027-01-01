@@ -121,8 +121,10 @@ esp_err_t cap_plugins_install(const char *id, const char *kind, const char *url,
 typedef int (*cap_plugins_pull_t)(void *context, void *out, size_t room);
 esp_err_t cap_plugins_put(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
                           char *why, size_t why_size);
-/* `id`'s stored bytes into `out`; their length, or -1 when absent, busy or past `room`. Any task. */
-long cap_plugins_read(const char *id, void *out, size_t room);
+/* `id`'s stored bytes from `at` on into `out`, at most `room`; how many, 0 at the end, -1 when absent or busy. Any task. */
+long cap_plugins_read(const char *id, uint32_t at, void *out, size_t room);
+/* Moves with every change of what is stored, whoever makes it: pieces read while it stood still are of one moment. Any task. */
+uint32_t cap_plugins_stamp(void);
 
 /* --- what the application calls, once, at boot -------------------------- */
 
@@ -150,8 +152,8 @@ void cap_plugins_provide(
     bool (*asked)(char *id, size_t idn, char *state, size_t staten,
                   uint32_t *written, uint32_t *total));
 
-/* The board's local writer and reader for cap_plugins_put() and cap_plugins_read(). */
+/* The board's local writer, reader and stamp for cap_plugins_put(), cap_plugins_read() and cap_plugins_stamp(). */
 void cap_plugins_provide_local(
     bool (*put)(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
                 char *why, size_t why_size),
-    long (*read)(const char *id, void *out, size_t room));
+    long (*read)(const char *id, uint32_t at, void *out, size_t room), uint32_t (*stamp)(void));

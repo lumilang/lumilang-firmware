@@ -15,7 +15,7 @@
 #include "esp_err.h"
 #include "esp_system.h"
 
-#define PLUG_API_ENTRY_POINTS 9
+#define PLUG_API_ENTRY_POINTS 10
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
@@ -113,6 +113,9 @@ typedef struct {
 
     /* Whether the home screen shows the tile of this plugin numbered `tile` from 0; NULL: always. @req PLG-196 */
     bool (*offers)(int tile);
+
+    /* Whether the document this plugin shows now may run no script; NULL: it may. @req SEC-72 @req PLG-198 */
+    bool (*script_barred)(void);
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
@@ -225,7 +228,7 @@ const plug_entry_t *plug_open(const char *id);
 
 /* `id` may be `<app>_<tile>`: then this is that tile's number, else 0. @req PLG-196 */
 int plug_opened_tile(void);
-/* Whether the document on the glass may run no script; the app that shows a server's documents defines it, its reader has it weak. @req SEC-72 */
+/* Whether the document on the glass may run no script, as its app says; weak in who asks. @req SEC-72 */
 bool plug_script_barred(void);
 /* Whether the glass has its inks and nothing between, as e-paper: an image's soft edge cannot be drawn there. Weak in who asks. @req UI-96 */
 bool plug_inks_only(void);
@@ -323,7 +326,8 @@ void plug_leave_front(void);
  * falls through to home. */
 const plug_entry_t *plug_resume(const char *saved, esp_reset_reason_t reason);
 
-/* Called with the id of the app in front, or NULL when home or a loan is. */
+/* Called with the id of the app in front, or NULL when home or a loan is; not for a loan whose name begins with '.', which is
+ * there for a while: after a restart it is the app before it that comes back. @req PLG-198 */
 void plug_set_front(void (*fn)(const char *id));
 
 /* An app out of the front asking for it. @req PLG-94
@@ -375,6 +379,21 @@ typedef bool (*plug_sink_fn)(void *ctx, const char *p, size_t n);
 void plug_set_builtin(bool (*read)(const char *name, plug_sink_fn sink, void *context));
 bool plug_builtin(const char *name, plug_sink_fn sink, void *context);
 
+/* The text of a stored document as its host was lent it, into `sink` a piece at a time: unpacked when it was stored as gzip,
+ * whose window may be 4 KB at most; false when it was cut short. @req PLG-198 */
+void plug_set_stored(bool (*read)(const uint8_t *bytes, size_t length, plug_sink_fn sink, void *context));
+bool plug_stored(const uint8_t *bytes, size_t length, plug_sink_fn sink, void *context);
+
+/* The panel's own screen `name` (panel/main/screens) in its layer over whatever app is up, for the calling plugin: loaded, or
+ * with it up already its state changed; a NULL state takes it away. Its verbs start with PLUG_VERB_OVER and reach that plugin's
+ * event() whichever app is in front; from any other document the core refuses them. False when it did not load. UI task. @req PLG-198 */
+#define PLUG_VERB_OVER "sys.agent."
+bool plug_over(const char *name, const char *state_json);
+typedef bool (*plug_over_function)(const char *name, const char *state_json);
+void plug_set_over(plug_over_function function);
+/* The core's side: one such verb; false when no plugin has a screen over the app. */
+bool plug_over_verb(const char *verb);
+
 /* What stays free of internal RAM for WiFi, TLS and LVGL whatever a document
  * or message asks for: mbedtls_ssl_setup()'s internal DRAM, measured at
  * 23,384 B (DEV-14; HW-18), the dip the
@@ -409,6 +428,14 @@ void               plug_doc_free(plug_doc_t *doc);
 bool               plug_doc_name(const plug_doc_t *doc, char *buf, size_t n);
 /* How many bytes of text it was read from. */
 size_t             plug_doc_bytes(const plug_doc_t *doc);
+
+/* `text` as the inside of a JSON string, NUL-terminated, as much as `room` holds; how many bytes of it that was (lumilang_json_escape()). */
+size_t plug_escape(char *out, size_t room, const char *text);
+
+/* What is on the screen, a JSON object a line through `sink`: id, type, text, box, the verb a tap sends. False in an image built
+ * without the tree dump. UI task. @req PLG-198 */
+bool plug_screen_rows(plug_sink_fn sink, void *context);
+void plug_set_screen_rows(bool (*rows)(plug_sink_fn sink, void *context));
 
 /* A document a producer writes a piece at a time - printf's format through a
  * small stack buffer, straight into a reader - so its text never exists
@@ -640,6 +667,8 @@ void plug_override_summary(char *buf, size_t buf_len);
  * extended the day a plugin is loaded rather than linked. An id survives that.
  */
 const plug_entry_t *plug_find(const char *id);
+/* Whether plug_open(id) opens an app of this image, so nothing stored under `id` ever would. */
+bool plug_is_built_in(const char *id);
 
 /* The plugin whose view is on screen, or NULL. */
 const plug_entry_t *plug_active(void);
