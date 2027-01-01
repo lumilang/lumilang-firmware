@@ -1,5 +1,7 @@
 # panel/ — the application a board runs after the probe
 
+The display and touch start code in `main/panel_display.c` changes only when a task asks for it: read `components/board_io/CLAUDE.md` first.
+
 One application, two boards. `PANEL_SIM` (an environment variable, not
 Kconfig — `plugc.py` sets it for the bench) selects the QEMU backend
 (`board_qemu.c`, `sim_control.c`) instead of `panel_display.c` and `panel_input.c` (the touch sampler and the drag latency record).

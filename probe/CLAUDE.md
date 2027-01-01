@@ -1,5 +1,7 @@
 # probe/ — board identification firmware
 
+The display and touch start code in `main/display.c` changes only when a task asks for it: read `components/board_io/CLAUDE.md` first.
+
 Measures an unknown display board and runs, safely, the steps the setup service orders (Detect my board, WEB-34):
 fingerprint, I2C scans, rail and expander steps, a lamp search, test pictures through a map the service sends. It holds
 no board table and ranks nothing (SRV-36). A separate project from `panel/` on purpose: the probe drives pins it knows
