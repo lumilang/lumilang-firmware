@@ -167,8 +167,8 @@ def drawn(draw, name, state, stem, size, out, misplaced=None):
     `misplaced(nodes)` names what stands wrong among the nodes drawn, or nothing."""
     width, height, dpi = size
     document = stem.with_suffix(".doc.json")
-    source = name if isinstance(name, Path) else ROOT / "panel" / "main" / "screens" / f"{name}.lumi.json"
-    document.write_text(screenpack.substituted(source.read_text()))
+    packed = None if isinstance(name, Path) else dict(screenpack.texts())[name].decode()   # as the panel reads it
+    document.write_text(packed or screenpack.substituted(name.read_text()))
     result = draw("--doc", str(document), "--state", state, "--size", f"{width}x{height}", "--dpi", str(dpi), "--png", str(stem))
     said = report(result.stdout)
     ok = result.returncode == 0 and said.get("ok") is True and not any(said.get(key) for key in UNTAKEN)

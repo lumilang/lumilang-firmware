@@ -61,8 +61,11 @@ def entry_failures(sources):
                f"the directory {sorted(files)}")
     for name, data, packed in found:
         doc = json.loads(screenpack.substituted(files[name].read_text(encoding="utf-8")))
-        if data != json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() or not packed:
-            yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified"
+        whole = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+        words = [[re.findall(r"'[^']*'", part) for text in strings(read_back) for part in re.findall(r"\{[^{}]*\}", text)]
+                 for read_back in (doc, json.loads(data))]   # a quoted word keeps its blanks
+        if data.decode().replace(" ", "") != whole.replace(" ", "") or words[0] != words[1] or not packed:
+            yield f"{name}: the {'plain text' if name in plain else 'deflated entry'} is not its file minified, but for blanks"
         yield from (f"{name}: emits {verb}, which no #define in panel/main names"
                     for verb in emitted(doc) if verb.startswith("sys.") and verb not in defined)
 
