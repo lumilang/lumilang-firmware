@@ -1146,7 +1146,7 @@ static bool app_gone(uint32_t ms)
     return false;
 }
 
-/* @req PLG-124 */
+/* @req PLG-124 @req PLG-203 */
 static void app_fills_its_heap(void)
 {
     const char *filler = "import lumilang\nhog = []\ntry:\n    while True:\n        hog.append(' ' * 4096)\n"
@@ -1790,7 +1790,7 @@ static void all_refused(void)
 }
 
 /* `test_cap_python_dev <port> runs_on_<where>`, one per process: a script that no longer answers, on the session's worker.
- * @req PLG-140 */
+ * @req PLG-203 */
 static int runs_on(const char *where)
 {
     s_case = "runs_on";

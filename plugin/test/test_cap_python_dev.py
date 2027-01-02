@@ -433,7 +433,7 @@ def held_search_aborts(binary: Path, port: str) -> bool:
 
 
 def runs_on_ends(binary: Path, port: str) -> bool:
-    """A script that no longer answers, on the session's worker: a process each, since no script runs after it. @req PLG-140"""
+    """A script that no longer answers, on the session's worker: a process each, since no script runs after it. @req PLG-203"""
     passed = True
     for where in ("app", "left", "session"):
         run = subprocess.run([str(binary), port, f"runs_on_{where}"], capture_output=True, text=True, timeout=60)
@@ -490,6 +490,11 @@ def filters_are_jq() -> int:
     return subprocess.run([sys.executable, str(Path(__file__).with_name("test_cap_python_filter.py"))], env=plain).returncode
 
 
+def asyncio_is_micropythons() -> int:
+    """test_cap_python_asyncio.py: the files of the pinned release, and MicroPython's own programs for them. @req PLG-135 @req PLG-202"""
+    return subprocess.run([sys.executable, str(Path(__file__).with_name("test_cap_python_asyncio.py"))]).returncode
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not line_bounds_agree() or not build_gate_holds():
@@ -510,7 +515,7 @@ def main() -> int:
             return 1
         if mutants and not cases and not mutants_caught(out, port):
             return 1
-    return 0 if cases else filters_are_jq()
+    return 0 if cases else filters_are_jq() or asyncio_is_micropythons()
 
 if __name__ == "__main__":
     sys.exit(main())
