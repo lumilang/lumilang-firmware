@@ -52,6 +52,16 @@ CONFIG_ESP_TLS_INSECURE=n
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 
+# The panel dials out and never serves TLS (local editing and the setup page are plain HTTP on the home network): client
+# only, as the loader is. The curves, ciphers and certificate checks stay. 7,040 B of the esp32s3 image.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+CONFIG_MBEDTLS_SSL_CACHE_C=n
+
+# A failed assert still stops the panel, and its report names the address of the check (tools/backtrace.py makes it file
+# and line from the image's ELF); only the expression, file and function text of every assert in the image goes, as in
+# the loader. MicroPython's checks keep file and line (plugin/caps/cap_python/port/python_check.h, PLG-136).
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+
 # The console is on UART0 and this says so rather than inheriting it. The
 # S3 boards in this fleet bridge USB through a UART chip, so that is the port
 # the cable is on and the port the flashing page talks to; the native
