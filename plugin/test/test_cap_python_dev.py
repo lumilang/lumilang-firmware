@@ -538,7 +538,8 @@ def jobs_all(out: Path, binary: Path, mutants: bool) -> list:
             ("a failed check in a held SSDP search aborts", held_search_aborts, (binary,)),
             *jobs_runs_on(binary), *jobs_drawn(out, DRAWN), *(jobs_mutants(out) if mutants else []),
             # asyncio: the files of the pinned release, and MicroPython's own programs for them. @req PLG-135 @req PLG-202
-            ("MicroPython's own asyncio", another_test, ("test_cap_python_asyncio.py", binary))]
+            ("MicroPython's own asyncio", another_test, ("test_cap_python_asyncio.py", binary)),
+            ("the examples of docs/python", another_test, ("test_python_guide.py", binary))]   # @req PLG-171
     if shutil.which("jq") or os.environ.get("CI"):   # the CI image has jq
         return [*jobs, ("the filters are jq's", another_test, ("test_cap_python_filter.py", binary))]
     print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
