@@ -12,6 +12,7 @@ the change that makes it, and a saving has to stay saved.
 ## accepts
 
 - every image CI builds (esp32s3, esp32p4 and each 4 MB class) is measured from its own link map, in the panel job, with no build of its own: code, read-only data, static internal DRAM and IRAM (`tools/imagebudget.py check`)
+- an emulator build (PANEL_SIM=1) has no figures: `measure` refuses it, since its S3 image leaves out the sleep and Wi-Fi code a board runs (`tools/imagebudget.py selftest`)
 - a figure above `benchmarks/image-budget.json` by more than its noise (none; read-only data 1 KiB) fails, naming it, as does a baselined figure no longer measured and an image within 64 KiB of its slot; one below it by more only warns, with the `record` line, so a saving never fails a pull request (CI-40)
 - a baseline raised in a pull request fails unless its reason is new, names a register id or says `unknown`, and carries the raise, main commit and date `record` writes; past the figure's tolerance (code 256 B, read-only data 1 KiB, RAM 32 B) the PR body also has a `Budget:` line naming the figure, its growth and that id
 - `tools/imagebudget.py record` writes a raise or a saving in one line, and the check prints that line with the figures filled in

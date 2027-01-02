@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """imagebudget - the shipped images' flash and internal RAM, held to a baseline that every change to them records.
 
-    imagebudget.py measure BUILD_DIR... [--format human|json]  each linked image's figures (tools/sizerecords.py)
+    imagebudget.py measure BUILD_DIR... [--format human|json]  each linked image's figures (tools/sizerecords.py);
+                                                   an emulator build is refused
     imagebudget.py check --built FILE [--base REV --pull N]
                                                    hold the images CI built to benchmarks/image-budget.json
     imagebudget.py record --why "ID: cause" | unknown [--at SHA] TARGET/FIGURE=BYTES...
@@ -110,12 +111,18 @@ def cost(figure, value, base):
     return base - value if figure == ROOM else value - base
 
 
+EMULATOR_BOARD = "board_qemu.c.obj"   # panel/main/CMakeLists.txt links it under PANEL_SIM alone; a board image has the real one
+
+
 def measure(build_directory):
     build_directory = Path(build_directory)
     map_file, image = build_directory / "panel.map", build_directory / "panel.bin"
     if not map_file.is_file() or not image.is_file():
         raise Refused(f"{build_directory} has no panel.map and panel.bin: the image was not linked there")
-    figures = map_figures(map_file.read_text(errors="replace"))
+    text = map_file.read_text(errors="replace")
+    if EMULATOR_BOARD in text:
+        raise Refused(f"{build_directory} is an emulator build (PANEL_SIM=1), which no board runs: build it again with PANEL_SIM unset")
+    figures = map_figures(text)
     if not figures["flash_code"]:
         raise Refused(f"{map_file} names no .flash.text: not a linker map this tool can read")
     figures["image_bytes"] = image.stat().st_size
@@ -440,11 +447,11 @@ def command_record(arguments):
     return 0
 
 
-def made_up_map(code=0x100000, rodata=0x80000, data=0x2000, bss=0x8000, fill=0x10):
+def made_up_map(code=0x100000, rodata=0x80000, data=0x2000, bss=0x8000, fill=0x10, board=""):
     return (f".iram0.text     0x40380000     0x9000\n.dram0.data     0x3fc8a600     {data:#x}\n"
             f".dram0.bss      0x3fc8de00     {bss:#x}\n.flash.text     0x42000020   {code:#x}\n"
             f".flash.appdesc  0x3c1a0020      0x100\n.flash.rodata   0x3c1a0120   {rodata + fill:#x}\n"
-            f" .rodata.table  0x3c1a0120      0x8 libpanel.a(table.c.obj)\n *fill*         0x3c1a0128   {fill:#x}\n")
+            f" .rodata.table  0x3c1a0120      0x8 libpanel.a(table.c.obj)\n *fill*         0x3c1a0128   {fill:#x}\n{board}")
 
 
 def command_selftest(_arguments):
@@ -474,6 +481,11 @@ def command_selftest(_arguments):
         ("a saving of code next to growth of data still fails", failures_for(code=0x100000 - 4096, rodata=0x80000 + 2048)[0], True),
         ("a saving of data next to growth of code still fails", failures_for(rodata=0x80000 - 4096, code=0x100000 + 1024)[0], True),
     ]
+    try:
+        refused = not failures_for(board=f" .text          0x42000020      0x8 libmain.a({EMULATOR_BOARD})\n")
+    except Refused as why:
+        refused = "emulator build" in str(why)
+    cases.append(("an emulator build is refused", refused, True))
     image = {"image_bytes": slot_bytes(target)}
     cases.append(("an image over its slot fails", compare(target, {**figures, **image}, baseline)[0], True))
     cases.append(("a baselined figure no longer measured fails",
