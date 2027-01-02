@@ -68,10 +68,11 @@ def files_are_the_releases(tree: Path) -> bool:
 
 
 def says(binary: Path, port: str, test: Path) -> str:
-    """What `test` prints in a session of the panel; its traceback with it if it raises."""
+    """What `test` prints in a session of the panel; its traceback with it if it raises, and how the session ended if not well."""
     done = subprocess.run([str(binary), port, "script"], capture_output=True, text=True, errors="replace", timeout=120,
                           env=dict(os.environ, SCRIPT_FILE=str(test), DEV_DUMP="1"))
-    return done.stdout.partition("--- console of sf1 ---\n")[2].partition("\n---\n")[0].strip()
+    console = done.stdout.partition("--- console of sf1 ---\n")[2].partition("\n---\n")[0].strip()
+    return console if done.returncode == 0 else f"{console}\n(ended with {done.returncode})\n{done.stderr[-600:]}"
 
 
 def expected(test: Path) -> str:
@@ -92,7 +93,8 @@ def programs_run(binary: Path, port: str, tests: list) -> bool:
         if runs == (name in ELSEWHERE):
             fails += 1
             print(f"  FAIL  {name}: " + ("runs now: take it out of ELSEWHERE" if runs else f"prints\n{found[-900:]}\nnot\n{wanted[-900:]}"))
-    print(f"  {'FAIL' if fails else 'ok  '}  MicroPython's own programs for asyncio: {len(tests)} run, {sum(test.stem[8:] in ELSEWHERE for test in tests)} need what a panel has not, {fails} wrong")
+    lacking = sum(test.stem[len("asyncio_"):] in ELSEWHERE for test in tests)
+    print(f"  {'FAIL' if fails else 'ok  '}  MicroPython's own programs for asyncio: {len(tests) - lacking} to run, {lacking} need what a panel has not, {fails} wrong")
     return not fails and bool(tests)
 
 
