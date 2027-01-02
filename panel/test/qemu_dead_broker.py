@@ -92,7 +92,7 @@ class Door:
     def hang_up(self):
         for line in self.lines:
             try:
-                line["raw"].shutdown(socket.SHUT_RDWR)
+                line.get("panel", line["raw"]).shutdown(socket.SHUT_RDWR)   # wrapped for TLS, the first one is no socket any more
             except OSError:
                 pass
 
