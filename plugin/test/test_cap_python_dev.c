@@ -7,6 +7,7 @@
  *
  *     test_cap_python_dev <port> [case ...]
  */
+#include <netdb.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -1063,6 +1064,15 @@ static bool frames_until(const char *key, const char *literal, uint32_t ms)
 }
 
 static bool app_gone(uint32_t ms);
+
+/* libcurl's lookup of a name, in place of libc's: none is found, at once. A name server slower than the 800 ms bound
+ * failed the case below. An address in digits is not looked up. */
+int getaddrinfo(const char *name, const char *service, const struct addrinfo *hints, struct addrinfo **found)
+{
+    (void) name, (void) service, (void) hints;
+    *found = NULL;
+    return EAI_NONAME;
+}
 
 /* The test's server stands for a stranger's: every way to write an address that starts as the stored origin and is another
  * host for some reader. One reading decides where a request goes and whether the secret goes with it. @req SEC-67 */
