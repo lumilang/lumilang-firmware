@@ -1,9 +1,9 @@
 #pragma once
 /* What a Python app stores; no plugin's to call. @req PLG-206
- * Under a namespace that is this store's alone: the app's id with its first letter, a to z, as the character `!` to `:` in its place.
- * No plugin's (`kp.`), none of the panel's and none that cap_keep.h's calls can name (a letter or `kp.`) begins so, so nothing kept
- * anywhere else, such as a limit a person set for the app, can be read, replaced or forgotten through here, and nothing here through there. In NVS as well, a value being one blob: a power cut leaves the old one or the new one, and one whose bytes went bad
- * reads as not there. */
+ * The namespace is the app's id with its first letter, a to z, as `!` to `:`. No plugin's, none of the panel's and none that
+ * cap_keep.h's calls can name begins so: nothing kept elsewhere, such as a limit a person set for the app, is reached through
+ * here, and nothing here through there. A value is one blob in NVS: a power cut leaves the old one or the new one, and one
+ * whose bytes went bad reads as not there. */
 #include <stddef.h>
 
 #include "esp_err.h"
