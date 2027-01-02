@@ -134,15 +134,24 @@ def third_party(package: Path) -> list:
     return sorted((package / "py").glob("*.c")) + [package / "shared/runtime/gchelper_generic.c", package / "port/mphalport.c"]
 
 
+_objects: dict = {}   # (source, flags) -> its object: one process compiles a file once, a mutant only the file it changes
+
+
 def compile_and_link(out: Path, ours: list, theirs: list, flags: list, name: str, link=(), libs=("-lm",),
                      threads: int | None = None) -> Path | None:
     """`theirs` (warnings off) and `ours` (-Werror) compiled side by side with `flags`, linked into out/name;
     None, the compiler's words printed, when either step fails. test_cap_python_dev.py builds with it too."""
     def compile_one(source: Path) -> tuple[Path, str]:
-        obj = out / f"{source.parent.name}_{source.stem}.o"
         strict = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror"] if source in ours else ["-w"]
+        known = (source, *flags, *strict)
+        if known in _objects and _objects[known].exists():
+            return _objects[known], ""
+        obj = out / f"{source.parent.name}_{source.stem}.o"
         run = subprocess.run(["cc", *flags, *strict, "-c", str(source), "-o", str(obj)], capture_output=True, text=True)
-        return obj, run.stderr if run.returncode else ""
+        if run.returncode:
+            return obj, run.stderr
+        _objects[known] = obj
+        return obj, ""
 
     with concurrent.futures.ThreadPoolExecutor(threads or harness.JOBS) as pool:
         results = list(pool.map(compile_one, theirs + ours))
