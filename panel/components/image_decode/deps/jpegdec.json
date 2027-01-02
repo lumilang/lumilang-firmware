@@ -1,10 +1,11 @@
 {
  "url": "https://github.com/bitbank2/JPEGDEC.git",
  "commit": "ff585f2fd2bdc2c5776a368aaae818071e1b60a5",
- "note": "master after 1.8.5, with its 2026-11-14 buffer overflow fixes; Apache-2.0, changed by us: one patch reads a value's bits that lie past the bit window, the other drops unused features and calls ../jpeg_s3_row16.S; its own ESP32-S3 vector bodies need Arduino and stay off",
+ "note": "master after 1.8.5, with its 2026-11-14 buffer overflow fixes; Apache-2.0, changed by us: one patch reads a value's bits that lie past the bit window, one drops unused features and calls ../jpeg_s3_row16.S, one refills the window by what is left in it; its own ESP32-S3 vector bodies need Arduino and stay off",
  "patches": [
   "jpegdec-value-bits.patch",
-  "jpegdec-switches.patch"
+  "jpegdec-switches.patch",
+  "jpegdec-refill.patch"
  ],
  "license": "Apache-2.0",
  "source": "https://github.com/bitbank2/JPEGDEC",

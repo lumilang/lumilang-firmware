@@ -5,7 +5,7 @@
     python3 panel/components/image_decode/test/s3_decoder/run_qemu.py --help   this text
 
 The decoder as the component builds it for the esp32s3, vector row and all, must give the pixels of the library's plain C
-with only the value-bit fix (library_inputs.reference_tree) over the committed fixtures, the library's test images and
+with only its two fixes (library_inputs.reference_tree) over the committed fixtures, the library's test images and
 generated pictures; it must call the vector row for 4:2:2 and 4:2:0 at the stream sizes (the fallback is silent, and the
 program shows that its check notices one); the row alone must match the C for every (Y, Cb, Cr); and the library's
 corrupt inputs and part of its corruption loops must decode alike.

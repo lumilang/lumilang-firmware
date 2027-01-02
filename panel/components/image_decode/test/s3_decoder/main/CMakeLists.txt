@@ -8,7 +8,7 @@ idf_component_register(SRCS "main.cpp" "plain.cpp" "${HERE}/image_decode_soft.cp
                        INCLUDE_DIRS "." PRIV_INCLUDE_DIRS "${HERE}" "${HERE}/include" "${jpegdec_SOURCE_DIR}/src"
                        PRIV_REQUIRES log heap EMBED_FILES "$ENV{S3_DECODER_PICTURES}")
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -w)
-# Our side is built as the component builds it; the reference is the library's plain C with only the value-bit fix.
+# Our side is built as the component builds it; the reference is the library's plain C with only its two fixes.
 set_source_files_properties(main.cpp "${HERE}/image_decode_soft.cpp" PROPERTIES
     COMPILE_DEFINITIONS "${IMAGE_DECODE_SOFT_SWITCHES};${IMAGE_DECODE_SOFT_S3_SWITCHES}"
     COMPILE_OPTIONS "${IMAGE_DECODE_SOFT_OPTIONS}")

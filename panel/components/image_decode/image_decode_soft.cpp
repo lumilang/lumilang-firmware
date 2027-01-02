@@ -75,7 +75,7 @@ bool header_is_plain(const uint8_t *jpeg, size_t length)
                 body += 17 + codes, left -= 17 + codes;
             }
         } else if (marker == 0xC0) {   /* the baseline frame */
-            if (components || left < 6 || (body[5] != 1 && body[5] != 3) || left != 6u + 3u * body[5]) return false;
+            if (components || left < 6 || body[0] != 8 || (body[5] != 1 && body[5] != 3) || left != 6u + 3u * body[5]) return false;
             components = body[5];
             for (unsigned component = 0; component < components; component++) {
                 const uint8_t *entry = body + 6 + 3 * component;

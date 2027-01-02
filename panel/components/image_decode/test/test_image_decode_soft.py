@@ -86,6 +86,10 @@ def main():
         for name, jpeg in sized.items():
             (reference / f"{name}.jpg").write_bytes(jpeg)
         (reference / "sizes.txt").write_text("".join(f"{name}.jpg\n" for name in sized) + "\0")
+        for name, (jpeg, drawn) in (library_inputs.window_pictures() | library_inputs.unsupported_pictures()).items():
+            (reference / f"{'drawn' if drawn else 'refused'}-{name}.jpg").write_bytes(jpeg)
+        (reference / "blocks.txt").write_text("".join(f"{path.name}\n" for prefix in ("drawn", "refused")
+                                                     for path in sorted(reference.glob(f"{prefix}-*.jpg"))) + "\0")
         # What the esp32s3 build adds to the switches, less the vector rows, which only that chip runs.
         unaligned = [f"-D{switch}" for switch in library_inputs.switches("IMAGE_DECODE_SOFT_S3_SWITCHES")
                      if switch != "JPEGDEC_S3_ROWS"]

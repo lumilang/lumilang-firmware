@@ -154,6 +154,35 @@ static void test_any_size_decodes(const char *reference)
     free(names.bytes);
 }
 
+/* The longest blocks, many stuffed zeros and many restart markers, and headers that name what is not supported
+ * (library_inputs.py): by the probe, and by the decoder alone for a caller that did not ask it. */
+static void test_what_is_supported_is_drawn_and_the_rest_refused(const char *reference)
+{
+    file_t names = read_file(reference, "blocks.txt");
+    int seen = 0;
+    for (char *name = strtok((char *) names.bytes, "\n"); name && *name; name = strtok(NULL, "\n"), seen++) {
+        file_t jpeg = read_file(reference, name);
+        image_jpeg_info_t info;
+        uint16_t *pixels = NULL;
+        image_decode_status_t status = decode(jpeg.bytes, jpeg.length, &info, &pixels);
+        bool drawn = !strncmp(name, "drawn-", 6);
+        if ((status == IMAGE_DECODE_OK) != drawn) fprintf(stderr, "%s: %d\n", name, (int) status);
+        CHECK((status == IMAGE_DECODE_OK) == drawn);
+        if (!drawn && status != IMAGE_DECODE_TOO_LARGE) {
+            static uint16_t unasked[64 * 48];
+            image_jpeg_info_t given = { .width = 64, .height = 48 };
+            CHECK(image_decode_jpeg_into(jpeg.bytes, jpeg.length, &given, unasked) != IMAGE_DECODE_OK);
+        }
+        size_t other = 0;
+        for (size_t at = 0; strstr(name, "a-restart") && pixels && at < (size_t) info.width * info.height; at++) other += pixels[at] != pixels[0];
+        CHECK(!other);   /* one flat grey */
+        free(pixels);
+        free(jpeg.bytes);
+    }
+    CHECK(seen >= 40);
+    free(names.bytes);
+}
+
 /* A copy of the seed, exactly as long as it says, sometimes cut short, with some bytes changed. */
 static void fuzz(const char *fixtures, int rounds)
 {
@@ -251,6 +280,7 @@ int main(int argc, char **argv)
     test_a_picture_that_is_not_whole_and_plain_is_refused(argv[1]);
     test_an_overfull_huffman_table_is_refused(argv[1]);
     test_any_size_decodes(argv[2]);
+    test_what_is_supported_is_drawn_and_the_rest_refused(argv[2]);
     fuzz(argv[1], atoi(argv[3]));
     if (argc > 4) library_inputs(argv[4]);
     printf("%d checks, %d failures\n", checks, failures);

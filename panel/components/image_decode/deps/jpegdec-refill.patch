@@ -1,0 +1,48 @@
+Changes by LumiLang to JPEGDEC (Copyright BitBank Software, Inc., Apache License 2.0, licenses/Apache-2.0.txt).
+src/jpeg.inl: the window is refilled by what is left in it, and a picture whose data ends too soon is refused.
+
+diff --git a/src/jpeg.inl b/src/jpeg.inl
+index d140855..feff765 100644
+--- a/src/jpeg.inl
++++ b/src/jpeg.inl
+@@ -1579,23 +1579,22 @@ static int JPEGFilter(uint8_t *pBuf, uint8_t *d, int iLen, uint8_t *bFF)
+ //
+ static void JPEGGetMoreData(JPEGIMAGE *pPage)
+ {
+-    int iDelta = pPage->iVLCSize - pPage->iVLCOff;
+-//    printf("Getting more data...size=%d, off=%d\n", pPage->iVLCSize, pPage->iVLCOff);
+     // move any existing data down
+-    if (iDelta >= (JPEG_FILE_BUF_SIZE-64) || iDelta < 0)
+-        return; // buffer is already full; no need to read more data
+     if (pPage->iVLCOff != 0)
+     {
+-        memcpy(pPage->ucFileBuf, &pPage->ucFileBuf[pPage->iVLCOff], pPage->iVLCSize - pPage->iVLCOff);
++        memmove(pPage->ucFileBuf, &pPage->ucFileBuf[pPage->iVLCOff], pPage->iVLCSize - pPage->iVLCOff);
+         pPage->iVLCSize -= pPage->iVLCOff;
+         pPage->iVLCOff = 0;
+         pPage->bb.pBuf = pPage->ucFileBuf; // reset VLC source pointer too
+     }
+-    if (pPage->JPEGFile.iPos < pPage->JPEGFile.iSize && pPage->iVLCSize < JPEG_FILE_BUF_SIZE-64)
++    // the filter takes stuffed zeros and markers out, so one read may not be enough
++    while (pPage->JPEGFile.iPos < pPage->JPEGFile.iSize && pPage->iVLCSize < FILE_HIGHWATER)
+     {
+         int i;
+         // Try to read enough to fill the buffer
+         i = (*pPage->pfnRead)(&pPage->JPEGFile, &pPage->ucFileBuf[pPage->iVLCSize], JPEG_FILE_BUF_SIZE - pPage->iVLCSize); // max length we can read
++        if (i <= 0)
++            break;
+         // Filter out the markers
+         pPage->iVLCSize += JPEGFilter(&pPage->ucFileBuf[pPage->iVLCSize], &pPage->ucFileBuf[pPage->iVLCSize], i, &pPage->ucFF);
+     }
+@@ -5499,7 +5498,10 @@ static int DecodeJPEG(JPEGIMAGE *pJPEG)
+                 } // if restart interval needs to reset
+             } // if there is a restart interval
+             // See if we need to feed it more data
+-            if (pJPEG->iVLCOff >= FILE_HIGHWATER)
++            // an MCU is up to 6 blocks of 64 values of 31 bits, 1488 bytes, and the bit reader holds 8 more
++            if (pJPEG->iVLCOff > pJPEG->iVLCSize)
++                iErr = 1; // the data ended before the picture
++            else if (pJPEG->iVLCSize - pJPEG->iVLCOff < FILE_HIGHWATER)
+                 JPEGGetMoreData(pJPEG); // need more 'filtered' VLC data
+         } // for x
+     } // for y
