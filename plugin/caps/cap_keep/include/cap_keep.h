@@ -140,9 +140,9 @@ esp_err_t cap_keep_erase(const char *plugin, const char *key);
  * ESP_ERR_INVALID_SIZE, and the number, when `out` is NULL or too small; ESP_ERR_INVALID_ARG: no such name can be. */
 esp_err_t cap_keep_app_get(const char *app, const char *name, void *out, size_t *length);
 
-/* `length` bytes kept as `name`; NULL: forgotten. ESP_ERR_NO_MEM, the value before it still there, when the app's quota or the
- * panel's flash is full; ESP_ERR_NOT_FINISHED when all apps together have written more than the flash stands for long. The bytes
- * that are there already are not written again. */
+/* `length` bytes kept as `name`; NULL: forgotten. The value before it is still there after ESP_ERR_INVALID_SIZE, the app's quota is full;
+ * ESP_ERR_NO_MEM, the panel's flash is; and ESP_ERR_NOT_FINISHED, this app, or all together, wrote more than the flash stands for long.
+ * The bytes that are there already are not written again. */
 esp_err_t cap_keep_app_set(const char *app, const char *name, const void *data, size_t length);
 
 /* All of it, when the app is removed. */

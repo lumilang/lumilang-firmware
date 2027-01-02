@@ -63,9 +63,9 @@ static void quota(void)
     static char big[CAP_KEEP_APP_QUOTA + 2];
     memset(big, 'x', sizeof big);
     fresh();
-    ok(cap_keep_app_set("waste", "plan", big, CAP_KEEP_APP_QUOTA - 3) == ESP_ERR_NO_MEM && get("waste", "plan") == ESP_ERR_NOT_FOUND, "the name counts");
+    ok(cap_keep_app_set("waste", "plan", big, CAP_KEEP_APP_QUOTA - 3) == ESP_ERR_INVALID_SIZE && get("waste", "plan") == ESP_ERR_NOT_FOUND, "the name counts");
     ok(cap_keep_app_set("waste", "plan", big, CAP_KEEP_APP_QUOTA - 4) == ESP_OK && get("waste", "plan") == ESP_OK && s_length == CAP_KEEP_APP_QUOTA - 4, "a value as long as the quota");
-    ok(set("waste", "b", "") == ESP_ERR_NO_MEM && get("waste", "b") == ESP_ERR_NOT_FOUND, "then not one more name");
+    ok(set("waste", "b", "") == ESP_ERR_INVALID_SIZE && get("waste", "b") == ESP_ERR_NOT_FOUND, "then not one more name");
     ok(set("other", "b", "1") == ESP_OK, "which is no other app's loss");
     ok(set("waste", "plan", "short") == ESP_OK && set("waste", "b", "1") == ESP_OK && holds("waste", "plan", "short"), "a shorter value makes room");
     ok(set("waste", "plan", NULL) == ESP_OK && get("waste", "plan") == ESP_ERR_NOT_FOUND && holds("waste", "b", "1"), "and a forgotten one");
@@ -115,7 +115,17 @@ static void looped(void)
     }
     /* 200 bytes of flash each: 16,000 at once and 4 a second for a day */
     ok(written >= (16000 + 86399 * 4) / 200 - 1 && written <= (16000 + 86400 * 4) / 200 + 1, "a changed value a second, two apps together: %d of 86400 written in a day", written);
-    s_now += 4100000000;
+    s_now += 8100000000;
+    written = 0;
+    for (int second = 0; second < 86400; second++, s_now += 1000000) {   /* a loop, and beside it an app that stores once an hour */
+        snprintf(text, sizeof text, "%d", second);
+        text[strlen(text)] = 'x';
+        written += cap_keep_app_set("waste", "plan", text, 104) == ESP_OK;
+        if (second % 3600 == 3599) ok(cap_keep_app_set("other", "plan", text, 104) == ESP_OK, "one app's loop leaves the others their writes (hour %d)", second / 3600);
+    }
+    ok(written >= (8000 + 86399 * 2) / 200 - 1 && written <= (8000 + 86400 * 2) / 200 + 1, "and takes half of what there is: %d of 86400 written in a day", written);
+    s_now += 8100000000;
+    for (char app[] = "app-a"; app[4] < 'z'; app[4]++) set(app, "plan", "x");   /* more apps than are remembered */
     ok(set("waste", "plan", "later") == ESP_OK && holds("waste", "plan", "later"), "and after the pause it stores again");
     commits = fake_nvs_commit_count();
     for (int at = 0; at < 1000; at++) set("waste", "plan", at & 1 ? NULL : "x");

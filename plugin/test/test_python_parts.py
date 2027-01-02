@@ -302,7 +302,7 @@ say(deep=says(lambda: put('plan', nested()))[:10], plan=storage['plan'], fits=sa
           "quota": "OSError storage: full, 4000 bytes an app", "keys": "TypeError", "object": "TypeError", "nan": "ValueError", "deep": "ValueError", "plan": "old", "fits": "none",
           "done": 1, "end": "done"}, got)
     got = panel.play(("scarf-hare", panel.script("storage['plan'] = 'old'")), "LEFT=40", ("scarf-hare", panel.script(refusals + "say(full=says(lambda: put('plan', 'new')), plan=storage['plan'])")))[1]
-    check("a panel whose flash is full refuses, and the old value stays", got == {"full": "OSError storage: full, 4000 bytes an app", "plan": "old", "done": 1, "end": "done"}, got)
+    check("a panel whose flash is full refuses, and the old value stays", got == {"full": "OSError storage: the panel is full", "plan": "old", "done": 1, "end": "done"}, got)
     got = panel.play(("-", panel.script(refusals + "say(put=says(lambda: put('plan', 1)), get=says(lambda: storage.get('plan')))")))[0]
     check("a script that is no installed app has no store", got == {"put": "OSError storage: for installed apps", "get": "OSError storage: for installed apps", "done": 1, "end": "done"}, got)
     got = panel.run("""
@@ -319,7 +319,7 @@ for at in range(400):
     storage['n'] = storage['n']
 say(good=good, bad=bad, last=last, kept=storage['n'][1000:])
 """, ms=60000)
-    check("a loop writes what the flash stands for and is told the rest", 13 <= got.get("good", 0) <= 16 and got["good"] + got["bad"] == 400
+    check("a loop writes what the flash stands for and is told the rest", 6 <= got.get("good", 0) <= 8 and got["good"] + got["bad"] == 400
           and got["last"] == "storage: written too often" and int(got["kept"]) < 20, got)
 
 
