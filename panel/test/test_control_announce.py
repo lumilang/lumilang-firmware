@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build and run test_control_announce.c: ctrl_caps() keeps every LumiLang entry, both ports, `ble`, `bundle`, `doc_bundle` and `python-net`
-with `python-async` (only beside `python`) for any list length.
+and `python-1.1` (only beside `python`) for any list length.
 
     python3 panel/test/test_control_announce.py [path to a ctrl_channel.c]    build and run (default: the panel's)
 
@@ -46,7 +46,7 @@ def misses(scratch, ble, python, bundle):
                     "-o", str(binary), str(HERE / "test_control_announce.c")], check=True)
     fails = 0
     for names in lists():
-        network = ["python-net", "python-async"] if python and "python" in names else []
+        network = (["python-net"] if python else []) + ["python-1.1"] if "python" in names else []
         for ports, extra in (("iu", ["i2c", "uart"]), ("i", ["i2c"]), ("u", ["uart"]), ("", [])):
             sent = json.dumps(names, separators=(",", ":"))
             got = subprocess.run([str(binary), sent, ports], capture_output=True, text=True, check=True).stdout.strip()

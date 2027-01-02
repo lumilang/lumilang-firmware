@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "pluginfs.h"
 
@@ -58,8 +59,11 @@ bool plug_install_local_kind_ok(const char *kind);
 /* The plugin id rule (A-Z a-z 0-9 . _ - within PluginFS's id length). */
 bool plug_install_id_ok(const char *id);
 
-/* Whether `name` is in `announced` (ctrl_caps()'s quoted list); shared with the broker push's begin header. */
+/* Whether `name` is in `announced` (ctrl_caps()'s quoted list); shared with the broker push's begin header. One with a
+ * version, `python-1.1`, is there when the panel's has the same major and no lower minor. @req PLG-209 */
 bool plug_install_cap_announced(const char *announced, const char *name);
+/* What ends the refusal of a name that is not: of a version, what to do about it. @req PLG-209 */
+static inline const char *plug_install_missing_hint(const char *missing) { return strchr(missing, '.') ? ": update the panel" : ""; }
 
 /* Runs one install. True when the app is in PluginFS; otherwise false with the
  * sentence in `reason`, and no entry for the id is left behind. */

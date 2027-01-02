@@ -78,7 +78,6 @@ avoid a parser dependency. One less thing to install in every environment.
 """
 
 import argparse
-import ast
 import datetime
 import functools
 import hashlib
@@ -102,6 +101,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "lumilangpack"))
 import fetchdep                                              # noqa: E402
 import packdocument                                          # noqa: E402
+import python_names                                          # noqa: E402
 
 
 def cmake_text(d, pid):
@@ -1343,34 +1343,17 @@ def network_granted(manifest):
     return manifest.get("kind") == "python" and bool((manifest.get("hardware") or {}).get("network"))
 
 
-def gives_filter(nodes):
-    """Whether one of `nodes` is a `.stream` that may be given a jq filter: any but xml's and one called with a list as it stands.
-    @req PLG-193"""
-    lists = {node.func for node in nodes if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], (ast.List, ast.Tuple))}
-    return any(isinstance(node, ast.Attribute) and node.attr == "stream" and node not in lists
-               and "xml" not in (getattr(node.value, "attr", ""), getattr(node.value, "id", "")) for node in nodes)
-
-
-NEWER_NAMES = {"storage", "raise_for_status", "casefold"}   # of PLG-205 to PLG-207, which came with `python-async`
-
-
-def imports_newer(nodes):
-    """Whether a script's syntax tree imports or names what came with `python-async`."""
-    froms = [node for node in nodes if isinstance(node, ast.ImportFrom)]
-    imported = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names} | {node.module for node in froms}
-    named = {getattr(node, "attr", "") for node in nodes} | {alias.name for node in froms for alias in node.names}
-    return bool(imported & {"asyncio", "time", "calendar", "datetime"} or named & NEWER_NAMES)
-
-
-def needs_async(manifest):
-    """Whether `manifest` is a Python app whose script has a coroutine, imports asyncio, time, calendar or datetime, gives
-    json.stream() a filter, or names a part an older panel lacks (NEWER_NAMES): it also needs `python-async`, so that such
-    a panel refuses the install by name. @req PLG-191 @req PLG-206"""
+def python_needs(manifest):
+    """What a Python app's script needs beside `python`, as a panel announces it: `python-net`, `python-1.1` (python_names.py). Its
+    manifest states the version as `python` where the code does not tell. @req PLG-191 @req PLG-209"""
     if manifest.get("kind") != "python":
-        return False
-    nodes = list(ast.walk(ast.parse(((manifest.get("dir") or PLUGINS / manifest["id"]) / manifest["script"]).read_text())))
-    waits = any(isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in nodes)
-    return waits or gives_filter(nodes) or imports_newer(nodes)
+        return []
+    source = ((manifest.get("dir") or PLUGINS / manifest["id"]) / manifest["script"]).read_text()
+    try:
+        needs = python_names.needs_as_caps(source, manifest.get("python"))
+    except ValueError as wrong:
+        raise Refused(f"python app {manifest['id']!r}: {wrong}") from wrong
+    return sorted({*needs, *(["python-net"] if network_granted(manifest) else [])}, key=lambda name: name != "python-net")
 
 
 def python_app_parts(pid):

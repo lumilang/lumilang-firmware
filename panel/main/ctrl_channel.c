@@ -1279,27 +1279,26 @@ __attribute__((weak)) int panel_ports_count(char kind);
 __attribute__((weak)) const char *cap_i2c_error_name(int32_t code);
 __attribute__((weak)) const char *cap_uart_error_name(int32_t code);
 __attribute__((weak)) const char *cap_ble_error_name(int32_t code);
-__attribute__((weak)) bool cap_python_lend_network(const uint8_t digest[32]);
+extern const char cap_python_announced[] __attribute__((weak));
 
 static bool port_lent(bool carried, char kind) { return carried && panel_ports_count && panel_ports_count(kind) > 0; }
 
 
 /* The LumiLang features; `i2c`/`uart` where the image carries the capability and the board lends one; `ble` where the
  * image carries cap_ble (plugc composes it only on a chip with a radio); `bundle` and `doc_bundle` where it opens
- * bundles; `python-net` and `python-async` where `python` is announced and the image carries the session worker, which runs asyncio. Sized to the list in
- * hand, so no entry is cut; without the room the extras are left out, and said. @req DEV-18 @req HW-58 @req PLG-109 @req PLG-124 @req PLG-191 */
+ * bundles; where `python` is announced, `python-net` if the image carries the session worker, and its version, `python-1.1`. Sized to the list in
+ * hand, so no entry is cut; without the room the extras are left out, and said. @req DEV-18 @req HW-58 @req PLG-109 @req PLG-124 @req PLG-209 */
 const char *ctrl_caps(void)
 {
     static char *caps;
     static size_t room;
     const char *lumilang = lumilang_capabilities();
     size_t length = strlen(lumilang);
-    char tail[sizeof(",\"i2c\",\"uart\",\"ble\",\"bundle\",\"doc_bundle\",\"python-net\",\"python-async\"")];
-    bool python_network = cap_python_lend_network && strstr(lumilang, "\"python\"");
+    char tail[sizeof(",\"i2c\",\"uart\",\"ble\",\"bundle\",\"doc_bundle\",\"python-net\",\"python-9.99\"")];
     snprintf(tail, sizeof tail, "%s%s%s%s%s", port_lent(cap_i2c_error_name != NULL, 'i') ? ",\"i2c\"" : "",
              port_lent(cap_uart_error_name != NULL, 'u') ? ",\"uart\"" : "", cap_ble_error_name ? ",\"ble\"" : "",
              PLUG_BUNDLE_OPENS ? ",\"bundle\",\"doc_bundle\"" : "",   /* PLG-126 apps, FMT-34 documents */
-             python_network ? ",\"python-net\",\"python-async\"" : "");
+             cap_python_announced && strstr(lumilang, "\"python\"") ? cap_python_announced : "");
     if (!tail[0] || length < 2) return lumilang;
     size_t needed = length + sizeof tail;   /* the longest tail, its NUL included */
     if (needed > room) {

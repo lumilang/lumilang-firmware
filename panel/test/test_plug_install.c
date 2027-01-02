@@ -223,6 +223,16 @@ static void test_kind_and_id(void)
     r.id = "an-id-that-is-far-too-long";
     CHECK(!run(&r, reason, sizeof reason), "an over-long id installed");
     CHECK(script.fetches == 0 && !fs.busy && fs.entry_count == 0, "refusals touched the network or storage");
+    static const struct { const char *announced, *wanted; bool there; } VERSIONS[] = {   /* @req PLG-209 */
+        { "[\"python\",\"python-net\",\"python-1.1\"]", "python-1.1", true }, { "[\"python\",\"python-net\",\"python-1.1\"]", "python-1.0", true },
+        { "[\"python-1.10\",\"python\"]", "python-1.9", true }, { "[\"python-1.9\",\"python\"]", "python-1.10", false },
+        { "[\"python\",\"python-net\",\"python-1.1\"]", "python-2.0", false }, { "[\"python-2.3\"]", "python-1.1", false }, { "[\"python-11.3\"]", "python-1.1", false },
+        { "[\"python\",\"python-net\"]", "python-1.1", false }, { "[\"python-1.1\"]", "python-net", false }, { "[\"python-1.1\"]", "python-1", false }, { "[\"python-1.1\"]", "python-", false },
+    };
+    for (size_t at = 0; at < sizeof VERSIONS / sizeof VERSIONS[0]; at++) {
+        CHECK(plug_install_cap_announced(VERSIONS[at].announced, VERSIONS[at].wanted) == VERSIONS[at].there, "%s in %s", VERSIONS[at].wanted, VERSIONS[at].announced);
+    }
+    CHECK(!strcmp(plug_install_missing_hint("python-1.12"), ": update the panel") && !plug_install_missing_hint("python-net")[0], "only a version is answered by an update");
     CHECK(plug_install_kind_ok("python", false) && !plug_install_kind_ok("wasm", false)
           && !plug_install_kind_ok("wasm", true), "the kind policy");
     done();
