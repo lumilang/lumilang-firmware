@@ -181,11 +181,27 @@ an app whose first line is a syntax error to it.
   `TimeoutError`; `async def` handlers for `lumilang.on` and `lumilang.every`; `await lumilang.http.fetch()`.
 - Not there: streams and sockets, `ThreadSafeFlag`.
 - No `run()` is needed: the panel runs the tasks once the top level is over. In a handler or a task `run()` raises an error that says so.
+- A wait that may take too long is `await asyncio.wait_for(work(), seconds)`, which raises `TimeoutError`; `task.cancel()` raises `CancelledError` where the
+  task waits, so its `finally` still runs. A pause is 6 days at most.
 - Tasks that wait on each other wait for good. Cancelling one of them runs into the time limit and ends the app.
 - One step between two `await`s has the time of any handler, 10 s at most; a long computation holds up the app's other tasks, not the screen.
 - It is MicroPython's own asyncio, unchanged; wrong use raises MicroPython's own errors. A task that uses `yield` where it means `await` gets a
   TypeError there.
 - An app that puts its own queue in asyncio's place and closes a wait in it does not end by itself; Stop ends it.
+
+The date and the time come with the same name (PLG-192): `time.time()` is the Unix second, `time.localtime()` the panel's own time zone with its
+summer time, `time.gmtime()` UTC, and `calendar.timegm(fields)` turns a UTC date from a server back into the second. Until the panel knows the
+time they count from 1970, so check the year before you show a date.
+
+```python
+import time
+
+def show():
+    year, month, day, hour, minute = time.localtime()[:5]
+    lumilang.set(clock='%02d:%02d' % (hour, minute) if year > 2000 else '--:--')
+
+lumilang.every(1000, show)
+```
 
 An app awaits the same request instead, so that its taps and timers go on meanwhile (PLG-191): `lumilang.http.fetch()` takes
 `request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,

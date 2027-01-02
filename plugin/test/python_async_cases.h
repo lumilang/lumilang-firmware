@@ -122,7 +122,18 @@ static void async_errors(void)
     ok(cap_python_over() && !strncmp(cap_python_over(), "ZeroDivisionError", 17), "in the words it had before");
 }
 
-/* A step past the bound ends its task alone; one that goes on all the same ends the app. */
+/* A limit is an error that names it, and the app goes on. @req PLG-204 */
+static void async_limits(void)
+{
+    ok(async_app("async def main():\n    r = await fetch('GET', U + '/big.json')\n    try:\n        await r.text()\n    except ValueError as error:\n        L('16384' in str(error), 'r.each(filter)' in str(error))\n"
+                 "    try:\n        await asyncio.sleep(7 * 86400)\n    except OverflowError as error:\n        L('6 days' in str(error))\n"
+                 "    held = []\n    try:\n        while True:\n            held.append(lumilang.json.stream('.a'))\n    except OSError as error:\n        L(len(held), 'close one' in str(error))\n"
+                 "asyncio.create_task(main())\n"), "an app at its limits");
+    ok(logged("True True True 4 True", 5000), "a body too long, a pause too long and too many documents each say so (%s)", literal_of("log"));
+    ok(app_gone(3000) && !cap_python_over(), "and the app goes on to its end");
+}
+
+/* A step past the bound ends its task alone; one that goes on all the same ends the app. @req PLG-203 */
 static void async_endless(void)
 {
     ok(async_app("async def endless():\n    L('spin')\n    while True:\n        pass\nasync def fine():\n    await asyncio.sleep_ms(50)\n    for n in range(3):\n        await asyncio.sleep_ms(20)\n        L(n)\n"
@@ -402,6 +413,7 @@ static void case_async(void)
     async_bodies();
     async_each();
     async_errors();
+    async_limits();
     async_endless();
     async_overruns();
     async_shared();

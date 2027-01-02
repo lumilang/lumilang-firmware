@@ -4182,7 +4182,7 @@ requirements:
     text: requirements/PLG-190.md
 
   - id: PLG-191
-    title: An app awaits its requests and its pauses instead of counting ticks
+    title: "An app does several things at once: while it waits for a server or a pause, its buttons, timers and other work go on"
     status: next
     kind: capability
     projects: [panel]
@@ -4236,6 +4236,30 @@ requirements:
     projects: [plugins, panel]
     depends_on: [PLG-102, PLG-135, PLG-140]
     text: requirements/PLG-197.md
+
+  - id: PLG-202
+    title: A program written for MicroPython's asyncio runs on a panel unchanged, and an app written for an older call keeps working
+    status: next
+    kind: constraint
+    projects: [plugins, panel]
+    depends_on: [PLG-135, PLG-191, PLG-193]
+    text: requirements/PLG-202.md
+
+  - id: PLG-203
+    title: "An app that hangs or uses up its memory ends alone: the panel goes on without a restart and says why"
+    status: next
+    kind: constraint
+    projects: [plugins, panel]
+    depends_on: [PLG-124, PLG-140, PLG-190, PLG-197]
+    text: requirements/PLG-203.md
+
+  - id: PLG-204
+    title: An app that meets a limit is told which one, in an error it can catch, and never gets data cut in silence
+    status: next
+    kind: constraint
+    projects: [plugins, panel]
+    depends_on: [PLG-121, PLG-191, PLG-193]
+    text: requirements/PLG-204.md
 
   - id: PRO-4
     title: Frame processing must not starve input
