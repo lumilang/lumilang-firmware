@@ -145,12 +145,17 @@ typedef struct {
     job_t *job;
 } response_t;
 
+static void job_cancel(job_t *job)
+{
+    python_dev_lock();
+    job->cancel = true;
+    python_dev_unlock();
+}
+
 static void response_close_job(response_t *self)
 {
     if (!self->job) return;
-    python_dev_lock();
-    self->job->cancel = true;
-    python_dev_unlock();
+    job_cancel(self->job);
     for (size_t slot = 0; slot < JOBS_MAX; slot++)
         if (s_jobs[slot] == self->job) s_jobs[slot] = NULL;
     job_release(self->job);
@@ -169,18 +174,23 @@ static bool readable(void *context)
 typedef enum { BODY_PIECE, BODY_WAIT, BODY_END, BODY_BROKE } body_t;
 
 /* What the ring holds, `room` bytes at most, into `out`; with nothing in it, whether more can come. */
-static body_t body_take_piece(job_t *job, uint8_t *out, size_t room, size_t *took, char why[sizeof ((job_t *) 0)->why])
+static body_t body_take_piece(job_t *job, uint8_t *out, size_t room, size_t *took)
 {
     python_dev_lock();
     size_t have = job->w - job->r, take = have < room ? have : room;
     for (size_t index = 0; index < take; index++) out[index] = job->ring[(job->r + index) % PYTHON_DEV_HTTP_RING];
     job->r += take;
     body_t state = take ? BODY_PIECE : !job->finished ? BODY_WAIT : job->result == ESP_OK ? BODY_END : BODY_BROKE;
-    memcpy(why, job->why, sizeof job->why);
     python_dev_unlock();
     job->touched_ms = python_dev_now_ms();
     *took = take;
     return state;
+}
+
+/* Why a transfer seen finished broke; its words no longer change then. */
+static mp_obj_t job_error(const job_t *job)
+{
+    return mp_obj_new_exception_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), job->why);
 }
 
 /* Response.read(n=1024): at most 1 KB, b"" at the end; OSError when the transfer broke. */
@@ -193,9 +203,8 @@ static mp_obj_t response_read(size_t count, const mp_obj_t *arguments)
     job_t *job = self->job;
     python_dev_waited(python_dev_wait(readable, job, PYTHON_DEV_CALL_MS), "Response.read()");
     uint8_t bytes[PYTHON_DEV_READ_MAX];
-    char why[sizeof job->why];
     size_t take = 0;
-    if (body_take_piece(job, bytes, (size_t) wanted, &take, why) == BODY_BROKE) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why);
+    if (body_take_piece(job, bytes, (size_t) wanted, &take) == BODY_BROKE) nlr_raise(job_error(job));
     return mp_obj_new_bytes(bytes, take);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(response_read_obj, 1, 2, response_read);
@@ -328,10 +337,8 @@ static bool header_named(job_t *job, const char *name)
 static void header_add(job_t *job, size_t *used, const char *name, size_t name_length, const char *value, size_t value_length)
 {
     static const char *const OWNED[] = {"Host", "Content-Length", "Transfer-Encoding", "Connection"};
-    char probe[40];
-    snprintf(probe, sizeof probe, "%.*s", (int) (name_length < 39 ? name_length : 39), name);
     for (size_t owned = 0; owned < sizeof OWNED / sizeof OWNED[0]; owned++)
-        if (!strcasecmp(probe, OWNED[owned])) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("http: %s is cap_https's"), OWNED[owned]);
+        if (name_length == strlen(OWNED[owned]) && !strncasecmp(name, OWNED[owned], name_length)) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("http: %s is cap_https's"), OWNED[owned]);
     if (job->header_count == CAP_HTTPS_REQUEST_HEADERS_MAX)
         mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("http: %d headers is the bound, Authorization included"), (int) CAP_HTTPS_REQUEST_HEADERS_MAX);
     cap_https_header_t *header = &job->headers[job->header_count++];
@@ -419,13 +426,6 @@ static void job_give(response_t *holder)
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("http: 4 responses open is the bound; close() one"));
     }
     s_jobs[slot] = job;
-}
-
-static void job_cancel(job_t *job)
-{
-    python_dev_lock();
-    job->cancel = true;
-    python_dev_unlock();
 }
 
 /* A new job, held by a new Response; a transfer still running is ended first (one at a time), and its Response raises once
@@ -547,12 +547,11 @@ static void upload_stream(job_t *job, const mp_obj_t reader[2])
 }
 #endif
 
-/* The transfer ended before a status, `why` saying so. */
-static bool no_status(job_t *job, char why[sizeof ((job_t *) 0)->why])
+/* The transfer ended before a status. */
+static bool no_status(const job_t *job)
 {
     python_dev_lock();
     bool failed = job->finished && job->result != ESP_OK && job->reply.status == 0;
-    memcpy(why, job->why, sizeof job->why);
     python_dev_unlock();
     return failed;
 }
@@ -567,8 +566,7 @@ static void answer_wait(job_t *job, mp_int_t timeout)
     if (known == DEV_BUDGET && bound <= PYTHON_DEV_CALL_MS)
         mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: no answer within timeout_ms=%d"), (int) timeout);
     python_dev_waited(known, "http.request() waiting for the answer's headers");
-    char why[sizeof job->why];
-    if (no_status(job, why)) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("http: %s"), why);
+    if (no_status(job)) nlr_raise(job_error(job));
     job->touched_ms = python_dev_now_ms();
 }
 
@@ -863,12 +861,11 @@ static bool body_gather(wait_t *wait)
 {
     if (MP_OBJ_SMALL_INT_VALUE(wait->answer->length) > (mp_int_t) ANSWER_BODY_MAX) body_too_long(wait);
     uint8_t bytes[PYTHON_DEV_READ_MAX];
-    char why[sizeof ((job_t *) 0)->why];
     for (;;) {
         size_t took = 0;
-        body_t state = body_take_piece(wait->answer->transfer.job, bytes, sizeof bytes, &took, why);
+        body_t state = body_take_piece(wait->answer->transfer.job, bytes, sizeof bytes, &took);
         if (state == BODY_WAIT || state == BODY_END) return state == BODY_END;
-        if (state == BODY_BROKE) wait_broke(wait, why);
+        if (state == BODY_BROKE) wait_fail(wait, job_error(wait->answer->transfer.job));
         if (wait->body.len + took > ANSWER_BODY_MAX) body_too_long(wait);
         vstr_add_strn(&wait->body, (const char *) bytes, took);
     }
@@ -878,29 +875,27 @@ static bool body_gather(wait_t *wait)
 static mp_obj_t body_piece(wait_t *wait)
 {
     uint8_t bytes[PYTHON_DEV_READ_MAX];
-    char why[sizeof ((job_t *) 0)->why];
     size_t took = 0;
-    body_t state = body_take_piece(wait->answer->transfer.job, bytes, sizeof bytes, &took, why);
-    if (state == BODY_BROKE) wait_broke(wait, why);
+    body_t state = body_take_piece(wait->answer->transfer.job, bytes, sizeof bytes, &took);
+    if (state == BODY_BROKE) wait_fail(wait, job_error(wait->answer->transfer.job));
     if (state == BODY_END) wait_fail(wait, mp_obj_new_exception(&mp_type_StopAsyncIteration));
     return state == BODY_PIECE ? mp_obj_new_bytes(bytes, took) : MP_OBJ_NULL;
 }
 
 /* The body's next piece for each(), unless the last one is not through yet. */
-static body_t each_piece(each_t *each, char why[sizeof ((job_t *) 0)->why])
+static body_t each_piece(each_t *each)
 {
     if (each->at < each->length) return BODY_PIECE;
     each->at = 0;
-    return body_take_piece(each->answer->transfer.job, each->piece, sizeof each->piece, &each->length, why);
+    return body_take_piece(each->answer->transfer.job, each->piece, sizeof each->piece, &each->length);
 }
 
 /* The filter's next result. A piece without one ends the turn, so that a long body lets taps in; the body's end ends the loop. */
 static mp_obj_t each_result(wait_t *wait)
 {
     each_t *each = wait->each;
-    char why[sizeof ((job_t *) 0)->why];
-    const body_t state = each_piece(each, why);
-    if (state == BODY_BROKE) wait_broke(wait, why);
+    const body_t state = each_piece(each);
+    if (state == BODY_BROKE) wait_fail(wait, job_error(each->answer->transfer.job));
     nlr_buf_t jump;
     if (nlr_push(&jump)) wait_fail(wait, MP_OBJ_FROM_PTR(jump.ret_val));
     mp_obj_t result = MP_OBJ_NULL;
@@ -930,8 +925,7 @@ static mp_obj_t wait_result(wait_t *wait)
     if (wait->kind == WAIT_PIECE) return body_piece(wait);
     if (wait->kind == WAIT_RESULT) return each_result(wait);
     if (wait->kind == WAIT_ANSWER) {
-        char why[sizeof job->why];
-        if (no_status(job, why)) wait_broke(wait, why);
+        if (no_status(job)) wait_fail(wait, job_error(job));
         job->touched_ms = python_dev_now_ms();
         answer->status = job->reply.status;
         answer->length = answer_length(job);
@@ -1138,9 +1132,7 @@ void python_dev_http_cancel_all(void)
         job_t *job = s_jobs[slot];
         if (!job) continue;
         s_jobs[slot] = NULL;
-        python_dev_lock();
-        job->cancel = true;
-        python_dev_unlock();
+        job_cancel(job);
         job_release(job);   /* the Response's share: the heap it lived in is going */
     }
 }
