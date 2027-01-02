@@ -78,7 +78,7 @@ set(PANEL_SRCS
     "plug_request.c" "panel_plug_req.c" "panel_plugfs.c" "plug_bundle.c" "panel_plug_install.c" "plug_verify.c"
     "ctrl_channel.c" "ctrl_stroke.c" "control_hand.c" "crash_report.c" "doc_guard.c" "panel_wdog.c" "control_lapse.c" "pass_gauge.c" "device_info.c" "nvs_usage.c" "panel_rotation.c" "row_stretch.c" "pixel_fix.c" "pixel_strips.c"
     "gesture.c" "keyscheme.c" "panel_gesture.c" "panel_keys.c"
-    "boot_screen.c" "ui_boot.c" "ui_wifi.c" "ui_server.c" "ui_settings.c" "panel_theme.c"
+    "boot_screen.c" "ui_boot.c" "ui_wifi.c" "ui_server.c" "ui_settings.c" "panel_theme.c" "plug_screen.c"
     "navbar.c" "display_test.c" "display_options.c" "fps_overlay.c" "panel_fp.c" "screen_confirm.c" "confirm_pattern.c" "panel_confirm.c" "builtin_doc.c"
     "images/icons_compiled.c"
     "pluginfs_esp_selftest.c" "panel_chain.c"

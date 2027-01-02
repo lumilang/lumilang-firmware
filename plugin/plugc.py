@@ -692,9 +692,12 @@ def generate(res, setdir, tgt):
     def glyph(text):
         return "".join(ch if ch.isascii() else f"\\u{ord(ch):04X}" for ch in text or "")
 
+    def said(entry, key):
+        return f'"{entry[key]}"' if entry.get(key) else "0"
+
     for p in plugs:
         if p.get("tiles"):
-            rows = "".join(f'{{ "{t["title"]}", "{glyph(t.get("icon"))}" }}, ' for t in p["tiles"])
+            rows = "".join(f'{{ "{t["title"]}", "{glyph(t.get("icon"))}", {said(t, "line")}, {said(t, "line_de")} }}, ' for t in p["tiles"])
             lines.append(f'static const plug_tile_t {p["symbol"]}_tiles[] = {{ {rows}{{ 0 }} }};')
     lines += ["", "const plug_entry_t g_plug_set[] = {"]
     for p in plugs:
@@ -706,7 +709,7 @@ def generate(res, setdir, tgt):
         icon = glyph(p.get("icon"))
         tiles = f'{p["symbol"]}_tiles' if p.get("tiles") else "0"
         shape = (p.get("designed_for") or {}).get("shape", "any")
-        lines.append(f'    {{ "{p["id"]}", "{p["version"]}", "{p["title"]}", '
+        lines.append(f'    {{ "{p["id"]}", "{p["version"]}", "{p["title"]}", {said(p, "title_de")}, '
                      f'"{icon}", "{shape}", {kind}, {home}, &{p["symbol"]}, {tiles} }},')
     lines += ["};", ""]
     lines.append(f"const size_t g_plug_count = {len(plugs)};")

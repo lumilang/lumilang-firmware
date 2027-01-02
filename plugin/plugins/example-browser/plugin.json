@@ -3,6 +3,7 @@
   "id": "example-browser",
   "version": "0.1.0",
   "title": "Examples",
+  "title_de": "Beispiele",
   "kind": "app",
   "component": "example_browser",
   "symbol": "example_browser_api",
@@ -17,7 +18,7 @@
     { "cap": "store", "range": "^1.0" }
   ],
   "provides": [],
-  "icon": "",
+  "icon": "mdi:palette",
   "designed_for": {
     "shape": "any",
     "class": "compact",

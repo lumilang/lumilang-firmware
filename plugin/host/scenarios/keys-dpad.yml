@@ -41,21 +41,21 @@ steps:
     target: right
     expect:
       hit: open_clock-faces
+  - name: right-again
+    do: key
+    target: right
+    expect:
+      hit: open_plugin-manager
   - name: no-wrap
     do: key
     target: right
     expect:
-      hit: open_clock-faces
+      hit: open_plugin-manager
   - name: left
     do: key
     target: left
     expect:
-      hit: open_calculator
-  - name: down
-    do: key
-    target: down
-    expect:
-      hit: open_plugin-manager
+      hit: open_clock-faces
   - name: down-to-the-bar
     do: key
     target: down
@@ -82,13 +82,13 @@ steps:
     do: key
     target: up
     expect:
-      hit: open_plugin-manager
+      hit: open_clock-faces
   - name: act
     do: key
     target: act
     expect:
-      open: plugin-manager
-      dispatched: [open.plugin-manager]
+      open: clock-faces
+      dispatched: [open.clock-faces]
   - name: back
     do: key
     target: back

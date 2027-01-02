@@ -11,12 +11,6 @@
   "requires": [
     { "cap": "plugins", "range": "^1.0" }
   ],
-  "uses": [
-    {
-      "header": "esp_app_desc.h",
-      "why": "The home screen's first line names the running image: the commit that ends `version` and the commit's `date`, both stamped into the descriptor by plugc. Declared rather than free because it is the descriptor a panel reports about itself (PLG-5, OTA-3) and the list of plugins that read it is worth being able to read. Nothing here writes it."
-    }
-  ],
   "provides": [],
   "icon": "\uf015",
   "designed_for": {

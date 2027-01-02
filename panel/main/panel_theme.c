@@ -44,4 +44,3 @@ void panel_theme_service(void)
     plug_view_theme_minute(minute);
 }
 
-bool plug_inks_only(void) { return lumilang_theme_inks_only(); }
