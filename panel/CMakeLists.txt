@@ -79,4 +79,10 @@ if(CONFIG_COMPILER_OPTIMIZATION_PERF)
     built_for_size(main HOT dma_chunk.c fps_overlay.c gesture.c panel_brightness.c panel_display.c panel_gesture.c panel_input.c panel_rotation.c panel_xpt2046.c pass_gauge.c)
     built_for_size(board_io HOT board_io_dsi.c board_io_flush_cost.c board_io_frame_gate.c board_io_orient.c board_io_panel.c board_io_rgb.c board_io_rgb666.c
                                 board_io_touch.c board_io_touch_spi.c dcs_panel.c epd_colour.c epd_panel.c epd_parallel.c)
+    # ESP-IDF's: once a connection, a request, a stored setting or an update. Wi-Fi's password hash keeps its speed.
+    foreach(component app_update bootloader_support efuse esp_adc esp_driver_ledc esp_event esp_http_client esp_http_server esp_https_ota
+                      esp_netif esp-tls espressif__mqtt http_parser nvs_flash tcp_transport)
+        built_for_size(${component})
+    endforeach()
+    built_for_size(wpa_supplicant HOT fastpbkdf2.c fastpsk.c crypto_mbedtls.c crypto_mbedtls-rsa.c sha1-pbkdf2.c)
 endif()
