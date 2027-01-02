@@ -271,7 +271,7 @@ static bool app_open(const char *app, const char *name, nvs_open_mode_t mode, nv
     *err = ESP_ERR_INVALID_ARG;
     if (*app < 'a' || *app > 'z' || length >= NS_MAX || !named || named >= NS_MAX) return false;
     memcpy(ns, app, length + 1);
-    ns[0] = (char) (*app - 'a' + 'A');
+    ns[0] = (char) (*app - 'a' + '!');   /* `!` to `:`: see cap_keep_app.h */
     *err = nvs_open(ns, mode, handle);
     return *err == ESP_OK;
 }
@@ -298,16 +298,17 @@ static bool app_holds(nvs_handle_t handle, const char *name, const void *data, s
     return same;
 }
 
-/* What the app's other values take, their names included. */
-static size_t app_used(nvs_handle_t handle, const char *name)
+/* What the app's other values take, their names included, and how many they are. */
+static size_t app_used(nvs_handle_t handle, const char *name, size_t *others)
 {
     size_t total = 0;
+    *others = 0;
     nvs_iterator_t entry = NULL;
     for (esp_err_t err = nvs_entry_find_in_handle(handle, NVS_TYPE_BLOB, &entry); err == ESP_OK; err = nvs_entry_next(&entry)) {
         nvs_entry_info_t info;
         size_t length = 0;
         nvs_entry_info(entry, &info);
-        if (strcmp(info.key, name) && nvs_get_blob(handle, info.key, NULL, &length) == ESP_OK) total += strlen(info.key) + length;
+        if (strcmp(info.key, name) && nvs_get_blob(handle, info.key, NULL, &length) == ESP_OK) total += strlen(info.key) + length, ++*others;
     }
     nvs_release_iterator(entry);
     return total;
@@ -340,10 +341,10 @@ static bool app_may_write(const char *app, size_t length)
 static esp_err_t app_write(const char *app, nvs_handle_t handle, const char *name, const void *data, size_t length)
 {
     nvs_stats_t stats;
-    size_t kept = 0;
+    size_t kept = 0, others = 0;
     if (!data && nvs_get_blob(handle, name, NULL, &kept) == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     if (data && app_holds(handle, name, data, length)) return ESP_OK;
-    if (data && app_used(handle, name) + strlen(name) + length > CAP_KEEP_APP_QUOTA) return ESP_ERR_INVALID_SIZE;
+    if (data && (app_used(handle, name, &others) + strlen(name) + length > CAP_KEEP_APP_QUOTA || others >= CAP_KEEP_APP_NAMES)) return ESP_ERR_INVALID_SIZE;
     if (data && (nvs_get_stats(NULL, &stats) != ESP_OK || stats.available_entries < APP_LEAVES + length / 32 + 3)) return ESP_ERR_NO_MEM;   /* the old value stays until the new one is whole */
     if (!app_may_write(app, data ? length : 0)) return ESP_ERR_NOT_FINISHED;
     esp_err_t err = data ? nvs_set_blob(handle, name, data, length) : nvs_erase_key(handle, name);

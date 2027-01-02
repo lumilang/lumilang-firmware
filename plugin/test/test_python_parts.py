@@ -299,7 +299,7 @@ say(deep=says(lambda: put('plan', nested()))[:10], plan=storage['plan'], fits=sa
 """)
     check("what cannot be stored is refused by name, and the value before it stays", got == {"name": "ValueError storage: a name is 1 to 15 bytes", "empty": "ValueError storage: a name is 1 to 15 bytes",
           "nul": "ValueError storage: a name is 1 to 15 bytes", "number": "TypeError", "get": "TypeError", "big": "ValueError json: over 4000 bytes",
-          "quota": "OSError storage: full, 4000 bytes an app", "keys": "TypeError", "object": "TypeError", "nan": "ValueError", "deep": "ValueError", "plan": "old", "fits": "none",
+          "quota": "OSError storage: full, 4000 bytes and 32 names an app", "keys": "TypeError", "object": "TypeError", "nan": "ValueError", "deep": "ValueError", "plan": "old", "fits": "none",
           "done": 1, "end": "done"}, got)
     got = panel.play(("scarf-hare", panel.script("storage['plan'] = 'old'")), "LEFT=40", ("scarf-hare", panel.script(refusals + "say(full=says(lambda: put('plan', 'new')), plan=storage['plan'])")))[1]
     check("a panel whose flash is full refuses, and the old value stays", got == {"full": "OSError storage: the panel is full", "plan": "old", "done": 1, "end": "done"}, got)
