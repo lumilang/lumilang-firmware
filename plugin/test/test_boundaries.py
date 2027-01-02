@@ -412,7 +412,6 @@ def check_plugin_includes(fail):
                      f"this project owns goes in `requires`, where the "
                      f"resolver can refuse an unsatisfiable set.")
 
-        others = without_lent(owner, p["id"])
         for src in sorted(d.glob("*.c")):
             here = set(allowed)
             if src.name.startswith("test_"):
@@ -425,8 +424,8 @@ def check_plugin_includes(fail):
                 name = Path(inc).name
                 if name in here:
                     continue
-                if name in others:
-                    kind, who = others[name]
+                if name in without_lent(owner, p["id"]):
+                    kind, who = owner[name]
                     fail(f"{src.relative_to(ROOT)} includes {inc}, which "
                          f"belongs to {kind} '{who}'. {p['id']} did not "
                          f"declare it, so nothing resolved it and nothing "
