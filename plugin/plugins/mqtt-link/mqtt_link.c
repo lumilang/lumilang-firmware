@@ -598,7 +598,7 @@ static bool sub_event(const esp_mqtt_event_t *e)
  * once; any other task queues here, and that task or the runtime's worker sends in order (display-fleet#2618). Not
  * esp_mqtt_dispatch_custom_event(): a wake left in the one-slot event queue deadlocks the task's own next dispatch,
  * and a longer queue runs its DATA events one late, over a refilled buffer. @req PLG-93 */
-typedef enum { HANDOFF_PUBLISH, HANDOFF_REPLY, HANDOFF_SUBSCRIBE, HANDOFF_UNSUBSCRIBE } handoff_kind_t;
+typedef enum { HANDOFF_PUBLISH, HANDOFF_REPLY, HANDOFF_SUBSCRIBE, HANDOFF_UNSUBSCRIBE, HANDOFF_ONLINE } handoff_kind_t;
 
 typedef struct handoff_message {
     struct handoff_message *next;
@@ -613,6 +613,8 @@ typedef struct handoff_message {
 #define MQTT_LINK_HANDOFF_MAX (64 * 1024)
 /* How often the UI task looks for something handed off and wakes the worker for it. */
 #define MQTT_LINK_KICK_MS 20
+
+static int s_online_id;   /* this session's `online`, until the broker acknowledged it: its message id, below 0 not taken; 0 none owed */
 
 static struct {
     handoff_message_t *head, *tail;
@@ -674,6 +676,8 @@ static int client_call(esp_mqtt_client_handle_t client, handoff_kind_t kind, con
         reply_handed(message_id, reply_lines(bytes));
         return message_id;
     }
+    case HANDOFF_ONLINE:
+        return s_online_id = esp_mqtt_client_enqueue(client, topic, bytes, length, qos, retain, true);
     default:
         return esp_mqtt_client_enqueue(client, topic, bytes, length, qos, retain, true);
     }
@@ -742,7 +746,7 @@ static bool handoff_drain(void)
         }
         const char *payload = message->text + strlen(message->text) + 1;
         if (client_call(client, message->kind, message->text, payload, message->length, message->qos,
-                        message->retain) < 0 && message->kind == HANDOFF_PUBLISH) {
+                        message->retain) < 0 && (message->kind == HANDOFF_PUBLISH || message->kind == HANDOFF_ONLINE)) {
             handoff_drop();
         }
         cap_control_critical_enter();
@@ -784,10 +788,17 @@ static bool hand_over(handoff_kind_t kind, const char *topic, const char *bytes,
     cap_control_critical_exit();
     if (now) {
         bool taken = client_call(s_client, kind, topic, bytes, length, qos, retain) >= 0;
-        if (!taken && kind == HANDOFF_PUBLISH) handoff_drop();
+        if (!taken && (kind == HANDOFF_PUBLISH || kind == HANDOFF_ONLINE)) handoff_drop();
         return taken;
     }
     return handoff_push(kind, topic, bytes, length, qos, retain);
+}
+
+/* Retained `online`, and owed until the broker acknowledges it. @req DEV-18 */
+static void say_online(void)
+{
+    s_online_id = -1;
+    hand_over(HANDOFF_ONLINE, s_status, "online", 6, 1, true);
 }
 
 /* stop(): no drainer is inside the client when it is destroyed, and nothing waits for the next one. */
@@ -1311,7 +1322,7 @@ static void on_connected(bool session_kept)
     s_lumip_sent = resumed;
     publish_fingerprint();
     claim_send();
-    cap_mqtt_publish("status", "online", 6, 1, true);
+    say_online();
     /* In the settings sheet, not on the console strip: NET-3 asks who is
      * connected and what is running, and this is the panel's own identity.
      * The strip is for the MQTT_EVENT_DATA note, a line somebody sent. */
@@ -1555,6 +1566,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     case MQTT_EVENT_PUBLISHED:
         reply_confirmed(e->msg_id);
+        if (e->msg_id == s_online_id) s_online_id = 0;
         break;
 
     case MQTT_EVENT_ERROR:
@@ -1594,6 +1606,8 @@ static void publish_health(void)
         memcpy(s_line + end - 1, drop, strlen(drop) + 1);
     }
     hand_over(HANDOFF_PUBLISH, s_health, s_line, 0, 0, /* retain */ true);
+    /* A lost `online` leaves the broker's `offline` standing over a live panel. A sleeper's `sleeping` is never written over. */
+    if (s_online_id && cap_control_sleep_kind() == CAP_CONTROL_SLEEP_NONE) say_online();
 }
 
 static void publish_env(void);
