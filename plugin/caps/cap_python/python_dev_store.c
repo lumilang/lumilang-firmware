@@ -4,7 +4,7 @@
 #include "py/obj.h"
 #include "py/runtime.h"
 
-#include "cap_keep.h"
+#include "cap_keep_app.h"
 #include "python_dev.h"
 #include "python_json.h"
 

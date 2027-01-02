@@ -28,6 +28,7 @@
 #include "nvs_flash.h"
 
 #include "cap_keep.h"
+#include "cap_keep_app.h"
 
 static const char *TAG = "cap_keep";
 

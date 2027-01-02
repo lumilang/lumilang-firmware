@@ -13,7 +13,7 @@
 #include "cap_i2c.h"
 #include "cap_i2c_python.h"
 #endif
-#include "cap_keep.h"
+#include "cap_keep_app.h"
 #include "cap_secret.h"
 #include "python_dev.h"
 #include "python_vm.h"

@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_keep.h"
+#include "cap_keep_app.h"
 #include "cap_python.h"
 #include "cap_time.h"
 #include "esp_log.h"
