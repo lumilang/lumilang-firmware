@@ -196,6 +196,10 @@ REPLACED = {
 }
 
 
+# A core header one plugin may include, and why; `uses` in its manifest names it as well. Each further one is a decision of its own.
+CORE_LENT = {("python-host", "lumibundle.h"): "a stored app is an FMT-14 bundle, whose document and script the app host takes out (PLG-130)"}
+
+
 # A second owner of a replaced header: `ident` keeps its own NVS namespace, which `keep` cannot reach (SEC-10).
 ALSO_OWNS = {"nvs.h": {"ident"}}
 
@@ -318,9 +322,9 @@ def owned_headers():
     return owner
 
 
-def undeclared(owner, uses):
-    """`owner` without the core's headers a manifest's `uses` gives a reason for."""
-    return {name: whose for name, whose in owner.items() if whose[0] != "core" or name not in uses}
+def without_lent(owner, pid):
+    """`owner` less the core headers CORE_LENT gives this one plugin."""
+    return {name: whose for name, whose in owner.items() if (pid, name) not in CORE_LENT}
 
 
 def declared_caps(p):
@@ -408,7 +412,7 @@ def check_plugin_includes(fail):
                      f"this project owns goes in `requires`, where the "
                      f"resolver can refuse an unsatisfiable set.")
 
-        others = undeclared(owner, uses)
+        others = without_lent(owner, p["id"])
         for src in sorted(d.glob("*.c")):
             here = set(allowed)
             if src.name.startswith("test_"):

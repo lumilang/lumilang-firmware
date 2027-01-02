@@ -84,6 +84,34 @@ async function placeIn(module, env, like) {
     }
 }
 
+/* The script of an app's document by the document's bytes: it runs beside the document, as python-host opens a bundle's. @req PLG-130 */
+const scriptOf = new WeakMap();
+
+function lendScript(files, doc) {
+    if (scriptOf.has(doc)) files.set("app.py", scriptOf.get(doc));
+}
+
+/* The renderer starts a script once a document: where the document `starts`. */
+function scriptArgs(doc, starts) {
+    return starts && scriptOf.has(doc) ? ["--app-script", "/app.py"] : [];
+}
+
+/* The renderer's arguments every frame of a panel has. */
+function drawing({ w, h, dpi, shape }, format, ms) {
+    return ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
+        "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--color", format, "--tick", String(Math.round(ms)),
+        "--doc", "/doc.lumi.json"];
+}
+
+/* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and one report is one emit (PLG-92). */
+function sayEmits(stdout, docId, say) {
+    for (const e of tagged(stdout, "FEV")) {
+        if (!e.verb || e.verb.startsWith("sys.")) continue;
+        const valued = "value" in e ? { from: e.from, value: e.value } : {};
+        say("lumilang/emit", { doc: docId, v: e.verb, ...valued });
+    }
+}
+
 /* `onFrame(frame)`: each frame as it is drawn. The panels of a page that give it share one instance, so its picture is
  * only there until onFrame returns, and only in `frame.areas` (all of it where `frame.whole`). One whose document ends the
  * instance, or that a server themes, goes on in one of its own; the others start again from their newest document and
@@ -106,7 +134,6 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     let held = false;
     let inst = null, drewIn = null, coming = null, doc = null, shown = null, docId = "", state = null, cold = true;
     const textOf = new WeakMap();   // a document's text by its bytes, what `faulty` knows it by
-    const scriptOf = new WeakMap();   // the script of an app's document by the document's bytes. @req PLG-130
     let alone = !onFrame, whole = false, closed = false, pressed = false;
     /* dn/lumilang/theme's text: the one the renderer took, and one it has not seen yet ("null" clears). @req UI-61 */
     let theme = null, nextTheme = null;
@@ -127,19 +154,6 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     const unwatch = pics.watch(sayPictures);
     const sources = new Map();   // name -> its values as state keys, `<name>.<key>`. @req PLG-151
     const say = (leaf, body, how = LIVE) => transport.publish(leaf, JSON.stringify(body), how);
-
-    const lendScript = (files) => { if (scriptOf.has(doc)) files.set("app.py", scriptOf.get(doc)); };
-    const scriptArgs = (starts) => starts && scriptOf.has(doc) ? ["--app-script", "/app.py"] : [];   // the renderer starts one a document
-
-    /* A document with the script that runs beside it, as python-host opens a bundle's: from a cold screen, so the same
-     * document with another script starts that one. */
-    function openApp(text, script) {
-        onMessage("lumilang/doc", text);
-        if (!doc) return;
-        scriptOf.set(doc, enc.encode(script));
-        textOf.set(doc, `${text}\n${script}`);
-        cold = true;
-    }
 
     /* JSON that `ok` accepts, or undefined after the refusal glass reports. */
     function parsed(what, text, ok = () => true) {
@@ -228,20 +242,8 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         if (out.code !== 0) cold = true;
     }
 
-    /* main.c's on_emit and on_emit_value: a plugin sees no `sys.` verb, and one report is one emit (PLG-92). */
-    function emits(stdout) {
-        for (const e of tagged(stdout, "FEV")) {
-            if (!e.verb || e.verb.startsWith("sys.")) continue;
-            const valued = "value" in e ? { from: e.from, value: e.value } : {};
-            say("lumilang/emit", { doc: docId, v: e.verb, ...valued });
-        }
-    }
-
     function command(ms, fresh, isNew, icons) {
-        const args = ["--size", `${w}x${h}`, "--dpi", String(dpi), "--shape", shape, "--nav", "gesture",
-            "--scale", "1", "--partial", "--seed", "1", "--no-tree", "--fb", "--color", format, "--tick", String(Math.round(ms)),
-            "--doc", "/doc.lumi.json", ...(icons?.args ?? [])];
-        args.push(...scriptArgs(fresh || isNew));
+        const args = [...drawing(display, format, ms), ...scriptArgs(doc, fresh || isNew), ...(icons?.args ?? [])];
         if (state || sources.size) args.push("--state", JSON.stringify(Object.assign({}, state, ...sources.values())));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
@@ -280,7 +282,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         cold ||= stale;   // lumilang_load() keeps the tree of an unchanged document: an icon that arrived draws cold
         const fresh = cold, isNew = doc !== shown, icons = iconsFor.get(doc);
         at.files.set("doc.lumi.json", doc);   // each time: another panel's may lie there
-        lendScript(at.files);
+        lendScript(at.files, doc);
         icons?.lend(at.files);
         if (fresh || isNew) { owner.given = new Map(); owner.views = new Map(); owner.carry = new Map(); }   // another tree: its slots are other nodes
         const frames = pics.deliver(owner);
@@ -310,7 +312,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         onOutput?.(out.stdout);
         if (sentTheme) themed(out, sentTheme);
         if (isNew) report(out);   // a put-back document leaves the refusal standing
-        emits(out.stdout);
+        sayEmits(out.stdout, docId, say);
         if (closed && at.leave) return null;   // by a callback just now: its picture is gone
         const f = out.code === 0 ? drawn(at, fresh || whole) : null;
         if (f) {
@@ -385,7 +387,13 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
         /* A dn/ message handed over directly, as the transport's onMessage: an editor with no broker. */
         receive: onMessage,
         /* A Python app: its document's text and its script's. A document handed to receive() runs none. @req PLG-130 */
-        app: openApp,
+        app(text, script) {
+            onMessage("lumilang/doc", text);
+            if (!doc) return;
+            scriptOf.set(doc, enc.encode(script));
+            textOf.set(doc, `${text}\n${script}`);
+            cold = true;   // the same document with another script starts that one
+        },
         /* The laid-out nodes of the frame just drawn, lumilang/TREEDUMP.md's @@W records. @req HA-1 */
         tree() {
             const at = inst;
