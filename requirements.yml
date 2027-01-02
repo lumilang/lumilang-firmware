@@ -4181,6 +4181,30 @@ requirements:
     depends_on: [PLG-103, PLG-124, PLG-150]
     text: requirements/PLG-190.md
 
+  - id: PLG-191
+    title: An app awaits its requests and its pauses instead of counting ticks
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-124, PLG-150, PLG-190]
+    text: requirements/PLG-191.md
+
+  - id: PLG-192
+    title: An app knows the date and the time of day
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-124, PLG-150]
+    text: requirements/PLG-192.md
+
+  - id: PLG-193
+    title: An app reads a JSON answer of any length with a jq filter, one result at a time
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-59, PLG-121, PLG-191]
+    text: requirements/PLG-193.md
+
   - id: PLG-194
     title: A camera shows up to 15 pictures a second from any source, over one kept connection
     status: next

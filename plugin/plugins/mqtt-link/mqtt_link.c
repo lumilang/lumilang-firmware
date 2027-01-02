@@ -415,7 +415,7 @@ static bool claim_ack(const esp_mqtt_event_t *e)
  * answers the claim, and the panel signs in with it once the claim is spent. @req SEC-36 */
 static bool login_renewed(const esp_mqtt_event_t *event)
 {
-    static const char *const PATHS[] = {"/password"};
+    static const char *const PATHS[] = {".password"};
     if (!s_claim[0] || !topic_is(event, s_login_dn)) {
         return false;
     }

@@ -2082,11 +2082,11 @@
    "lines": 12,
    "words": 121
   },
-  "plugin/plugins/https-json/include/https_json.h::62354db0aa": {
+  "plugin/plugins/https-json/include/https_json.h::da6f2598f9": {
    "file": "plugin/plugins/https-json/include/https_json.h",
    "line": 2,
    "lines": 41,
-   "words": 364
+   "words": 363
   },
   "plugin/plugins/legacy-cast/legacy_cast.c::50b57c21a7": {
    "file": "plugin/plugins/legacy-cast/legacy_cast.c",

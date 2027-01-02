@@ -40,7 +40,7 @@ static int feed_file(const char *path, bool tokens)
     }
     fclose(f);
 
-    const char *paths[] = {"/a/b"};
+    const char *paths[] = {".a.b"};
     char scratch[256];
     json_stream_t *js = tokens ? json_stream_open_tokens(on_token, NULL)
                                : json_stream_open(paths, 1, scratch, sizeof scratch, on_value, NULL);

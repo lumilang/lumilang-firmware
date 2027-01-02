@@ -247,11 +247,11 @@ typedef enum { PASS_INDEX, PASS_TOPICS, PASS_ITEMS } pass_t;
 static fetch_t read_pass(pass_t pass, const char *glass, listing_t *listing, char *note)
 {
     char scratch[SCRATCH_ROOM], bit_path[64], tail[NAME_ROOM + 8];
-    snprintf(bit_path, sizeof bit_path, "/classes/%s/bit", glass);
-    const char *root_paths[] = { "/topics/file", "/topics/bytes", "/topics/count", bit_path };
-    const char *topic_paths[] = { "/topics/^/title", "/topics/^/file", "/topics/^/bytes", "/topics/^/count" };
-    const char *item_paths[] = { "/items/^/title", "/items/^/doc", "/items/^/bytes", "/items/^/state", "/items/^/state_bytes",
-                                 "/items/^/c", "/items/^/no" };
+    snprintf(bit_path, sizeof bit_path, ".classes[\"%s\"].bit", glass);
+    const char *root_paths[] = { ".topics.file", ".topics.bytes", ".topics.count", bit_path };
+    const char *topic_paths[] = { ".topics[].title", ".topics[].file", ".topics[].bytes", ".topics[].count" };
+    const char *item_paths[] = { ".items[].title", ".items[].doc", ".items[].bytes", ".items[].state", ".items[].state_bytes",
+                                 ".items[].c", ".items[].no" };
     body_t body = { .expect = pass == PASS_INDEX ? 0 : listing->file_bytes };
     body.json = pass == PASS_INDEX ? json_stream_open(root_paths, 4, scratch, sizeof scratch, on_root, listing)
               : pass == PASS_TOPICS ? json_stream_open(topic_paths, 4, scratch, sizeof scratch, on_topic, listing)

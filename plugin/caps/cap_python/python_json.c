@@ -20,7 +20,6 @@
 #if !defined(__LP64__)
 _Static_assert(MP_SMALL_INT_MAX == WHOLE_MAX, "json: WHOLE_MAX is the target's small int");
 #endif
-_Static_assert(MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE, "json: an int past a small int raises, so the reader falls back to a float");
 
 static MP_NORETURN void too_deep(void)
 {
@@ -135,7 +134,11 @@ static void write_value(const mp_print_t *print, mp_obj_t value, int depth, styl
     if (mp_obj_is_bool(value)) {
         mp_print_str(print, mp_obj_is_true(value) ? "true" : "false");
     } else if (mp_obj_is_int(value)) {
+#if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE
         mp_printf(print, "%ld", (long) mp_obj_get_int(value));
+#else
+        mp_obj_print_helper(print, value, PRINT_REPR);   /* any width */
+#endif
     } else if (mp_obj_is_float(value)) {
         write_float(print, value, style);
     } else if (mp_obj_is_str(value)) {
@@ -196,9 +199,15 @@ void *python_json_scalar(const char *text, size_t length)
         return mp_parse_num_float(text, length, false, NULL);
     nlr_buf_t unwind;
     if (nlr_push(&unwind) == 0) {   /* catches the target's OverflowError past a small int */
+#if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE
         mp_int_t whole = MP_OBJ_SMALL_INT_VALUE(mp_parse_num_integer(text, length, 10, NULL));
         nlr_pop();
         if (whole >= -WHOLE_MAX && whole <= WHOLE_MAX) return MP_OBJ_NEW_SMALL_INT(whole);
+#else   /* a session's: past a small int it is an object, not a raise, and still read as a float */
+        mp_obj_t parsed = mp_parse_num_integer(text, length, 10, NULL);
+        nlr_pop();
+        if (mp_obj_is_small_int(parsed) && MP_OBJ_SMALL_INT_VALUE(parsed) >= -WHOLE_MAX && MP_OBJ_SMALL_INT_VALUE(parsed) <= WHOLE_MAX) return parsed;
+#endif
     }
     return mp_parse_num_float(text, length, false, NULL);
 }

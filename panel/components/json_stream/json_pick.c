@@ -14,7 +14,7 @@ typedef struct {
 
 typedef struct {
     int  parent;    /* index of the parent path, -1 for a member of the root */
-    bool element;   /* the last segment is `^` */
+    bool element;   /* the last step is `[]` */
     bool live;      /* its latest value is one a first-member reader reaches */
     bool taken;     /* a value already arrived inside the parent's latest occurrence */
 } pick_path_t;
@@ -31,11 +31,18 @@ struct json_pick {
     pick_path_t    paths[];
 };
 
-/* The path in `paths` that `paths[index]` is one segment below: its index, -1 at the root, -2 when it is missing. */
-static int parent_of(const char *const paths[], size_t path_count, size_t index)
+/* The path in `paths` that `paths[index]` is one step below: its index, -1 at the root, -2 when it is missing;
+ * `element`: that step is `[]`. */
+static int parent_of(const char *const paths[], size_t path_count, size_t index, bool *element)
 {
-    const char *slash = strrchr(paths[index], '/');
-    size_t length = slash ? (size_t) (slash - paths[index]) : 0;
+    json_path_step_t step;
+    const char *at = paths[index], *last = at, *next = at;
+    while (json_path_step(&next, next == paths[index], &step)) {
+        *element = !step.name;
+        last = at;
+        at = next;
+    }
+    size_t length = (size_t) (last - paths[index]);
     if (length == 0) {
         return -1;
     }
@@ -131,10 +138,8 @@ json_pick_t *json_pick_open(const char *const paths[], size_t path_count, size_t
             parents = false;
             break;
         }
-        pick->paths[index].parent = parent_of(paths, path_count, index);
+        pick->paths[index].parent = parent_of(paths, path_count, index, &pick->paths[index].element);
         parents = pick->paths[index].parent != -2;
-        const char *last = strrchr(paths[index], '/');
-        pick->paths[index].element = last && !strcmp(last, "/^");
     }
     pick->scratch = parents ? malloc(longest ? longest : 1) : NULL;
     pick->stream = pick->scratch ? json_stream_open(paths, path_count, pick->scratch, longest ? longest : 1, on_value, pick)

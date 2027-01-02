@@ -9,7 +9,7 @@ docs/architecture/dev-python-session.md over disp/<id>/dn/ctrl and disp/<id>/up/
 console's devpy=, PYRUN/PYSRC/PYGO with the source window, PYIN/PYEOF into lumilang.stdin, out events PYACKed with no
 gap, json.loads and lumilang.json.stream at the edge of the target's 31-bit small int, a traceback, an output larger
 than the 128 KB ring, lumilang.http GET and a streamed POST against a server on the lab's loopback, PYSTOP of a running
-loop, a server that never answers, a stored secret (SEC-67), an installed app's network question beside a running script
+loop, a server that never answers, tasks that await requests (PLG-191), a stored secret (SEC-67), an installed app's network question beside a running script
 (SEC-63), PYSTATE, a lumilang.render() that stays up over the clock in front, lumilang.render()/lumilang.document() read
 back from the widget tree, and lumilang.i2c's refusal without a grant (this board has no plugin bus to grant). No pixels: a tinylab
 runs it. `--question` proves the network question alone; CI runs that (SEC-63, SEC-67).
@@ -308,9 +308,8 @@ def prove_json_numbers(wire):
                "9007199254740992": True}
     source = ("import json\n"
               f"for text in {tuple(numbers)}:\n"
-              "    stream = lumilang.json.stream(['/n'])\n"
-              "    streamed = stream.feed('{\"n\": ' + text + '}')[0][1]\n"
-              "    stream.end()\n"
+              "    stream = lumilang.json.stream('.n')\n"
+              "    streamed = (stream.feed('{\"n\": ' + text + '}') + stream.end())[0]\n"
               "    loaded = json.loads(text)\n"
               "    print('number', text, isinstance(loaded, float), isinstance(streamed, float), loaded == streamed)\n")
     log, out, _ = wire.run("sj", source)
@@ -379,6 +378,18 @@ def prove_silence(wire):
     log, out, _ = wire.run("s6b", source, input_bytes=b"made up", timeout=60)
     print(f"  s6b out: {out!r} done: {first(log, 'done')}")
     check(b"unanswered" in out and b"answered -" not in out, "a server that takes an upload and never answers raises OSError")
+
+
+def prove_async(wire):
+    """Two awaited requests beside a timer, a task's fault with its line, whole numbers past 31 bits. @req PLG-191 @req PLG-192"""
+    source = (f"import asyncio, calendar\nbeats = []\nlumilang.every(40, lambda: beats.append(1))\nasync def one(n):\n"
+              f"    r = await lumilang.http.fetch('GET', 'http://10.0.2.2:{HTTP_PORT}/hello')\n    print('answer', n, r.status, len(await r.text()))\n"
+              "async def main():\n    await asyncio.gather(one(1), one(2))\n    await asyncio.sleep(0.5)\n    print('beats', len(beats) > 5)\n"
+              "    print('day', calendar.timegm((2026, 12, 30, 0, 39, 48)), 1798591188 * 1000)\n    raise ValueError('seen')\nasyncio.create_task(main())\n")
+    log, out, _ = wire.run("s6e", source, timeout=60)
+    print(f"  s6e out: {out!r} done: {first(log, 'done')}")
+    for said in (b"answer 1 200 1900", b"answer 2 200 1900", b"beats True", b"day 1798591188 1798591188000", b"ValueError: seen"):
+        check(said in out or said.decode() in json.dumps(log), f"an async run says {said.decode()}")
 
 
 MADE_UP = "made-up-value-67"
@@ -545,7 +556,7 @@ def prove_render(panel, wire):
     again = ("document = {'lumilang': 1, 'id': 'devcount', 'root': {'type': 'label', 'id': 'dev_count', 'text': 'count {count}'}}\n"
              "lumilang.render(document, {'count': 0})\nlumilang.set(count=4)\nprint('set', lumilang.get('count'))\n"
              "lumilang.render(document, {'count': 0})\nprint('again', lumilang.get('count'))\n")
-    _, out, _ = wire.run("s12", again)
+    _, out, _ = wire.run("s13", again)   # its own id: the wire drops a (sid, seq) it has seen
     check(b"set 4\n" in out and b"again 0\n" in out, f"a document rendered again reads its state, not what was set ({out!r})")
     check(any("dev_count" in line and "count 0" in line for line in panel.tree()), "and shows it in the widget tree")
 
@@ -571,6 +582,7 @@ def proofs(panel, wire, question):
     prove_big_output(wire)
     prove_http(wire)
     prove_silence(wire)
+    prove_async(wire)
     prove_secret(panel, wire)
     prove_question(panel, wire)
     prove_stop(wire)

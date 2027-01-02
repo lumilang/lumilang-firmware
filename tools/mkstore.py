@@ -458,23 +458,26 @@ TAG_WHY = {
 
 def row_requires(manifest):
     """A manifest's requires as `cap range`; a network-granted python app also needs `python-net`, which only a panel
-    carrying the session worker announces. @req PLG-124"""
+    carrying the session worker announces, and one that uses asyncio `python-async`, which no panel older than it does.
+    @req PLG-124 @req PLG-191"""
     out = [f"{need['cap']} {need['range']}" for need in manifest.get("requires", [])]
     if plugc.network_granted(manifest):
         out += [f"python-net {need['range']}" for need in manifest["requires"] if need["cap"] == "python"]
+    if plugc.needs_async(manifest):
+        out += [f"python-async {need['range']}" for need in manifest["requires"] if need["cap"] == "python"]
     return out
 
 
 def python_runs_on(app):
     """The targets whose PSRAM tier composes every capability python app `app` requires, and for a network-granted
-    app the session worker (targets.json `CAP_PYTHON_SESSION`). @req PLG-103 @req PLG-134"""
+    or async app the session worker (targets.json `CAP_PYTHON_SESSION`). @req PLG-103 @req PLG-134"""
     wanted = {need["cap"] for need in app.get("requires", [])}
     out = []
     for name, record in sorted(plugc.targets().items()):
         extra = record.get("psram_plugins", [])
         session = (record.get("defines") or {}).get("CAP_PYTHON_SESSION") == 1
         if extra and record.get("psram_bytes", 0) > 0 and wanted <= set(plugc.resolve(extra)["caps"]) \
-                and (session or not plugc.network_granted(app)):
+                and (session or not (plugc.network_granted(app) or plugc.needs_async(app))):
             out.append(name)
     return out
 

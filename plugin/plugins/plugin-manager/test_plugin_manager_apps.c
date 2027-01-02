@@ -168,7 +168,8 @@ static void an_app_needing_what_the_panel_lacks_is_not_offered(void)
     hp_check(!shows("pm_get_camera-app"), "an app needing an unannounced capability is not offered");
 }
 
-/* A network-granted row as mkstore writes it, beside Scarf Hare. @req PLG-124 */
+/* A network-granted row as mkstore writes it, beside Scarf Hare, with what else it requires. @req PLG-124 @req PLG-191 */
+static const char *s_also = "";
 static void scarf_and_sonos(void)
 {
     char both[900], one[400], sonos[500];
@@ -177,7 +178,7 @@ static void scarf_and_sonos(void)
     char *after = strstr(sonos, "\"python ^0.1.0\"") + strlen("\"python ^0.1.0\"");
     char tail[300];
     snprintf(tail, sizeof tail, "%s", after);
-    snprintf(after, sizeof sonos - (size_t)(after - sonos), ",\"python-net ^0.1.0\"%s", tail);
+    snprintf(after, sizeof sonos - (size_t)(after - sonos), ",\"python-net ^0.1.0\"%s%s", s_also, tail);
     snprintf(both, sizeof both, "%s,%s", one, sonos);
     apps_of(both);
 }
@@ -192,6 +193,19 @@ static void a_network_app_is_offered_only_where_python_network_is_announced(void
     const char *reach = strstr(hp_doc(), "home network and internet");
     hp_check(reach && reach > strstr(hp_doc(), "\"text\":\"sonos-app\"") && !strstr(reach + 1, "home network and internet"),
              "and only the app that asks for the network says before Install what it may reach");
+}
+
+static void an_async_app_is_offered_only_where_python_async_is_announced(void)
+{
+    s_also = ",\"python-async ^0.1.0\"";
+    open_with(scarf_and_sonos);
+    fake_plugins_announce("python,python-net");
+    reload();
+    hp_check(shows("pm_get_scarf-hare") && !shows("pm_get_sonos-app"), "a panel without python-async does not offer an app that needs it");
+    fake_plugins_announce("python,python-net,python-async");
+    reload();
+    hp_check(shows("pm_get_sonos-app") && strstr(hp_doc(), "home network and internet"), "one that announces it does, and says what the app may reach");
+    s_also = "";
 }
 
 static void a_store_that_changed_after_the_list_is_checked_again(void)
@@ -439,6 +453,7 @@ int main(void)
     other_panels_apps_are_not_offered();
     an_app_needing_what_the_panel_lacks_is_not_offered();
     a_network_app_is_offered_only_where_python_network_is_announced();
+    an_async_app_is_offered_only_where_python_async_is_announced();
     a_store_that_changed_after_the_list_is_checked_again();
     an_address_outside_the_store_is_not_offered();
     only_the_rows_this_panel_runs_are_kept();

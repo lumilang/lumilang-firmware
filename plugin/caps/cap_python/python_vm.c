@@ -64,6 +64,16 @@ static size_t exception_text(mp_obj_t exception, char *out, size_t room)
     return sink.line < sink.used ? sink.line : sink.used;
 }
 
+#if CAP_PYTHON_SESSION
+#define TASK_BUSY(registration) python_task_busy(registration)
+#define TASK_FORGET(registration) python_task_forget(registration)
+#define TASK_TAKE(returned, registration) python_task_take(returned, registration)
+#else   /* no coroutine exists in this image */
+#define TASK_BUSY(registration) false
+#define TASK_FORGET(registration) ((void) 0)
+#define TASK_TAKE(returned, registration) ((void) (returned), (void) (registration))
+#endif
+
 /* The route told of what ended a call. An error's text is the script's: written under a budget of its own, or named in its place. */
 static void tell_failed(void *exception, const char *what, uint32_t budget)
 {
@@ -89,10 +99,12 @@ static void tell_failed(void *exception, const char *what, uint32_t budget)
 }
 
 /* `handler` run under `budget` ms, given `argument` unless it is MP_OBJ_NULL; false when it raised, ran past the budget
- * or was stopped, and the route told. */
-static bool call_guarded(mp_obj_t handler, mp_obj_t argument, uint32_t budget, const char *what)
+ * or was stopped, and the route told. A coroutine it returned becomes the task of `registration`: an on()'s verb, an
+ * every()'s number, or MP_OBJ_NULL. */
+static bool call_guarded(mp_obj_t handler, mp_obj_t argument, uint32_t budget, const char *what, mp_obj_t registration)
 {
     nlr_buf_t *outer = nlr_get_abort();   /* the run's, restored so the error's printing stays stoppable */
+    bool within = s_in_call;   /* a timer or a verb served while the tasks' loop waits: the loop's bound counts on after it */
     nlr_buf_t nlr;
     nlr.ret_val = NULL;
     if (nlr_push(&nlr) == 0) {
@@ -100,9 +112,9 @@ static bool call_guarded(mp_obj_t handler, mp_obj_t argument, uint32_t budget, c
         s_route->begin(budget);
         s_in_call = true;
         s_handlers_run++;
-        if (argument == MP_OBJ_NULL) mp_call_function_0(handler);
-        else mp_call_function_1(handler, argument);
-        s_in_call = false;
+        mp_obj_t returned = argument == MP_OBJ_NULL ? mp_call_function_0(handler) : mp_call_function_1(handler, argument);
+        TASK_TAKE(returned, registration);
+        s_in_call = within;
         nlr_set_abort(outer);
         nlr_pop();
         return true;
@@ -291,6 +303,7 @@ static mp_obj_t lumilang_on(mp_obj_t verb, mp_obj_t handler)
     if (verbs->used >= CAP_PYTHON_VERBS_MAX && !mp_map_lookup(verbs, verb, MP_MAP_LOOKUP))
         mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("on: %d verbs is the bound"), (int) CAP_PYTHON_VERBS_MAX);
     mp_obj_dict_store(MP_STATE_VM(lumilang_verbs), verb, handler);
+    TASK_FORGET(verb);
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_2(python_lumilang_on_obj, lumilang_on);
@@ -466,11 +479,11 @@ __typeof__(m_malloc_maybe) __real_m_malloc_maybe, __wrap_m_malloc_maybe;   // na
 #define PYTHON_STACK_FALLBACK 256u   /* smaller ones, an exception's own among them, fit below the bound */
 #define PYTHON_CHECKS_PER_ASK 8u     /* one check may stand for a pass over a whole list */
 
-static void ask_budget(void)
+void python_vm_ask(void)   // namecheck: ok python_vm.c's prefix
 {
     if (!s_in_call) return;
     python_budget_poll();
-    if (MP_STATE_VM(vm_abort)) mp_handle_pending(true);   /* jumps to the run's abort point */
+    if (MP_STATE_VM(vm_abort) || MP_STATE_THREAD(mp_pending_exception) != MP_OBJ_NULL) mp_handle_pending(true);   /* jumps to the run's abort point */
 }
 
 /* Every 8th time inside a call asks the budget too, as every 64th of the VM's branches does. */
@@ -478,7 +491,7 @@ void __wrap_mp_cstack_check(void)   // namecheck: ok ld's --wrap
 {
     static uint8_t s_asked;
     __real_mp_cstack_check();   // namecheck: ok ld's --wrap
-    if (++s_asked % PYTHON_CHECKS_PER_ASK == 0) ask_budget();
+    if (++s_asked % PYTHON_CHECKS_PER_ASK == 0) python_vm_ask();
 }
 
 /* Held to the script's stack bound. @req PLG-197 */
@@ -549,6 +562,12 @@ bool python_vm_serving(void)   // namecheck: ok python_vm.c's prefix
     return python_vm_has_timers() || (s_running && mp_obj_dict_len(MP_STATE_VM(lumilang_verbs)) > 0);
 }
 
+#if CAP_PYTHON_SESSION
+uint32_t python_vm_period(unsigned timer) { return s_timer_times[timer].period; }   // namecheck: ok python_vm.c's prefix
+
+bool python_vm_loop(mp_obj_t loop) { return call_guarded(loop, MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, "the tasks", MP_OBJ_NULL); }   // namecheck: ok python_vm.c's prefix
+#endif
+
 bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t length, const python_route_t *route,   // namecheck: ok python_vm.c's prefix
                      void (*compiled)(void))
 {
@@ -559,6 +578,9 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
     MP_STATE_VM(lumilang_verbs) = mp_obj_new_dict(0);
     MP_STATE_VM(lumilang_timers) = mp_obj_new_list(0, NULL);
     MP_STATE_VM(lumilang_frame) = MP_OBJ_NULL;
+#if CAP_PYTHON_SESSION
+    python_tasks_reset(source, length);
+#endif
     s_timer_count = 0;
     memset(&s_frame, 0, sizeof s_frame);
     /* `import lumilang` and the bare name both find this route's module. */
@@ -581,7 +603,7 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
         return false;
     }
     if (compiled) compiled();
-    return call_guarded(top, MP_OBJ_NULL, CAP_PYTHON_START_BUDGET_MS, "the script's top level");
+    return call_guarded(top, MP_OBJ_NULL, CAP_PYTHON_START_BUDGET_MS, "the script's top level", MP_OBJ_NULL);
 }
 
 void python_vm_stop(void)
@@ -602,10 +624,10 @@ bool python_vm_verb(const char *verb)
     collect_between();
     mp_map_elem_t *handler = mp_map_lookup(mp_obj_dict_get_map(MP_STATE_VM(lumilang_verbs)),
                                            mp_obj_new_str(verb, strlen(verb)), MP_MAP_LOOKUP);
-    if (!handler) return false;
+    if (!handler || TASK_BUSY(handler->key)) return false;
     char what[CAP_PYTHON_VERB_BYTES + 12];
     snprintf(what, sizeof what, "on(\"%s\")", verb);
-    return call_guarded(handler->value, MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, what);
+    return call_guarded(handler->value, MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, what, handler->key);
 }
 
 /* @cost O(timers) per tick; timers <= CAP_PYTHON_TIMERS_MAX */
@@ -621,11 +643,12 @@ bool python_vm_tick(uint32_t now_ms)
         /* A late tick is not made up: the next one is a period from now. */
         s_timer_times[timer].due = now_ms - s_timer_times[timer].due >= period ? now_ms + period
                                                                                : s_timer_times[timer].due + period;
+        if (TASK_BUSY(MP_OBJ_NEW_SMALL_INT(timer))) continue;
         char what[24];
         snprintf(what, sizeof what, "every(%u)", (unsigned) period);
         collect_between();
         mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
-        if (!call_guarded(handlers[timer], MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, what)) return false;
+        if (!call_guarded(handlers[timer], MP_OBJ_NULL, CAP_PYTHON_CALL_BUDGET_MS, what, MP_OBJ_NEW_SMALL_INT(timer))) return false;
         if (s_running) mp_obj_list_get(MP_STATE_VM(lumilang_timers), &count, &handlers);
     }
     return python_vm_has_timers();
@@ -655,5 +678,5 @@ bool python_vm_frame(uint32_t now_ms)   // namecheck: ok python_vm.c's prefix
     s_frame.last_ms = now_ms;
     collect_between();
     return call_guarded(MP_STATE_VM(lumilang_frame), MP_OBJ_NEW_SMALL_INT((mp_int_t) (since & 0x3FFFFFFFu)), CAP_PYTHON_CALL_BUDGET_MS,
-                        "on_frame()");
+                        "on_frame()", MP_OBJ_NULL);
 }
