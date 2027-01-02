@@ -24,6 +24,8 @@ SLOTS_OUT = ROOT / "components" / "board_io" / "include" / "board_io_backlight_s
 SIZED_KINDS = {"path", "shape", "epd", "pixel_by", "copy", "holds", "power", "outputs", "wake", "parts", "sense"}  # words kept as text in a char array
 COUNTED_KINDS = {"list", "fit", "rgb"}
 EXPECTABLE_KINDS = {"int", "list"}  # what panel_setup.c can tell present from absent
+# Keys of the schema the panel does not read yet: neither stored nor announced, so the install page knows. The change that reads one removes it here.
+NOT_READ = {"knob"}  # HW-42: no encoder driver here yet; the `knob` branch brings it: take "knob" out when it merges, or the panel ignores the setting
 
 
 def bus_need(field: dict, bus: str) -> str:
@@ -140,9 +142,11 @@ def schema() -> dict:
 
 
 def outputs(doc: dict | None = None) -> dict[Path, str]:
-    """The panel's field table and the backlight slot header, from the schema."""
+    """The panel's field table, less the keys it does not read yet, and the backlight slot header, from the schema."""
     doc = doc or schema()
-    return {OUT: render(doc), SLOTS_OUT: render_slots(doc)}
+    if unknown := NOT_READ - {field["key"] for field in doc["fields"]}:
+        sys.exit(f"setupfields: NOT_READ names {sorted(unknown)}, which the schema does not have")
+    return {OUT: render({**doc, "fields": [field for field in doc["fields"] if field["key"] not in NOT_READ]}), SLOTS_OUT: render_slots(doc)}
 
 
 def main() -> int:
