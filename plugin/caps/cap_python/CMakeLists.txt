@@ -87,4 +87,6 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     # IDF's assert passes only a base name: the mark tells cap_python.c's wrap a MicroPython file from ours. @req PLG-136
     target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${package}/py/=micropython-py-")
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=__assert_func")
+    # An image with silent asserts keeps file and line in this component's checks: the wrap reads them. @req PLG-136
+    target_compile_options(${COMPONENT_LIB} PRIVATE "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/port/python_check.h")
 endif()

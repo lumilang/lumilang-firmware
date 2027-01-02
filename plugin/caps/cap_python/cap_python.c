@@ -49,6 +49,7 @@ void doc_python_budget_poll(void);
 #include "esp_log.h"
 #include "esp_memory_utils.h"
 #include "esp_private/cache_utils.h"
+#include "esp_private/system_internal.h"   /* esp_system_abort, for the silent assert's report */
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -563,6 +564,33 @@ void IRAM_ATTR __wrap___assert_func(const char *file, int line, const char *func
 {
     /* The interpreter's stacks are in PSRAM, which code with the cache off never runs on. */
     if (esp_ptr_external_ram(esp_cpu_get_sp())) stop_at_failed_check(file, line);
+#if CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT
+    /* IDF's silent report names its caller, which is this wrapper: the check's own address is written here, then the
+     * file and line a MicroPython check still carries (port/python_check.h). No text of flash is read with the cache off. */
+    char report[80];
+    char *at = report;
+    for (const char *head = DRAM_STR("assert failed: 0x"); *head; head++) *at++ = *head;
+    uint32_t caller = (uint32_t) (__builtin_return_address(0) - ASSERT_CALL_BYTES);
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        uint32_t digit = (caller >> shift) & 15u;
+        *at++ = (char) (digit < 10 ? '0' + digit : 'a' + digit - 10);
+    }
+    if (line > 0) {
+        *at++ = ' ';
+        if (file && spi_flash_cache_enabled())
+            for (const char *letter = file; *letter && at < report + sizeof report - 12; letter++) *at++ = *letter;
+        *at++ = ':';
+        char digits[6];
+        int count = 0;
+        for (uint32_t rest = (uint32_t) line; count < (int) sizeof digits && (rest || !count); rest /= 10) digits[count++] = (char) ('0' + rest % 10);
+        while (count) *at++ = digits[--count];
+        *at++ = ' ';
+    }
+    *at = '\0';
+    (void) function;
+    (void) expression;
+    esp_system_abort(report);
+#else
     if (!spi_flash_cache_enabled() && esp_ptr_in_drom(function)) {   /* IDF would print its caller, which is this wrapper */
         _Static_assert(sizeof s_run >= sizeof "0x00000000", "the caller's address is written over s_run");
         char *caller = (char *) &s_run;   /* nothing reads it again; a string on a PSRAM stack would pass for flash */
@@ -572,6 +600,7 @@ void IRAM_ATTR __wrap___assert_func(const char *file, int line, const char *func
         function = caller;
     }
     __real___assert_func(file, line, function, expression);
+#endif
 }
 #elif defined(__GLIBC__) || defined(__wasm__)   /* the browser's renderer links the wrap too (harness.python_real_parts) */
 __attribute__((noreturn)) void __real___assert_fail(const char *expression, const char *file, unsigned int line, const char *function);
