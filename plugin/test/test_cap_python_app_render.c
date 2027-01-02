@@ -34,28 +34,16 @@ static bool reads(const char *id, const char *text)
     return false;
 }
 
-/* A document up: a label `first` and `source` as its script. The grant is lent for `lent`'s bytes: `source` for the
- * app's own script, other bytes for a script that has none while an app's grant is out. */
+/* A document up, a label `first`, and `source` beside it as its app's script. The grant is lent for `lent`'s bytes: `source`
+ * for the app's own script, other bytes for a script that has none while an app's grant is out. */
 static void open_app(const char *source, const char *lent)
 {
-    static char document[8192];
-    size_t used = (size_t) snprintf(document, sizeof document, "{\"lumilang\":1,\"id\":\"app\",\"root\":{\"type\":\"label\","
-                                    "\"id\":\"first\",\"text\":\"{first}\"},\"script\":\"");
-    for (const char *at = source; *at && used + 8 < sizeof document; at++) {
-        if (*at == '"' || *at == '\\') document[used++] = '\\';
-        if (*at == '\n') {
-            document[used++] = '\\';
-            document[used++] = 'n';
-        } else {
-            document[used++] = *at;
-        }
-    }
-    snprintf(document + used, sizeof document - used, "\"}");
     uint8_t digest[32];
     python_dev_sha256(lent, strlen(lent), digest);
     cap_python_lend_network(digest);
     lumilang_report_t report;
-    rig_load(document, "{\"first\":\"the app's own\"}", &report);
+    rig_open_app("{\"lumilang\":1,\"id\":\"app\",\"root\":{\"type\":\"label\",\"id\":\"first\",\"text\":\"{first}\"}}",
+             "{\"first\":\"the app's own\"}", source, &report);
 }
 
 /* The app left, as for the home screen. */

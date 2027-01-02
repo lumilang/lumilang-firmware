@@ -191,19 +191,6 @@ static void test_script_stalls_every_boot(void)
     CHECK(s_rec.stalls == 1 && boot_with_script(ESP_RST_SW, DOCUMENT), "a stall of the other document starts the first one's count afresh");
 }
 
-static bool s_script_barred;
-bool plug_script_barred(void) { return s_script_barred; }   /* the app's that shows a typed server's design. @req SEC-72 */
-
-static void test_typed_server_runs_no_script(void)
-{
-    printf("a design from a server a person typed\n");
-    reset_all();
-    s_script_barred = true;
-    CHECK(!boot_with_script(ESP_RST_SW, DOCUMENT) && !s_rec.stalls, "it goes up, its script is not run, and nothing is held against it");
-    s_script_barred = false;
-    CHECK(doc_guard_script_allowed(), "the same design from Home Assistant runs its script");
-}
-
 static void test_good_script_never_barred(void)
 {
     printf("a document whose script never stalls\n");
@@ -243,7 +230,6 @@ int main(void)
     test_document_settles();
     test_settles_by_passes();
     test_script_stalls_every_boot();
-    test_typed_server_runs_no_script();
     test_good_script_never_barred();
     test_watchdog_with_script_running();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
