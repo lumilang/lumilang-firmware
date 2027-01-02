@@ -24,7 +24,7 @@ idf_component_register(SRCS "cap_python.c" "python_vm.c" "python_json.c" "python
                        PRIV_REQUIRES esp_timer heap freertos spi_flash ${session_requires})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_PYTHON_SESSION=${session})
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)   # a few calls a request or a handler: -Os in every image, as json_stream
-    set_source_files_properties("python_json.c" ${session_sources} PROPERTIES COMPILE_OPTIONS "-Os")
+    set_source_files_properties("cap_python.c" "python_vm.c" "python_math.c" "python_json.c" ${session_sources} PROPERTIES COMPILE_OPTIONS "-Os")
 endif()
 
 # cap_ble's adapter only where the set composes cap_ble (capability.json `chips`, `sdkconfig`): a dev image for a chip
@@ -69,7 +69,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     # or attribute passes stay at the image's level: qstr.c alone, which hashes each name, made an attribute read 14 % slower.
     set(seldom compile parse lexer reader scope emitbc emitcommon emitglue objstr objstrunicode objtype objexcept mpprint formatfloat
                parsenum parsenumbase modbuiltins builtinimport objint_longlong objenumerate objreversed objzip objmap objslice
-               objmodule objobject moderrno modasyncio pairheap frozen_asyncio repl showbc unicode vstr binary)
+               objint objmodule objobject moderrno modasyncio pairheap frozen_asyncio repl showbc unicode vstr binary)
     list(TRANSFORM seldom PREPEND "${package}/py/")
     list(TRANSFORM seldom APPEND ".c")
     set_source_files_properties(${seldom} PROPERTIES COMPILE_OPTIONS "-w;-Os")
