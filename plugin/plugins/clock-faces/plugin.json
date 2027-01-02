@@ -3,6 +3,7 @@
   "id": "clock-faces",
   "version": "1.0.0",
   "title": "Clock",
+  "title_de": "Uhr",
   "kind": "app",
   "component": "clock_faces",
   "symbol": "clock_faces_api",
@@ -43,5 +44,5 @@
     "note": "The figures are the digits of Oswald and Outfit (google/fonts, OFL 1.1), their curves joined to within 2.5 of 1000 units and written as `path` outlines, so they are sharp at every size."
   },
   "runtime_bounds": "none. Under PLG-1 this is linked into the image, so it has the whole address space and every capability the set carries (BIZ-10). Nothing bounds it at runtime.",
-  "icon": ""
+  "icon": "mdi:clock-outline"
 }

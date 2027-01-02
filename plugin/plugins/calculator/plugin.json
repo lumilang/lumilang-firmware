@@ -3,6 +3,8 @@
   "id": "calculator",
   "version": "0.1.0",
   "title": "Calculator",
+  "title_de": "Rechner",
+  "icon": "mdi:counter",
   "kind": "app",
   "component": "calculator",
   "symbol": "calculator_api",

@@ -3,6 +3,7 @@
   "id": "plugin-manager",
   "version": "0.1.0",
   "title": "Plugins",
+  "icon": "mdi:view-grid-plus",
   "kind": "app",
   "component": "plugin_manager",
   "symbol": "plugin_manager_api",

@@ -3,7 +3,7 @@
  * The plugin contract: the only core header a plugin includes. What is not here is asked for as a capability, by name
  * and version, which the composer satisfies at build time or refuses the build.
  *
- * Nine entry points, deliberately (`reload` @req PLG-50, `event_value` @req PLG-92, `event_text` @req UI-106, `offers`
+ * Ten entry points, deliberately (`reload` @req PLG-50, `event_value` @req PLG-92, `event_text` @req UI-106, `offers`
  * @req PLG-196 came later): plugin/test/test_boundaries.py holds PLUG_API_ENTRY_POINTS to the struct, so another one
  * costs an edit there. The same test fails if the core names a plugin; an image's table comes from plugin/plugc.py.
  */
@@ -15,7 +15,10 @@
 #include "esp_err.h"
 #include "esp_system.h"
 
-#define PLUG_API_ENTRY_POINTS 9
+#define PLUG_API_ENTRY_POINTS 10
+
+/* A tile's connection: nothing set up yet, up, or set up and not reached. */
+typedef enum { PLUG_LINK_NONE, PLUG_LINK_UP, PLUG_LINK_LOST } plug_link_t;
 
 typedef struct {
     /* Once, at boot, after every capability the manifest asked for has been
@@ -113,6 +116,9 @@ typedef struct {
 
     /* Whether the home screen shows the tile of this plugin numbered `tile` from 0; NULL: always. @req PLG-196 */
     bool (*offers)(int tile);
+
+    /* The connection behind the tile numbered `tile` from 0, for the home screen to tell of; NULL: none to tell. @req PLG-196 */
+    plug_link_t (*link)(int tile);
 } plug_api_t;
 
 typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
@@ -121,6 +127,7 @@ typedef enum { PLUG_APP, PLUG_LIBRARY } plug_kind_t;
  * @req PLG-196 */
 typedef struct {
     const char *title, *icon;   /* a glyph, or an image's `mdi:` name */
+    const char *line, *line_de; /* what it is for, in a few words, and in German; NULL: unsaid */
 } plug_tile_t;
 
 /* One row of the generated table. id, version and title come from the
@@ -131,6 +138,7 @@ typedef struct {
     const char       *id;
     const char       *version;
     const char       *title;
+    const char       *title_de;   /* in German, from the manifest's `title_de`; NULL: the title */
     /* A glyph for a home screen to draw beside the title, from the manifest's
      * `icon`. Empty for a plugin that does not name one, which a home screen
      * renders as a title on its own rather than as a gap.
@@ -229,6 +237,13 @@ int plug_opened_tile(void);
 const char *plug_app_script(const plug_entry_t *app);
 /* Whether the glass has its inks and nothing between, as e-paper: an image's soft edge cannot be drawn there. Weak in who asks. @req UI-96 */
 bool plug_inks_only(void);
+/* The glass as it stands now, for a view written for this board alone; `battery`: the panel reads a cell. */
+typedef struct {
+    int16_t width, height, dpi;
+    int16_t covered;       /* pixels at the bottom the home key lies over */
+    bool round, battery;
+} plug_screen_t;
+void plug_screen(plug_screen_t *screen);
 
 /* Where plug_open() looks when the set has no app by that id. @req PLG-49
  *

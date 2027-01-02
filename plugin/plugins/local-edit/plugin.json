@@ -2,11 +2,11 @@
   "plugin": 1,
   "id": "local-edit",
   "version": "0.1.0",
-  "title": "Local editing",
+  "title": "Editor",
   "kind": "app",
   "component": "local_edit",
   "symbol": "local_edit_api",
-  "icon": "",
+  "icon": "mdi:form-textbox",
   "shape": "any",
   "summary": "The panel starts a small web server, off until turned on at the panel: a browser on the same Wi-Fi that types the code shown on the glass stores screens and Python apps in this panel's plugin storage, shows one, stops it and removes it, with no server, broker or internet. Shows a stored plain document itself; one with a script is python-host's.",
   "requires": [

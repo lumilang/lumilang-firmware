@@ -1679,7 +1679,7 @@ def build_render(a):
     srcs = srcs + list(map(ENGINE.joinpath, core)) + view_sources() + [
                    ENGINE / "lumibundle.c", PORT_HOST / "lumibundle_host.c",
                    WEB / "driver" / "host_render.c",
-                   HOST / "render" / "png_write.c"] + theme_sources() + more_srcs + dump_srcs
+                   PANEL_MAIN / "plug_screen.c", HOST / "render" / "png_write.c"] + theme_sources() + more_srcs + dump_srcs
     srcs = list(dict.fromkeys(srcs))   # the same file twice is a link error
     # BOARD_IO's headers: epd_frame.h takes the four-colour codes from the controller's own header.
     flags = (base_flags(incs + ENGINE_INCS + [lwjson_dir(), mdi_dir(), screens_dir(), BOARD_IO / "include"]) + lv_flags(depth) + more_flags + records

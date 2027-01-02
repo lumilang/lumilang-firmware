@@ -3,10 +3,11 @@
   "id": "python-host",
   "version": "0.1.0",
   "title": "Python apps",
+  "title_de": "Python-Apps",
   "kind": "app",
   "component": "python_host",
   "symbol": "python_host_api",
-  "icon": "",
+  "icon": "mdi:script-text",
   "shape": "rect",
   "summary": "Experimental. Opens a stored Python app: shows its LumiLang document, whose script the python capability runs. Hosts any Python app and names none.",
   "requires": [

@@ -790,6 +790,14 @@ static bool offers(int tile)
     return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || (tile == TILE_MQTT) == (cap_mqtt_own() != NULL);
 }
 
+/* A kept server's connection is the kept tile's; with none kept neither has one. */
+static plug_link_t tile_link(int tile)
+{
+    (void) tile;   /* only the kept server's tile is offered */
+    if (cap_mqtt_state(NULL) == CAP_MQTT_UNSET) return PLUG_LINK_NONE;
+    return cap_mqtt_connected() ? PLUG_LINK_UP : PLUG_LINK_LOST;
+}
+
 /* An own server's words, English and German; a line's %s are the address tried or the id, then what own_plain() says. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
 enum { OWN_NONE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
 static const char *const own_words[][2][2] = {
@@ -1888,6 +1896,7 @@ const plug_api_t lumilang_remote_api = {
     .hand_verbs  = hand_verbs,
     .own_view    = &s_own_view,
     .offers      = offers,
+    .link        = tile_link,
     .init        = init,
     .view        = view,
     .event       = event,

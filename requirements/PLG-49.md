@@ -23,6 +23,7 @@ PLUGLIST (PLG-37, extended by PLG-41) answers what this image's own composed set
 
 A stored app's title is its id. The id is what PluginFS stores, at most
 15 characters, and it is already what PLUGLIST and plugin-manager show.
+The home screen reads it as a name: `sonos-app` stands there as Sonos.
 A title carried inside the module (a custom section, say) would mean
 parsing untrusted bytes and escaping the result for every tile on every
 home-screen render. That was not worth building for a first stored app.

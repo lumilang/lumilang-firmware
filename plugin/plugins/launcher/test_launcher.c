@@ -13,18 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "esp_app_desc.h"
-
 #include "fakes.h"
 #include "hostplug.h"
-
-/* The descriptor of an image CI published for commit e7faa9d (esp32s3-dev), its date the commit's, as plugc stamps it. */
-static esp_app_desc_t s_desc = {.version = "0.1.3+bbe7f741.e7faa9d", .date = "Nov 24 2026", .time = "17:20:03"};
-
-const esp_app_desc_t *esp_app_get_description(void)
-{
-    return &s_desc;
-}
 
 static bool has(const char *needle)
 {
@@ -80,7 +70,13 @@ static void home_shows_a_new_app(void)
     fake_plugins_hold("late", "1", 512);
     hp_advance_ms(2100);
     hp_tick();
-    hp_check(has("open_late"), "one installed while home is up has its tile");
+    hp_check(has("open_late") && has("\"text\":\"Late\""), "one installed while home is up has its tile, and its id read as a name");
+    hp_check(has("\"class\":\"icon\",\"align\":\"center\",\"justify\":\"center\",\"children\":[{\"type\":\"label\",\"text\":\"L\""),
+             "and its first letter stands in a picture's box, so its name is on the others' line");
+    fake_plugins_hold("scarf-hare-app", "1", 512);
+    hp_advance_ms(2100);
+    hp_tick();
+    hp_check(has("open_scarf-hare-app") && has("\"text\":\"Scarf hare\""), "and `-app` and the hyphens are left out of it");
 }
 
 int main(void)
@@ -90,16 +86,9 @@ int main(void)
 
     unsigned views = hp_view_reads();
     hp_home();
-    hp_check(has("\"id\":\"home_title\""), "home screen drawn");
-    hp_check(has("\"id\":\"home_title\",\"text\":\"e7faa9d 24 Nov\""), "the title names the image's commit and that commit's date");
-    snprintf(s_desc.version, sizeof s_desc.version, "0.1.0+uncomposed.dev");
-    hp_home();
-    hp_check(has("\"text\":\"dev 24 Nov\""), "a hand build says dev, not a stale sha");
-    snprintf(s_desc.version, sizeof s_desc.version, "0.1.3+bbe7f741.e7faa9d");
-    hp_home();
+    hp_check(has("\"g.time.minute\":0") && has("g.time.valid ? pad(g.time.hour"), "the home screen has the clock, hidden until the panel knows the time");
     hp_check(!has("open_launcher"), "home is not a tile on itself");
-    hp_check(has("\"globals\":{\"g.batt.present\":0,") && has("\"hidden\":\"{g.batt.present == 0}\""),
-             "the battery is declared and hidden until the panel reads a cell");
+    hp_check(!has("g.batt."), "a board that reads no cell carries no battery");
 
     hp_check(hp_view_reads() > views, "the home screen is read as a view: a state's braces stay text, so its hidden would never hide");
 
