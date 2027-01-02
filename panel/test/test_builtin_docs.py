@@ -61,7 +61,7 @@ def entry_failures(sources):
     defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
     _, entries = read(screenpack.bundle())
     plain = plain_texts()
-    found = [(entry.name, data, entry.codec == "deflate") for entry, data in entries]
+    found = [(entry.name, data, entry.codec == "deflate2k") for entry, data in entries]
     found += [(name, text, True) for name, text in plain.items()]
     files = {path.name.removesuffix(".lumi.json"): path for path in screenpack.documents()}
     if sorted(name for name, _, _ in found) != sorted(files) or sorted(plain) != sorted(screenpack.PLAIN):

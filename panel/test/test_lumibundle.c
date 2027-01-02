@@ -56,10 +56,10 @@ static void verdicts(const char *path, bool digest)
 
 static int s_inflates;
 
-static long counted_inflate(void *destination, size_t raw, const void *source, size_t source_size, lumibundle_sink_t sink, void *context)
+static long counted_inflate(void *destination, size_t raw, const void *source, size_t source_size, size_t window, lumibundle_sink_t sink, void *context)
 {
     s_inflates++;
-    return s_ops->inflate(destination, raw, source, source_size, sink, context);
+    return s_ops->inflate(destination, raw, source, source_size, window, sink, context);
 }
 
 /* The known bundle's document read once with the bytes as they are, then with `change` applied and the trailer

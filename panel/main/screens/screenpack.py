@@ -76,7 +76,7 @@ def texts(without=()):
 
 
 def bundle(without=()) -> bytes:
-    return pack([Entry(name, "document", text, "deflate4k") for name, text in texts(without) if name not in PLAIN])
+    return pack([Entry(name, "document", text, "deflate2k") for name, text in texts(without) if name not in PLAIN])
 
 
 def string_literal(text: bytes) -> str:

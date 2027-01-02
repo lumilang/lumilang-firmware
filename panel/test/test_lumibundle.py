@@ -216,7 +216,7 @@ def pour_corpus() -> dict[str, tuple[bytes, str]]:
         "wrong-decoded-length": (one_entry(encode(text, "deflate4k"), len(text) + 1, 1), "corrupt"),
         "bytes-over-limit": (pack([Entry("doc", "document", bytes(range(256)) * 2048)]), "limit"),
         "two-entries": (pack([Entry("doc", "document", text, "deflate4k"), Entry("state", "state", b"{}")]), "entry"),
-        "codec-unknown": (one_entry(encode(text, "deflate4k"), len(text), 2), "entry"),
+        "codec-unknown": (one_entry(encode(text, "deflate4k"), len(text), 3), "entry"),
     })
     return cases
 

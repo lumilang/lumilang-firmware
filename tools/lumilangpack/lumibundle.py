@@ -29,10 +29,10 @@ ROLES = {"manifest": 1, "document": 2, "state": 3, "bindings": 4, "image": 5, "t
          "script": 10}                # a Python app's script (PLG-126)
 # Raw deflate, no zlib wrapper: the entry's sha256 checks what adler32 would. deflate4k is the same codec written with a
 # 4 KB window, for an entry the reader pours through one (FMT-34's documents sent over MQTT).
-CODECS = {"none": 0, "deflate": 1, "deflate4k": 1}
-WINDOW_BITS = {"deflate": 15, "deflate4k": 12}
+CODECS = {"none": 0, "deflate": 1, "deflate4k": 1, "deflate2k": 2}
+WINDOW_BITS = {"deflate": 15, "deflate4k": 12, "deflate2k": 11}
 ROLE_NAMES = {v: k for k, v in ROLES.items()}
-CODEC_NAMES = {CODECS[name]: name for name in ("none", "deflate")}
+CODEC_NAMES = {CODECS[name]: name for name in ("none", "deflate", "deflate2k")}
 
 # What the reader refuses past; the packer refuses first, naming the limit (no silent limits).
 MAX_ENTRIES = 256
