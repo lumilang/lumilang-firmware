@@ -48,6 +48,13 @@ if(DEFINED ENV{MQTT_LINK_HEALTH_S})
                                MQTT_LINK_HEALTH_S=$ENV{MQTT_LINK_HEALTH_S})
 endif()
 
+# The keepalive in seconds, for a bench that waits out a dead broker (panel/test/qemu_dead_broker.py); the default
+# and its reasoning are in mqtt_link.c.
+if(DEFINED ENV{MQTT_LINK_KEEPALIVE_S})
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+                               MQTT_LINK_KEEPALIVE_SECONDS=$ENV{MQTT_LINK_KEEPALIVE_S})
+endif()
+
 # The broker's CA, embedded from wherever MQTT_LINK_CA points. Copied to a
 # fixed name first so the symbol the C file declares does not depend on what
 # the file was called on the machine that built it.
