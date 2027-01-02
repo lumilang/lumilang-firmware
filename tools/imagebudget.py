@@ -322,8 +322,19 @@ def pull_request_body(number):
         raise Refused(f"could not read pull request {number}'s body: {error}") from error
 
 
+def broker_note(build_directory):
+    """What to say of an image a lab's login shell built its broker settings into, which no shipped image has; never a value of one."""
+    commands = Path(build_directory) / "compile_commands.json"
+    if not commands.is_file() or not re.search(r"-D(?:PANEL_MQTT|MQTT_LINK)_URI=", commands.read_text(errors="replace")):
+        return ""
+    return (f"imagebudget: {build_directory} has broker settings built in (PANEL_MQTT_*, MQTT_LINK_*), as a lab's login shell sets them: "
+            "larger than the shipped image; compare it only with another such build")
+
+
 def command_measure(arguments):
     import sizerecords
+    for note in filter(None, map(broker_note, arguments.build_directories)):
+        print(note, file=sys.stderr)
     records = [row for directory in arguments.build_directories
                for row in sizerecords.image_records(sizerecords.chip_of(directory), measure(directory))]
     print(sizerecords.render(records, arguments.format))
@@ -486,6 +497,13 @@ def command_selftest(_arguments):
     except Refused as why:
         refused = "emulator build" in str(why)
     cases.append(("an emulator build is refused", refused, True))
+    with tempfile.TemporaryDirectory() as directory:
+        commands = Path(directory, "compile_commands.json")
+        commands.write_text('[{"command": "cc -DMQTT_LINK_VERB_STACK=12288 -c a.c"}]')
+        cases.append(("an image without a broker is not noted", broker_note(directory), False))
+        commands.write_text('[{"command": "cc -DMQTT_LINK_URI=\\\"mqtt://made.up:1883\\\" -c a.c"}]')
+        note = broker_note(directory)
+        cases.append(("an image with a broker built in is noted, without its address", note and "made.up" not in note, True))
     image = {"image_bytes": slot_bytes(target)}
     cases.append(("an image over its slot fails", compare(target, {**figures, **image}, baseline)[0], True))
     cases.append(("a baselined figure no longer measured fails",
