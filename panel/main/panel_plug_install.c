@@ -49,7 +49,6 @@ static bool caps_announced(const char *announced, const char *caps, char *missin
 
 typedef struct {
     const plug_install_ports_t *ports;
-    uint8_t  digest_state[PLUGINFS_DIGEST_STATE_LEN];
     uint32_t bytes;
     uint32_t received;
     char     reason[120];
@@ -84,7 +83,6 @@ static bool take_piece(const void *data, size_t size, void *sink_context)
         fail(job, "plugin storage refused a chunk");
         return false;
     }
-    ports->fs->digest->update(job->digest_state, data, size);
     job->received += (uint32_t) size;
     return true;
 }
@@ -115,9 +113,13 @@ static void close_session(install_job_t *job, bool commit)
 {
     const plug_install_ports_t *ports = job->ports;
     ports->lock(ports->context);
-    if (commit && pluginfs_write_end(ports->fs, &ports->fs->session) != PLUGINFS_OK) {
-        fail(job, "plugin storage would not commit the file");
-    } else if (!commit) {                                                     /* GUARD: cleanup on failure */
+    if (commit) {
+        pluginfs_err_t rc = pluginfs_write_end(ports->fs, &ports->fs->session);
+        if (rc != PLUGINFS_OK) {
+            fail(job, rc == PLUGINFS_ERR_CORRUPT ? "the file does not match the store's sha256"   /* GUARD: sha256 */
+                                                 : "plugin storage would not commit the file");
+        }
+    } else {                                                                  /* GUARD: cleanup on failure */
         pluginfs_write_abort(ports->fs, &ports->fs->session);
     }
     ports->hold(ports->context, false);
@@ -170,22 +172,12 @@ bool plug_install_run(const plug_install_ports_t *ports, const plug_install_requ
     }
 
     install_job_t job = { .ports = ports, .bytes = request->bytes };
-    ports->fs->digest->init(job.digest_state);
     int fetched = ports->fetch(ports->context, request->url, take_piece, &job);
     if (fetched != 0) {
         fail(&job, "the fetch failed");
     }
     if (job.received != job.bytes) {                                          /* GUARD: body shorter than declared */
         fail(&job, "the file is shorter than the store declared");
-    }
-    uint8_t actual[PLUGINFS_SHA256_LEN];
-    if (job.reason[0] == '\0') {
-        ports->fs->digest->final(job.digest_state, actual);
-        if (!request->local && memcmp(actual, request->sha256, sizeof actual) != 0) {   /* GUARD: sha256 */
-            fail(&job, "the file does not match the store's sha256");
-        }
-    } else if (ports->fs->digest->abort != NULL) {
-        ports->fs->digest->abort(job.digest_state);
     }
     close_session(&job, job.reason[0] == '\0');
     snprintf(reason, reason_size, "%s", job.reason);

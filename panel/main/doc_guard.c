@@ -10,7 +10,7 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
-#include "esp_timer.h"
+#include "pass_gauge.h"
 
 static const char *TAG = "doc.guard";
 
@@ -23,7 +23,6 @@ typedef struct {
 } guard_rec_t;
 
 static RTC_NOINIT_ATTR guard_rec_t s_rec;
-extern uint32_t panel_lv_assert_restarted;   /* lv_assert_hook.c: the last restart was an LVGL assert's */
 
 static bool watchdog(esp_reset_reason_t why)
 {
@@ -47,8 +46,7 @@ void doc_guard_boot(void)
 {
     esp_reset_reason_t why = esp_reset_reason();
     if (s_rec.magic != GUARD_MAGIC || why == ESP_RST_POWERON) s_rec = (guard_rec_t) { .magic = GUARD_MAGIC };
-    bool fault = reset_was_fault(why) || (why == ESP_RST_SW && panel_lv_assert_restarted == GUARD_MAGIC);   /* or an LVGL assert's restart */
-    if (s_rec.armed && fault) {
+    if (s_rec.armed && reset_was_fault(why)) {
         /* Strikes are the document's, whatever else went up since: the home screen comes first on every boot. */
         blame(s_rec.armed_id);
         if (++s_rec.strikes >= DOC_GUARD_STRIKES) {
@@ -59,7 +57,6 @@ void doc_guard_boot(void)
     }
     if (s_rec.scripting && watchdog(why)) doc_guard_script_stalled();   /* a native call that held a lock past the watchdog */
     s_rec.armed = s_rec.scripting = 0;
-    panel_lv_assert_restarted = 0;
 }
 
 bool doc_guard_admit(uint64_t id)
@@ -74,8 +71,14 @@ bool doc_guard_admit(uint64_t id)
     return true;
 }
 
+__attribute__((weak)) bool plug_script_barred(void);   /* plug.h */
+
 bool doc_guard_script_allowed(void)
 {
+    if (plug_script_barred && plug_script_barred()) {
+        ESP_LOGW(TAG, "a design from a typed server: its script is not run");
+        return false;
+    }
     if (s_rec.stalls >= DOC_GUARD_STRIKES && s_rec.armed_id == s_rec.strike_id) {
         say(s_rec.strike_id, "stalled its script twice: put up without it");
         return false;
@@ -92,23 +95,18 @@ void doc_guard_script_stalled(void)
     if (s_rec.stalls < DOC_GUARD_STRIKES) s_rec.stalls++;
 }
 
-static void settled(void *unused)
-{
-    (void) unused;
-    if (s_rec.armed_id == s_rec.strike_id) s_rec.strikes = 0;   /* it stayed up: forgiven */
-    s_rec.armed = 0;
-}
+static pass_hold_t s_hold;
 
 void doc_guard_rendered(void)
 {
-    static esp_timer_handle_t s_timer;
-    if (!s_rec.armed) return;
-    if (!s_timer) {
-        const esp_timer_create_args_t args = { .callback = settled, .name = "doc_guard" };
-        if (esp_timer_create(&args, &s_timer) != ESP_OK) return;
-    }
-    esp_timer_stop(s_timer);   /* ESP_ERR_INVALID_STATE when not running: nothing to stop */
-    esp_timer_start_once(s_timer, (uint64_t) DOC_GUARD_SETTLE_MS * 1000u);
+    if (s_rec.armed) pass_hold_start(&s_hold);
+}
+
+void doc_guard_passed(uint32_t now_ms)
+{
+    if (!pass_hold_over(&s_hold, now_ms, DOC_GUARD_SETTLE_MS)) return;
+    if (s_rec.armed_id == s_rec.strike_id) s_rec.strikes = 0;   /* it stayed up: forgiven */
+    s_rec.armed = 0;
 }
 
 #else  /* !ESP_PLATFORM: the host tier has no reset to survive, so nothing is ever barred. */
@@ -116,5 +114,6 @@ void doc_guard_rendered(void)
 void doc_guard_boot(void) {}
 bool doc_guard_admit(uint64_t id) { (void) id; return true; }
 void doc_guard_rendered(void) {}
+void doc_guard_passed(uint32_t now_ms) { (void) now_ms; }
 
 #endif

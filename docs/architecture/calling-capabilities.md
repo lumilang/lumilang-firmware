@@ -68,6 +68,7 @@ static int read_banner(const char *host, int port, char *out, size_t room)
 | `cap_https_get(url, buf, cap, &len)`, `cap_https_post(url, content_type, extra_header, body, buf, cap, &len)` | the whole body into a buffer you own, at most `cap - 1` bytes and NUL-terminated, or a refusal: `ESP_ERR_INVALID_SIZE` when it does not fit, its length declared or not; `ESP_FAIL` when it ended before its declared length or last chunk. Never `ESP_OK` with part of a body; on a refusal `buf` holds none and `why` says the bytes |
 | `cap_https_get_stream(url, sink, ctx)`, `cap_https_post_stream(...)` | the body to `sink` in pieces of at most 512 bytes, any length |
 | `cap_https_get_stream_meta(url, &meta, sink, ctx)` | conditional GET: `If-None-Match` in, status, length and ETag out; `meta.address` connects to an address already checked (SEC-23) |
+| `cap_https_kept_for(kept, url)`, `cap_https_kept_close(&kept)` | only with `CAP_HTTPS_KEEPS` (PSRAM): `meta.kept` leaves the connection open in `kept` for the next `get_stream_meta` to the same origin; whether it serves `url`, and closing it (PLG-194). The caller owns `kept`: one task uses it, and closes it |
 | `cap_https_request_stream(&request, &reply, sink, ctx)` | any of GET POST PUT DELETE HEAD with up to 8 headers and a binary body; status and content type in `reply` |
 | `cap_https_why()` | the mechanism of the last failure (`"name did not resolve, 812ms"`), `""` after a success; valid until the next call |
 
@@ -160,6 +161,32 @@ Against a server whose `/api/states` is 20000 bytes it prints `states 200 20000 
 `first: http: cut short by a later request() after 4096 bytes` (or fewer). `test_cap_python_dev.py` runs this block with
 `base` pointed at its loopback server (case `http_example`).
 
+### Waiting without blocking: `asyncio`
+
+| board | Python apps | `asyncio` |
+|---|---|---|
+| ESP32-S3 with PSRAM, ESP32-P4 | yes | in an app that was allowed the network |
+| ESP32-S3 with 4 MB flash and quad PSRAM | without the network | no: `import asyncio` raises ImportError |
+| ESP32-C3, ESP32, any board without PSRAM | no: the panel refuses the app, since it "needs the capability 'python', which this panel does not announce" | no |
+
+A panel says what it has: `python` among the `caps` it announces, and `python-async` where there is `asyncio`. The script inside a
+design has no `asyncio` on any board; it is told that async needs the network allowed.
+
+An app that uses `async` or `json.stream(filter)`, or imports `asyncio`, `time` or `calendar`, needs `python-async`. The store adds the name to the app's entry
+by itself. An app you push yourself (`dn/plug/begin`) names it in `caps`: `["python", "python-net", "python-async"]`. A panel whose
+firmware is too old then refuses it with "needs the capability 'python-async', which this panel does not announce", instead of storing
+an app whose first line is a syntax error to it.
+
+- There: `run` at the app's top level, `create_task`, `sleep`, `sleep_ms`, `gather`, `wait_for`, `wait_for_ms`, `Event`, `Lock`, `current_task`, `CancelledError`,
+  `TimeoutError`; `async def` handlers for `lumilang.on` and `lumilang.every`; `await lumilang.http.fetch()`.
+- Not there: streams and sockets, `ThreadSafeFlag`.
+- No `run()` is needed: the panel runs the tasks once the top level is over. In a handler or a task `run()` raises an error that says so.
+- Tasks that wait on each other wait for good. Cancelling one of them runs into the time limit and ends the app.
+- One step between two `await`s has the time of any handler, 10 s at most; a long computation holds up the app's other tasks, not the screen.
+- It is MicroPython's own asyncio, unchanged; wrong use raises MicroPython's own errors. A task that uses `yield` where it means `await` gets a
+  TypeError there.
+- An app that puts its own queue in asyncio's place and closes a wait in it does not end by itself; Stop ends it.
+
 An app awaits the same request instead, so that its taps and timers go on meanwhile (PLG-191): `lumilang.http.fetch()` takes
 `request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,
 `header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most), `async for one in r.each(filter)` or `async for chunk in r`,
@@ -240,6 +267,7 @@ async def read_pulls(r):
 The results and their order are jq's (`plugin/test/test_cap_python_filter.py` runs both). Any other jq (`.[0]`, `?`, `..`,
 functions, sums) is a ValueError before the body is read. A result over 16,384 bytes (text, 16 a value, 48 a list or dict) is
 one that names its part. `lumilang.json.stream(filter)` is the same reader for text from elsewhere.
+An app written before filters, `lumilang.json.stream(['/items/^/id'])` with its `(index, value, truncated)`, goes on as it is.
 
 A WASM module reaches the buffer calls only, through `cap_https_wasm.h`: `get`/`post` answer a length or a negated
 code, `body` copies the answer out, `why` the reason; its header has the argument shapes and bounds (a URL under 160 bytes,

@@ -32,9 +32,8 @@
  * GOT_IP without a START would exercise a path the device cannot reach.
  *
  * Handlers run on a task, not inside the call that posted the event, because
- * that is where they run on a device and because panel_wifi.c's disconnect
- * handler calls vTaskDelay() to back off. Delivered inline, that backoff would
- * delay whoever posted - the OS's own boot, in the case of esp_wifi_start().
+ * that is where they run on a device and because a handler may wait. Delivered
+ * inline, that would delay whoever posted - the OS's own boot, in the case of esp_wifi_start().
  *
  * And the base pointers are compared by identity. esp_event_base_t is a
  * `const char *` in IDF, WIFI_EVENT and IP_EVENT are two such pointers, and
@@ -94,7 +93,8 @@ static bool     s_loop_up;
 static bool     s_pump_task;
 
 static bool      s_inited, s_started;
-static esp_err_t s_init_err;
+static esp_err_t s_init_err, s_start_err;
+static int       s_connects_refused;
 static int       s_mode;
 static int       s_starts, s_connects, s_scans;
 static char      s_sta_ssid[33], s_sta_pass[65], s_ap_ssid[33];
@@ -129,6 +129,19 @@ static void post_in(esp_event_base_t base, int32_t id, int delay_ms,
     q->due_us = esp_timer_get_time() + (int64_t) delay_ms * 1000;
     q->ip.ip_info.ip.addr = ip;
     host_task_unpark_all();
+}
+
+esp_err_t esp_event_post(esp_event_base_t event_base, int32_t event_id, const void *event_data, size_t event_data_size,
+                         uint32_t ticks_to_wait)
+{
+    (void) event_data;
+    (void) event_data_size;
+    (void) ticks_to_wait;
+    if (!s_loop_up) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    post_in(event_base, event_id, 0, 0);
+    return ESP_OK;
 }
 
 static void deliver(queued_t *q)
@@ -314,9 +327,27 @@ esp_err_t esp_wifi_start(void)
     if (!s_inited) {
         return ESP_ERR_WIFI_NOT_INIT;
     }
+    if (s_start_err != ESP_OK) {
+        return s_start_err;
+    }
     s_started = true;
     s_starts++;
     post_in(WIFI_EVENT, WIFI_EVENT_STA_START, 0, 0);
+    return ESP_OK;
+}
+
+esp_err_t esp_wifi_stop(void)
+{
+    s_started = false;
+    return s_inited ? ESP_OK : ESP_ERR_WIFI_NOT_INIT;
+}
+
+esp_err_t esp_wifi_deinit(void)
+{
+    if (!s_inited || s_started) {
+        return s_inited ? ESP_ERR_WIFI_NOT_STOPPED : ESP_ERR_WIFI_NOT_INIT;
+    }
+    s_inited = false;
     return ESP_OK;
 }
 
@@ -326,6 +357,10 @@ esp_err_t esp_wifi_connect(void)
         return ESP_ERR_WIFI_NOT_STARTED;
     }
     s_connects++;
+    if (s_connects_refused > 0) {
+        s_connects_refused--;
+        return ESP_ERR_WIFI_CONN;
+    }
     if (s_join == JOIN_OK) {
         post_in(IP_EVENT, IP_EVENT_STA_GOT_IP, 120, s_ip);
     } else if (s_join == JOIN_FAIL) {
@@ -421,7 +456,8 @@ void fake_wifi_reset(void)
     s_nqueued = 0;
     s_loop_up = false;
     s_inited = s_started = false;
-    s_init_err = ESP_OK;
+    s_init_err = s_start_err = ESP_OK;
+    s_connects_refused = 0;
     s_mode = 0;
     s_starts = s_connects = s_scans = 0;
     s_sta_ssid[0] = s_sta_pass[0] = s_ap_ssid[0] = '\0';
@@ -462,6 +498,9 @@ void fake_wifi_join_fails(void) { s_join = JOIN_FAIL; }
 void fake_wifi_disconnect_after(int ms) { s_drop_after_ms = ms; }
 
 void fake_wifi_init_fail(esp_err_t err) { s_init_err = err; }
+void fake_wifi_start_fail(esp_err_t err) { s_start_err = err; }
+void fake_wifi_refuse_connects(int count) { s_connects_refused = count; }
+bool fake_wifi_holds_driver(void) { return s_inited; }
 
 int         fake_wifi_mode(void)          { return s_mode; }
 const char *fake_wifi_sta_ssid(void)      { return s_sta_ssid; }

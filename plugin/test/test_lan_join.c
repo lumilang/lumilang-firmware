@@ -6,21 +6,11 @@
 #include <time.h>
 
 #include "hex_text.h"
+#include "host_check.h"
 #include "json_pick.h"
 #include "mqtt_link_join.h"
 #include "mqtt_link_lan.h"
 #include "psa/crypto.h"
-
-static int s_checks, s_failures;
-
-#define CHECK(condition)                                                     \
-    do {                                                                     \
-        s_checks++;                                                          \
-        if (!(condition)) {                                                  \
-            s_failures++;                                                    \
-            printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #condition);       \
-        }                                                                    \
-    } while (0)
 
 static char s_reply[JOIN_REPLY_MAX];
 static join_login_t s_login;

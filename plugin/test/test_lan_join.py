@@ -89,7 +89,7 @@ def main():
              "-fno-sanitize-recover=all", "-O1", "-g", "-o", str(binary), f"-I{LINK / 'include'}", f"-I{scratch}",
              "-DMQTT_LINK_MDNS_ADDRESS=0x7F000001u", f"-DMQTT_LINK_MDNS_PORT={listener.getsockname()[1]}",
              f"-I{JSON_STREAM / 'include'}", f"-I{HEX_TEXT / 'include'}", f"-I{lwjson / 'lwjson' / 'src' / 'include'}", *includes,
-             str(HERE / "test_lan_join.c"), str(LINK / "mqtt_link_join.c"), str(LINK / "mqtt_link_pair.c"), str(LINK / "mqtt_link_mac.c"),
+             str(HERE / "test_lan_join.c"), str(LINK / "mqtt_link_join.c"), str(LINK / "mqtt_link_address.c"), str(LINK / "mqtt_link_pair.c"), str(LINK / "mqtt_link_mac.c"),
              str(LINK / "mqtt_link_lan.c"),
              str(HEX_TEXT / "hex_text.c"), str(JSON_STREAM / "json_stream.c"), str(JSON_STREAM / "json_pick.c"),
              str(lwjson / "lwjson" / "src" / "lwjson" / "lwjson_stream.c"), str(library)],

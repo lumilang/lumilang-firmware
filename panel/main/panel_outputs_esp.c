@@ -13,6 +13,7 @@
 #include "driver/ledc.h"
 #include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_private/system_internal.h"
 #include "esp_rom_gpio.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -243,6 +244,12 @@ void panel_restart_planned(void)
     esp_restart();
 }
 
+void panel_restart_now(void)
+{
+    s_planned = PLANNED_MARKER;
+    esp_restart_noos();
+}
+
 #else
 
 void panel_outputs_boot(const panel_config_t *config) { (void) config; }
@@ -250,5 +257,6 @@ bool panel_outputs_json(char *out, size_t size) { (void) out; (void) size; retur
 bool panel_outputs_apply(const char *name, const char *json, bool retained) { (void) name; (void) json; (void) retained; return false; }
 void panel_outputs_watch(void (*watcher)(void)) { (void) watcher; }
 void panel_restart_planned(void) { panel_backlight_flush(); esp_restart(); }
+void panel_restart_now(void) { esp_restart(); }
 
 #endif

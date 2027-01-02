@@ -1,10 +1,11 @@
 /* @req PROV-1 @req UI-210
  * The first screen of a boot: only a missing configuration or stored credentials differ; and when the boot screen
- * gives way to the panel's own screen, and which starts show it at all.
+ * gives way to the panel's own screen, which starts show it at all, and what it says.
  *
  *     cc -Wall -Wextra -Werror -o test_boot_screen test_boot_screen.c ../main/boot_screen.c -I../main && ./test_boot_screen
  */
 #include <stdio.h>
+#include <string.h>
 
 #include "boot_screen.h"
 
@@ -34,8 +35,24 @@ static void holds(bool expected, uint32_t shown_ms, bool up, uint32_t up_ms, boo
     }
 }
 
+static void says(uint32_t shown_ms, bool up, bool own, bool german, const char *want, const char *what)
+{
+    if (strcmp(boot_screen_status(shown_ms, up, own, german), want)) {
+        fails++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
 int main(void)
 {
+    says(0, false, false, false, "", "a start says nothing at first");
+    says(BOOT_STATUS_AFTER_MS - 1, true, false, false, "", "nor while it is no longer than usual");
+    says(BOOT_STATUS_AFTER_MS, false, false, false, "Joining Wi-Fi…", "a long join is named");
+    says(BOOT_STATUS_AFTER_MS, true, false, false, "Connecting to Home Assistant…", "a long wait for the server is named");
+    says(BOOT_STATUS_AFTER_MS, false, false, true, "Verbinde mit dem WLAN…", "the join in German");
+    says(BOOT_STATUS_AFTER_MS, true, false, true, "Verbinde mit Home Assistant…", "the server in German");
+    says(BOOT_STATUS_AFTER_MS, true, true, false, "Connecting to MQTT…", "a person's own server is not called Home Assistant");
+    says(BOOT_STATUS_AFTER_MS, true, true, true, "Verbinde mit MQTT…", "nor in German");
     on_start(POWER_WAKE_FIRST, true, "a cold start (power on, a reset, an update) shows the boot screen");
     on_start(POWER_WAKE_TIMER, false, "a timer wake from deep sleep keeps the last image");
     on_start(POWER_WAKE_KEY, false, "a button wake from deep sleep keeps the last image");

@@ -2,19 +2,20 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
-#include "board_io.h"
 #include "esp_err.h"
 #include "esp_lcd_types.h"
 
 typedef enum { DCS_DIALECT_MIPI = 0, DCS_DIALECT_SSD1351 } dcs_dialect_id_t;
 
 typedef struct {
-    dcs_dialect_id_t              dialect;
-    int                           reset_gpio;   /* -1: none, the table's own software reset (if it has one) is all there is */
-    bool                          bgr;          /* flips the colour-order bit the table's MADCTL leaves */
-    const board_io_lcd_command_t *init;         /* sent as listed, in order, each followed by its pause */
-    int                           init_count;
+    dcs_dialect_id_t dialect;
+    int              reset_gpio;   /* -1: none, the table's own software reset (if it has one) is all there is */
+    bool             bgr;          /* flips the colour-order bit the table's MADCTL leaves */
+    const uint8_t   *init;         /* board_io_steps.h; sent as listed, in order, each followed by its pause */
+    size_t           init_size;
 } dcs_panel_config_t;
 
 esp_err_t dcs_panel_new(esp_lcd_panel_io_handle_t io, const dcs_panel_config_t *config, esp_lcd_panel_handle_t *out);

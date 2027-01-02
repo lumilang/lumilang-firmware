@@ -299,7 +299,7 @@ static bool check_keep(const char *tls)
     return tls[0] ? cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_CN, tls) == ESP_OK : mqtt_link_erased(MQTT_LINK_KEEP_CN);
 }
 
-/* The address last: it marks a server kept. A typed one is dialed where it was typed and never looked for, so it keeps
+/* The earlier address first, the new one last: it marks a server kept, and a cut between leaves none. A typed one is dialed where it was typed and never looked for, so it keeps
  * no pairing key; only when the server names an HTTPS address for a plain one does that take its place. */
 static bool login_keep(join_login_t *login, const join_server_t *server)
 {
@@ -312,7 +312,7 @@ static bool login_keep(join_login_t *login, const join_server_t *server)
     }
     bool key = typed ? mqtt_link_erased(MQTT_LINK_KEEP_PAIRING)
                      : cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PAIRING, login->key) == ESP_OK;
-    return key && check_keep(login->tls) &&
+    return key && mqtt_link_erased(MQTT_LINK_KEEP_URI) && mqtt_link_erased(MQTT_LINK_KEEP_OWN) && check_keep(login->tls) &&
            cap_keep_set_secret(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_PASS, login->password) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_ID, login->login) == ESP_OK &&
            cap_keep_set(MQTT_LINK_KEEP_NS, MQTT_LINK_KEEP_SERVER, login->server) == ESP_OK &&
@@ -949,23 +949,11 @@ static void window_step(void)
     }
 }
 
-/* The server kept goes, and all kept for it. The address first: a cut erase leaves no server kept. */
-static bool login_erase(void)
-{
-    static const char *const keys[] = {MQTT_LINK_KEEP_URI, MQTT_LINK_KEEP_ID, MQTT_LINK_KEEP_PASS, MQTT_LINK_KEEP_CN,
-                                       MQTT_LINK_KEEP_CLAIM, MQTT_LINK_KEEP_SERVER, MQTT_LINK_KEEP_PAIRING};
-    bool erased = true;
-    for (size_t index = 0; index < sizeof keys / sizeof keys[0]; index++) {
-        erased = mqtt_link_erased(keys[index]) && erased;
-    }
-    return erased;
-}
-
 /* The server never had the panel's last word, so it has dropped the login: the panel drops it too. */
 static void join_undo(void)
 {
     ESP_LOGW(TAG, "the server did not take the panel's answer");
-    login_erase();
+    mqtt_link_login_erase();
     sessions_end();
     stage_set(STAGE_FAILED);
     if (s_guest->left) {
@@ -1094,6 +1082,19 @@ void cap_mqtt_join_watch(void (*changed)(void))
 }
 
 static bool s_join_asked;   /* a consumer's screen asked for the setup screen; the core has not taken it yet */
+static bool s_own_asked;    /* likewise for the screen that types an MQTT server */
+
+void cap_mqtt_own_ask(void)
+{
+    s_own_asked = true;
+}
+
+bool cap_mqtt_own_asked(void)
+{
+    bool asked = s_own_asked;
+    s_own_asked = false;
+    return asked;
+}
 
 bool cap_mqtt_join_ask(void)
 {
@@ -1211,7 +1212,7 @@ bool cap_mqtt_forget(void)
     if (!cap_mqtt_forgettable()) {
         return false;
     }
-    bool erased = login_erase();
+    bool erased = mqtt_link_login_erase();
     if (erased) {
         mqtt_link_leave();
     }

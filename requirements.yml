@@ -1125,7 +1125,7 @@ requirements:
     text: requirements/FMT-23.md
 
   - id: FMT-31
-    title: The panel's own screen documents are packed deflated into one FMT-14 bundle at build time and inflated one at a time at load
+    title: "The panel's own screens are packed into one FMT-14 bundle and read piece by piece as they are parsed; no document's decoded text is held whole"
     status: next
     kind: capability
     projects: [lumilang, panel]
@@ -2659,6 +2659,25 @@ requirements:
     depends_on: [HW-185, PLG-95]
     text: requirements/HW-282.md
 
+  - id: HW-283
+    title: An ILI9488 on SPI is sent 18-bit pixels
+    status: next
+    kind: capability
+    projects: [panel, probe]
+    depends_on: [HW-64, HW-65]
+    text: requirements/HW-283.md
+
+  - id: HW-285
+    title: A board whose display depends on an AXP2101 rail gets that rail at its maker's voltage and nothing else, in the experimental images only
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [HW-67, HW-172, HW-274]
+    hypothesis: >-
+      The CoreS3's backlight and the AMOLED 2.06's panel light up from the register values the makers' schematics and code give; no
+      such board has run them.
+    text: requirements/HW-285.md
+
   - id: LAB-1
     title: Build, boot, screenshot and interact headlessly
     status: done
@@ -4186,6 +4205,38 @@ requirements:
     depends_on: [PLG-59, PLG-121, PLG-191]
     text: requirements/PLG-193.md
 
+  - id: PLG-194
+    title: A camera shows up to 15 pictures a second from any source, over one kept connection
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-95, SEC-23, HW-185, HW-282]
+    text: requirements/PLG-194.md
+
+  - id: PLG-195
+    title: Every linked picture on a screen gets its turn, however many there are
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-95]
+    text: requirements/PLG-195.md
+
+  - id: PLG-196
+    title: An app may have several tiles on the home screen, and hides the one that leads nowhere
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-9]
+    text: requirements/PLG-196.md
+
+  - id: PLG-197
+    title: A script's budget and stack bound hold inside Python's built-in calls
+    status: next
+    kind: constraint
+    projects: [plugins, panel]
+    depends_on: [PLG-102, PLG-135, PLG-140]
+    text: requirements/PLG-197.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next
@@ -4484,6 +4535,14 @@ requirements:
     projects: [panel, probe]
     depends_on: [SEC-60]
     text: requirements/SEC-70.md
+
+  - id: SEC-72
+    title: An MQTT server a person typed may show designs on the panel and do nothing else
+    status: next
+    kind: constraint
+    projects: [panel]
+    depends_on: [SEC-63, UI-216]
+    text: requirements/SEC-72.md
 
   - id: UI-10
     title: The panel's own screens are documents, and one screen is alive at a time
@@ -5332,12 +5391,11 @@ requirements:
 
   - id: WEB-94
     title: The detection flow offers Production or Dev, and Dev installs the detected board's dev image
-    status: next
+    status: obsolete
     kind: capability
     projects: [probe]
     depends_on: [WEB-16, WEB-39, WEB-35]
-    hypothesis: >-
-      A dev board accepts the dev-signed panel written after a probe-only first flash; read from the manifests and the page harness, not seen on a board.
+    superseded_by: WEB-16
     text: requirements/WEB-94.md
 
   - id: WEB-95
@@ -5350,12 +5408,11 @@ requirements:
 
   - id: WEB-96
     title: The flashing page shows the Development consent before it writes a dev image, and the panel then follows its channel by name
-    status: next
+    status: obsolete
     kind: capability
     projects: [probe]
     depends_on: [WEB-16, WEB-24, WEB-42, OTA-18]
-    hypothesis: >-
-      A board flashed with the dev image from the page boots following the dev channel and accepts a lab push; read from the manifests, the page harness and QEMU, not seen on a board.
+    superseded_by: WEB-16
     text: requirements/WEB-96.md
 
   - id: WEB-97
@@ -5381,7 +5438,7 @@ requirements:
     status: next
     kind: capability
     projects: [probe]
-    depends_on: [HW-4, HW-107, HW-152, WEB-34, WEB-39, WEB-94, WEB-96]
+    depends_on: [HW-4, HW-107, HW-152, WEB-34, WEB-39]
     hypothesis: >-
       The assertions marked covered hold on a board; every test behind them is host, page harness or simulated owner, and none ran on glass.
     text: requirements/WEB-99.md

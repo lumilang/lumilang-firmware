@@ -3,7 +3,7 @@
  * `json_pick` - the values at a set of paths, kept whole and in document order, for a caller that reads a short
  * message member by member (PLG-133). Built on json_stream with JSON_STREAM_CONTAINERS and JSON_STREAM_FIRST_DOCUMENT.
  * A member named twice counts once, its first, as does every member under it; each array element counts. Paths
- * are json_stream's, jq's, and every path's parent (the path without its last step, spelled alike) must be in the set as well.
+ * are json_stream's, and every path's parent (the path without its last step, spelled alike) must be in the set as well.
  */
 #include <stdbool.h>
 #include <stddef.h>

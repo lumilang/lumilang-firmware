@@ -8,6 +8,7 @@
 
 #include "cap_time.h"
 #include "python_dev.h"
+#include "python_dev_async.h"
 
 #if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE   /* a 64-bit host */
 #define mp_obj_get_ll mp_obj_get_int
@@ -33,7 +34,7 @@ static mp_obj_t fields_of(size_t count, const mp_obj_t *arguments, struct tm *(*
 {
     time_t second = count && arguments[0] != mp_const_none ? (time_t) mp_obj_get_ll(arguments[0]) : seconds_now();
     struct tm at;
-    if (!convert(&second, &at)) mp_raise_ValueError(MP_ERROR_TEXT("time: no such second"));
+    if (second < -62135596800 || second > 253402300799 || !convert(&second, &at)) mp_raise_ValueError(MP_ERROR_TEXT("time: no such second"));
     const int fields[] = { at.tm_year + 1900, at.tm_mon + 1, at.tm_mday, at.tm_hour, at.tm_min, at.tm_sec, (at.tm_wday + 6) % 7, at.tm_yday + 1 };
     mp_obj_t values[MP_ARRAY_SIZE(fields)];
     for (size_t field = 0; field < MP_ARRAY_SIZE(fields); field++) values[field] = mp_obj_new_int(fields[field]);
@@ -52,13 +53,13 @@ static mp_obj_t calendar_timegm(mp_obj_t date)
     mp_obj_t *items;
     mp_obj_get_array(date, &count, &items);
     if (count < 6) mp_raise_ValueError(MP_ERROR_TEXT("timegm: (year, month, day, hour, minute, second)"));
-    long long field[6];
+    mp_int_t field[6];
     for (size_t index = 0; index < 6; index++) field[index] = mp_obj_get_int(items[index]);
     if (field[0] < 1 || field[0] > 9999 || field[1] < 1 || field[1] > 12) mp_raise_ValueError(MP_ERROR_TEXT("timegm: year 1 to 9999, month 1 to 12"));
     /* Years from March, so a leap day is a year's last: the days before the month are (153 m + 2) / 5. */
-    long long early = field[1] < 3, year = field[0] - early, month = field[1] + 12 * early - 3;
-    long long days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + field[2] - 1 - 719468;
-    return seconds_object(((days * 24 + field[3]) * 60 + field[4]) * 60 + field[5]);
+    int early = field[1] < 3, year = (int) field[0] - early, month = (int) field[1] + 12 * early - 3;
+    int days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 - 1 - 719468;
+    return seconds_object(((days + (long long) field[2]) * 24 + field[3]) * 3600 + field[4] * 60LL + field[5]);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(calendar_timegm_obj, calendar_timegm);   // namecheck: ok MicroPython's macro
 
@@ -67,6 +68,9 @@ static const mp_rom_map_elem_t time_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_time), MP_ROM_PTR(&time_time_obj) },
     { MP_ROM_QSTR(MP_QSTR_gmtime), MP_ROM_PTR(&time_gmtime_obj) },
     { MP_ROM_QSTR(MP_QSTR_localtime), MP_ROM_PTR(&time_localtime_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ticks_ms), MP_ROM_PTR(&python_ticks_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ticks_diff), MP_ROM_PTR(&python_ticks_diff_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ticks_add), MP_ROM_PTR(&python_ticks_add_obj) },
 };
 static MP_DEFINE_CONST_DICT(time_globals, time_globals_table);   // namecheck: ok MicroPython's macro
 const mp_obj_module_t python_time_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &time_globals };

@@ -50,7 +50,7 @@ def findings_in(path, text):
 
 
 def old_paths(files):
-    """JSON paths as they were before they were jq's; json_stream_open() takes none of them."""
+    """JSON paths spelled as before they were jq's: json_stream_open() still takes them from others, this tree writes jq's."""
     return [f'{path}: the JSON path "{old}" is written `.a[].b`, as in jq (json_stream.h, PLG-193)'
             for path, text in sorted(files.items()) if path.endswith(SOURCE_SUFFIXES) and JSON_PATHS.search(text)
             for old in OLD_PATH.findall(text)]

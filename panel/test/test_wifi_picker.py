@@ -70,7 +70,7 @@ def nodes(output):
 
 
 # The named parts of a join screen that are no button, field or text, and are cut like one.
-PAIR_PARTS = ("pair_body", "pair_head", "pair_mark", "pair_code", "pair_code_small", "pair_time", "pair_buttons")
+PAIR_PARTS = ("pair_body", "pair_head", "pair_mark", "pair_code", "pair_time", "pair_buttons")
 
 
 def join_shortened(drawn_nodes):
@@ -84,7 +84,7 @@ def join_shortened(drawn_nodes):
 
 def taller_than_code(at):
     """A label as tall as one digit of the code, in words, or nothing."""
-    code = at.get("pair_code") or at.get("pair_code_small")
+    code = at.get("pair_code")
     if code:
         digit = code["h"] if code["w"] >= 2.5 * code["h"] else code["h"] / 2.17   # or two lines of three
         taller = [name for name, node in at.items() if node["type"] == "label" and not name.startswith("pair_help")
@@ -98,7 +98,7 @@ def join_misplaced(drawn_nodes):
     """What of a join screen is cut by the part above its buttons, or as tall as the code."""
     at = {node["name"]: node for node in drawn_nodes if not node["hidden"]}
     body = at["pair_body"]
-    for name in ("pair_head", "pair_title", "pair_brief", "pair_code", "pair_code_small", "pair_time", "pair_valid",
+    for name in ("pair_head", "pair_title", "pair_brief", "pair_code", "pair_time", "pair_valid",
                  "pair_note", "pair_text", "pair_help", "pair_address"):
         node = at.get(name)
         if node and (node["y"] < body["y"] or node["y"] + node["h"] > body["y"] + body["h"] + 1
@@ -167,8 +167,8 @@ def drawn(draw, name, state, stem, size, out, misplaced=None):
     `misplaced(nodes)` names what stands wrong among the nodes drawn, or nothing."""
     width, height, dpi = size
     document = stem.with_suffix(".doc.json")
-    source = name if isinstance(name, Path) else ROOT / "panel" / "main" / "screens" / f"{name}.lumi.json"
-    document.write_text(screenpack.substituted(source.read_text()))
+    packed = None if isinstance(name, Path) else dict(screenpack.texts())[name].decode()   # as the panel reads it
+    document.write_text(packed or screenpack.substituted(name.read_text()))
     result = draw("--doc", str(document), "--state", state, "--size", f"{width}x{height}", "--dpi", str(dpi), "--png", str(stem))
     said = report(result.stdout)
     ok = result.returncode == 0 and said.get("ok") is True and not any(said.get(key) for key in UNTAKEN)
@@ -240,7 +240,11 @@ def join_renders(binary, scratch, out):
 
 
 WAITS = (("approval", "Waiting for approval", "In Home Assistant, open Settings > Devices & services and add this panel."),
-         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Designs and give this panel a screen."))
+         ("nothing", "Nothing to show yet", "Connected. In Home Assistant, open Designs and give this panel a screen."),
+         ("own server's empty", "Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein.", "Einrichten"),
+         ("own server's topic", "Wartet auf ein Design", "Sende es mit Retain an disp/f5747a74/dn/lumilang/doc (nicht verschlüsselt)"),
+         ("own server's refusal", "Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern.", "Ändern"),
+         ("own server's silence", "Verbinde mit MQTT…", "Das Panel versucht es weiter: mqtt://192.168.100.200:1883", "Ändern"))
 
 
 def past_the_screen(drawn_nodes, height):
@@ -258,10 +262,11 @@ def remote_waits(scratch, out):
     for width, height, dpi, shape in JOIN_SIZES:
         draw = harness.renderer(CARRIER, "--size", f"{width}x{height}", "--dpi", str(dpi), "--shape", shape)
         for document in ("demo", "wait"):
-            for name, title, detail in WAITS:
+            for name, title, detail, *key in WAITS:
                 state = json.loads((plugin / "demo.state.json").read_text()) if document == "demo" else {}
                 state |= {"page": 0} if document == "demo" else {}
                 state |= {"sys_icon": "mdi:home-assistant", "sys_title": title, "sys_detail": detail, "sys_more": 1,
+                          "sys_pair": len(key), "sys_key": key[0] if key else "", "sys_verb": "remote.server",
                           "sys_id": "f5747a745db7fa6e46b521a7b8b1e70e"}
                 ok = drawn(draw, plugin / f"{document}.lumi.json", json.dumps(state), Path(scratch) / f"{document}-{name}",
                            (width, height, dpi), out, lambda drawn_nodes, tall=height: past_the_screen(drawn_nodes, tall))

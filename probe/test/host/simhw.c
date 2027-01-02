@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board_io_rgb666.h"
 #include "idf_all.h"
 #include "lcd_trace.h"
 #include "board_io_display.h"
@@ -1312,6 +1313,14 @@ esp_err_t esp_lcd_new_panel_gc9a01(esp_lcd_panel_io_handle_t io,
                                    const esp_lcd_panel_dev_config_t *c,
                                    esp_lcd_panel_handle_t *out)
 { (void) io; return new_panel(DRV_9A01, c, -1, out); }
+/* board_io_rgb666.c only wraps the driver below (HW-283). */
+esp_err_t board_io_rgb666_new(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t inner, esp_lcd_panel_handle_t *out)
+{
+    (void) io;
+    *out = inner;
+    return ESP_OK;
+}
+
 esp_err_t esp_lcd_new_panel_ili9488(esp_lcd_panel_io_handle_t io,
                                     const esp_lcd_panel_dev_config_t *c,
                                     size_t buffer_size, esp_lcd_panel_handle_t *out)
@@ -1767,7 +1776,7 @@ static int dcs_driver(const dcs_panel_config_t *config)
     static const struct { board_io_panel_kind_t kind; int driver; } ROWS[] = {
         {BOARD_IO_PANEL_SSD1963, DRV_1963}, {BOARD_IO_PANEL_SSD1351, DRV_1351}, {BOARD_IO_PANEL_GC9107, DRV_9107}, {BOARD_IO_PANEL_HX8357D, DRV_8357D}};
     for (size_t row = 0; row < sizeof ROWS / sizeof ROWS[0]; row++) {
-        if (config->init == board_io_sequence(ROWS[row].kind)->commands) {
+        if (config->init == board_io_sequence(ROWS[row].kind)->steps) {
             return ROWS[row].driver;
         }
     }

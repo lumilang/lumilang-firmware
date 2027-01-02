@@ -458,6 +458,20 @@ static const plug_entry_t *open_stored(const char *id)
     return refuse_open(id, "no app in this image runs its bytes");
 }
 
+static int s_tile;   /* the number of the tile that opened the active app */
+
+int plug_opened_tile(void) { return s_tile; }
+
+/* The tile of `p` that `id` names, `<app>` or `<app>_<digit>`; 0 for its one tile, -1 for another's id. */
+static int tile_named(const plug_entry_t *p, const char *id)
+{
+    size_t length = strlen(p->id);
+    if (strncmp(id, p->id, length)) return -1;
+    id += length;
+    if (!*id) return 0;
+    return p->tiles && id[0] == '_' && id[1] >= '0' && id[1] <= '9' && !id[2] ? id[1] - '0' : -1;
+}
+
 const plug_entry_t *plug_open(const char *id)
 {
     if (!id) {
@@ -465,10 +479,12 @@ const plug_entry_t *plug_open(const char *id)
     }
     for (size_t i = 0; i < g_plug_count; i++) {
         const plug_entry_t *p = &g_plug_set[i];
-        if (openable(p) && !strcmp(p->id, id)) {
+        int tile = openable(p) ? tile_named(p, id) : -1;
+        if (tile >= 0) {
             if (s_active && s_active != p) {
                 nav_push(s_active);
             }
+            s_tile = tile;
             return enter(p);
         }
     }
@@ -765,11 +781,11 @@ void plug_set_glass(plug_glass_fn fn)
     s_glass = fn;
 }
 
-static plug_builtin_function s_builtin;
+static bool (*s_builtin)(const char *name, plug_sink_fn sink, void *context);
 
-void plug_set_builtin(plug_builtin_function function) { s_builtin = function; }
+void plug_set_builtin(bool (*read)(const char *name, plug_sink_fn sink, void *context)) { s_builtin = read; }
 
-char *plug_builtin(const char *name) { return s_builtin ? s_builtin(name) : NULL; }
+bool plug_builtin(const char *name, plug_sink_fn sink, void *context) { return s_builtin && s_builtin(name, sink, context); }
 
 bool plug_view_on_glass(void)
 {
@@ -814,6 +830,11 @@ bool plug_image_put(uint32_t slot, void *image, size_t bytes)
 void plug_image_abandon(void *image)
 {
     if (s_image_ops && image) s_image_ops->abandon(image);
+}
+
+void plug_image_unchanged(uint32_t slot)
+{
+    if (s_image_ops && s_image_ops->unchanged) s_image_ops->unchanged(slot);
 }
 
 static const plug_doc_ops_t *s_doc_ops;

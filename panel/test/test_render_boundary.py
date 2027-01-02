@@ -119,6 +119,7 @@ DOUBLE = [
     "panel/test/keys_shim/lvgl.h",  # HW-144: the three LVGL names panel_keys.c's headers need, declared for that test alone
     "panel/test/blend_floor.c",  # UI-190: the four LVGL names the cut blend kernels read, declared so they build on the host alone
     "panel/test/test_control_health.c",  # DEV-12: the LVGL pool figures ctrl_health() reads, faked so the cut builds on the host alone
+    "panel/test/test_scratch_pool.c",  # FMT-31: the names LVGL's pool file needs, declared so it builds on the host alone
     "panel/test/test_wifi_picker.c",  # PROV-3: the LVGL timers ui_wifi.c runs its scan and join on, faked so the picker runs with no LVGL
 ]
 

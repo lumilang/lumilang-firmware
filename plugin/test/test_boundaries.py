@@ -129,7 +129,7 @@ import csource  # noqa: E402  - blanks comments/strings; tools/csource.py
 
 # The size of the integration surface. Changing this number is the point of it
 # existing: it cannot be done without saying so here.
-EXPECTED_ENTRY_POINTS = 8  # PLG-50 added `reload`, optional, for a plugin
+EXPECTED_ENTRY_POINTS = 9  # PLG-196 added `offers`, optional, for an app with several tiles; PLG-50 added `reload`, optional, for a plugin
                             # whose bytes are an argument rather than a symbol;
                             # PLG-92 added `event_value`, optional, the number
                             # a control's on.change carried; UI-106 added
@@ -1184,7 +1184,7 @@ def check_class_target(fail, n, t):
         fail(f"HW-54: class {n} has a flash size its name does not say, and is no revision class (HW-208)")
     if not t.get("psram_modes"):
         fail(f"HW-94: class {n} names no psram_modes")
-    for fragment in t.get("fragments", []) + t.get("psram_fragments", []):
+    for fragment in t.get("fragments", []) + t.get("psram_fragments", []) + t.get("experimental_fragments", []):
         if not (plugc.HOST / fragment).is_file() or any(board in fragment for board in ("dis0", "2424")):
             fail(f"HW-54: class {n} reads {fragment}, a missing file or one named for a board")
 

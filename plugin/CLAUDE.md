@@ -39,10 +39,10 @@ A capability's `internal_dram` (cap_ble on esp32) makes plugc refuse a set befor
 ## MicroPython stays as upstream releases it (PLG-135)
 
 - MicroPython is fetched at an upstream release tag (`caps/cap_python/micropython.json`). It is never copied into the tree.
-- MicroPython's sources are never patched. The pin's `"patches"` stays empty.
+- MicroPython's sources are never patched. The pin's `"patches"` stays empty. That holds for `asyncio` too: `caps/cap_python/freeze_asyncio.py` freezes its files as released, `panel_asyncio.py` and `python_dev_async.c` stand around them.
 - Configure MicroPython only through its own documented options: `MICROPY_*` and `MP_*` in `caps/cap_python/port/mpconfigport.h`, and the build flags MicroPython documents.
 - Never redefine a MicroPython or libc macro (`assert`, `NDEBUG`, ...) to change how MicroPython behaves.
-- Upgrading MicroPython is changing the pin: its `commit` and its release `source`.
+- Upgrading MicroPython is changing the pin: its `commit` and its release `source`. Then read the release's changes to `extmod/asyncio/`, since `panel_asyncio.py` names parts of it; run `test/test_cap_python_dev.py` and the walk; set the version in `NOTICE`.
 - Our code is the port and the bindings; `python_math.c` is the `math` module (`MICROPY_PY_MATH` 0), over LumiLang's number functions: `host/python_number_host.c` is those functions on a host with no renderer.
 - `python3 tools/micropythoncheck.py check` enforces this in CI.
 
@@ -60,6 +60,11 @@ A capability's `internal_dram` (cap_ble on esp32) makes plugc refuse a set befor
   - Why: a size check on `sequence * count` (PLG-139).
   - At an upgrade: the build holds the signature; check that `py/objstr.c`, `py/objlist.c` and `py/objtuple.c` still call it, that `py/sequence.c` never does, that no new sequence type repeats without it, and how each caller sizes its result.
   - Fails: `test/test_cap_python.py` (call sites, results, refusal, the image's flag); `panel/test/qemu_python.py --faults` (the image's call sites).
+- `mp_cstack_check`, `mp_obj_equal`, `mp_unary_op`, `mp_call_function_n_kw`, `mp_call_method_n_kw`, `m_malloc_maybe` (`python_vm.c`)
+  - Changes: each asks the script's bounds first.
+  - Why: script limits are applied the same way everywhere (PLG-197).
+  - At an upgrade: the build holds the signatures; read `py/runtime.c` and `py/malloc.c` for renamed or new entries.
+  - Fails: `test/test_cap_python.py` (built-in calls, the image's flags).
 - The C library's assert entry (`cap_python.c`): `__assert_func` on chips, `__assert_fail` on the host and in wasm, `__assert2` on Android
   - Changes: a failed MicroPython check stops the script (PLG-136).
   - Why: the C library's assert reboots the panel.

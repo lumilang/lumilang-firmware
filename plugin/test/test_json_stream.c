@@ -453,7 +453,7 @@ static void test_nesting_ceiling(void)
 static void test_open_refusals(void)
 {
     char scratch[8];
-    const char *bad[] = {"a", ".", "", "..", ".a..b", ".a.", "/a/" "^/b", "/a", ".a[0]", ".[0]", ".a[1:2]", ".a?", ".a | .b", ".a,.b", ".a b", ".a[",
+    const char *bad[] = {"a", ".", "", "..", ".a..b", ".a.", "/", "/a/", "/a//b", "//a", "a/b", ".a[0]", ".[0]", ".a[1:2]", ".a?", ".a | .b", ".a,.b", ".a b", ".a[",
                          ".a[\"b]", ".a[\"b\"", ".a\"b\"", ".\"a\\\"b\"", ".a-b", ".1a", ".[a]", ".a[] ", "length", ".a[]b"};
     for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
         CHECK(json_stream_open(&bad[index], 1, scratch, sizeof scratch, on_value, NULL) == NULL);
@@ -473,13 +473,14 @@ static void on_joined(void *context, size_t path_index, const char *data, size_t
     snprintf((char *) context + strlen(context), 32 - strlen(context), "%.*s,", (int) length, data);
 }
 
-/* Every spelling of a path, and `[]` over an object's values, as jq has them. */
+/* Every spelling of a path; `[]` finds nothing in an object. */
 static void test_path_spellings(void)
 {
     static const char DOC[] = "{\"a b\":[{\"^\":1,\"c\":2},{\"c\":3}],\"o\":{\"x\":{\"c\":4},\"y\":{\"c\":5}},\"\":6,\"_z9\":7}";
     static const struct { const char *path, *found; } CASES[] = {
         {".\"a b\"[].c", "2,3,"}, {".[\"a b\"][].c", "2,3,"}, {".[\"a b\"][][\"c\"]", "2,3,"}, {".\"a b\"[].\"^\"", "1,"},
-        {".o[].c", "4,5,"}, {".o.x[]", "4,"}, {".[\"o\"].y.c", "5,"}, {".\"\"", "6,"}, {"._z9", "7,"}, {".o.z", ""}, {".a", ""}, {".o.c", ""},
+        {".o[].c", ""}, {".o.x[]", ""}, {".[\"o\"].y.c", "5,"}, {".\"\"", "6,"}, {"._z9", "7,"}, {".o.z", ""}, {".a", ""}, {".o.c", ""},
+        {"/a b/" "^/c", "2,3,"}, {"/o/" "^/c", ""}, {"/o/x/c", "4,"}, {"/_z9", "7,"}, {"/o/z", ""}, {"/a b/" "^", ""},   /* the spelling before jq's */
     };
     for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
         for (size_t piece = 1; piece < sizeof DOC; piece++) {

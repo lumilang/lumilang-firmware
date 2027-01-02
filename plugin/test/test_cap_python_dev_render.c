@@ -296,8 +296,8 @@ static void clock_event(const char *verb) { s_clock_taps += !strcmp(verb, "tap")
 static const plug_api_t CLOCK = { .view = clock_view, .event = clock_event, .tick = clock_tick };
 extern const plug_api_t dev_python_api;
 const plug_entry_t g_plug_set[] = {
-    { "dev-python", "1", "Dev", "", "any", PLUG_LIBRARY, false, &dev_python_api },
-    { "clock", "1", "Clock", "", "any", PLUG_APP, true, &CLOCK },
+    { "dev-python", "1", "Dev", "", "any", PLUG_LIBRARY, false, &dev_python_api, NULL },
+    { "clock", "1", "Clock", "", "any", PLUG_APP, true, &CLOCK, NULL },
 };
 const size_t g_plug_count = sizeof g_plug_set / sizeof g_plug_set[0];
 const char g_plug_set_id[] = "test", g_plug_set_canon[] = "test";

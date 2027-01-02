@@ -2,7 +2,7 @@
  * mqtt-link: the console's control channel over a broker, composed rather than configured.
  * Topics, as mosquitto's ACL freezes them:
  *
- *     disp/<id>/dn/ctrl      server -> panel, a control line
+ *     disp/<id>/dn/ctrl      server -> panel, a control line; not from a person's own MQTT server (SEC-72)
  *     disp/<id>/up/ctrl      panel -> server, a `@@` reply line
  *     disp/<id>/up/status    retained `online`; the last will is `offline` (DEV-18)
  *     disp/<id>/up/{announce,device}  retained on connect: what it is, what it is made of (DEV-18, DEV-28)
@@ -170,7 +170,9 @@ static char s_pass[MQTT_LINK_PASS_MAX];
 #define MQTT_LINK_NS_MAX (CAP_IDENT_ID_LEN + 1)
 _Static_assert(MQTT_LINK_NS_MAX == MQTT_LINK_NAMESPACE_MAX, "the loader reads the id into the same size");
 static char s_ns[MQTT_LINK_NS_MAX];
+#define MQTT_LINK_OWN_ID_LEN 8   /* the id's start stands for it on a person's own server */
 static char s_cn[MQTT_LINK_CN_MAX];
+static bool s_own;   /* a person's own MQTT server: server_may() holds it to the screen's topics. @req SEC-72 */
 /* An install link's claim (WEB-16): sent in a non-retained announce on every
  * connect until Home Assistant answers on dn/claim, then erased. Never logged. */
 static char s_claim[MQTT_LINK_CLAIM_MAX];
@@ -207,9 +209,12 @@ static char s_line[704];
 #else
 #define MQTT_LINK_RECEIVE_FIELD ""
 #endif
+/* The oldest and newest number of the contract home-panel this firmware speaks (lumilang-interfaces contracts/README.md): a
+ * change a released server cannot survive takes the next one, and both are spoken until the old may end. @req PRO-1 */
+#define MQTT_LINK_HOME_FIELD ",\"home\":[1,1]"
 /* Fixed text, then the longest id, target, version, board, display, caps, account and ident id it admits. @req DEV-18 */
 static char s_announce[78 + 32 + 11 + 31 + 11 + 31 + 11 + 120 + 8 + 44 + 43 + CAP_CONTROL_CAPS_MAX + 1 + MQTT_LINK_CHANNEL_MAX
-                       + sizeof(MQTT_LINK_RECEIVE_FIELD) - 1];
+                       + sizeof(MQTT_LINK_RECEIVE_FIELD) - 1 + sizeof(MQTT_LINK_HOME_FIELD) - 1];
 /* up/device: the object as last published, then a scratch the UI task builds
  * the next one in; one allocation, PSRAM where there is some (asm_alloc).
  * The published half is written on the UI task and copied out on the MQTT
@@ -338,7 +343,6 @@ static void redial_step(void)
 /* ---------------------------------------------------- capability `mqtt` --
  * @req PLG-93 */
 typedef struct {
-    char            topic[96];
     char            leaf[CAP_MQTT_LEAF_MAX];
     size_t          max;
     cap_mqtt_msg_fn fn;
@@ -348,6 +352,8 @@ typedef struct {
 /* Mutated on the UI task, read on the MQTT task: both under the critical. */
 static sub_t s_sub[CAP_MQTT_SUBS_MAX];
 static int   s_nsub;
+#define DOWN_TOPIC "disp/%s/dn/%s"   /* a subscription's topic, from its leaf when it is used */
+#define MQTT_LINK_TOPIC_MAX 96
 
 /* The one message being reassembled. esp-mqtt hands over a PUBLISH's pieces
  * in order with nothing between them, so one slot is enough; `to` is a copy
@@ -432,33 +438,46 @@ static void asm_drop(bool owned)
     memset(&s_asm, 0, sizeof(s_asm));
 }
 
-/* A subscription ending in `/+` takes one more level of topic, which its callback gets in the leaf (`out/relay1`). */
-static bool plus_match(const sub_t *sub, const esp_mqtt_event_t *event, sub_t *out)
+const char *cap_mqtt_own(void)
 {
-    size_t filter = strlen(sub->topic), prefix = filter - 1, name = event->topic_len > (int) prefix ? (size_t) event->topic_len - prefix : 0;
-    if (filter < 3 || strcmp(sub->topic + filter - 2, "/+") || name == 0 || memcmp(event->topic, sub->topic, prefix) ||
-        memchr(event->topic + prefix, '/', name) || strlen(sub->leaf) - 1 + name >= CAP_MQTT_LEAF_MAX) {
-        return false;
-    }
-    *out = *sub;
-    size_t keep = strlen(sub->leaf) - 1;
-    memcpy(out->leaf + keep, event->topic + prefix, name);
-    out->leaf[keep + name] = '\0';
-    return true;
+    return s_own ? s_uri : NULL;
 }
 
+/* Whether the server may send on dn/<leaf>. A person's own MQTT server has their word to show designs and nothing more: no
+ * control line, update, confirmation, setting or output, nor any topic added later. Asked for a subscription and for
+ * every message, since a server may send on a topic nobody subscribed. docs/mqtt.md lists them. @req SEC-72 */
+static bool server_may(const char *leaf, size_t length)
+{
+    static const char SCREEN[] = "lumilang/";
+    return !s_own || (length >= sizeof SCREEN && !memcmp(leaf, SCREEN, sizeof SCREEN - 1));
+}
+
+/* The subscriber a message is for, with the message's own leaf: one ending in `+` takes one more level of topic,
+ * which its callback gets in the leaf (`out/relay1`). */
 static bool sub_for(const esp_mqtt_event_t *e, sub_t *out)
 {
+    char prefix[MQTT_LINK_TOPIC_MAX];
+    int skip = snprintf(prefix, sizeof(prefix), DOWN_TOPIC, s_ns, "");
+    if (!e->topic || e->topic_len <= skip || memcmp(e->topic, prefix, (size_t) skip)) {
+        return false;
+    }
+    const char *leaf = e->topic + skip;
+    size_t length = (size_t) (e->topic_len - skip);
+    if (!server_may(leaf, length)) {
+        return false;
+    }
     bool found = false;
     cap_control_critical_enter();
     for (int i = 0; i < s_nsub && !found; i++) {
-        size_t n = strlen(s_sub[i].topic);
-        if (e->topic && (size_t) e->topic_len == n &&
-            !memcmp(e->topic, s_sub[i].topic, n)) {
+        size_t same = strlen(s_sub[i].leaf);
+        bool plus = s_sub[i].leaf[same - 1] == '+';
+        same -= plus;
+        found = (plus ? length > same && !memchr(leaf + same, '/', length - same) : length == same) &&
+                length < CAP_MQTT_LEAF_MAX && !memcmp(leaf, s_sub[i].leaf, same);
+        if (found) {
             *out = s_sub[i];
-            found = true;
-        } else if (e->topic) {
-            found = plus_match(&s_sub[i], e, out);
+            memcpy(out->leaf, leaf, length);
+            out->leaf[length] = '\0';
         }
     }
     cap_control_critical_exit();
@@ -809,34 +828,54 @@ static int sub_qos(void)
     return cap_control_sleep_kind() == CAP_CONTROL_SLEEP_NONE ? 1 : 0;
 }
 
-static void subscribe_all(void)
+/* `leaf`'s topic under the namespace the client uses; false when it does not fit or is not the server's to send. */
+static __attribute__((noinline)) bool down_topic(char topic[MQTT_LINK_TOPIC_MAX], const char *leaf)
 {
-    char topic[CAP_MQTT_SUBS_MAX][96];
-    int n = 0;
+    return server_may(leaf, strlen(leaf)) && snprintf(topic, MQTT_LINK_TOPIC_MAX, DOWN_TOPIC, s_ns, leaf) < MQTT_LINK_TOPIC_MAX;
+}
+
+/* The last one's message id, 0 with none. */
+static int subscribe_all(void)
+{
+    int last = 0;
+    char leaves[CAP_MQTT_SUBS_MAX][CAP_MQTT_LEAF_MAX];   /* all at once: an unsubscribe meanwhile closes its gap in the table */
     cap_control_critical_enter();
-    for (; n < s_nsub; n++) {
-        memcpy(topic[n], s_sub[n].topic, sizeof(topic[n]));
+    int count = s_nsub;
+    for (int i = 0; i < count; i++) {
+        memcpy(leaves[i], s_sub[i].leaf, sizeof(leaves[i]));
     }
     cap_control_critical_exit();
-    for (int i = 0; i < n; i++) {
-        esp_mqtt_client_subscribe(s_client, topic[i], sub_qos());
+    for (int i = 0; i < count; i++) {
+        char topic[MQTT_LINK_TOPIC_MAX];
+        if (down_topic(topic, leaves[i])) {
+            last = esp_mqtt_client_subscribe(s_client, topic, sub_qos());
+        }
+    }
+    return last;
+}
+
+/* The link task told to (un)subscribe `leaf`, under the namespace the client uses. @req DEV-35 */
+static __attribute__((noinline)) void hand_over_leaf(handoff_kind_t kind, const char *leaf, int qos)
+{
+    char topic[MQTT_LINK_TOPIC_MAX];
+    if (down_topic(topic, leaf)) {
+        hand_over(kind, topic, NULL, 0, qos, false);
     }
 }
 
 static bool subscribe(const char *leaf, size_t max, cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
 {
-    if (!leaf || !(fn || piece) || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
+    if (!leaf || !leaf[0] || !(fn || piece) || strlen(leaf) >= CAP_MQTT_LEAF_MAX) {
         return false;
     }
     sub_t s = { .max = max, .fn = fn, .piece = piece };
     strcpy(s.leaf, leaf);
-    snprintf(s.topic, sizeof(s.topic), "disp/%s/dn/%s", s_ns, leaf);
     cap_control_critical_enter();
     bool room = s_nsub < CAP_MQTT_SUBS_MAX;
     if (room) s_sub[s_nsub++] = s;
     cap_control_critical_exit();
     if (room && s_connected) {
-        hand_over(HANDOFF_SUBSCRIBE, s.topic, NULL, 0, sub_qos(), false);
+        hand_over_leaf(HANDOFF_SUBSCRIBE, leaf, sub_qos());
     }
     return room;
 }
@@ -853,13 +892,13 @@ bool cap_mqtt_subscribe_pieces(const char *leaf, size_t max, cap_mqtt_piece_fn f
 
 static void unsubscribe(cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
 {
-    char gone[CAP_MQTT_SUBS_MAX][96];
+    char gone[CAP_MQTT_SUBS_MAX][CAP_MQTT_LEAF_MAX];
     int n_gone = 0;
     cap_control_critical_enter();
     int kept = 0;
     for (int i = 0; i < s_nsub; i++) {
         if (fn ? s_sub[i].fn == fn : s_sub[i].piece == piece) {
-            memcpy(gone[n_gone++], s_sub[i].topic, sizeof(gone[0]));
+            memcpy(gone[n_gone++], s_sub[i].leaf, sizeof(gone[0]));
         } else {
             s_sub[kept++] = s_sub[i];
         }
@@ -867,7 +906,7 @@ static void unsubscribe(cap_mqtt_msg_fn fn, cap_mqtt_piece_fn piece)
     s_nsub = kept;
     cap_control_critical_exit();
     for (int gone_index = 0; s_connected && gone_index < n_gone; gone_index++) {
-        hand_over(HANDOFF_UNSUBSCRIBE, gone[gone_index], NULL, 0, 0, false);
+        hand_over_leaf(HANDOFF_UNSUBSCRIBE, gone[gone_index], 0);
     }
 }
 
@@ -879,19 +918,6 @@ void cap_mqtt_unsubscribe(cap_mqtt_msg_fn fn)
 void cap_mqtt_unsubscribe_pieces(cap_mqtt_piece_fn fn)
 {
     unsubscribe(NULL, fn);
-}
-
-/* Every subscription's topic, under the namespace this client is about to use. @req DEV-35 */
-static void name_subscriptions(void)
-{
-    cap_control_critical_enter();
-    for (int sub_index = 0; sub_index < s_nsub; sub_index++) {
-        sub_t *sub = &s_sub[sub_index];
-        char leaf[CAP_MQTT_LEAF_MAX];
-        memcpy(leaf, sub->leaf, sizeof leaf);
-        snprintf(sub->topic, sizeof(sub->topic), "disp/%s/dn/%s", s_ns, leaf);
-    }
-    cap_control_critical_exit();
 }
 
 bool cap_mqtt_publish(const char *leaf, const char *bytes, size_t n, int qos,
@@ -1269,8 +1295,10 @@ static void on_connected(bool session_kept)
     s_state = CAP_MQTT_UP;
     s_had_net = true;
     cap_control_link_event(CAP_CONTROL_LINK_UP);
-    subscribe_all();
-    s_dn_subscription = esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
+    s_dn_subscription = subscribe_all();   /* an own server's link is judged by this one, the design's */
+    if (!s_own) {
+        s_dn_subscription = esp_mqtt_client_subscribe(s_client, s_dn, 0);   /* last: the control channel is the one a link is judged by */
+    }
     /* A wake that found its session and its retained presence from the last wake says none of it again. */
     bool resumed = session_kept && cap_control_sleep_kind() == CAP_CONTROL_SLEEP_RESUMED;
     if (!resumed) {
@@ -1346,7 +1374,7 @@ static const char *certificate_fault(int flags)
     int dates = lapsed(flags);
     if (dates & MBEDTLS_X509_BADCERT_EXPIRED) return CERTIFICATE_EXPIRED;
     if (dates) return CERTIFICATE_EARLY;
-    return join_secure(s_uri) ? "the certificate is not valid" : NULL;
+    return s_own || join_secure(s_uri) ? "the certificate is not valid" : NULL;
 }
 
 static void on_error(const esp_mqtt_error_codes_t *err)
@@ -1375,7 +1403,7 @@ static void on_subscribed(const esp_mqtt_event_t *event)
 {
     if (event->error_handle && event->error_handle->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED &&
         event->msg_id == s_dn_subscription) {
-        ESP_LOGE(TAG, "broker refused the subscription to %s", s_dn);
+        ESP_LOGE(TAG, "broker refused the subscription to %s", s_own ? "the design" : s_dn);
         refused_by_broker("control topic");
     }
     cap_control_link_event(CAP_CONTROL_LINK_SUBSCRIBED);
@@ -1437,7 +1465,7 @@ static bool starts_control_line(const esp_mqtt_event_t *event)
     if (login_renewed(event) || claim_ack(event) || sub_event(event) || event->current_data_offset != 0) {
         return false;
     }
-    if (topic_is(event, s_dn)) {
+    if (!s_own && topic_is(event, s_dn)) {
         return true;
     }
     ESP_LOGW(TAG, "no subscriber for %.*s", event->topic_len, event->topic ? event->topic : "");
@@ -1635,6 +1663,12 @@ static void announce_channel(const char *health)
 }
 #endif
 
+/* A login a person typed is nobody else's business on their server, and may hold a quote. @req SEC-72 */
+static const char *account_told(void)
+{
+    return s_own ? "" : s_account;
+}
+
 /* UI task only (both read LVGL); `remote` means composed in, not running. @req DEV-18 */
 static void snapshot_announce(void)
 {
@@ -1656,8 +1690,8 @@ static void snapshot_announce(void)
     const char *caps = cap_control_caps();
     int n = snprintf(s_announce, sizeof(s_announce),
                      "{\"v\":1,\"id\":\"%s\",\"account\":\"%s\",\"ident\":\"%s\",\"model\":\"%s\"%s%s%s,\"fw\":\"%s\","
-                     "\"lumilang\":1,\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
-                     s_ns, s_account, s_ns,
+                     "\"lumilang\":1" MQTT_LINK_HOME_FIELD ",\"remote\":%s,\"brightness\":%s%s%s%s%s" MQTT_LINK_RECEIVE_FIELD "}",
+                     s_ns, account_told(), s_ns,
                      model, board[0] ? ",\"board\":\"" : "", board,
                      board[0] ? "\"" : "", fw,
                      plug_find("lumilang-remote") ? "true" : "false",
@@ -1805,7 +1839,6 @@ static esp_err_t start_client(void)
     snprintf(s_status, sizeof(s_status), "disp/%s/up/status", s_ns);
     snprintf(s_input, sizeof(s_input), "disp/%s/up/input", s_ns);
     snprintf(s_env, sizeof(s_env), "disp/%s/up/env", s_ns);
-    name_subscriptions();
     snapshot_announce();
     device_alloc();
 
@@ -1819,9 +1852,9 @@ static esp_err_t start_client(void)
              * and a plaintext build embeds only a stub CA (DEV-13). tls_credentials() sets it for mqtts://. */
         },
         .credentials = {
-            .username = s_account,
+            .username = s_account[0] ? s_account : NULL,   /* an own server may take a panel with no login */
             .client_id = s_ns,
-            .authentication.password = s_pass,
+            .authentication.password = s_account[0] ? s_pass : NULL,
         },
         .session = {
             .last_will = {
@@ -1851,8 +1884,9 @@ static esp_err_t start_client(void)
         },
     };
 
-    esp_err_t tls = strncmp(s_uri, "mqtts://", 8) == 0 ? tls_credentials(&cfg) : ESP_OK;
-    if (join_secure(s_uri) && !tls_server(&cfg, s_cn)) {
+    bool mqtts = !strncmp(s_uri, "mqtts://", 8);
+    esp_err_t tls = mqtts && !s_own ? tls_credentials(&cfg) : ESP_OK;
+    if ((join_secure(s_uri) || (mqtts && s_own)) && !tls_server(&cfg, s_cn)) {   /* an own one: the public authorities and its name */
         tls = ESP_ERR_INVALID_STATE;
     }
     if (tls != ESP_OK) {
@@ -1976,6 +2010,7 @@ static bool wait_for_link(void)
         cap_control_link_set("mqtt waiting for the identity");   /* 32 digits cannot equal a name of 31: no guard here */
         return true;
     }
+    if (s_own) s_ns[MQTT_LINK_OWN_ID_LEN] = '\0';   /* a person types this topic; 32 bits tell a home's panels apart */
     keep_namespace();
     esp_err_t err = start_client();
     if (err == ESP_OK) {
@@ -2173,6 +2208,15 @@ static void tick(void)
     guest_closing_step();   /* last: a check or a browse goes before it on the worker */
 }
 
+/* Whether the address kept in s_uri is the one a person typed. A link written over it by cable is another address, and its
+ * address comes last (WEB-16), so a cut before that leaves the typed server with its few rights. @req SEC-72 */
+static bool own_kept(void)
+{
+    char own[MQTT_LINK_URI_MAX];
+    esp_err_t got = cap_keep_get(CAP_KEEP_ID, MQTT_LINK_KEEP_OWN, own, sizeof own);
+    return got == ESP_OK ? !strcmp(own, s_uri) : got != ESP_ERR_NOT_FOUND;   /* unreadable: the fewer rights */
+}
+
 /* The provisioned broker; ESP_ERR_NOT_FOUND when there is none. */
 static esp_err_t load_kept(void)
 {
@@ -2196,6 +2240,8 @@ static esp_err_t load_kept(void)
         memset(s_claim, 0, sizeof(s_claim));   /* no install link: nothing to prove */
     }
     s_claim_spent = s_password_new = s_redial = false;
+    s_own = own_kept();
+    if (s_own) memset(s_claim, 0, sizeof s_claim);   /* an install link half written by cable: its proof is not this server's */
     return ESP_OK;
 }
 
@@ -2206,6 +2252,7 @@ static esp_err_t load_kept(void)
 static esp_err_t load_config(void)
 {
     s_cn[0] = s_pass[0] = '\0';
+    s_own = false;
     memset(s_claim, 0, sizeof(s_claim));
 #ifdef MQTT_LINK_BUILD_WINS
     const bool lab_image = true;          /* answers as its lab over keep. */
@@ -2226,7 +2273,7 @@ static esp_err_t load_config(void)
     if (s_uri[0] == '\0') {
         return ESP_ERR_NOT_FOUND;   /* no server: init() waits for the setup screen to join one */
     }
-    if (!strncmp(s_uri, "mqtts://", 8) &&
+    if (!strncmp(s_uri, "mqtts://", 8) && !s_own &&
         !strstr(broker_ca_pem_start, "BEGIN CERTIFICATE")) {
         ESP_LOGE(TAG, "mqtts broker, but this image carries no MQTT_LINK_CA");
         return ESP_ERR_INVALID_STATE;

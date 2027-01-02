@@ -85,9 +85,6 @@ void net_console_service(uint32_t now_ms)
     memcpy(state + at, STATE_CLOSE, sizeof STATE_CLOSE);
 
     lumilang_err_t result = s_up ? lumilang_layer_patch("sys_console", state) : LUMILANG_ERR_INVALID_STATE;
-    if (result != LUMILANG_OK) {
-        lumilang_report_t report;
-        result = builtin_layer_load("sys_console", state, &report);   /* first, or after the display went */
-    }
+    if (result != LUMILANG_OK) result = builtin_layer("sys_console", state);   /* first, or after the display went */
     s_up = result == LUMILANG_OK;
 }

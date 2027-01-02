@@ -13,6 +13,12 @@
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ILI9488
 #include "esp_lcd_ili9488.h"
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
+#include "board_io_rgb666.h"
+#define ILI9488_SERIAL_BUS BOARD_IO_BUS_SPI
+#else
+#define ILI9488_SERIAL_BUS 0
+#endif
 #endif
 #if CONFIG_BOARD_IO_DRIVER_ST7789
 #include "esp_lcd_panel_st7789.h"
@@ -62,6 +68,14 @@ static esp_err_t create_ili9341(const board_io_panel_args_t *args, esp_lcd_panel
 static esp_err_t create_ili9488(const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     esp_lcd_panel_dev_config_t device = device_config(args);
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
+    if (args->serial) {   /* @req HW-283: 18 bits; the staging buffer the driver asks for here is never drawn from */
+        device.bits_per_pixel = 18;
+        esp_lcd_panel_handle_t inner = NULL;
+        esp_err_t error = esp_lcd_new_panel_ili9488(args->io, &device, 1, &inner);
+        return error ? error : board_io_rgb666_new(args->io, inner, out);
+    }
+#endif
     return esp_lcd_new_panel_ili9488(args->io, &device, args->buffer_pixels, out);
 }
 #endif
@@ -106,7 +120,7 @@ static esp_err_t create_st7735(const board_io_panel_args_t *args, esp_lcd_panel_
 static esp_err_t create_from_sequence(board_io_panel_kind_t kind, const board_io_panel_args_t *args, esp_lcd_panel_handle_t *out)
 {
     const board_io_sequence_t *sequence = board_io_sequence(kind);
-    dcs_panel_config_t config = {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->commands, .init_count = sequence->count};
+    dcs_panel_config_t config = {.dialect = kind == BOARD_IO_PANEL_SSD1351 ? DCS_DIALECT_SSD1351 : DCS_DIALECT_MIPI, .reset_gpio = args->reset_gpio, .bgr = args->bgr, .init = sequence->steps, .init_size = sequence->size};
     return dcs_panel_new(args->io, &config, out);
 }
 #endif
@@ -259,9 +273,8 @@ static const board_io_panel_driver_t DRIVERS[] = {
 #if CONFIG_BOARD_IO_DRIVER_ILI9341
     {BOARD_IO_PANEL_ILI9341, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_ili9341},
 #endif
-/* ILI9488 stays off SPI: the driver sets 16 bits a pixel, which SPI does not take (display-fleet#2548). */
 #if CONFIG_BOARD_IO_DRIVER_ILI9488
-    {BOARD_IO_PANEL_ILI9488, BOARD_IO_BUS_I80, create_ili9488},
+    {BOARD_IO_PANEL_ILI9488, ILI9488_SERIAL_BUS | BOARD_IO_BUS_I80, create_ili9488},
 #endif
 #if CONFIG_BOARD_IO_DRIVER_GC9A01
     {BOARD_IO_PANEL_GC9A01, BOARD_IO_BUS_SPI | BOARD_IO_BUS_I80, create_gc9a01},

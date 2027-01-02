@@ -57,6 +57,26 @@ MUTANTS = [
     ("secret_of_the_run", "python_dev_session.c", "memcpy(session.app_owner, s_lent_owner, sizeof session.app_owner);", "", ["secret"]),
     ("cut_short", "python_dev_http.c", "job->result = job->cut_short ? ESP_FAIL : result;", "job->result = result;",
      ["http_later", "http_example"]),
+    ("halves", "python_dev_async.c", "    if (name != MP_QSTR_asyncio && name", "    if (name == MP_QSTR__panel) return MP_OBJ_FROM_PTR(&panel_module);\n    if (name != MP_QSTR_asyncio && name",
+     ["async_guards"]),
+    ("overrun", "python_dev_async.c", "    python_dev_call_begin(true);\n", "", ["async"]),
+    ("handed", "python_dev_async.c", """    mp_obj_t moved = MP_STATE_VM(lumilang_moved);
+    if (moved == MP_OBJ_NULL) return MP_OBJ_STOP_ITERATION;
+    ((mp_obj_tuple_t *) MP_OBJ_TO_PTR(poll->pair))->items[0] = moved;   /* first: a collection may run in the next call */
+    MP_STATE_VM(lumilang_moved) = python_waits_serve();
+""", """    static mp_obj_t s_unseen;   /* where no collection looks */
+    mp_obj_t moved = MP_STATE_VM(lumilang_moved) ? MP_STATE_VM(lumilang_moved) : s_unseen;
+    MP_STATE_VM(lumilang_moved) = s_unseen = MP_OBJ_NULL;
+    if (moved == MP_OBJ_NULL) return MP_OBJ_STOP_ITERATION;
+    ((mp_obj_tuple_t *) MP_OBJ_TO_PTR(poll->pair))->items[0] = moved;
+    s_unseen = python_waits_serve();
+""", ["async_handed"]),
+    ("still", "python_dev_http.c", "if (!stands_still(job, bound, full && next)) continue;", "if (!stands_still(job, bound, full && next) || true) continue;", ["async"]),
+    ("dropped", "python_dev_http.c", "now | 1u;\n    gc_collect();\n", "now | 1u;\n", ["async"]),
+    ("own_answer", "python_dev_http.c", "if (own) answer_close", "if (own || answer) answer_close", ["async"]),
+    ("plain_generator", "python_dev_async.c", "bool coroutine = s_async && ", "bool coroutine = ", ["async"]),
+    ("bare_yield", "python_dev_async.c", " || !waits(task, mark)", " || (false && !waits(task, mark))", ["async"]),
+    ("worker_watch", "python_dev_session.c", "bool stuck = quiet >= WATCH_ROUNDS;", "bool stuck = false;", ["runs_on_app"]),
 ]
 STATES = 20000   # the cut-short cases' first answer: past the 4 KB ring, so a later request() ends it
 FIXED = {"/latin": (b"", "text/plain; name=Z\xf6ne"),   # a Latin-1 header, as an older device sends one
@@ -335,7 +355,7 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
     # The PLG-136 cases count the session's PSRAM blocks and fail a MicroPython check inside lumilang.render() and ssdp.search().
     return compile_and_link(out, ours, third_party(package), includes, "test_cap_python_dev",
                             link=["-Wl,--wrap=python_dev_alloc,--wrap=python_dev_free,--wrap=python_json_write",
-                                  "-Wl,--wrap=cap_ssdp_search"])
+                                  "-Wl,--wrap=cap_ssdp_search,--wrap=mp_init"])
 
 
 def app_prints_to_the_log(binary: Path, port: str) -> bool:
@@ -412,11 +432,24 @@ def held_search_aborts(binary: Path, port: str) -> bool:
     return passed
 
 
+def runs_on_ends(binary: Path, port: str) -> bool:
+    """A script that no longer answers, on the session's worker: a process each, since no script runs after it. @req PLG-140"""
+    passed = True
+    for where in ("app", "left", "session"):
+        run = subprocess.run([str(binary), port, f"runs_on_{where}"], capture_output=True, text=True, timeout=60)
+        passed &= run.returncode == 0
+        print(f"  {'ok  ' if run.returncode == 0 else 'FAIL'}  a script that no longer answers: {where}")
+        if run.returncode:
+            print(f"exit {run.returncode}\n{run.stdout[-900:]}\n{run.stderr[-600:]}")
+    return passed
+
+
 def cases_pass(out: Path, port: str, cases: list) -> bool:
     binary = build(out)
     if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
         return False
-    for case, reads_the_log in (("app", app_prints_to_the_log), ("async", tasks_report), ("a whole run", held_search_aborts)):
+    for case, reads_the_log in (("app", app_prints_to_the_log), ("async", tasks_report), ("a whole run", held_search_aborts),
+                                ("runs_on", runs_on_ends)):
         if (not cases or case in cases) and not reads_the_log(binary, port):
             return False
     for case, build_case in (("render_real", build_render), ("app_render", build_app_render)):

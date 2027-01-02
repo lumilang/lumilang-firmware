@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define CAP_MQTT_ADDRESS_MAX 96   /* a person's own MQTT server's address (cap_mqtt_own_address()) */
+
 typedef enum {
     CAP_MQTT_JOIN_LOOKING,
     CAP_MQTT_JOIN_NO_NETWORK,    /* no Wi-Fi: it goes on once that is back */

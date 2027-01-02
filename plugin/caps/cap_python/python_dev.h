@@ -26,17 +26,21 @@
 #ifndef PYTHON_DEV_CPU_MS
 #define PYTHON_DEV_CPU_MS 60000u          /* a PYRUN's interpreter time, waits excluded */
 #endif
+#define WATCH_ROUNDS 10u   /* looks at a worker that gave no sign of life before it is stopped for good */
 #ifdef PYTHON_DEV_TEST_BOUNDS
 /* Wall time less waits: on a loaded host runner a case whose point is not the budget widens it (megabytes). */
 extern uint32_t python_dev_cpu_limit;
 #define PYTHON_DEV_CPU_BOUND python_dev_cpu_limit
 extern uint32_t python_dev_minute_ms;   /* one of an arming's minutes, for a case that lets it run out */
 #define PYTHON_DEV_MINUTE python_dev_minute_ms
+extern uint32_t python_dev_watch_ms;
+#define WATCH_MS python_dev_watch_ms
 extern size_t python_app_heap_limit;   /* a case runs an app in a smaller heap */
 #define PYTHON_APP_HEAP_BOUND python_app_heap_limit
 #else
 #define PYTHON_DEV_CPU_BOUND PYTHON_DEV_CPU_MS
 #define PYTHON_DEV_MINUTE 60000u
+#define WATCH_MS 1000u
 #define PYTHON_APP_HEAP_BOUND PYTHON_APP_HEAP_BYTES
 #endif
 #ifdef ESP_PLATFORM
@@ -80,6 +84,8 @@ void python_dev_call_begin(bool step);   /* a top level or handler begins, or a 
 void python_dev_error(const char *phase, const char *detail);
 uint32_t python_dev_now_ms(void);
 void python_dev_sleep_ms(uint32_t milliseconds);
+void python_dev_nap(uint32_t milliseconds);   /* the worker's, in a wait: a sleep that counts as a sign of life */
+const char *python_dev_stuck(void);           /* why no script runs until a restart, or NULL */
 void python_dev_lock(void);
 void python_dev_unlock(void);
 /* lumilang.set/emit for the UI task; NULL queued, else why not (the queue is full past the call bound). */
@@ -114,6 +120,7 @@ void python_dev_http_cancel_all(void);
 void python_dev_last_line(void *exception, char *out, size_t room);   /* its error, without the traceback */
 void python_dev_handlers_run(void);     /* the timers that are due and the taps that wait */
 void python_dev_step_overran(void);     /* raises in the running task at its next branch */
+void python_dev_http_stuck_locked(void);   /* the worker never reads on: its transfers end, their jobs stay */
 /* Closes every lumilang.xml stream and every JSON filter the script left open (python_dev_stream.c, python_dev_filter.c). */
 void python_dev_stream_release_all(void);
 void python_dev_filter_release_all(void);

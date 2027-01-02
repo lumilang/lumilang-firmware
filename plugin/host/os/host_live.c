@@ -1,9 +1,9 @@
 /* @req PLG-30 @req PROV-2
  * The operating system as a panel that stays on: app_main() unchanged, the clock the machine's own, the network real
  * (real_esp_mqtt.c, mqtt_link_lan.c) and a person's hand on stdin, one command a line:
- *   tap X Y | touch X Y | release | tree | shot PATH | pair [STEP [TEXT]] | forget | server LINE | quit
- * `pair` prints the pairing's state with its code, which the tree does not carry, after the step a button would take.
- * Each answer ends with a line `@@DONE`. plugin/host/live_panel.py builds and starts it. */
+ *   tap X Y | touch X Y | release | tree | shot PATH | pair [STEP [TEXT]] | enter [TEXT] | forget | server LINE | quit
+ * `pair` prints the pairing's state with its code, after the step a button would take. Each answer ends with a line
+ * `@@DONE`. plugin/host/live_panel.py starts it. */
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>
@@ -22,6 +22,7 @@
 #include "host_os_env.h"
 #include "lumilang.h"
 #include "lumilang_dump.h"
+#include "panel.h"
 #include "platform.h"
 #include "png_write.h"
 #include "fakes.h"
@@ -55,6 +56,10 @@ static void identity(const char *words)
     fake_ident_set_pub(public_key);
 }
 
+/* The language setting, `PANEL_LANGUAGE`. */
+const char *plug_language(void);
+const char *plug_language(void) { return getenv("PANEL_LANGUAGE"); }
+
 static void frames(int milliseconds)
 {
     for (int64_t until = esp_timer_get_time() + milliseconds * 1000LL; esp_timer_get_time() < until; usleep(5000)) {
@@ -82,6 +87,21 @@ static void pair(char *step)
     printf("@@PAIR {\"open\":%s,\"phase\":%d,\"code\":\"%s\",\"server\":\"%s\"}\n", read ? "true" : "false", join.phase, join.code, join.server);
 }
 
+/* What a person or the setup page does about the server; false for another command. */
+static bool server_command(char *line)
+{
+    if (!strncmp(line, "enter", 5) && (!line[5] || line[5] == ' ')) {   /* the server screen's field, sent with this text */
+        if (!ui_server_verb("sys.server.type", line + 5 + (line[5] == ' '))) printf("@@ERR no field is up\n");
+    } else if (!strcmp(line, "forget")) {
+        if (!cap_mqtt_forget()) printf("@@ERR nothing to forget\n");
+    } else if (!strncmp(line, "server ", 7)) {   /* what the setup page's server line keeps, for the next start */
+        if (!cap_mqtt_server_line_keep(line + 7)) printf("@@ERR no server in that line\n");
+    } else {
+        return false;
+    }
+    return true;
+}
+
 /* False: quit. */
 static bool command(char *line)
 {
@@ -100,10 +120,8 @@ static bool command(char *line)
         lumilang_dump_tree();
     } else if (!strncmp(line, "pair", 4) && (!line[4] || line[4] == ' ')) {
         pair(line + 4 + (line[4] == ' '));
-    } else if (!strcmp(line, "forget")) {
-        if (!cap_mqtt_forget()) printf("@@ERR nothing to forget\n");
-    } else if (!strncmp(line, "server ", 7)) {   /* what the setup page's server line keeps, for the next start */
-        if (!cap_mqtt_server_line_keep(line + 7)) printf("@@ERR no server in that line\n");
+    } else if (server_command(line)) {
+        /* answered there */
     } else if (!strncmp(line, "shot ", 5)) {
         lumilang_refresh_now();
         if (!png_write_rgb(line + 5, host_board_rgb(), host_board_width(), host_board_height())) printf("@@ERR no picture\n");

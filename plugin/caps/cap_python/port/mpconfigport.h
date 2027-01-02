@@ -25,7 +25,7 @@
 #define MICROPY_PY_BUILTINS_STR_SPLITLINES      (1)   /* @req PLG-171 */
 #define MICROPY_PY_ERRNO                        (1)   /* @req PLG-171 */
 #define MICROPY_CPYTHON_COMPAT                  (1)   /* @req PLG-171 */
-#define MICROPY_PY_STRUCT                       (1)   /* @req PLG-171 */
+#define MICROPY_PY_STRUCT                       (0)   /* left out for its size: PLG-171 */
 #define MICROPY_PY_BUILTINS_REVERSED            (1)   /* @req PLG-171 */
 #define MICROPY_PY_BUILTINS_ENUMERATE           (1)   /* @req PLG-171 */
 #define MICROPY_PY_BUILTINS_STR_UNICODE         (1)   /* @req PLG-183: len, index and slice count characters, as CPython */
@@ -78,7 +78,6 @@ void python_dev_print(const char *text, size_t length);
 #define MICROPY_ENABLE_FINALISER                (1)   /* a Response the script drops gives its transfer back (python_dev_http.c) */
 /* `await` for an app (python_dev_async.c): MicroPython's scheduler in C, its Python half frozen (freeze_asyncio.py). @req PLG-191 */
 #define MICROPY_PY_ASYNC_AWAIT                  (1)
-#define MICROPY_PY_ASYNCIO                      (1)
 #define MICROPY_PY_TIME_TICKS_PERIOD            (0x40000000)   /* a panel's small int, on a 64-bit host too */
 #define MICROPY_MODULE_FROZEN_MPY               (1)
 #define MICROPY_QSTR_EXTRA_POOL                 mp_qstr_frozen_const_pool

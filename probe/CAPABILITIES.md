@@ -21,8 +21,7 @@ Tiers: `host sim` (probe host build, board_io on fakes), `page harness` (`tools/
 | INS-8 | A failed fast flash is rerun once at 115200 and that baud is kept for the USB id | WEB-39, WEB-97 | `tools/test_page_baud.js` | page harness | covered | |
 | INS-9 | A failed write is never restarted by itself: a reset, a reconnect or a new Start detection writes nothing | WEB-97, WEB-35 | `tools/test_page_baud.js` | page harness | covered | |
 | INS-10 | Nothing is erased or written until the person presses Use this board | WEB-39 | `tools/test_page_gate.js` | page harness | covered | |
-| INS-11 | The flow offers Production or Development per board before any write, and Development writes nothing until its consent is accepted | WEB-94, WEB-96 | `tools/test_page_channel.js` | page harness | partly | display-fleet#4506 |
-| INS-12 | After the flash the panel follows the chosen channel by name (`ota/ch`), never a pinned address | WEB-96, OTA-18 | | page harness | gap | display-fleet#4506 |
+| INS-11 | Every board gets the release firmware; the page offers no other, and a board on development firmware gets the release over USB | WEB-16 | `tools/test_page_channel.js` | page harness | covered | |
 | INS-13 | One identify session per install: a run opens it once, a manual pick opens none that stay empty | WEB-34, WEB-35, WEB-28, WEB-98 | `tools/test_page_probefirst.js`; `tools/test_page_probing.js`; `tools/test_page_restart.js`; `tools/test_page_forget.js` | page harness | covered | |
 | INS-14 | The setup line reaches the panel whole, or the panel says it arrived cut short, and board_io rejects a bad one with a reason | HW-147, HW-157, HW-149 | `tools/test_page_line.js`; `components/board_io/test/test_board_io_line.py`; `tools/linecheck.py check` | page harness, host sim | covered | |
 | INS-15 | The setup line carries the touch keys a passed touch test established, for every controller the test reaches | HW-107, WEB-61 | `tools/test_page_touch.js` | page harness | partly | display-fleet#4502 |
@@ -33,7 +32,6 @@ Tiers: `host sim` (probe host build, board_io on fakes), `page harness` (`tools/
 - display-fleet#4507 CI runs the simulated-owner scenarios of e2e_identify, so a wrong-candidate or silent-owner regression turns a check red.
 - display-fleet#4505 A failed screen test on a wrong board strikes that candidate instead of looping through colour flips.
 - display-fleet#4502 The probe's touch test drives the STMPE610 SPI controller (every I2C kind is covered since display-fleet#4510).
-- display-fleet#4506 The flashing page shows the Development consent and leaves the panel following its channel by name (WEB-96).
 
 ## The controller check
 

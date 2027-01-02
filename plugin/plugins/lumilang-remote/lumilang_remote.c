@@ -86,6 +86,7 @@ static int64_t s_source_back_us;      /* when it came back; 0 once the stale sou
  * @req CAP-5 */
 static plug_doc_t *s_doc;  /* a document not yet handed to the renderer, or NULL */
 static bool  s_server;     /* a server document is up, or on its way up */
+static bool  s_own_view;   /* the setup screen or the demo is up, no document of a server (plug.h own_view) */
 static bool  s_not_drawn;  /* the renderer refused the server's last document: the setup screen says so */
 static bool  s_repaint;    /* the next redraw needs view(), not only state */
 static plug_doc_t *s_state;   /* the server's state, as the UI task has taken it */
@@ -108,46 +109,58 @@ static size_t s_next_bytes;
 #define CAMERA_RETRY_MS 500       /* the first wait after an answer with no new frame and no Retry-After; it doubles */
 #define CAM_CHANGE_GAP_MS 200  /* a slot whose link changed (a new view) is fetched this soon after its last fetch */
 #define CAM_REPORT_MS 10000    /* link changes the gap folded into one fetch are reported this often */
-#define CAM_SLOTS 4
+#define CAMERA_SHARED "&hold=60"   /* ms the server may hold an ask with several cameras on the glass, which wait for it; it holds 1 s else */
+#define CAMERA_GAP_MS 20           /* after an answer with nothing new that says ask at once: asks do not spin the worker */
+#define CAMERA_REST_MS 5000        /* with no frame due sooner the kept connection is closed: a slow camera does not hold it */
 #define CAMERA_SIDE_MAX 2048   /* the server's bounds on an asked box: each side, and the pixels in all */
 #define CAMERA_AREA_MAX (1024u * 1024u)
 _Static_assert((CAMERA_SIDE_MAX / 2) * (CAMERA_SIDE_MAX / 2) <= CAMERA_AREA_MAX,
                "camera_url() halves an oversized box once");
-/* The frame format asked for, always at the drawn box's size: jpeg where image_decode unpacks it in software and the
- * board has PSRAM for the body, the decoder and the picture (HW-282), else raw (one LVGL RGB565 binary). Asked at run
- * time: one S3 image boots boards with PSRAM and without (HW-94). */
-#ifdef IMAGE_DECODE_SOFTWARE
+/* The frame format asked for, always at the drawn box's size: jpeg where image_decode unpacks it (HW-185, HW-282) and the
+ * board has PSRAM for the body, the decoder and the picture, else raw (one LVGL RGB565 binary). */
+#ifdef IMAGE_DECODE_INTO
 #define CAMERA_JPEG_MAX (256 * 1024)   /* a body over this is refused before a byte is kept */
-#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=jpeg"
-static bool camera_wants_jpeg(void)
+#define CAMERA_QUERY "?w=2048&h=2048&fmt=jpeg"
+#else
+#define CAMERA_QUERY "?w=2048&h=2048&fmt=raw"
+#endif
+#define CAMERA_QUERY_ROOM sizeof CAMERA_QUERY CAMERA_SHARED
+#ifdef CAP_HTTPS_KEEPS
+/* Asked at run time: one S3 image boots boards with PSRAM and without (HW-94). */
+static bool camera_has_psram(void)
 {
     return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
 }
-#else
-#define CAMERA_QUERY_ROOM sizeof "?w=2048&h=2048&fmt=raw"
-static bool camera_wants_jpeg(void)
-{
-    return false;
-}
+/* The connection the links share, left open from one frame to the next: the worker's while a fetch is out, else the UI
+ * task's. One: Home Assistant serves every link. @req PLG-194 */
+static cap_https_kept_t *s_cam_link;
 #endif
 #define CAMERA_HEADER 12       /* an LVGL v9 image header, ahead of a raw frame's RGB565 pixels */
 
-typedef struct {
+/* One for each linked image on the glass, made when it is first wanted. @req PLG-195 */
+typedef struct cam {
+    struct cam *next;
     uint32_t slot;
     int64_t due_ms, done_ms;
-    uint32_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
     uint32_t src;   /* a hash of the link last seen; 0 before the first */
     uint32_t box;   /* the drawn box last seen, width << 16 | height; its ETag names a frame of this size */
-    bool changed;   /* the link or the box changed since the last fetch was submitted */
     uint32_t barred;   /* the hash of the link last refused for its address or its query, reported once */
+    uint16_t wait_ms;   /* the wait after the last answer that brought no frame and named no Retry-After */
+    bool changed : 1;   /* the link or the box is new since the last fetch was submitted */
+    bool seen : 1;      /* on the glass in this pass (cam_forget()) */
+#ifdef IMAGE_DECODE_INTO
+    bool raw : 1;       /* a JPEG for it could not be unpacked: asked for as raw until its box changes */
+#endif
     char etag[72];
 } cam_t;
-static cam_t s_cam[CAM_SLOTS];   /* UI task */
+static cam_t *s_cams;   /* UI task */
+_Static_assert(CAMERA_NO_ROOM_MS <= UINT16_MAX, "wait_ms holds the longest wait");
+_Static_assert(sizeof(void *) != 4 || sizeof(cam_t) <= 112, "four, with their heap headers, take no more than the 480 bytes four fixed ones did");
 static struct {
     unsigned folded;     /* link changes since the last report that waited for an earlier fetch */
     unsigned barred;     /* fetches refused for their address or their query, since boot */
     int64_t report_ms;
-    bool over;           /* more linked images on the glass than CAM_SLOTS, reported once */
+    bool over;           /* an image has no entry for want of memory, reported once */
 } s_cam_log;
 
 /* The one fetch in flight, allocated at submit; the worker frees it. `lent`
@@ -159,7 +172,7 @@ typedef struct {
     uint8_t *buf, *lent;
     size_t len, lent_len;
     bool refused;
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     bool jpeg;         /* asked for as JPEG */
     uint8_t *packed;   /* the JPEG body, unpacked on the worker once whole */
     size_t most;       /* the largest frame the box asked for can bring */
@@ -177,8 +190,8 @@ typedef struct {
     int64_t expect;   /* Content-Length */
     int32_t retry_after;   /* seconds, -1 when the answer named none */
     bool refused;
-#ifdef IMAGE_DECODE_SOFTWARE
-    bool bad_picture;    /* a whole JPEG body that is no picture for the box */
+#ifdef IMAGE_DECODE_INTO
+    bool bad_picture;    /* a JPEG that is no picture for the box, or too long: raw is asked for next, not for want of memory */
 #endif
     const char *barred;   /* why the link's address is refused (link_address()), NULL when it is not */
     char etag[72];
@@ -690,6 +703,8 @@ static void follow_sources(void)
     }
 }
 
+enum { TILE_HOME_ASSISTANT, TILE_MQTT };   /* plugin.json's `tiles`, in order */
+
 /* The setup screen's words for where the link is: an icon, a title, a line
  * under it. @req WEB-16 */
 typedef struct {
@@ -699,6 +714,9 @@ typedef struct {
 /* The verb of the setup screen's Pair key: the core's setup screen opens, which finds Home Assistant and shows the code.
  * Its own, because a plugin's screen may not send a `sys.` verb (SEC-20). @req PROV-2 */
 #define VERB_PAIR "remote.pair"
+/* The same key on a person's own MQTT server's screens: the core's screen that types its address and login. It changes the
+ * server, so only a press by hand completes it. @req UI-216 @req SEC-63 */
+#define VERB_SERVER "remote.server"
 
 /* No server kept: the way to one is the panel's own pairing, which needs a network first. @req PROV-2 @req WEB-16 */
 static setup_words_t unset_words(void)
@@ -725,7 +743,7 @@ static bool german(void)
 
 /* A refusal for the certificate, in the panel's language; a date refusal's title says which and write_setup() puts the panel's date in
  * front. Only a change the person may have made names Forget. @req SEC-65 @req SEC-40 */
-enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED };
+enum { EXPIRED, NOT_YET, CHANGED, NOT_PROVED, NOT_PUBLIC };
 static const char *const certificate_words[][2][2] = {   /* title and detail, in English and in German */
     [EXPIRED] = {{"Certificate expired", "If that is right, check the server's certificate."},
                  {"Zertifikat abgelaufen", "Stimmt das Datum, prüfe das Zertifikat des Servers."}},
@@ -735,6 +753,8 @@ static const char *const certificate_words[][2][2] = {   /* title and detail, in
                  {"Zertifikat geändert", "Selbst geändert? Vergiss den Server in den Einstellungen."}},
     [NOT_PROVED] = {{"Server could not be proved", "Check the network: someone may be interfering."},
                     {"Server nicht bestätigt", "Prüfe das Netzwerk: jemand könnte stören."}},
+    [NOT_PUBLIC] = {{"Server could not be proved", "Its certificate must come from a public authority. A private one does not work."},
+                    {"Server nicht bestätigt", "Sein Zertifikat muss von einer öffentlichen Stelle sein. Ein eigenes geht nicht."}},
 };
 
 /* The row of what refused the certificate, by the reason mqtt-link gives; -1 where it is no certificate, or one the glass cannot forget. */
@@ -744,7 +764,7 @@ static int certificate_row(void)
     int row = 0;
     if (s_conn != CAP_MQTT_REFUSED || !s_conn_why || !strstr(s_conn_why, "certificate") || !cap_mqtt_forgettable()) return -1;
     while (row < NOT_PROVED && !strstr(s_conn_why, said[row])) row++;
-    return row;
+    return row == NOT_PROVED && cap_mqtt_own() ? NOT_PUBLIC : row;
 }
 
 /* A refusal that passes or is not about the login says so; only a refused login, id or certificate points to Forget
@@ -758,17 +778,70 @@ static const char *passing_fault_words(const char *why)
     return NULL;
 }
 
-static setup_words_t setup_words(cap_mqtt_state_t st)
+/* Whether the setup screen speaks of a person's own MQTT server: one is kept, or none yet and the MQTT tile opened this. */
+static bool own_server(void)
+{
+    return cap_mqtt_own() || (s_conn == CAP_MQTT_UNSET && plug_opened_tile() == TILE_MQTT);
+}
+
+/* Which of the two tiles leads somewhere: both with no server, then the kept one's. @req PLG-196 */
+static bool offers(int tile)
+{
+    return cap_mqtt_state(NULL) == CAP_MQTT_UNSET || (tile == TILE_MQTT) == (cap_mqtt_own() != NULL);
+}
+
+/* An own server's words, English and German; a line's %s are the address tried or the id, then what own_plain() says. The waiting screen names the whole topic, since nothing else tells it. @req UI-216 */
+enum { OWN_NONE, OWN_REACHING, OWN_WAITING, OWN_NOT_DRAWN, OWN_REFUSED, OWN_FAILED };
+static const char *const own_words[][2][2] = {
+    [OWN_NONE] = {{"No MQTT server yet", "Tap Set up and type the server's address."},
+                  {"Noch kein MQTT-Server", "Tippe auf Einrichten und gib die Adresse des Servers ein."}},
+    [OWN_REACHING] = {{"Connecting to MQTT\u2026", "%s"},
+                      {"Verbinde mit MQTT\u2026", "%s"}},
+    [OWN_WAITING] = {{"Waiting for a design", "Publish it, retained, to\\ndisp/%s/dn/lumilang/doc%s"},
+                     {"Wartet auf ein Design", "Sende es mit Retain an\\ndisp/%s/dn/lumilang/doc%s"}},
+    [OWN_NOT_DRAWN] = {{"This design could not be shown", "The reason is in\\ndisp/%s/up/lumilang/report"},
+                       {"Dieses Design geht nicht", "Der Grund steht in\\ndisp/%s/up/lumilang/report"}},
+    [OWN_REFUSED] = {{"Refused by the server", "Wrong user name or password. Tap Change."},
+                     {"Vom Server abgelehnt", "Benutzername oder Passwort falsch. Tippe auf Ändern."}},
+    [OWN_FAILED] = {{"Can\u2019t reach the server", "Restart the panel to try again."},
+                    {"Server nicht erreichbar", "Starte das Panel neu."}},
+};
+
+/* The row for where the link is; -1 where the words are the network's, the same for any server. */
+static int own_row(void)
+{
+    switch (s_conn) {
+    case CAP_MQTT_UNSET:    return s_net ? OWN_NONE : -1;
+    case CAP_MQTT_JOINING:
+    case CAP_MQTT_LOST:     return -1;
+    case CAP_MQTT_REACHING: return OWN_REACHING;
+    case CAP_MQTT_UP:       return s_not_drawn ? OWN_NOT_DRAWN : OWN_WAITING;
+    case CAP_MQTT_REFUSED:  return OWN_REFUSED;
+    default:                return OWN_FAILED;
+    }
+}
+
+/* What the waiting screen adds under the topic where nothing encrypts it. */
+static const char *own_plain(void)
+{
+    const char *address = cap_mqtt_own();
+    return !address || address[4] == 's' ? "" : german() ? "\\nNicht verschlüsselt" : "\\nNot encrypted";
+}
+
+/* `passing`: what passing_fault_words() says of the refusal. Cold: run once a change, so built for size on every chip. */
+static __attribute__((cold, noinline)) setup_words_t setup_words(cap_mqtt_state_t st, const char *passing)
 {
     switch (st) {
     case CAP_MQTT_UNSET:
         return unset_words();
     case CAP_MQTT_JOINING:
-        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026", ""};
+        return (setup_words_t){"mdi:wifi", "Joining Wi-Fi\u2026",
+                               "To choose a network, open Settings: swipe down from the top edge."};
     case CAP_MQTT_LOST:
         return (setup_words_t){"mdi:wifi-off", "No Wi-Fi", "The network is out of reach. Retrying\u2026"};
     case CAP_MQTT_REACHING:
-        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026", ""};
+        return (setup_words_t){"mdi:home-assistant", "Connecting to Home Assistant\u2026",
+                               "Is Home Assistant running? The panel keeps trying."};
     case CAP_MQTT_UP:
         if (!s_known) {
             return (setup_words_t){"mdi:home-assistant", "Waiting for approval",
@@ -782,7 +855,7 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     case CAP_MQTT_REFUSED:
         return (setup_words_t){"mdi:alert-circle",
                                s_conn_why && strstr(s_conn_why, "certificate") ? "The connection is not trusted" : "Home Assistant refused this panel",
-                               passing_fault_words(s_conn_why) ? passing_fault_words(s_conn_why)
+                               passing ? passing
                                : cap_mqtt_forgettable() ? "In Settings, tap Forget server, then pair again."   /* @req SEC-40 */
                                                         : "In Home Assistant, open Displays and reinstall this panel."};
     default:
@@ -791,25 +864,43 @@ static setup_words_t setup_words(cap_mqtt_state_t st)
     }
 }
 
+static setup_words_t own_setup_words(int row, const char *passing)
+{
+    const char *const *said = own_words[row][german()];
+    return (setup_words_t){row >= OWN_NOT_DRAWN ? "mdi:alert-circle" : "mdi:check-network-outline", said[0], passing && row == OWN_REFUSED ? passing : said[1]};
+}
+
+/* The key under the words: to the pairing, or to the fields of a person's own server, one that fails too, since it may be mistyped. */
+static void write_key(plug_doc_writer_t *w, int own)
+{
+    static const char *const words[][2] = {{"Set up", "Einrichten"}, {"Change", "Ändern"}};
+    bool none = s_conn == CAP_MQTT_UNSET;
+    bool shown = none ? s_net && cap_mqtt_join_open() : own >= 0 && s_conn != CAP_MQTT_UP;
+    plug_doc_writef(w, "\",\"sys_pair\":%d,\"sys_key\":\"%s\",\"sys_verb\":\"%s\",", shown,
+                    own < 0 ? "Pair" : words[!none][german()], own < 0 ? VERB_PAIR : VERB_SERVER);
+}
+
 /* Before the words' own line stands the refusal or failure, capitalised; for a certificate's dates the panel's date, by the clock the
  * check used, so a wrong clock is seen; nothing where the certificate's words say it all. */
-static void write_setup(plug_doc_writer_t *w)
+static __attribute__((cold, noinline)) void write_setup(plug_doc_writer_t *w)
 {
     setup_words_t words;
     char why[48] = "";
-    int row = certificate_row();
+    int row = certificate_row(), own = own_server() ? own_row() : -1;
     if (row >= 0) {
         const char *const *said = certificate_words[row][german()];
         words = (setup_words_t){"mdi:alert-circle", said[0], said[1]};
         if (row <= NOT_YET) cap_time_format(why, sizeof why, german() ? "Datum des Panels: %Y-%m-%d" : "Panel's date: %Y-%m-%d");
     } else {
-        words = setup_words(s_conn);
-        if (s_conn_why) cap_control_json_safe(why, sizeof why, s_conn_why);
+        const char *passing = passing_fault_words(s_conn_why);
+        words = own >= 0 ? own_setup_words(own, passing) : setup_words(s_conn, passing);
+        if (s_conn_why && own != OWN_REFUSED) cap_control_json_safe(why, sizeof why, s_conn_why);
         if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char) (why[0] - 'a' + 'A');
     }
-    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_detail\":\"%s%s%s\",\"sys_more\":%d,\"sys_pair\":%d,",
-                    words.icon, words.title, why, why[0] && words.detail[0] ? ". " : "", words.detail,
-                    why[0] || words.detail[0], s_conn == CAP_MQTT_UNSET && s_net && cap_mqtt_join_open());
+    plug_doc_writef(w, "\"sys_icon\":\"%s\",\"sys_title\":\"%s\",\"sys_more\":%d,\"sys_detail\":\"%s%s",
+                    words.icon, words.title, why[0] || words.detail[0], why, why[0] && words.detail[0] ? ". " : "");
+    plug_doc_writef(w, words.detail, own == OWN_REACHING ? cap_mqtt_own() : cap_mqtt_id(), own_plain());
+    write_key(w, own);
 }
 
 /* The demo's sample values, parsed again for each render; NULL when there is no room. */
@@ -885,7 +976,7 @@ static plug_doc_t *render_state(void)
     plug_doc_writer_t *w = plug_doc_write_begin();
     plug_doc_writef(w, "{\"sys_link\":\"%s\",", s_link ? "up" : "down");
     if (!s_server) {
-        plug_doc_writef(w, "\"sys_id\":\"%s\",", cap_mqtt_id());
+        plug_doc_writef(w, "\"sys_id\":\"%s\",", own_server() ? "" : cap_mqtt_id());   /* an own server's topic has it */
         write_setup(w);
     }
     if (s_demo) plug_doc_writef(w, "\"page\":%d,", s_known ? -1 : 0);
@@ -960,14 +1051,31 @@ static void ask_again(void)
     }
 }
 
-/* Until the first other view this boot, joining the network or reaching the server keeps the panel's boot screen:
- * nothing there for a person to act on. Live, since the first view comes before a tick. @req UI-210 */
+/* A server sends its screen this soon after the link is up, a sleeper's wait for `rev` (REV_WAIT_US) and a slow network included. */
+#define FIRST_SCREEN_US (5 * 1000 * 1000)
+/* The link as a person is told of it: one just up is still being reached, because the server's screen may be on its way, and
+ * so is one that drops for a moment during the start. */
+static cap_mqtt_state_t link_told(const char **why)
+{
+    static cap_mqtt_state_t s_seen;
+    static int64_t s_reaching_us;   /* when the link was last seen on its way up, or first seen up */
+    int64_t now = esp_timer_get_time();
+    cap_mqtt_state_t link = cap_mqtt_state(why);
+    if (link != CAP_MQTT_LOST && (link != CAP_MQTT_UP || s_seen != CAP_MQTT_UP)) s_reaching_us = now;
+    s_seen = link;
+    bool waits = link == CAP_MQTT_UP || (link == CAP_MQTT_LOST && !plug_boot_ended());
+    return waits && now - s_reaching_us < FIRST_SCREEN_US ? CAP_MQTT_REACHING : link;
+}
+
+/* From a start until its first screen: the panel's boot screen stays while the network and the server are reached.
+ * Whatever needs a person ends it. Live, since the first view comes before a tick. @req UI-210 */
 static bool booting(void)
 {
-    static bool shown_other;
-    cap_mqtt_state_t link = cap_mqtt_state(NULL);
-    shown_other = shown_other || plug_boot_ended() || s_doc || (link != CAP_MQTT_JOINING && link != CAP_MQTT_REACHING);   /* s_doc: it came before the link dropped */
-    return !shown_other;
+    if (plug_boot_ended()) return false;
+    cap_mqtt_state_t link = link_told(NULL);
+    if (!s_doc && (link == CAP_MQTT_JOINING || link == CAP_MQTT_REACHING)) return true;
+    plug_boot_end();   /* for the rest of this boot: a link that drops later has words of its own */
+    return false;
 }
 
 static const char *view(void)
@@ -983,6 +1091,7 @@ static const char *view(void)
         ask_again();
     }
     if (booting()) return plug_view_boot;
+    s_own_view = !s_doc;
     if (!s_doc) return s_demo ? demo_view : wait_view;
     /* Handed over whole: the renderer keeps the tree, nothing here keeps text. */
     (void) doc_id(s_doc, s_next_id, sizeof(s_next_id));   /* took_doc refused one that does not fit */
@@ -1021,7 +1130,7 @@ static bool cam_sink(const void *data, size_t n, void *ctx)
     return true;
 }
 
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
 /* Pieces of a JPEG body into its PSRAM buffer, sized once from Content-Length. */
 static bool cam_sink_jpeg(const void *data, size_t n, void *ctx)
 {
@@ -1051,6 +1160,7 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
 {
     bool whole = camera_body_whole(j, done);
     done->len = 0;
+    done->bad_picture = j->meta.length > CAMERA_JPEG_MAX;
     if (!whole) return;
     image_jpeg_info_t info;
     bool picture = image_decode_probe(j->packed, j->len, &info) == IMAGE_DECODE_OK
@@ -1071,8 +1181,8 @@ static void cam_unpack(cam_job_t *j, cam_done_t *done)
                                                           (uint16_t *) (void *) (frame + CAMERA_HEADER));
     if (status != IMAGE_DECODE_OK) {
         done->refused = true;
-        if (status == IMAGE_DECODE_NO_MEMORY) done->len = 0;   /* nothing written: a lent frame stays on the glass */
-        else done->bad_picture = true;
+        if (status == IMAGE_DECODE_NO_MEMORY || status == IMAGE_DECODE_HARDWARE) done->len = 0;   /* nothing written: a lent frame stays on the glass */
+        done->bad_picture = status != IMAGE_DECODE_NO_MEMORY;
         return;
     }
     unsigned w = info.width, h = info.height, stride = w * 2;
@@ -1190,11 +1300,16 @@ static void cam_fetch(void *arg)
 {
     cam_job_t *j = arg;
     char address[16];
-    const char *barred;
-    esp_err_t outcome = link_address(j->url, address, &barred);
+    const char *barred = NULL;
+    esp_err_t outcome = ESP_OK;
+#ifdef CAP_HTTPS_KEEPS
+    if (camera_has_psram()) j->meta.kept = &s_cam_link;
+    if (!cap_https_kept_for(s_cam_link, j->url))   /* open, it goes where this check sent it */
+#endif
+    outcome = link_address(j->url, address, &barred);
     j->meta.address = address[0] ? address : NULL;   /* the checked address: no second DNS answer */
     if (barred) outcome = ESP_ERR_NOT_ALLOWED;
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     else if (outcome == ESP_OK && j->jpeg) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink_jpeg, j);
 #endif
     else if (outcome == ESP_OK) outcome = cap_https_get_stream_meta(j->url, &j->meta, cam_sink, j);
@@ -1203,7 +1318,7 @@ static void cam_fetch(void *arg)
                         .lent = j->lent, .len = j->len, .expect = j->meta.length,
                         .retry_after = j->meta.retry_after, .refused = j->refused, .barred = barred };
     memcpy(done.etag, j->meta.etag, sizeof done.etag);
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     if (j->jpeg) cam_unpack(j, &done);
     free(j->packed);
 #endif
@@ -1214,15 +1329,29 @@ static void cam_fetch(void *arg)
     free(j);
 }
 
+#ifdef CAP_HTTPS_KEEPS
+static void camera_hang_up(void *unused)
+{
+    (void) unused;
+    cap_https_kept_close(&s_cam_link);
+}
+
+/* No frame wanted soon: the connection is closed, on the worker. UI task. */
+static void camera_rest(void)
+{
+    if (!plug_working() && s_cam_link) plug_submit(camera_hang_up, NULL);
+}
+#else
+static void camera_rest(void) {}
+#endif
+
 static cam_t *cam_of(uint32_t slot, bool make)
 {
-    cam_t *free_one = NULL;
-    for (size_t i = 0; i < CAM_SLOTS; i++) {
-        if (s_cam[i].slot == slot) return &s_cam[i];
-        if (!s_cam[i].slot && !free_one) free_one = &s_cam[i];
-    }
-    if (make && free_one) *free_one = (cam_t) { .slot = slot };
-    return make ? free_one : NULL;
+    cam_t *camera = s_cams;
+    while (camera && camera->slot != slot) camera = camera->next;
+    if (camera || !make || !plug_heap_room(sizeof *camera) || !(camera = malloc(sizeof *camera))) return camera;
+    *camera = (cam_t) { .next = s_cams, .slot = slot, .changed = true };   /* an answer still out was asked before it */
+    return s_cams = camera;
 }
 
 /* A link refused for its address or its query: counted, reported once a link. */
@@ -1237,7 +1366,7 @@ static void cam_barred(const cam_done_t *d, cam_t *c, int64_t soonest)
     if (c && d->status == 400) c->due_ms = soonest + CAMERA_NO_ROOM_MS;   /* the same ask gets the same 400 */
 }
 
-/* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported. */
+/* A fetch that did not end in a whole frame: its buffers go back, a refusal is reported, a 304 tells the renderer. */
 static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
 {
     if (d->len && d->buf == d->lent) {   /* the frame on the glass, written over in part: neither picture */
@@ -1250,13 +1379,16 @@ static void cam_missed(const cam_done_t *d, cam_t *c, int64_t soonest)
         cam_barred(d, c, soonest);
         return;
     }
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     if (d->bad_picture) {   /* the next one may be sound: asked for as after any answer with no frame */
         refuse("image", "jpeg", (size_t) d->expect);
         return;
     }
 #endif
-    if (!d->refused) return;
+    if (!d->refused) {
+        if (d->status == 304 && !d->len && c && !c->changed) plug_image_unchanged(d->slot);   /* a link that changed meanwhile has not answered */
+        return;
+    }
     if (c) c->due_ms = soonest + CAMERA_NO_ROOM_MS;
     refuse("image", d->expect > 0 ? "no_room" : "no_length", d->expect > 0 ? (size_t) d->expect : 0);
 }
@@ -1276,16 +1408,19 @@ static void camera_draw(const cam_done_t *done, cam_t *camera)
  * wait that doubles from CAMERA_RETRY_MS to CAMERA_NO_ROOM_MS. */
 static int64_t camera_next_due(cam_t *camera, const cam_done_t *done, bool whole, int64_t now)
 {
+#ifdef IMAGE_DECODE_INTO
+    if (done->bad_picture) camera->raw = true;
+#endif
     if (whole || done->retry_after >= 0) {
         camera->wait_ms = 0;
-        return now + (done->retry_after >= 0 ? (int64_t) done->retry_after * 1000 : 0);
+        return now + (done->retry_after > 0 ? (int64_t) done->retry_after * 1000 : whole ? 0 : CAMERA_GAP_MS);
     }
-    camera->wait_ms = camera->wait_ms ? camera->wait_ms * 2 : CAMERA_RETRY_MS;
-    if (camera->wait_ms > CAMERA_NO_ROOM_MS) camera->wait_ms = CAMERA_NO_ROOM_MS;
+    uint32_t wait_ms = camera->wait_ms ? camera->wait_ms * 2u : CAMERA_RETRY_MS;
+    camera->wait_ms = wait_ms > CAMERA_NO_ROOM_MS ? CAMERA_NO_ROOM_MS : wait_ms;
     return now + camera->wait_ms;
 }
 
-/* A fetch that came back: a whole 200 is drawn, a 304 costs nothing. */
+/* A fetch that came back: a whole 200 is drawn, a 304 leaves the picture. */
 static void cam_took(const cam_done_t *d)
 {
     cam_t *c = cam_of(d->slot, false);
@@ -1309,21 +1444,29 @@ static uint32_t cam_hash(const char *s)
     return h ? h : 1;
 }
 
-/* Slots gone from the glass are forgotten, before anything is counted over
- * CAM_SLOTS, so a replaced document never looks over for a tick; the linked
- * images on the glass are returned. */
-static size_t cam_forget(void)
+/* The entries of images gone from the glass go; what is left is unseen until the next pass. */
+static void cam_drop_unseen(void)
 {
-    bool seen[CAM_SLOTS] = { false };
-    plug_image_want_t w;
-    size_t wanted = 0;
-    for (; plug_image_want(wanted, &w); wanted++) {
-        cam_t *c = cam_of(w.slot, false);
-        if (c) seen[c - s_cam] = true;
+    for (cam_t **at = &s_cams, *camera; (camera = *at);) {
+        if (camera->seen) {
+            camera->seen = false;
+            at = &camera->next;
+        } else {
+            *at = camera->next;
+            free(camera);
+        }
     }
-    for (size_t i = 0; i < CAM_SLOTS; i++)
-        if (!seen[i]) s_cam[i].slot = 0;
-    return wanted;
+}
+
+/* Images gone from the glass are forgotten, before one new to it needs the memory. */
+static void cam_forget(void)
+{
+    plug_image_want_t w;
+    for (size_t i = 0; plug_image_want(i, &w); i++) {
+        cam_t *c = cam_of(w.slot, false);
+        if (c) c->seen = true;
+    }
+    cam_drop_unseen();
 }
 
 /* A link or a drawn box that changed (a new view, a rotation, a layout) is due
@@ -1336,6 +1479,9 @@ static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64
     uint32_t link = cam_hash(want->src), box = (uint32_t) want->w << 16 | want->h;
     bool resized = camera->src && box != camera->box;
     if (resized) camera->etag[0] = '\0';
+#ifdef IMAGE_DECODE_INTO
+    if (resized) camera->raw = false;
+#endif
     if (resized || (camera->src && link != camera->src)) {
         int64_t due = camera->done_ms + CAM_CHANGE_GAP_MS;
         if (now < due || plug_working()) s_cam_log.folded++;
@@ -1347,8 +1493,9 @@ static void camera_note_link(cam_t *camera, const plug_image_want_t *want, int64
 }
 
 /* `want`'s link with the size and format asked for: the drawn box, each side 1..CAMERA_SIDE_MAX and at most
- * CAMERA_AREA_MAX pixels. Returns the bytes of the largest frame that box can bring. @req PLG-95 */
-static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
+ * CAMERA_AREA_MAX pixels, and whether it is `shared` with other links. Returns the bytes of the largest frame that
+ * box can bring. @req PLG-95 */
+static size_t camera_url(char *url, size_t room, const plug_image_want_t *want, bool jpeg, bool shared)
 {
     unsigned width = want->w ? want->w : 1, height = want->h ? want->h : 1;
     if (width > CAMERA_SIDE_MAX) width = CAMERA_SIDE_MAX;
@@ -1358,20 +1505,25 @@ static size_t camera_url(char *url, size_t room, const plug_image_want_t *want)
         height /= 2;
     }
     char joint = strchr(want->src, '?') ? '&' : '?';
-    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s", want->src, joint, width, height, camera_wants_jpeg() ? "jpeg" : "raw");
+    snprintf(url, room, "%s%cw=%u&h=%u&fmt=%s%s", want->src, joint, width, height, jpeg ? "jpeg" : "raw",
+             shared ? CAMERA_SHARED : "");
     return CAMERA_HEADER + (size_t) width * height * 2;
 }
 
 /* A fetch for `w`, started only when the largest frame its box can bring fits in free memory or in the frame on
  * the glass; else refused and asked for again after CAMERA_NO_ROOM_MS. */
-static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
+static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now, bool shared)
 {
     size_t room = strlen(w->src) + CAMERA_QUERY_ROOM;
     cam_job_t *job = plug_heap_room(sizeof *job + room) ? malloc(sizeof *job + room) : NULL;
     if (!job) return;
     *job = (cam_job_t) { .slot = w->slot, .box = c->box };
     job->lent = plug_image_lend(w->slot, &job->lent_len);
-    size_t most = camera_url(job->url, room, w);
+    bool jpeg = false;
+#if defined(IMAGE_DECODE_INTO) && defined(CAP_HTTPS_KEEPS)   /* an image for boards without PSRAM asks for raw frames */
+    jpeg = job->jpeg = camera_has_psram() && !c->raw;
+#endif
+    size_t most = camera_url(job->url, room, w, jpeg, shared);
     bool lent_fits = job->lent && job->lent_len >= most;
     void *probe = lent_fits ? NULL : plug_image_begin(most);
     plug_image_abandon(probe);
@@ -1382,9 +1534,8 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
         refuse("image", "no_room", most);
         return;
     }
-#ifdef IMAGE_DECODE_SOFTWARE
+#ifdef IMAGE_DECODE_INTO
     job->most = most;
-    job->jpeg = camera_wants_jpeg();
 #endif
     memcpy(job->inm, c->etag, sizeof job->inm);
     job->meta.if_none_match = job->inm[0] ? job->inm : NULL;
@@ -1397,10 +1548,10 @@ static void cam_submit(cam_t *c, const plug_image_want_t *w, int64_t now)
 }
 
 /* What the waits hid reaches up/lumilang/report: folded link changes every
- * CAM_REPORT_MS while there are any, more linked images than slots once. */
-static void cam_report(int64_t now, bool over, size_t wanted)
+ * CAM_REPORT_MS while there are any, an image with no memory for its entry once. */
+static void cam_report(int64_t now, bool over)
 {
-    if (over && !s_cam_log.over) refuse("image", "slots", wanted);
+    if (over && !s_cam_log.over) refuse("image", "no_room", sizeof(cam_t));
     s_cam_log.over = over;
     if (!s_cam_log.folded || now - s_cam_log.report_ms < CAM_REPORT_MS) return;
     char json[96];
@@ -1427,23 +1578,27 @@ static void cam_tick(void)
     bool idle = !plug_working();   /* hazard: asked before the take, so no result is published between them and lost */
     idle = !camera_collect() && idle;
     int64_t now = now_ms();
-    size_t wanted = cam_forget(), next = SIZE_MAX;
+    cam_forget();
+    size_t wanted = 0, next = SIZE_MAX;
     cam_t *first = NULL;
+    int64_t soonest = INT64_MAX;
     bool over = false;
     plug_image_want_t w;
-    for (size_t i = 0; plug_image_want(i, &w); i++) {
+    for (; plug_image_want(wanted, &w); wanted++) {
         cam_t *c = cam_of(w.slot, true);
         if (!c) over = true;
         else {
             camera_note_link(c, &w, now);
+            if (c->due_ms < soonest) soonest = c->due_ms;
             if (now >= c->due_ms && (!first || c->done_ms < first->done_ms)) {
                 first = c;
-                next = i;
+                next = wanted;
             }
         }
     }
-    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now);
-    cam_report(now, over, wanted);
+    if (first && idle && plug_image_want(next, &w)) cam_submit(first, &w, now, wanted > 1);
+    if (idle && soonest - now > CAMERA_REST_MS) camera_rest();
+    cam_report(now, over);
 }
 
 /* While another app has the screen (UI task): a live new document brings
@@ -1451,8 +1606,15 @@ static void cam_tick(void)
  * The doc stays in the box until this app is opened. @req PLG-94 */
 static void watch(void)
 {
+    camera_rest();
+    cam_drop_unseen();   /* all of them: no image of this app is on the glass */
     follow_revision();   /* a sleeper's wake runs with this app out of the front */
     follow_sources();
+    static bool s_own_opened;
+    if (!s_own_opened && cap_mqtt_own()) {   /* once a boot: an own server's panel opens here, where the topic and any fault are said @req UI-216 */
+        s_own_opened = true;
+        plug_front(NULL);
+    }
     if (!s_box_front) return;
     char name[sizeof s_box_name], json[160];
     cap_control_critical_enter();
@@ -1502,10 +1664,10 @@ static void tick(void)
     const char *why = s_conn_why;
     follow_sources();
     bool mail = take_mail();
-    cap_mqtt_state_t conn = s_server ? s_conn : cap_mqtt_state(&why);   /* only while the setup screen shows */
+    cap_mqtt_state_t conn = s_server ? s_conn : link_told(&why);   /* only while the setup screen shows */
     bool known = s_heard, demo = !s_server && conn == CAP_MQTT_UP;
     bool net = !s_server && conn == CAP_MQTT_UNSET && cap_tcp_up() == ESP_OK;   /* what the unset words turn on */
-    bool changed = mail || link != s_link || s_dirty ||
+    bool changed = mail || link != s_link || s_dirty || demo != s_demo ||
                    (!s_server && (conn != s_conn || why != s_conn_why || known != s_known || net != s_net));
     s_repaint = s_repaint || demo != s_demo;   /* the placeholder changed documents */
     s_link = link;
@@ -1570,6 +1732,10 @@ static void event(const char *verb)
 {
     if (!s_server && verb && !strcmp(verb, VERB_PAIR)) {   /* the setup screen's own key; a server's screen pairs nothing */
         cap_mqtt_join_ask();
+        return;
+    }
+    if (!s_server && verb && !strcmp(verb, VERB_SERVER)) {
+        cap_mqtt_own_ask();
         return;
     }
     emit(verb, NULL, NULL);
@@ -1716,7 +1882,19 @@ static void stop(void)
     s_dirty = true;   /* the next open paints with state again */
 }
 
+static const char *const hand_verbs[] = {VERB_SERVER, NULL};
+
+/* A design from a person's own server draws and reports; its script is not run, as the server may show and no more. @req SEC-72 */
+bool plug_script_barred(void)
+{
+    const plug_entry_t *active = plug_active();
+    return cap_mqtt_own() && active && active->api == &lumilang_remote_api;
+}
+
 const plug_api_t lumilang_remote_api = {
+    .hand_verbs  = hand_verbs,
+    .own_view    = &s_own_view,
+    .offers      = offers,
     .init        = init,
     .view        = view,
     .event       = event,

@@ -63,9 +63,22 @@ struct json_stream {
     query_path_t paths[];   /* path_count of them, allocated with the struct */
 };
 
+/* A step of the older spelling, /a/b/^/c; `name` is past its slash. */
+static bool slash_step(const char **at, const char *name, json_path_step_t *step)
+{
+    size_t length = strcspn(name, "/");
+    bool each = length == 1 && *name == '^';
+    *step = (json_path_step_t) {each ? NULL : name, each ? 0 : length};
+    *at += length ? length + 1 : 0;   /* an empty one stays where it is, so that the path does not pass for a whole one */
+    return length != 0;
+}
+
 bool json_path_step(const char **at, bool first, json_path_step_t *step)
 {
     const char *from = *at;
+    if (*from == '/') {
+        return slash_step(at, from + 1, step);
+    }
     bool dot = *from == '.';
     from += dot;
     bool bracket = *from == '[';
@@ -125,6 +138,11 @@ static size_t count_segments(const char *path)
         count++;
     }
     return !path || *path || count > 2 * JSON_STREAM_MAX_LEVELS ? 0 : count;
+}
+
+bool json_stream_path_parses(const char *path)
+{
+    return count_segments(path) != 0;
 }
 
 /* The parser's position as a path depth: one step per member name and per array on its stack. */
@@ -272,7 +290,7 @@ static int decode_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser,
 }
 
 /* One chunk of a member name; on its last, a path whose next step is
- * the whole decoded name, or `[]` (an object's values too, as in jq), matches one deeper. */
+ * the whole decoded name matches one deeper. */
 static void on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser, const char *decoded, int count)
 {
     size_t depth = settle(js), arrived = (size_t) count;
@@ -285,8 +303,7 @@ static void on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser
         json_path_step_t step = step_at(path->text, depth);
         path->key_equal = step.name && (first || path->key_equal) && js->key_length + arrived <= step.length
                           && !memcmp(step.name + js->key_length, decoded, arrived);
-        if (parser->data.str.is_last
-            && (!step.name || (path->key_equal && js->key_length + arrived == step.length))) {
+        if (parser->data.str.is_last && path->key_equal && js->key_length + arrived == step.length) {
             path->matched++;
         }
     }

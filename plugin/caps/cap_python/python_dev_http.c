@@ -37,9 +37,11 @@ typedef struct {
     uint8_t *body;
     size_t body_length;
     bool streamed;
+#if PANEL_DEV_PYTHON   /* an app's body is never streamed: body_take() */
     uint8_t upload[PYTHON_DEV_UPLOAD_RING];
     size_t up_w, up_r;   /* positions, modulo the ring */
     bool up_end;
+#endif
     /* the answer */
     uint8_t ring[PYTHON_DEV_HTTP_RING];
     size_t w, r;
@@ -373,6 +375,7 @@ static bool spawned(void *context)
     return false;
 }
 
+#if PANEL_DEV_PYTHON
 static bool upload_room(void *context)
 {
     job_t *job = context;
@@ -381,6 +384,7 @@ static bool upload_room(void *context)
     python_dev_unlock();
     return room;
 }
+#endif
 
 static bool headers_known(void *context)
 {
@@ -440,6 +444,7 @@ static void headers_take(job_t *job, size_t *used, mp_obj_t headers)
 {
     char held[CAP_SECRET_VALUE_BYTES];
     if (headers == mp_const_none) return;
+    if (!mp_obj_is_dict_or_ordereddict(headers)) mp_raise_TypeError(MP_ERROR_TEXT("http: headers is a dict"));
     mp_map_t *map = mp_obj_dict_get_map(headers);
     for (size_t entry = 0; entry < map->alloc; entry++) {
         if (!mp_map_slot_is_filled(map, entry)) continue;
@@ -504,6 +509,7 @@ static void body_take(job_t *job, mp_obj_t body, mp_obj_t *reader)
     job->body_length = buffer.len;
 }
 
+#if PANEL_DEV_PYTHON
 /* One piece of a streamed body into the upload ring, as room frees; stops when the transfer is already over. */
 static void upload_piece(job_t *job, const uint8_t *bytes, size_t length)
 {
@@ -539,6 +545,7 @@ static void upload_stream(job_t *job, const mp_obj_t reader[2])
         if (job->finished) return;
     }
 }
+#endif
 
 /* The transfer ended before a status, `why` saying so. */
 static bool no_status(job_t *job, char why[sizeof ((job_t *) 0)->why])
@@ -590,7 +597,9 @@ static void request_send(job_t *job, const mp_arg_val_t *value)
     mp_obj_t reader[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
     request_fill(job, value, reader);
     python_dev_waited(python_dev_wait(spawned, job, PYTHON_DEV_CALL_MS), "http.request() waiting for the last transfer to close");
+#if PANEL_DEV_PYTHON
     upload_stream(job, reader);
+#endif
     answer_wait(job, value[TIMEOUT].u_int);
 }
 
@@ -653,7 +662,8 @@ typedef struct {
 typedef struct wait {
     mp_obj_base_t base;
     uint8_t kind;
-    bool listed, collected;   /* its task sleeps; a collection was tried for its slot */
+    bool listed;              /* its task sleeps */
+    uint32_t collected_ms;    /* when a collection was last tried for its turn; 0: never */
     struct wait *next;
     mp_obj_t task;            /* that awaits it; MP_OBJ_NULL before */
     mp_arg_val_t *request;    /* a WAIT_ANSWER's arguments */
@@ -668,9 +678,15 @@ MP_REGISTER_ROOT_POINTER(void *lumilang_waits);   /* wait_t, the oldest first */
 
 bool python_waits_any(void) { return WAITS != NULL; }
 
+static MP_NORETURN void wait_twice(void)
+{
+    mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("http: await each fetch(), text() and json() once"));
+}
+
 static void wait_enlist(wait_t *wait)
 {
-    python_task_sleeps(wait->task);
+    python_task_sleeps(MP_OBJ_FROM_PTR(wait));
+    if (wait->listed || wait->kind == WAIT_OVER) wait_twice();   /* awaited or closed by the script's own queue, in that call */
     wait->next = NULL;
     wait->listed = true;
     if (wait->answer && wait->answer->transfer.job) wait->answer->transfer.job->touched_ms = python_dev_now_ms();
@@ -704,26 +720,32 @@ static void answer_close(answer_t *answer)
     response_close_job(&answer->transfer);
 }
 
+/* It names its answer no more: the loop may hold the wait for long after, and a dropped answer is closed by the collector. */
 static void wait_done(wait_t *wait)
 {
     wait->kind = WAIT_OVER;
     if (wait->answer && wait->answer->reader == wait) wait->answer->reader = NULL;
+    wait->answer = NULL;
+    wait->each = NULL;
 }
 
-/* Nobody waits for it any more: a request still in its turn is not sent, a transfer is closed. */
+/* Nobody waits for it any more: a request still in its turn is not sent, its transfer is closed. An answer that it never began to read stays. */
 static void wait_end(wait_t *wait)
 {
+    answer_t *answer = wait->answer;
+    bool own = answer && (wait->kind == WAIT_ANSWER || answer->reader == wait);
     if (wait->listed) wait_delist(wait);
     wait_done(wait);
-    if (wait->answer) answer_close(wait->answer);
+    if (own) answer_close(answer);
 }
 
-void python_wait_remove(mp_obj_t task)
+void python_wait_remove(mp_obj_t self)
 {
-    wait_t *wait = WAITS;
-    while (wait && wait->task != task) wait = wait->next;
-    if (wait) wait_end(wait);
+    wait_t *wait = MP_OBJ_TO_PTR(self);
+    if (wait->listed) wait_end(wait);
 }
+
+#define IDLE_MS 100u   /* an answer nobody touched for so long may be one the script dropped */
 
 /* A transfer that has held the wire for the call bound with nobody reading, or a finished one that holds the last slot. */
 static bool stands_still(job_t *job, uint32_t bound, bool wanted)
@@ -735,16 +757,21 @@ static bool stands_still(job_t *job, uint32_t bound, bool wanted)
     return running || wanted;
 }
 
-/* What stands still is given up, so that no forgotten answer holds the next request. */
-static void give_up_still(const wait_t *next)
+/* What stands still is given up, so that no forgotten answer holds the next request. True: an answer stands that no task waits for. */
+static bool give_up_still(const wait_t *next)
 {
-    bool full = free_slot() == JOBS_MAX;
+    bool full = free_slot() == JOBS_MAX, idle = false;
     for (size_t slot = 0; slot < JOBS_MAX; slot++) {
         job_t *job = s_jobs[slot];
         if (!job || (!job->answer && !next)) continue;
         uint32_t bound = PYTHON_DEV_CALL_MS;
-        for (wait_t *wait = WAITS; wait; wait = wait->next)
-            if (wait->kind == WAIT_ANSWER && wait->answer && wait->answer->transfer.job == job) bound = (uint32_t) wait->request[TIMEOUT].u_int;
+        bool awaited = false;
+        for (wait_t *wait = WAITS; wait; wait = wait->next) {
+            if (!wait->answer || wait->answer->transfer.job != job) continue;
+            awaited = true;
+            if (wait->kind == WAIT_ANSWER) bound = (uint32_t) wait->request[TIMEOUT].u_int;
+        }
+        idle |= !awaited && python_dev_now_ms() - job->touched_ms >= IDLE_MS;
         if (!stands_still(job, bound, full && next)) continue;
         if (!job->answer) {
             job_cancel(job);   /* a Response of the blocking request(), which says "cut short" */
@@ -753,6 +780,16 @@ static void give_up_still(const wait_t *next)
         job->answer->stood_still = true;
         answer_close(job->answer);
     }
+    return idle;
+}
+
+/* Closes the answers the script dropped, which only a collection finds: once a second while `next` cannot start. */
+static void collect_dropped(wait_t *next)
+{
+    uint32_t now = python_dev_now_ms();
+    if (next->collected_ms && now - next->collected_ms < 1000u) return;
+    next->collected_ms = now | 1u;
+    gc_collect();
 }
 
 static const mp_obj_type_t answer_type;
@@ -790,27 +827,19 @@ static bool wait_ready(const wait_t *wait)
 }
 
 /* @cost O(waiting tasks) per pass */
-bool python_waits_serve(void)
+mp_obj_t python_waits_serve(void)
 {
     wait_t *next = WAITS;
     while (next && (next->answer || next->refused != MP_OBJ_NULL)) next = next->next;
-    give_up_still(next);
-    if (next && !python_dev_transferring()) {
-        if (free_slot() == JOBS_MAX && !next->collected) {
-            next->collected = true;
-            gc_collect();   /* closes the answers the script dropped */
-        }
-        if (free_slot() < JOBS_MAX) wait_start(next);
-    }
-    bool woken = false;
-    for (wait_t *wait = WAITS, *after; wait; wait = after) {
-        after = wait->next;
+    bool idle = give_up_still(next);
+    if (next && idle && (python_dev_transferring() || free_slot() == JOBS_MAX)) collect_dropped(next);
+    if (next && !python_dev_transferring() && free_slot() < JOBS_MAX) wait_start(next);
+    for (wait_t *wait = WAITS; wait; wait = wait->next) {
         if (!wait_ready(wait)) continue;
         wait_delist(wait);
-        python_task_wake(wait->task);
-        woken = true;
+        return MP_OBJ_FROM_PTR(wait);
     }
-    return woken;
+    return MP_OBJ_NULL;
 }
 
 static MP_NORETURN void wait_fail(wait_t *wait, mp_obj_t exception)
@@ -930,8 +959,7 @@ static mp_obj_t wait_iternext(mp_obj_t self)
 {
     wait_t *wait = MP_OBJ_TO_PTR(self);
     mp_obj_t task = python_task_current(), result = MP_OBJ_NULL;
-    if (wait->kind == WAIT_OVER || wait->listed || (wait->task != MP_OBJ_NULL && wait->task != task))
-        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("http: await each fetch(), text() and json() once"));
+    if (wait->kind == WAIT_OVER || wait->listed || (wait->task != MP_OBJ_NULL && wait->task != task)) wait_twice();
     if (wait->task == MP_OBJ_NULL) wait_begin(wait, task);
     else result = wait_result(wait);
     if (result != MP_OBJ_NULL) {
@@ -958,7 +986,9 @@ static MP_DEFINE_CONST_FUN_OBJ_2(wait_throw_obj, wait_throw);
 /* A coroutine that is closed closes what it awaits. */
 static mp_obj_t wait_close(mp_obj_t self)
 {
-    wait_end(MP_OBJ_TO_PTR(self));
+    wait_t *wait = MP_OBJ_TO_PTR(self);
+    if (wait->listed) python_task_gives_up(wait->task);
+    wait_end(wait);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(wait_close_obj, wait_close);
@@ -1095,6 +1125,12 @@ static const mp_rom_map_elem_t http_globals_table[] = {
 };
 static MP_DEFINE_CONST_DICT(http_globals, http_globals_table);
 const mp_obj_module_t python_dev_http_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &http_globals };
+
+void python_dev_http_stuck_locked(void)
+{
+    for (size_t slot = 0; slot < JOBS_MAX; slot++)
+        if (s_jobs[slot]) s_jobs[slot]->cancel = true;
+}
 
 void python_dev_http_cancel_all(void)
 {

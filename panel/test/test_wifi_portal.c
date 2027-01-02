@@ -8,6 +8,8 @@
 #include "esp_http_server.h"
 #include "esp_wifi.h"
 #include "fakes.h"
+#include "hostplug.h"
+#include "freertos/task.h"
 
 void fake_keep_reset(void);   /* fake_cap_keep.c's, which fakes.h leaves to fake_reset() */
 #include "nvs.h"
@@ -16,6 +18,7 @@ void fake_keep_reset(void);   /* fake_cap_keep.c's, which fakes.h leaves to fake
 #include "panel.h"
 #include "platform.h"
 #include "power_sleep.h"
+#include "../../plugin/plugins/mqtt-link/mqtt_link_address.c"   /* mqtt_link_server_line.c needs it; CI names that file alone */
 
 static int s_failures, s_restarts, s_piece;
 
@@ -101,6 +104,14 @@ static void server_refused(const char *what, const char *body)
     CHECK(!fake_keep_peek("mqtt-link", "uri", NULL), "a broker address was kept", what);
 }
 
+static void lines_refused(void)
+{
+    server_refused("a WebSocket server line that is no install link", "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt");
+    server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
+    server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
+    server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");
+}
+
 /* `count` copies of `piece` after `text`. */
 static void repeat(char *text, const char *piece, int count)
 {
@@ -117,6 +128,74 @@ static void named(void)
     portal_up();
     CHECK(!strcmp(fake_wifi_ap_ssid(), "panel-setup-C431"), "the access point is not named after the board", "a chip without Wi-Fi");
     fake_wifi_no_radio(false);
+}
+
+/* `seconds` of the panel's time, its tasks and timers running. */
+static void pass(int seconds)
+{
+    for (int step = 0; step < seconds * 10; step++) {
+        host_clock_advance_us(100 * 1000);
+        host_task_pump();
+    }
+}
+
+/* A store that takes no write: said on the page, and the panel stays as it is. */
+static void unsaved(void)
+{
+    portal_up();
+    fake_nvs_refuse_writes(1);
+    fake_httpd_request("/save", HTTP_POST, "ssid=Home&pass=correcthorse");
+    fake_nvs_refuse_writes(0);
+    CHECK(s_restarts == 0, "the panel restarted", "a store that takes no write");
+    CHECK(strstr(fake_httpd_reply(), "could not save"), "the page does not say so", "a store that takes no write");
+}
+
+static void joining(const char *ssid)
+{
+    fake_nvs_reset();
+    nvs_flash_init();
+    panel_wifi_store(ssid, "correcthorse");
+    fake_wifi_reset();
+}
+
+/* A join is asked for again until the network answers, at most 30 s apart, and no longer. */
+static void joins_again(void)
+{
+    joining("Home");
+    fake_wifi_refuse_connects(9);
+    fake_wifi_join_succeeds(0x0100000a);
+    panel_wifi_start(NULL);
+    pass(1 + 2 + 3 + 4 + 5 + 6 + 30 + 30 + 30 + 2);
+    CHECK(fake_wifi_connect_count() == 10 && panel_wifi_is_connected(), "a refused join is not asked for again", "nine refusals");
+    pass(60);
+    CHECK(fake_wifi_connect_count() == 10, "a joined panel joins again", "nine refusals");
+
+    joining("Home");
+    fake_wifi_join_fails();
+    panel_wifi_start(NULL);
+    pass(120);
+    int asked = fake_wifi_connect_count();
+    CHECK(asked >= 9 && asked <= 11, "the back-off is not 1 to 6 s, then 30 s", "a network that is away");
+}
+
+/* A radio that does not start: the panel runs on and says why. The last case, as the radio stays off until a restart. */
+static void no_radio(void)
+{
+    joining("Home");
+    fake_wifi_start_fail(ESP_ERR_NO_MEM);
+    CHECK(!panel_wifi_unavailable(), "it is said before it happened", "a radio that does not start");
+    CHECK(panel_wifi_start(NULL) == ESP_ERR_NO_MEM, "the error is not passed on", "a radio that does not start");
+    CHECK(panel_wifi_unavailable(), "the Wi-Fi screen has no reason to show", "a radio that does not start");
+    CHECK(!fake_wifi_holds_driver(), "its memory is not given back", "a radio that does not start");
+    pass(60);
+    CHECK(fake_wifi_connect_count() == 0 && !panel_wifi_is_connected(), "a join is tried on it", "a radio that does not start");
+}
+
+static void around_the_page(void)
+{
+    unsaved();
+    joins_again();
+    no_radio();
 }
 
 int main(int count, char **arguments)
@@ -175,16 +254,15 @@ int main(int count, char **arguments)
     server_sent("a server line", "ssid=Home&pass=correcthorse&server=mqtt%3A%2F%2Fpanel%3As%40cret%3A%2540%40192.168.1.10%3A1883",
                 "mqtt://192.168.1.10:1883", "panel", "s@cret:@");
     server_sent("a WebSocket server line with a path",
-                "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt",
+                "ssid=Home&pass=correcthorse&server=ws://panel:pw@homeassistant.local:8123/api/lumilang/mqtt%23",
                 "ws://homeassistant.local:8123/api/lumilang/mqtt", "panel", "pw");
-    server_sent("a login without a password", "ssid=Home&pass=correcthorse&server=mqtt://panel@10.0.0.2", "mqtt://10.0.0.2",
+    server_sent("a login without a password", "ssid=Home&pass=correcthorse&server=mqtt://panel@10.0.0.2", "mqtt://10.0.0.2:1883",
                 "panel", "");
     server_sent("an empty server line", "ssid=Home&pass=correcthorse&server=", NULL, NULL, "");
     server_sent("no server field", "ssid=Home&pass=correcthorse", NULL, NULL, "");
-    server_refused("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2:1883");
-    server_refused("a web address as the server line", "ssid=Home&pass=correcthorse&server=http://panel:pw@10.0.0.2");
-    server_refused("a server line with an empty login", "ssid=Home&pass=correcthorse&server=mqtt://:pw@10.0.0.2");
-    server_refused("a bad escape in the server line", "ssid=Home&pass=correcthorse&server=mqtt://a:%zz@10.0.0.2");
+    server_sent("a server line without a login", "ssid=Home&pass=correcthorse&server=mqtt://10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
+    server_sent("an address alone", "ssid=Home&pass=correcthorse&server=10.0.0.2", "mqtt://10.0.0.2:1883", "", "");
+    lines_refused();
     strcpy(body, "ssid=Home&pass=correcthorse&server=mqtt://");
     repeat(body, "a", 32);
     strcat(body, ":pw@10.0.0.2");
@@ -214,7 +292,7 @@ int main(int count, char **arguments)
     portal_up();
     fake_httpd_request("/", HTTP_GET, NULL);
     CHECK(strstr(fake_httpd_reply(), "<meta charset=utf-8>"), "the form does not say it sends UTF-8", "the page");
-
+    around_the_page();
     printf(s_failures ? "wifi portal: %d FAILED\n" : "wifi portal: ok\n", s_failures);
     return s_failures != 0;
 }

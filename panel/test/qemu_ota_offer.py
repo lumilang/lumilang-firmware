@@ -64,6 +64,17 @@ def serve(handler, port):
     return server
 
 
+def files(folder):
+    """A handler that serves `folder`."""
+    class Files(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(folder), **kwargs)
+
+        def log_message(self, *args):
+            pass
+    return Files
+
+
 def build(work, fresh):
     """The signed bench with a broker; key A signs it and the bundle's manifests."""
     keys = {name: work / f"throwaway-{name}.pem" for name in ("a",)}
@@ -103,16 +114,7 @@ class FakeServer:
         broker_config = work / "mosquitto.conf"
         broker_config.write_text(f"listener {MQTT_PORT} 127.0.0.1\nallow_anonymous true\npersistence false\n")
         self.broker = subprocess.Popen(["mosquitto", "-c", str(broker_config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        folder = self.folder
-
-        class Files(http.server.SimpleHTTPRequestHandler):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, directory=str(folder), **kwargs)
-
-            def log_message(self, *args):
-                pass
-
-        self.http = serve(Files, SERVER_PORT)
+        self.http = serve(files(self.folder), SERVER_PORT)
 
     def publish(self, panel, payload, retain):
         subprocess.run(["mosquitto_pub", "-p", str(MQTT_PORT), "-q", "1", *(["-r"] if retain else []),

@@ -9,7 +9,8 @@ sized for verbs its set may not carry.
 
 ## accepts
 
-- **One console task.** The UART and the native-USB setup consoles are read by one task, woken by either driver, and a line typed on either is dispatched exactly as before (host: the UART double; the dispatch path stays bounded by `tools/stackbound.py`'s `restore`)
+- **One console task, there only while somebody types.** The first byte on the UART or the native USB starts it, a quiet minute ends it; a line is dispatched as before, also while an update downloads or a server hangs (host: `panel/test/test_setup_door.c`; the dispatch path stays bounded by `tools/stackbound.py`'s `restore`)
+- **A panel with no room for that task still answers.** The bytes wait in the driver for 2 s; then each line is refused with `out of memory` and only `restart` works, neither taking memory. The rest of a line whose start was dropped, here or after the quiet minute, runs nothing (host: `panel/test/test_setup_door.c`)
 - **The update check borrows the plugin worker.** No `ota_watch` task exists: a timer queues the manifest check on the plug worker's firmware slot at the same rhythm, and a person's check, a wake check and a channel change still run at once
 - **The wasm worker ends with its last module.** Closing the last open module (or a failed open) ends the worker thread; the next open starts a new one (host and QEMU esp32c3: calculator opened, closed, opened)
 - **The touch task's stack is in PSRAM on esp32s3**, proven flash-free by `tools/stackbound.py` (DEV-35), internal when PSRAM is absent

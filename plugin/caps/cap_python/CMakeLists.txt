@@ -23,8 +23,8 @@ idf_component_register(SRCS "cap_python.c" "python_vm.c" "python_json.c" "python
                        PRIV_INCLUDE_DIRS "port" "."
                        PRIV_REQUIRES esp_timer heap freertos spi_flash ${session_requires})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CAP_PYTHON_SESSION=${session})
-if(session AND NOT CMAKE_BUILD_EARLY_EXPANSION)   # a few calls a request: -Os in every image, as json_stream
-    set_source_files_properties("python_dev_http.c" PROPERTIES COMPILE_OPTIONS "-Os")
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)   # a few calls a request or a handler: -Os in every image, as json_stream
+    set_source_files_properties("python_json.c" ${session_sources} PROPERTIES COMPILE_OPTIONS "-Os")
 endif()
 
 # cap_ble's adapter only where the set composes cap_ble (capability.json `chips`, `sdkconfig`): a dev image for a chip
@@ -58,17 +58,32 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         message(FATAL_ERROR "cap_python: genembed.py made no MicroPython embed package (above)")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                 genembed.py freeze_asyncio.py micropython.json port/mpconfigport.h python_vm.c python_vm.h python_json.c python_math.c include/cap_python.h
+                 genembed.py freeze_asyncio.py panel_asyncio.py micropython.json port/mpconfigport.h python_vm.c python_vm.h python_json.c python_math.c include/cap_python.h
                  python_dev_vm.c python_dev_http.c python_dev_stream.c python_dev_filter.c python_dev_filter.h python_dev_async.c python_dev_time.c python_dev.h include/cap_python_dev.h)
     file(GLOB core_sources ${package}/py/*.c)
     set(third_party ${core_sources} ${package}/shared/runtime/gchelper_generic.c ${package}/port/mphalport.c)
     target_sources(${COMPONENT_LIB} PRIVATE ${third_party})
     target_include_directories(${COMPONENT_LIB} PRIVATE ${package})
     set_source_files_properties(${third_party} PROPERTIES COMPILE_OPTIONS "-w")
+    # What mostly runs while a script is read, raises or makes text: -Os. The interpreter's loop, the collector, and what every name
+    # or attribute passes stay at the image's level: qstr.c alone, which hashes each name, made an attribute read 14 % slower.
+    set(seldom compile parse lexer reader scope emitbc emitcommon emitglue objstr objstrunicode objtype objexcept mpprint formatfloat
+               parsenum parsenumbase modbuiltins builtinimport objint_longlong objenumerate objreversed objzip objmap objslice
+               objmodule objobject moderrno modasyncio pairheap frozen_asyncio repl showbc unicode vstr binary)
+    list(TRANSFORM seldom PREPEND "${package}/py/")
+    list(TRANSFORM seldom APPEND ".c")
+    set_source_files_properties(${seldom} PROPERTIES COMPILE_OPTIONS "-w;-Os")
     # python_vm.c's __wrap_mp_compile() bounds the nesting before MicroPython's compiler sees it. @req PLG-102
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_compile")
     # python_vm.c's __wrap_mp_seq_multiply() refuses a repetition larger than any object. @req PLG-139
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_seq_multiply")
+    # python_vm.c asks a script's bounds inside built-in calls. @req PLG-197
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_cstack_check")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_obj_equal")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_unary_op")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_call_function_n_kw")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_call_method_n_kw")
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=m_malloc_maybe")
     # IDF's assert passes only a base name: the mark tells cap_python.c's wrap a MicroPython file from ours. @req PLG-136
     target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${package}/py/=micropython-py-")
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=__assert_func")

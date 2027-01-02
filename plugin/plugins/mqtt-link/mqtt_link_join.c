@@ -8,6 +8,7 @@
 
 #include "hex_text.h"
 #include "json_pick.h"
+#include "mqtt_link_address.h"
 
 #define SERVER_PATH "/api/lumilang/mqtt"
 
@@ -19,24 +20,6 @@ static const char *text_value(const join_text_t *texts, size_t count, const char
         }
     }
     return NULL;
-}
-
-/* Printable ASCII (0x21 to 0x7E) without the `refused` bytes. */
-static bool printable(const char *text, const char *refused)
-{
-    for (; *text; text++) {
-        if (*text <= ' ' || *text > '~' || strchr(refused, *text)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/* No byte a URI, a topic or a JSON string would read as structure. */
-static bool plain(const char *text, size_t room)
-{
-    size_t length = text ? strlen(text) : 0;
-    return length && length < room && printable(text, "\"\\/@#?+");
 }
 
 /* `text` into `out`, cut at a whole UTF-8 character when it does not fit; JSON-safe, so the screen's state needs no
@@ -57,37 +40,10 @@ static void copy_cut(char *out, size_t room, const char *text)
     out[length] = '\0';
 }
 
-static bool uri_make(char uri[MQTT_LINK_URI_MAX], const char *scheme, const char *host, unsigned long port, const char *path)
-{
-    if (!plain(host, MQTT_LINK_URI_MAX) || !port || port > 65535) {
-        return false;
-    }
-    int written = snprintf(uri, MQTT_LINK_URI_MAX, "%s://%s:%lu%s", scheme, host, port, path);
-    return written > 0 && written < MQTT_LINK_URI_MAX;
-}
-
-/* `host[:port]` at the start of `text`, `*port` left as it is without one; what follows, or NULL when it is neither. */
-static const char *address_take(const char *text, char host[MQTT_LINK_URI_MAX], unsigned long *port)
-{
-    size_t length = strcspn(text, ":/");
-    if (!length || length >= MQTT_LINK_URI_MAX) {
-        return NULL;
-    }
-    memcpy(host, text, length);
-    host[length] = '\0';
-    text += length;
-    if (*text != ':') {
-        return text;
-    }
-    char *end;
-    *port = strtoul(text + 1, &end, 10);
-    return text[1] >= '0' && text[1] <= '9' ? end : NULL;
-}
-
 /* The path goes into the WebSocket upgrade's request line. */
 static bool path_fits(const char *path)
 {
-    return path && path[0] == '/' && printable(path, "\"#?@");
+    return path && path[0] == '/' && address_printable(path, "\"#?@");
 }
 
 /* TXT `tls=<host>:<port>`: the HTTPS address that leads to the same server; none when it does not read as one. */
@@ -96,7 +52,7 @@ static void secure_take(join_server_t *row, const char *address, const char *pat
     char host[MQTT_LINK_URI_MAX];
     unsigned long port = 0;
     const char *rest = address ? address_take(address, host, &port) : NULL;
-    if (!rest || *rest || !path_fits(path) || !uri_make(row->secure, "wss", host, port, path)) {
+    if (!rest || *rest || !path_fits(path) || !address_uri(row->secure, "wss", host, port, path)) {
         row->secure[0] = '\0';
     }
 }
@@ -105,10 +61,10 @@ static void secure_take(join_server_t *row, const char *address, const char *pat
 static bool address_make(char uri[MQTT_LINK_URI_MAX], const char *transport, const char *host, uint16_t port, const char *path)
 {
     if (transport && !strcmp(transport, "mqtt")) {
-        return uri_make(uri, transport, host, port, "");
+        return address_uri(uri, transport, host, port, "");
     }
     return transport && (!strcmp(transport, "ws") || !strcmp(transport, "wss")) && path_fits(path) &&
-           uri_make(uri, transport, host, port, path);
+           address_uri(uri, transport, host, port, path);
 }
 
 bool join_record_take(const join_text_t *texts, size_t count, const char *host, uint16_t port, join_server_t *row)
@@ -117,7 +73,7 @@ bool join_record_take(const join_text_t *texts, size_t count, const char *host, 
     const char *name = text_value(texts, count, "name"), *transport = text_value(texts, count, "tr");
     const char *path = text_value(texts, count, "path"), *pair = text_value(texts, count, "pair");
     memset(row, 0, sizeof *row);
-    if (!version || strcmp(version, "1") || !plain(id, sizeof row->id) || !name || !name[0] ||
+    if (!version || strcmp(version, "1") || !address_plain(id, sizeof row->id) || !name || !name[0] ||
         !address_make(row->uri, transport, host, port, path)) {
         return false;
     }
@@ -183,7 +139,7 @@ bool join_typed_take(const char *typed, join_server_t *row)
         return false;
     }
     path = page || !path[0] || !path[1] ? SERVER_PATH : path;
-    if (!path_fits(path) || !uri_make(row->uri, scheme, host, port, path)) {
+    if (!path_fits(path) || !address_uri(row->uri, scheme, host, port, path)) {
         return false;
     }
     copy_cut(row->name, sizeof row->name, host);
@@ -281,7 +237,7 @@ static bool begin_read(const char *payload, size_t length, pair_exchange_t *numb
     }
     memcpy(server, payload + BEGIN_SERVER, server_length);
     server[server_length] = '\0';
-    return strlen(server) == server_length && plain(server, MQTT_LINK_ID_MAX);
+    return strlen(server) == server_length && address_plain(server, MQTT_LINK_ID_MAX);
 }
 
 /* The exchange failed: the code's last try draws a new one. */

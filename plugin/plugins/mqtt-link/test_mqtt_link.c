@@ -185,7 +185,7 @@ static void presence_published(void)
     hp_eq_int(fake_mqtt_publish_count(), 3, "connecting publishes the announce, the device and the status");
     hp_eq_str(or_none(fake_mqtt_published(ANNC, &qos, &retain)),
               "{\"v\":1,\"id\":\"" ID "\",\"account\":\"host-test\",\"ident\":\"" ID "\",\"model\":\"host\",\"board\":\"dis03024h\","
-              "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"remote\":false,\"brightness\":false,"
+              "\"fw\":\"1.2.3+abcd.ef01\",\"lumilang\":1,\"home\":[1,1],\"remote\":false,\"brightness\":false,"
               "\"display\":{\"w\":4096,\"h\":4096,\"dpi\":600,\"shape\":\"round\","
               "\"touch\":false,\"color\":\"rgb565\",\"classes\":\"round,regular,wide,landscape\"},"
               "\"caps\":[\"image\",\"theme\"]" CHANNEL_ANNOUNCE "}",
@@ -552,6 +552,24 @@ static void pieces(void)
     hp_eq_int(fake_mqtt_unsubscribe_count(), 2, "unsubscribing pieces drops it at the broker");
 }
 
+static void on_other(const char *leaf, char *bytes, size_t n) { (void) leaf; (void) bytes; (void) n; }
+static void let_go(void) { cap_mqtt_unsubscribe(on_other); }
+
+/* The UI task lets a leaf go while the link subscribes them all: the one behind it in the table is subscribed all the same. */
+static void unsubscribed_meanwhile(void)
+{
+    cap_mqtt_subscribe("lumilang/state", 64, on_other);
+    cap_mqtt_subscribe("lumilang/doc", 64, on_msg);
+    handed_off();
+    fake_mqtt_disconnect();
+    int subs = fake_mqtt_subscribe_count();
+    fake_mqtt_mid_subscribe(let_go);
+    fake_mqtt_connect();
+    hp_eq_int(fake_mqtt_subscribe_count(), subs + 7, "a reconnect subscribes every leaf it had when it began");
+    cap_mqtt_unsubscribe(on_msg);
+    handed_off();
+}
+
 static void capability(void)
 {
     int subs = fake_mqtt_subscribe_count();
@@ -596,6 +614,7 @@ static void capability(void)
     hp_eq_int(fake_mqtt_unsubscribe_count(), 1, "unsubscribing drops it at the broker");
     on_msg("lumilang/doc", NULL, 0);   /* frees the last one */
     pieces();
+    unsubscribed_meanwhile();
 
     fake_mqtt_disconnect();
     hp_check(!cap_mqtt_publish("lumilang/emit", "{}", 2, 0, false),

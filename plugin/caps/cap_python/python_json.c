@@ -246,17 +246,21 @@ static void on_token(void *context, json_stream_token_t token, const char *data,
     }
 }
 
+typedef struct {
+    nlr_jump_callback_node_t node;
+    json_stream_t *stream;
+} held_stream_t;
+
+static void stream_close(void *held) { json_stream_close(((held_stream_t *) held)->stream); }
+
 void *python_json_read(const char *text, size_t length)
 {
     builder_t builder = { .length = length };
     vstr_init(&builder.text, 16);
     json_stream_t *stream = json_stream_open_tokens(on_token, &builder);
+    held_stream_t held = { .stream = stream };
     if (!stream) mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("json: no memory for the parser"));
-    nlr_buf_t unwind;
-    if (nlr_push(&unwind)) {
-        json_stream_close(stream);
-        nlr_jump(unwind.ret_val);
-    }
+    nlr_push_jump_callback(&held.node, stream_close);   /* a raise and a stop of the script both run it */
     json_stream_feed(stream, "[", 1);
     for (; builder.at < length; builder.at++) {   /* a byte at a time: a refusal names its offset */
         if (!json_stream_feed(stream, text + builder.at, 1)) broke(builder.at);
@@ -264,8 +268,7 @@ void *python_json_read(const char *text, size_t length)
     if (!json_stream_feed(stream, "]", 1) || !json_stream_end(stream)) broke(length);
     mp_obj_list_t *root = MP_OBJ_TO_PTR(builder.open[0]);
     if (!root->len) broke(length);
-    nlr_pop();
-    json_stream_close(stream);
+    nlr_pop_jump_callback(true);
     return root->items[0];
 }
 

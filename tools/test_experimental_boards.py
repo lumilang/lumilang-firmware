@@ -67,6 +67,35 @@ def test_one_physical_board_is_one_file_from_the_best_source():
               board.get("disagrees"))
 
 
+def test_listings_that_disagree_on_the_touch_chip_select_are_not_offered():
+    """A touch chip select one revision has where another has the touch chip's output would be two outputs on one line."""
+    pins = {"sck": 14, "mosi": 13, "miso": 12, "cs": 15, "dc": 2, "rst": 8, "backlight": 7}
+    over = {"aliases": ["ACME3248"], "conflict": True, "conflict_on": ["pins.miso", "touch.cs"]}
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("acme_v2", "https://example.org/a", pins=pins, touch={"controller": "XPT2046", "bus": "spi", "cs": 33}, **over),
+                    entry("acme_v22", "https://example.org/b", pins=dict(pins, miso=33), touch={"controller": "XPT2046", "bus": "spi", "cs": 12}, **over)])
+        offered, left_out = generator.plan(SUPPORT, root)
+    check("neither revision is offered", not offered, str(sorted(offered)))
+    check("each says why", [item["why"] for item in left_out] == ["the sources disagree on the touch chip select, a line the panel drives"] * 2,
+          str([item["why"] for item in left_out]))
+
+
+def test_an_i2c_touch_part_put_on_spi_is_not_offered():
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        tree(root, [entry("acme_touch", "https://example.org/a", touch={"controller": "FT6206", "bus": "spi", "cs": 21})])
+        offered, left_out = generator.plan(SUPPORT, root)
+    check("an I2C touch chip on SPI is not offered, never turned into an XPT2046",
+          not offered and [item["why"] for item in left_out] == ["the source puts the FT6206 touch chip, an I2C part, on SPI"], str(left_out))
+
+
+def test_a_cut_id_is_never_a_bare_chip_name():
+    check("tft_espi_setup204_esp32_touchdown is esp32_touchdown, not the chip name esp32",
+          generator.panel_id("tft_espi_setup204_esp32_touchdown", set()) == "esp32_touchdown",
+          generator.panel_id("tft_espi_setup204_esp32_touchdown", set()))
+
+
 def test_only_a_whole_consistent_pin_map_is_generated():
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -115,6 +144,28 @@ def test_a_qspi_board_with_a_driver_is_generated():
     check("a stated reset and backlight travel", "sig=47,21,48,40,39,45,4,1 " in line_of(offered["lcd"]) + " ", line_of(offered["lcd"]))
     check("a controller with no QSPI driver says so", "own init sequence required" in why.get("no_driver", ""), why)
     check("a missing data line and a data list that is not io0-io3 are refused", "io2" in why.get("no_io2", "") and "differ" in why.get("odd_data", ""), why)
+
+
+def test_a_power_rail_reaches_the_line_only_on_its_makers_pins():
+    """HW-285: `pmic.display_rails` becomes `part=` beside the clock's, only where the touch pair is the chip's maker's pair."""
+    def board(ident, sda, scl, rails):
+        return entry(ident, f"https://example.org/{ident}", module={"flash_mb": 32}, panel={"width": 410, "height": 502, "bus": "qspi", "controller": "CO5300"},
+                     pins={**QSPI_PINS, "cs": 45 if ident == "rail" else 38}, pmic={"chip": "AXP2101", "display_rails": rails},
+                     touch={"controller": "FT3168", "bus": "i2c", "sda": sda, "scl": scl}, rtc={"chip": "PCF85063A", "addr": "0x51"},
+                     i2c=[{"name": "main", "sda": sda, "scl": scl}])
+    offered, why = planned([board("rail", 15, 14, "ws206pwr"), board("elsewhere", 17, 18, "ws206pwr")])
+    line = line_of(offered["rail"]) if "rail" in offered else ""
+    check("the rail and the clock are one part= word", line.split(" part=")[-1].split(" ")[0] == "pcf85063:touch:0x51:-,ws206pwr:touch:0x34:-", (line, why))
+    check("another touch pair is refused and says why", "sda 15 scl 14" in why.get("elsewhere", ""), why)
+    offered, why = planned([board("unset", 15, 14, "other_rail")])
+    check("a rail the firmware does not set leaves the board out", not offered and "rail other_rail, which the firmware does not set" in why.get("unset", ""), (list(offered), why))
+    small = board("small", 15, 14, "ws206pwr") | {"module": {"flash_mb": 4}}
+    other_chip = board("other_chip", 15, 14, "ws206pwr") | {"mcu": "ESP32-C3"}
+    images = {each["id"]: generator.rails_of(each, each["touch"])[1] for each in (board("rail", 15, 14, "ws206pwr"), small, other_chip)}
+    check("a board whose image lacks the driver is refused and says which image", images["rail"] is None
+          and "esp32s3-4mb image" in str(images["small"]) and "esp32c3-4mb image" in str(images["other_chip"]), images)
+    offered, why = planned([small])
+    check("and is not offered", not offered and "does not carry" in why.get("small", ""), (list(offered), why))
 
 
 def test_a_relay_with_a_pin_and_a_level_reaches_the_line():
@@ -344,12 +395,12 @@ def test_a_revision_three_chip_takes_the_rev3_class():
           and "chip_revision: 3" in generator.render(offered["rev3"]) and "chip_revision" not in generator.render(offered["rev1"]), offered)
 
 
-def test_ili9488_on_spi_stays_refused_and_says_why():
-    """HW-74: the panel opens an ILI9488 at 16 bits a pixel, which it does not take over SPI; on i80 it is driven."""
+def test_ili9488_is_generated_on_spi_and_on_i80():
+    """HW-283: over SPI it is sent 18-bit pixels, so it is offered there too; an ILI9486 on SPI stays refused."""
     parallel = {"sck": 0, "wr": 12, "rd": 11, "dc": 9, "cs": 10, "rst": 8, "backlight": 7, "data": [1, 2, 3, 4, 5, 6, 13, 14]}
     offered, why = planned([entry("serial", "https://example.org/a", panel={"width": 320, "height": 480, "bus": "spi", "controller": "ILI9488"}),
                             entry("parallel", "https://example.org/b", panel={"width": 320, "height": 480, "bus": "i80", "controller": "ILI9488"}, pins=parallel)])
-    check("SPI is left out with the 16-bit reason", "serial" not in offered and "16 bits" in why.get("serial", ""), why)
+    check("SPI is generated", "serial" in offered, why)
     check("i80 is generated", "parallel" in offered, why)
 
 
@@ -580,7 +631,7 @@ def main():
     for test in (test_one_physical_board_is_one_file_from_the_best_source,
                  test_only_a_whole_consistent_pin_map_is_generated,
                test_a_qspi_board_with_a_driver_is_generated, test_an_rgb_board_is_generated_only_with_its_timing,
-               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_on_spi_stays_refused_and_says_why, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
+               test_a_dsi_board_is_generated_with_its_link_and_coprocessor, test_ili9488_is_generated_on_spi_and_on_i80, test_a_driver_only_board_is_left_out_whatever_its_pin_map,
                test_an_expander_the_panel_drives_is_written_and_another_says_why, test_a_held_level_role_is_a_hold_and_moves_nothing_else,
                test_a_uart_coprocessor_reaches_the_line_and_its_reset_is_held,
                test_a_revision_three_chip_takes_the_rev3_class,
@@ -589,12 +640,13 @@ def main():
                test_windowed_glass_is_generated_only_with_its_offset, test_a_touch_part_the_image_cannot_open_stays_off_the_line,
                test_a_touch_part_on_its_own_spi_pins_is_on_the_line_whole, test_an_epaper_panel_needs_no_backlight_pin,
                test_display_facts_reach_the_file_the_catalogue_and_the_listing,
+               test_a_power_rail_reaches_the_line_only_on_its_makers_pins,
                test_a_relay_with_a_pin_and_a_level_reaches_the_line, test_a_clock_chip_on_the_touch_pair_reaches_the_line,
                test_a_charger_status_pin_reaches_the_battery_sense_field,
                test_a_light_sensor_with_its_circuit_reaches_the_line, test_the_light_driver_is_on_exactly_where_a_board_carries_one,
                test_an_epaper_without_psram_is_not_offered, test_an_id_with_a_hand_written_file_is_left_out, test_another_panel_on_one_driver_board_is_not_a_twin,
                test_the_catalogue_gives_the_same_bytes_and_a_dropped_entry_goes,
-               test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
+               test_a_borrowed_controller_is_offered_and_flagged_in_the_catalogue, test_listings_that_disagree_on_the_touch_chip_select_are_not_offered, test_an_i2c_touch_part_put_on_spi_is_not_offered, test_a_cut_id_is_never_a_bare_chip_name, test_a_published_board_keeps_its_id_for_a_better_source, test_every_generated_board_gives_a_line_the_page_sends):
         print(test.__name__)
         test()
     print(f"\n{'FAILED: ' + str(len(failures)) if failures else 'ok'}")

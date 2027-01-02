@@ -220,6 +220,9 @@ def read_document(path):
     if i != len(lines):
         raise Refused(f"line {lines[i][2]}: `{lines[i][1]}` is indented "
                       f"differently from the block it belongs to")
+    if "like" in value:   # the other scenario's panel, time, wifi and images, under this one's own
+        base = read_document(Path(path).parent / value.pop("like"))
+        value = {**{key: base[key] for key in ("panel", "time", "wifi", "images") if key in base}, **value}
     return value
 
 
@@ -250,6 +253,7 @@ KNOWN_EXPECT = {"image", "open", "at_home", "present", "absent", "text",
                 "document_room", "above_bar", "channel", "unmoved"}
 KNOWN_STEP = {"name", "do", "target", "taps", "ms", "after_ms", "hold_ms",
               "x", "y", "dx", "dy", "across", "line", "expect", "doc", "state", "serves"}
+NET_TARGETS = ("wifi-up", "wifi-down", "server-up", "server-down")
 OTA_STATES = {1: "pending_verify", 3: "invalid"}   # esp_ota_img_states_t; any other value reads as valid
 # boards/README.md's role sets (tools/test_boards.py holds the two equal), in the order the keys are declared. @req HW-42
 KEY_ROLE_SETS = [("scan",), ("step", "act"), ("prev", "next", "act"), ("prev", "next", "act", "back"),
@@ -260,13 +264,16 @@ KEY_ROLES = {r for s in KEY_ROLE_SETS for r in s}
 
 def _check_action(st, n, path):
     _check_serves(st, n, path)
-    if st.get("do") not in ("tap", "drag", "scroll_to", "key", "wait", "shot", "console", "doc", "sntp"):
+    if st.get("do") not in ("tap", "drag", "scroll_to", "key", "wait", "shot", "console", "doc", "sntp", "net", "send"):
         raise Refused(f"{path}: step {n} ({st.get('name')}) does `{st.get('do')}`; a step taps, drags, scrolls to a widget, "
-                      f"presses a key, types a console line, shows a document, has the time server answer, waits or shoots")
+                      f"presses a key, types a console line, shows a document, has the time server answer, moves the network or the server, "
+                      f"sends the server's screen, waits or shoots")
+    if st.get("do") == "net" and st.get("target") not in NET_TARGETS:
+        raise Refused(f"{path}: step {n} ({st.get('name')}): a `net` step's target is one of {', '.join(NET_TARGETS)}")
     if (st.get("do") == "console") != bool(st.get("line")):
         raise Refused(f"{path}: step {n} ({st.get('name')}): a `console` step sends one "
                       f"`line:`, and only a console step has one")
-    if st.get("do") == "doc" and not Path(st.get("doc") or "").is_file():
+    if st.get("do") in ("doc", "send") and not Path(st.get("doc") or "").is_file():
         raise Refused(f"{path}: step {n} ({st.get('name')}) shows `doc: {st.get('doc')}`, which is not a file")
     if st.get("do") == "key" and st.get("target") not in KEY_ROLES:
         raise Refused(f"{path}: step {n} ({st.get('name')}) presses "
@@ -509,7 +516,7 @@ LUMINODE_HEAP_RESERVE = int(re.search(r"#define LUMINODE_HEAP_RESERVE (\d+)u",
 def document_room(board):
     """@req CAP-6: (bytes, what they are) luminode_mem() draws documents from on `board`: its PSRAM (lumilang_port_esp.c
     caps_of), else an upper bound in internal RAM, its image's free DRAM at link time (tools/imagebudget.py's dram_free
-    in benchmarks/image-budget.json) less its draw buffers (plugin/targets.json PANEL_DRAW_BUFFER_BYTES)."""
+    in benchmarks/image-budget.json) less its draw buffers (panel_display.c NO_PSRAM_DRAW_BUFFER_BYTES)."""
     text = (ROOT / "boards" / f"{board}.yml").read_text()
     found = re.search(r"^\s*psram_mb:\s*(\d+)", text, re.M)
     if found and int(found[1]):
@@ -518,7 +525,7 @@ def document_room(board):
     free = json.loads((ROOT / "benchmarks" / "image-budget.json").read_text())["figures"].get(f"{image[1]}/dram_free") if image else None
     if not free:
         raise Refused(f"boards/{board}.yml states no PSRAM and its image's free DRAM is not recorded (imagebudget dram_free)")
-    buffers = json.loads((ROOT / "plugin" / "targets.json").read_text())["targets"][image[1]]["defines"]["PANEL_DRAW_BUFFER_BYTES"]
+    buffers = int(re.search(r"#define NO_PSRAM_DRAW_BUFFER_BYTES (\d+)", (ROOT / "panel" / "main" / "panel_display.c").read_text())[1])
     return free[0] - buffers, (f"{board}'s UPPER BOUND, {image[1]}'s {free[0]} B of free DRAM at link time less {buffers} B of "
                                "draw buffers (Wi-Fi, LwIP, MQTT and task stacks take more after boot; this host's heap is "
                                "64-bit, where records take more bytes than on the chip, so the check is conservative)")
@@ -680,7 +687,7 @@ def grade(step, want, ctx):
 
 def _doc_fields(st):
     """A `doc` step shows a LumiLang document file on the screen with its state, given inline or as the path of a JSON file."""
-    if st["do"] != "doc":
+    if st["do"] not in ("doc", "send"):
         return {}
     state = st.get("state") or {}
     return {"doc": Path(st["doc"]).read_text(), "state": Path(state).read_text() if isinstance(state, str) else json.dumps(state)}
@@ -700,7 +707,7 @@ def _panel_doc(panel):
     return {"size": panel.get("size", "320x240"), "shape": panel.get("shape", "rect"), "density": panel.get("density", 1),
             "nav": panel.get("nav", "gesture"), "keys": list(keys.values()), "key_roles": list(keys),
             "touch": panel.get("touch", True), "dpi": panel.get("dpi", 0),
-            "dimmable": panel.get("dimmable", False), "backlight": panel.get("backlight")}
+            "language": panel.get("language", "en"), "dimmable": panel.get("dimmable", False), "backlight": panel.get("backlight")}
 
 
 def published(images, by_channel, current, follow):
@@ -801,7 +808,7 @@ def run(harness, path, out_directory, build_only=False):
             "project": "panel",
             "wifi": {"join": bool(wifi.get("join")),
                      "creds": wifi.get("creds", True),
-                     "ssid": wifi.get("ssid", "workshop"), "address": wifi.get("address", True)},
+                     "ssid": wifi.get("ssid", "workshop"), "address": wifi.get("address", True), "paired": bool(wifi.get("paired"))},
             "nvs": [["ota", "url", follow]] if follow else [],
             "ota": {"probation": probation},
             "catalogue": catalogue,

@@ -325,7 +325,8 @@ dependencies:
   idf-part http_parser:
     license: MIT
     source: https://github.com/espressif/esp-idf/tree/master/components/http_parser
-    why: HTTP response parsing for esp_http_client and esp_https_ota (panel_ota.c)
+    why: HTTP response parsing for esp_http_client and esp_https_ota (panel_ota.c), and the check of a link before it is fetched (cap_https.c)
+    covers: [requires http_parser]
   idf-part xtensa hal:
     license: MIT
     source: https://github.com/espressif/esp-idf/tree/master/components/xtensa
@@ -618,6 +619,33 @@ dependencies:
     source: https://github.com/waveshareteam/ESP32-S3-ePaper-13.3E6
     version: f8e9456bd1ca520f638786142fc17a74154f4e05
     why: the ESP32-S3-ePaper-13.3E6's glass (HW-251)
+  asset OpenPaper init tables:
+    files: [components/board_io/epd_colour.c]
+    holds: [OPENPAPER7, T133_OPENPAPER]
+    covers: [copied smarthomeagentur/GxEPD2]
+    license: GPL-3.0-only
+    source: https://github.com/smarthomeagentur/GxEPD2/tree/342480045137990d993462b8061242499560a8b6/src/epd7c
+    version: 342480045137990d993462b8061242499560a8b6
+    why: the OpenPaper 7 and OpenPaper L start with their vendor's values (HW-251)
+    note: register values only; in no published image, as both boards are ESP32-C6; GPL-3.0 parts go with our AGPL-3.0 (its section 13)
+  asset Inkplate init tables:
+    files: [components/board_io/epd_colour.c]
+    holds: [UC8159_INKPLATE, UC8159_INKPLATE_DATA, T133_INKPLATE]
+    covers: [copied SolderedElectronics/Inkplate-Arduino-library]
+    license: LGPL-3.0-only
+    source: https://github.com/SolderedElectronics/Inkplate-Arduino-library/tree/a2d19fca7982e05d019676c55c5b7df845287972/src/boards
+    version: a2d19fca7982e05d019676c55c5b7df845287972
+    why: the Inkplate 6COLOR and 13SPECTRA start with their vendor's values (HW-251)
+    note: register values only; LGPL-3.0 parts go with our AGPL-3.0
+  asset TRMNL X touch bar settings:
+    files: [components/board_io/board_io_touch_bar.c]
+    holds: [SETTINGS]
+    covers: [copied usetrmnl/trmnl-firmware]
+    license: GPL-3.0-only
+    source: https://github.com/usetrmnl/trmnl-firmware/blob/5109f49bdf17acd6bdd135c816a8c41e6887fad2/lib/IQS323/IQS323_config_LP.h
+    version: 5109f49bdf17acd6bdd135c816a8c41e6887fad2
+    why: the only values for this three-zone bar; the chip's datasheet gives none (HW-260)
+    note: register values only; in no published image
   asset JD79676 start values:
     files: [components/board_io/include/epd_jd79676.h]
     holds: [epd_jd79676.h]
@@ -706,6 +734,7 @@ dependencies:
         checked: 2026-11-30
   pin https://github.com/micropython/micropython.git:
     match: {cpe: "cpe:2.3:a:micropython:micropython"}
+    covers: [import _panel]   # ours, in C: what panel_asyncio.py puts around MicroPython's asyncio
     advisories:
       CVE-2023-7152: &micropython_older {verdict: fixed, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "affects releases older than v1.27.0; the pin is v1.29.0"}
@@ -714,7 +743,7 @@ dependencies:
       CVE-2024-8947: *micropython_older
       CVE-2024-8948: *micropython_older
       CVE-2026-1998: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-30,
-        reason: "no script can put a non-module where import finds it: no sys at ROM level MINIMUM, and python_import (python_dev_async.c) answers only with modules of its own"}
+        reason: "no script can put a non-module where import finds it: no sys at ROM level MINIMUM, so none reaches the table of loaded modules, where asyncio alone is ever stored"}
       GHSA-mm35-qh6h-vg6f: {verdict: not-reached, version: "0fd6c573ea815774668bbb16b8e197c8822368b2", checked: 2026-12-08,
         reason: "framebuf is not built at ROM level MINIMUM"}
   pin https://code.blicky.net/yorhel/yxml.git: {match: {keyword: yxml}}

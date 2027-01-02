@@ -261,6 +261,8 @@ const char *fake_https_last_content_type(void);
 const char *fake_https_last_header(void);  /* the one extra header, verbatim */
 /* The address the last conditional GET connected to: the caller's pinned one, else what its name resolves to now. */
 const char *fake_https_last_address(void);
+int  fake_https_links_opened(void);   /* connections made for a caller that keeps one; an answer over an open one makes none */
+bool fake_https_link_open(void);     /* whether one is open now */
 /* What the plugin actually sent. cap_https shipped for months posting every
  * body with Content-Length: 0, and it was a double that read this that found
  * it. A test that asserts on a request without asserting on its body is a
@@ -400,6 +402,7 @@ const char *fake_mqtt_will(int *qos, int *retain);
 
 int  fake_mqtt_subscribe_count(void);
 int  fake_mqtt_unsubscribe_count(void);
+void fake_mqtt_mid_subscribe(void (*once)(void));     /* what another task does during the next subscribe */
 const char *fake_mqtt_last_subscribe_topic(void);
 
 int  fake_mqtt_buffer_size(void);             /* config->buffer.size */

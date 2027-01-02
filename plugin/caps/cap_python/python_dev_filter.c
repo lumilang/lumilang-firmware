@@ -13,6 +13,7 @@
 #include "json_stream.h"
 #include "python_dev.h"
 #include "python_dev_filter.h"
+#include "python_vm.h"
 #include "python_json.h"
 #include "python_lumilang_core.h"
 
@@ -116,7 +117,7 @@ static const char *path_read(python_filter_t *filter, const char *at, size_t *ea
     json_path_step_t step;
     size_t count = 0;
     *each = 0;
-    while (json_path_step(&at, count == 0, &step)) {
+    while (*at != '/' && json_path_step(&at, count == 0, &step)) {
         step_new(filter, step, at);
         count++;
         if (!step.name) *each = count;
@@ -529,6 +530,8 @@ static MP_NORETURN void broke(python_filter_t *filter, void *raised)
 }
 
 /* One byte at a time: a result is handed out before the next is begun. */
+#define FEED_ASKS 256u   /* bytes between two looks at the bound */
+
 mp_obj_t python_filter_feed(python_filter_t *filter, const char *data, size_t length, size_t *used)
 {
     if (filter->slot < 0) mp_raise_ValueError(MP_ERROR_TEXT("json: the stream is closed"));
@@ -537,7 +540,7 @@ mp_obj_t python_filter_feed(python_filter_t *filter, const char *data, size_t le
     size_t at = 0;
     bool good = true;
     while (at < length && good && filter->result == MP_OBJ_NULL) {
-        filter->fed++;
+        if (++filter->fed % FEED_ASKS == 0) python_vm_ask();   /* a wide filter visits each of its nodes for every token */
         good = json_stream_feed(s_open[filter->slot], data + at++, 1);
     }
     if (!good) mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("json: the document is malformed by byte %d"), (int) filter->fed);
@@ -564,10 +567,11 @@ mp_obj_t python_filter_end(python_filter_t *filter)
     return result;
 }
 
-/* The call before jq, stream([paths], scratch=512), is told the new one, not that a keyword is unknown. */
+/* A filter is one str; a list of paths is the call before filters. */
 static mp_obj_t json_open(size_t count, const mp_obj_t *arguments, mp_map_t *named)
 {
-    return MP_OBJ_FROM_PTR(python_filter_new(count == 1 && !named->used ? arguments[0] : mp_const_none));
+    bool filter = count == 1 && !named->used && mp_obj_is_str(arguments[0]);
+    return filter ? MP_OBJ_FROM_PTR(python_filter_new(arguments[0])) : python_paths_open(false, count, arguments, named);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(json_open_obj, 1, json_open);   // namecheck: ok MicroPython's macro
 

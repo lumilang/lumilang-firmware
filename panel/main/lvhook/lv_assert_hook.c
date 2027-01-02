@@ -9,13 +9,10 @@
 #else
 #include <stdint.h>
 #include "sdkconfig.h"
-#include "esp_attr.h"
+#include <stdlib.h>
 #include "esp_rom_sys.h"
-#include "esp_system.h"
 #define PANEL_ASSERT_PRINT esp_rom_printf
-/* doc_guard.c reads it after the reset: a restart this hook made is a fault, the settings sheet's is not. */
-RTC_NOINIT_ATTR uint32_t panel_lv_assert_restarted;
-#define PANEL_ASSERT_EXIT() (panel_lv_assert_restarted = 0x44475244u, esp_restart())
+#define PANEL_ASSERT_EXIT() abort()   /* a panic: recorded, reported and counted like any other (OTA-21, SEC-22) */
 int esp_app_get_elf_sha256(char *destination, size_t size);   /* esp_app_desc.h: LVGL's component does not require esp_app_format */
 #endif
 
@@ -31,7 +28,6 @@ void panel_lv_assert_fail(void)
                        (unsigned) pool_.free_size, (unsigned) pool_.total_size, (unsigned) pool_.free_biggest_size,
                        (unsigned) ((uintptr_t) __builtin_return_address(0) - 1), elf);
     PANEL_ASSERT_EXIT();
-    for (;;) {}   /* esp_restart returns as far as the compiler knows */
 }
 #else
 void panel_lv_assert_fail(const char *site, int line)

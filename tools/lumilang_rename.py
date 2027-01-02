@@ -151,7 +151,8 @@ MEMBER = {
     "children": lambda v, old: [node(c) for c in v],
     "each": lambda v, old: renamed(v, EACH),
     "motion": lambda v, old: halved(v, ()),
-    "poc-trend": lambda value, old: halved(value, ()),
+    "trend": lambda value, old: halved(value, ()),
+    "poc-trend": lambda value, old: halved(value, ()),   # its old name
     "needle": lambda v, old: halved(v, ("length",) if old else ()),
     "ticks": lambda v, old: halved(v, ("inner", "outer") if old else ()),
     "route": lambda v, old: renamed(v, {}),

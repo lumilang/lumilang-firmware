@@ -58,9 +58,9 @@ typedef enum { IDLE, FETCHING, READY, FAILED } phase_t;
  * rest of the row, it is a pure function of the origin and the id, and event()
  * can rebuild it in a snprintf at the moment somebody taps. A snapshot should
  * carry what the screen needs, not what is convenient to have computed. */
+#define SET_ID_ROOM 24
 typedef struct {
-    char id[24];
-    char title[32];
+    char id[SET_ID_ROOM + 32];   /* the title follows the id's NUL, so it has the room a short id leaves */
 } set_row_t;
 
 /* One store app the screen lists. */
@@ -179,13 +179,17 @@ enum { CATALOGUE_SETS, CATALOGUE_SET, SET_ID, SET_TITLE, SET_STATE, SET_TARGET, 
 /* The id goes into a widget id and the channel's URL. @req SEC-30 */
 static void add_set(cat_t *job, const char *set_id, const char *title)
 {
-    if (!plain_text(set_id, sizeof job->sets->id)) {
+    if (!plain_text(set_id, SET_ID_ROOM)) {
         ESP_LOGW(TAG, "left out a set whose id is not a plain name");
         return;
     }
     set_row_t *row = &job->sets[job->nsets++];
-    snprintf(row->id, sizeof(row->id), "%s", set_id);
-    snprintf(row->title, sizeof(row->title), "%s", title ? title : set_id);
+    int used = snprintf(row->id, sizeof(row->id), "%s", set_id) + 1;
+    size_t room = sizeof(row->id) - (size_t) used;
+    if (strlcpy(row->id + used, title ? title : set_id, room) < room) return;
+    char *cut = row->id + sizeof(row->id) - sizeof "…";   /* too long: it ends in "…", at a whole character */
+    while ((*cut & 0xC0) == 0x80) cut--;
+    strcpy(cut, "…");
 }
 
 static void parse(const char *doc, cat_t *job)
@@ -1048,7 +1052,7 @@ static void build(void)
         plug_doc_writef(s_w,
                       "{\"type\":\"button\",\"id\":\"set_%s\",\"width\":\"fill\","
                       "\"height\":46,\"class\":\"row\",\"text\":\"", s_ui.sets[i].id);
-        plug_doc_write_text(s_w, s_ui.sets[i].title);   /* the store's words @req SEC-30 */
+        plug_doc_write_text(s_w, s_ui.sets[i].id + strlen(s_ui.sets[i].id) + 1);   /* the store's words @req SEC-30 */
         plug_doc_writef(s_w, "\",\"on\":{\"tap\":{\"emit\":\"follow.%d\"}}},", i);
     }
 

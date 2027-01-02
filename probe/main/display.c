@@ -570,9 +570,9 @@ static bool rgb_send_init(const probe_board_t *b)
         return false;
     }
     s_init_sent = true;
-    int steps = 0;
-    board_io_st7701_sequence(b->id, &steps);
-    steps += s_bgr;
+    size_t size = 0;
+    const uint8_t *sequence = board_io_st7701_sequence(b->id, &size);
+    int steps = board_io_steps_count(sequence, size) + s_bgr;
     probe_emitf("{\"t\":\"init\",\"id\":\"%s\",\"controller\":\"%s\","
                 "\"via\":\"gpio\",\"cs\":%d,\"sck\":%d,\"sda\":%d,\"ops\":%d}",
                 b->id, b->controller, ip[0], ip[1], ip[2], steps);
@@ -1030,6 +1030,9 @@ static bool bring_up_refused(const probe_board_t *b)
 static int spi_clock_hz(const probe_board_t *board)
 {
     int pclk_hz = BOARD_IO_SPI_PCLK_HZ;
+    if (board_io_panel_kind(board->controller) == BOARD_IO_PANEL_ILI9488) {   /* @req HW-283 */
+        pclk_hz = BOARD_IO_SPI_ILI9488_PCLK_HZ;
+    }
     if (s_epd_board) {
         pclk_hz = BOARD_IO_EPD_PCLK_HZ;
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR
@@ -1054,6 +1057,7 @@ static bool driver_up(const probe_board_t *board, const board_io_panel_driver_t 
 #endif
     board_io_panel_args_t args = {.io = s_io, .reset_gpio = reset_gpio, .bgr = s_bgr, .busy_gpio = lcd_pin(board->sig[7]), .quad = board->bus == BUS_QSPI,
                                   .width = board->width, .height = board->height};
+    BOARD_IO_SAY_SERIAL(args, board->bus == BUS_SPI);   /* @req HW-283 */
 #if CONFIG_BOARD_IO_DRIVER_EPD_COLOUR   /* @req HW-251 */
     args.board = board->id;
     args.controller = board->controller;

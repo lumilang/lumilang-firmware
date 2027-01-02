@@ -24,6 +24,7 @@
 #include "board_io_backlight.h"
 #include "board_io_display.h"
 #include "board_io_expander_lines.h"
+#include "board_io_pmic.h"
 #include "board_io_flush_cost.h"
 #include "board_io_touch_spi.h"
 #include "board_io_i2c.h"
@@ -84,6 +85,11 @@ static bool s_backlight_on;
 
 static void backlight_drive(void)
 {
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    if (board_io_pmic_show(s_backlight_on)) {   /* @req HW-285 */
+        return;
+    }
+#endif
     if (s_backlight_command) {
         if (s_io) {   /* the command goes out once the bus is open; the first present sends the level then */
             board_io_backlight_command_send(s_io, s_backlight_on ? s_backlight_level : 0);
@@ -130,7 +136,7 @@ bool panel_display_dims(void)
 static void dark_draw(void *context, bool black)
 {
     (void) context;
-    if (!s_lv_disp) {
+    if (!s_lv_disp || !s_panel) {
         return;
     }
     if (!black) {
@@ -704,35 +710,53 @@ static uint32_t tick_ms(void)
     return (uint32_t) (esp_timer_get_time() / 1000);
 }
 
-/* @req HW-15. One budget for all draw buffers unless the target states its own (HW-32, HW-184): the old LVGL pool's
+/* @req HW-15. One budget for all draw buffers with PSRAM unless the target states its own (HW-184): the old LVGL pool's
  * size (98,304 B). Lines and count are derived from it, before the bus is built,
  * and every consumer reads these two functions - never a literal. */
-#ifndef PANEL_DRAW_BUFFER_BYTES          /* @req HW-32: a no-PSRAM board's target states its own */
+#ifndef PANEL_DRAW_BUFFER_BYTES
 #define PANEL_DRAW_BUFFER_BYTES 98304
 #endif
-#define DRAW_BUFFER_BYTES PANEL_DRAW_BUFFER_BYTES
+#define NO_PSRAM_DRAW_BUFFER_BYTES 24576   /* @req HW-32: a board without PSRAM, or whose PSRAM did not start; two buffers */
+
+/* The heap has the PSRAM, if any, before app_main, so every reader gets one answer. */
+static bool psram_found(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+}
+
+static int draw_buffer_budget(void)
+{
+    return psram_found() ? PANEL_DRAW_BUFFER_BYTES : NO_PSRAM_DRAW_BUFFER_BYTES;
+}
 
 /* Two buffers when each is at least a tenth of the screen tall, else one that
  * takes the whole budget (a wide panel's two halves would be too thin); a target may state the count. @req HW-184 */
 static int draw_buffer_count(const panel_config_t *c, int span)
 {
+    if (!psram_found()) {
+        return 2;
+    }
 #ifdef PANEL_DRAW_BUFFERS
     _Static_assert(PANEL_DRAW_BUFFERS == 1 || PANEL_DRAW_BUFFERS == 2, "alloc_lcd_buffers() makes one or two");
     (void) c, (void) span;
     return PANEL_DRAW_BUFFERS;
 #else
-    int two = DRAW_BUFFER_BYTES / (2 * span * DRAW_BYTES_PER_PIXEL);
+    int two = PANEL_DRAW_BUFFER_BYTES / (2 * span * DRAW_BYTES_PER_PIXEL);
     return two * 10 >= c->height ? 2 : 1;
 #endif
 }
 
 static int draw_buffer_lines(const panel_config_t *c, int span)
 {
-    int n = DRAW_BUFFER_BYTES / (draw_buffer_count(c, span) * span * DRAW_BYTES_PER_PIXEL);
+    int n = draw_buffer_budget() / (draw_buffer_count(c, span) * span * DRAW_BYTES_PER_PIXEL);
     /* A buffer is a whole number of PSRAM_DMA_ALIGN spans, so the PSRAM
      * fallback still cuts clean; round down until it is. */
+    int whole = n;
     while (n > 1 && ((size_t) n * span * DRAW_BYTES_PER_PIXEL) % PSRAM_DMA_ALIGN) {
         n--;
+    }
+    if (n < 2 && !psram_found()) {   /* 390 or 466 wide: one line is too thin to draw, and no PSRAM has to cut clean */
+        n = whole;
     }
     return n < 1 ? 1 : n;
 }
@@ -1009,9 +1033,10 @@ static esp_err_t alloc_lcd_buffers(const panel_config_t *c, int span,
                                              MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)
                    : NULL;
     if (i1 && (count == 1 || i2)) {
-        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal",
+        ESP_LOGI(TAG, "draw buffers: %d x %d lines (%u B each) in internal RAM, %u free internal, %u B PSRAM",
                  count, lines, (unsigned) bytes,
-                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+                 (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned) heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
         lv_display_set_buffers(s_lv_disp, i1, i2, bytes,
                                LV_DISPLAY_RENDER_MODE_PARTIAL);
         note_buffers(count, lines, i1);
@@ -1113,6 +1138,23 @@ static void setup_psram_chunking(const panel_config_t *c, int span, void *b1)
     }
 }
 
+/* @req HW-283: false in an image without the 18-bit driver. */
+static bool ili9488_over_spi(const panel_config_t *config)
+{
+#if CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
+    return config->bus == PANEL_BUS_SPI && strstr(config->controller, "9488");
+#else
+    (void) config;
+    return false;
+#endif
+}
+
+/* @req HW-193 @req HW-283: the 18-bit converter reads native RGB565 whatever the setup line says. */
+static lv_color_format_t draw_format(const panel_config_t *config)
+{
+    return config->swap_bytes && !ili9488_over_spi(config) ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565;
+}
+
 /* @req UI-127. LumiLang's frame draws two dirty areas as one when the pixels their union adds cost less than the band it
  * saves, by this board's CPU and bus. Partial buffers only: an e-paper panel redraws whole frames. */
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
@@ -1132,6 +1174,9 @@ static void start_area_join(const panel_config_t *config, int span)
         .data_lines = config->data_width, .cpu = JOIN_CPU, .cpu_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
         .overlapped = s_flush_async && draw_buffer_count(config, span) == 2,
     };
+    if (ili9488_over_spi(config)) {   /* @req HW-283 */
+        board.bus = BOARD_IO_FLUSH_SPI_18BIT;
+    }
     uint32_t slack = board_io_join_slack_px(&board);
     lumilang_set_join_slack(slack);
     ESP_LOGI(TAG, "dirty areas join when their union adds under %u px a band saved", (unsigned) slack);
@@ -1212,7 +1257,7 @@ static esp_err_t start_draw_buffers(const panel_config_t *c, int span)
     }
     if (!s_is_epd) {
         ESP_RETURN_ON_FALSE(PANEL_SWAP_RGB565 || !c->swap_bytes, ESP_ERR_NOT_SUPPORTED, TAG, "swap_bytes needs PANEL_LVGL_SWAP_RGB565");   /* @req HW-193 */
-        lv_display_set_color_format(s_lv_disp, c->swap_bytes ? LV_COLOR_FORMAT_RGB565_SWAPPED : LV_COLOR_FORMAT_RGB565);
+        lv_display_set_color_format(s_lv_disp, draw_format(c));
     }
     return ESP_OK;
 }
@@ -1379,7 +1424,8 @@ static esp_err_t register_write(uint8_t value)
 {
     const st7701_port_t *bus = st7701_bus();
     if (bus) {
-        board_io_st7701_send(bus, &(st7701_op_t) {0x36, 1, {value}, 0}, 1);
+        const uint8_t step[] = {BOARD_IO_STEP(0x36, 0, value)};
+        board_io_st7701_send(bus, step, sizeof step);
         return ESP_OK;
     }
     return esp_lcd_panel_io_tx_param(s_command_io, 0x36, &value, 1);
@@ -1502,11 +1548,7 @@ static esp_err_t start_lcd(const panel_config_t *c, int span)
     choose_epd_ink(c);
     const board_io_screen_config_t config = screen_config(c, span);
     board_io_screen_t screen;
-    esp_err_t error = board_io_screen_open(&config, &screen);
-    if (error == ESP_ERR_NOT_SUPPORTED) {   /* a controller with no driver here: said, and the setup line replaces it */
-        return error;
-    }
-    ESP_ERROR_CHECK(error);
+    ESP_RETURN_ON_ERROR(board_io_screen_open(&config, &screen), TAG, "the controller");
     s_kind = screen.kind;
     /* Kept for the transfer-done callback, which cannot be registered until LVGL has a display to be told about. @req HW-13 */
     s_io = screen.io;
@@ -1556,7 +1598,14 @@ static const panel_config_t *pick_revision(void)
 /* The expander's rails (HW-67), then the backlight pin driven dark until there is something to show. */
 static esp_err_t rails_up(const panel_config_t *c)
 {
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    board_io_pmic_release_lines(c->parts, c->touch_sda, c->touch_scl);   /* @req HW-285 */
+#endif
     ESP_RETURN_ON_ERROR(expander_start(c), TAG, "the io expander");
+#if CONFIG_BOARD_IO_PMIC_PANEL
+    /* @req HW-285. After the expander, before the panel's reset: a panel's supply enable may be a rail. */
+    ESP_RETURN_ON_ERROR(board_io_pmic_start(c->parts, c->touch_sda, c->touch_scl), TAG, "the panel's power chip");
+#endif
     int bl = c->sig[panel_backlight_slot(c->bus)];
     board_io_backlight_wiring_t wiring = {.kind = board_io_panel_kind(c->controller), .pin = bl, .pwm_hz = c->backlight_pwm_hz,
                                           .expander = c->expander[0] && c->expander_pins[BOARD_IO_EXPANDER_BACKLIGHT] >= 0};
@@ -1688,3 +1737,16 @@ esp_err_t panel_display_start(const panel_config_t *c)
     return ESP_OK;
 }
 
+void panel_display_none(const panel_config_t *c)
+{
+    if (!s_cfg.width) {   /* panel_display_start() did not run */
+        s_cfg = *c;
+        apply_board_holds(c);
+        choose_epd_ink(c);
+    }
+    if (!s_lv_disp) {
+        lv_init();
+        s_lv_disp = lv_display_create(c->width, c->height);
+    }
+    lv_tick_set_cb(tick_ms);
+}

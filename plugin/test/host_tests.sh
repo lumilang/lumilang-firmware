@@ -72,6 +72,18 @@ $CC -DPANEL_DEV_PYTHON=1 -o "$OUT/test_cap_https_no_answer" test_cap_https_no_an
     -Ihttps_client_shim -I../caps/cap_https/include -I../caps/cap_https -I../caps/cap_tcp/include -I../host/shim -I../host/fakes
 run test_cap_https_no_answer
 
+# The connection one conditional GET leaves open for the next: used, ended, refused and closed. @req PLG-194
+$CC -o "$OUT/test_cap_https_kept" test_cap_https_kept.c ../caps/cap_https/cap_https.c \
+    ../caps/cap_https/whole_body.c ../host/fakes/fake_cap_tcp.c \
+    -Ihttps_client_shim -I../caps/cap_https/include -I../caps/cap_https -I../caps/cap_tcp/include -I../host/shim -I../host/fakes
+run test_cap_https_kept
+
+# The codec's whole blocks become the picture's own rows in a caller's buffer. @req HW-185
+$CC -DIMAGE_DECODE_INTO=1 -o "$OUT/test_image_decode_into" test_image_decode_into.c \
+    ../../panel/components/image_decode/image_decode.c \
+    -I../../panel/components/image_decode/include -I../../panel/components/image_decode
+run test_image_decode_into
+
 $CC -o "$OUT/test_cap_https_whole_body" test_cap_https_whole_body.c ../caps/cap_https/whole_body.c \
     -I../caps/cap_https -I../host/shim
 run test_cap_https_whole_body
@@ -232,6 +244,13 @@ $CC -o "$OUT/test_ssdp_send_fail" test_ssdp_send_fail.c ../caps/cap_ssdp/cap_ssd
     -I../host/shim -I../host/fakes \
     -DCAP_SSDP_ADDR='"255.255.255.255"' -DCAP_SSDP_PORT=41901
 run test_ssdp_send_fail
+
+# SEC-43, SEC-44, SEC-71: what ai-panel decides without a network: which designs of an AI it takes, and when a right ends.
+$CC -o "$OUT/test_ai_wire" test_ai_wire.c ../plugins/ai-panel/wire.c -I../plugins/ai-panel/include -I../plugins/mqtt-link/include \
+    -I../caps/cap_control/include -I../../panel/components/plug/include -I../host/shim
+run test_ai_wire
+echo "== test_ai_panel"
+python3 test_ai_panel.py
 
 # PLG-58: json-stream's path-query engine (now on MaJerle/lwjson's stream
 # parser, display-fleet#922), fed bytes one chunk at a time through a

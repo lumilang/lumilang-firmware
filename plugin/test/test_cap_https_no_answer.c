@@ -9,6 +9,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "http_parser.h"
 
 esp_log_level_t host_log_level;   /* silent */
 static int s_fails, s_checks;
@@ -21,8 +22,14 @@ esp_err_t esp_crt_bundle_attach(void *conf) { (void) conf; return ESP_OK; }
 struct esp_http_client { int64_t fetch; int status; const char *body; int opened, closed, freed; };
 static struct esp_http_client s_server;
 
-esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) { (void) config; return &s_server; }
+int http_parser_parse_url(const char *text, size_t length, int is_connect, struct http_parser_url *parts) { (void) is_connect; (void) parts; return memchr(text, ' ', length) || memchr(text, '\xc3', length); }
+static int s_clients;
+esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) { (void) config; s_clients++; return &s_server; }
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value) { (void) client; (void) key; (void) value; return ESP_OK; }
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *key) { (void) client; (void) key; return ESP_OK; }
+esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url) { (void) client; (void) url; return ESP_OK; }
+esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t client, void *data) { (void) client; (void) data; return ESP_OK; }
+bool esp_http_client_is_persistent_connection(esp_http_client_handle_t client) { (void) client; return true; }
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length) { (void) write_length; client->opened++; return ESP_OK; }
 int esp_http_client_write(esp_http_client_handle_t client, const char *data, int length) { (void) client; (void) data; return length; }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client) { return client->fetch; }
@@ -38,7 +45,7 @@ int esp_http_client_read_response(esp_http_client_handle_t client, char *out, in
 bool esp_http_client_is_chunked_response(esp_http_client_handle_t client) { (void) client; return false; }
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client) { (void) client; return true; }
 esp_err_t esp_http_client_close(esp_http_client_handle_t client) { client->closed++; return ESP_OK; }
-esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { client->freed++; return ESP_OK; }
+esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client) { if (client) client->freed++; return ESP_OK; }
 
 static char s_got[32];
 static bool sink(const void *bytes, size_t length, void *context)
@@ -69,9 +76,33 @@ static void a_plain_fetch(void)
     ok(cap_https_get("http://10.0.2.2/x", buffer, sizeof buffer, &length) == ESP_FAIL && !strncmp(cap_https_why(), "no answer after ", 16), "and says when none comes");
 }
 
+/* A link that cannot be read is refused with its own reason, whichever way it is asked for, before a client is made. */
+static void an_unreadable_link(void)
+{
+    static const char LINK[] = "http://10.0.2.2/x y";
+    const cap_https_request_t request = { .method = "GET", .url = LINK }, sent = { .method = "POST", .url = LINK };
+    char buffer[32];
+    size_t length;
+    cap_https_meta_t meta = { 0 };
+    s_clients = 0;
+    const esp_err_t answers[] = {
+        cap_https_get(LINK, buffer, sizeof buffer, &length), cap_https_post(LINK, "text/plain", NULL, "", buffer, sizeof buffer, &length),
+        cap_https_get_stream(LINK, sink, NULL), cap_https_get_stream_meta(LINK, &meta, sink, NULL),
+        cap_https_post_stream(LINK, "text/plain", NULL, "", sink, NULL), cap_https_request_stream(&request, NULL, sink, NULL),
+        cap_https_request_stream_from(&sent, nothing, NULL, NULL, sink, NULL),
+    };
+    for (size_t at = 0; at < sizeof answers / sizeof answers[0]; at++) ok(answers[at] == ESP_ERR_INVALID_ARG, "a link the client cannot read is refused");
+    ok(!s_clients, "before the client has it");
+    ok(!strcmp(cap_https_why(), "the link cannot be read"), "and the reason says so");
+    meta.address = "10.0.2.2";
+    s_server = (struct esp_http_client) { .fetch = 5, .status = 200, .body = "hello" };
+    ok(cap_https_get_stream_meta("http://k\xc3\xbc" "che/x", &meta, sink, NULL) == ESP_OK && s_clients == 1, "a link is read with the address that stands for its name");
+}
+
 int main(void)
 {
     a_plain_fetch();
+    an_unreadable_link();
     for (int streamed = 0; streamed < 2; streamed++) {
         cap_https_reply_t reply;
         ok(ask(streamed, 5, 200, &reply) == ESP_OK && reply.status == 200 && !strcmp(s_got, "hello"), "a server that answers is heard");

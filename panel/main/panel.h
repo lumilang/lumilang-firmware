@@ -413,15 +413,31 @@ typedef struct {
     esp_err_t (*display)(const panel_config_t *config);
     bool      (*coprocessor)(const panel_config_t *config);
     void      (*outputs)(const panel_config_t *config);   /* @req DEV-42: optional; each output in its boot state before the display */
+    void      (*dark)(const panel_config_t *config);      /* a display that draws nothing, when `display` failed */
 } panel_boot_steps_t;
 /* The only road to a board's pins: false, with display and coprocessor untouched, when no board is known. */
 bool panel_boot_board(const panel_boot_steps_t *steps, panel_config_t *config);
+/* @req OTA-4. Starts the display. One that fails is tried again over three starts; then, on an image not yet confirmed, or
+ * where the setting names what this image cannot drive, the panel runs on with `dark`, so it stays reachable and updatable. */
+void panel_display_boot(esp_err_t (*start)(const panel_config_t *config), void (*dark)(const panel_config_t *config),
+                        const panel_config_t *config);
+/* True when this start runs without its display: an unconfirmed image is not kept then. */
+bool panel_display_dark(void);
+/* The display loop starts on its first screen, watched and part of the display's try, and has finished its first pass. */
+void panel_boot_draws(void);
+void panel_boot_done(void);
+/* Restarts as crash_report_restart() does, counted as a try of the display that failed. */
+void panel_boot_failed(const char *cause) __attribute__((noreturn));
+/* The start guard ran out: counted the same way only while the display was starting or on its first screen. */
+void panel_boot_overdue(void) __attribute__((noreturn));
 /* @req HW-88. Calls `link` with the seven stated SDIO pins; with any unstated it calls nothing and returns false with `why` set. */
 bool panel_coprocessor_bring_up(const panel_config_t *config, bool (*link)(const int pins[7]), const char **why);
 
 /* Brings the panel up and binds it to LVGL. After this, LVGL owns the screen
  * and everything else in this app talks to LVGL rather than to esp_lcd. */
 esp_err_t panel_display_start(const panel_config_t *c);
+/* LVGL with a display of the panel's size and no buffer, so it lays out and draws nothing; after panel_display_start() failed. */
+void      panel_display_none(const panel_config_t *c);
 void      panel_display_backlight(bool on);
 void      panel_display_light(bool lit);   /* @req HW-176: the light for presence on/off; a flagged board's controller is blanked too */
 /* @req HW-180. The light shown while on, 1-100; whether this board dims at all (the bench says so when built to). */
@@ -513,7 +529,8 @@ void panel_input_read(panel_input_t *out);
 void panel_input_report(void);
 
 /* Wi-Fi that only asks once. Returns immediately; the callback fires on the
- * LVGL task when the link comes up, which may be seconds later or never. */
+ * LVGL task when the link comes up, which may be seconds later or never. A radio that does not start is said by
+ * panel_wifi_unavailable(), and the panel runs on without it. */
 typedef void (*panel_wifi_cb_t)(bool connected);
 esp_err_t panel_wifi_start(panel_wifi_cb_t on_change);
 /* @req HW-88. A radio-less chip's coprocessor link, up before any Wi-Fi call; false (and said) when it is not, and
@@ -544,8 +561,8 @@ typedef struct {
 bool      panel_wifi_scan_start(void);
 bool      panel_wifi_scan_busy(void);
 int       panel_wifi_scan_take(panel_wifi_ap_t **rows);
-/* Stores the credentials and restarts into them. Does not return. */
-void      panel_wifi_provision(const char *ssid, const char *pass);
+/* Stores the credentials and restarts into them; returns only when they could not be stored. */
+esp_err_t panel_wifi_provision(const char *ssid, const char *pass);
 /* Stores them in NVS `wifi` and nothing else; the next boot joins. */
 esp_err_t panel_wifi_store(const char *ssid, const char *pass);
 
@@ -717,6 +734,7 @@ bool  ui_boot_up(void);
 void  ui_boot_service(void);
 void  ui_boot_end(void);
 bool  ui_boot_event(const char *verb);
+bool  ui_german(void);   /* the panel's language setting; false, so English, in an image without one */
 void  ui_wifi_show(void);
 bool  ui_wifi_text(const char *verb, const char *text);   /* the picker's name or password field: true when taken; a password restarts into the network */
 /* The join of a panel with no server (PROV-2): main.c's loop offers it once online, Settings while it is open. */

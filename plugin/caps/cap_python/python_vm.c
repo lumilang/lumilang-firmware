@@ -29,6 +29,7 @@ MP_REGISTER_ROOT_POINTER(mp_obj_t lumilang_frame);
 static const python_route_t *s_route = &PYTHON_DOCUMENT_ROUTE;
 static bool s_up;        /* mp_init() ran and mp_deinit() has not */
 static bool s_running;   /* up, and no handler failed since */
+static bool s_in_call;   /* a top level or handler is running: only then does a budget count */
 static bool s_between;   /* see python_vm_between_calls() */
 static uint32_t s_handlers_run;
 static struct { uint32_t period, due; } s_timer_times[CAP_PYTHON_TIMERS_MAX];
@@ -73,27 +74,54 @@ static size_t exception_text(mp_obj_t exception, char *out, size_t room)
 #define TASK_TAKE(returned, registration) ((void) (returned), (void) (registration))
 #endif
 
+/* The route told of what ended a call. An error's text is the script's: written under a budget of its own, or named in its place. */
+static void tell_failed(void *exception, const char *what, uint32_t budget)
+{
+    nlr_buf_t *outer = nlr_get_abort();
+    nlr_buf_t nlr;
+    nlr.ret_val = NULL;
+    if (exception && nlr_push(&nlr) == 0) {
+        MP_STATE_VM(vm_abort) = false;   /* the call's own bound, met as it raised */
+        nlr_set_abort(&nlr);
+        s_route->begin(budget);
+        s_in_call = true;
+        s_route->failed(exception, what, budget);
+        s_in_call = false;
+        nlr_set_abort(outer);
+        nlr_pop();
+        return;
+    }
+    s_in_call = false;
+    nlr_set_abort(outer);
+    if (nlr.ret_val) nlr_jump(nlr.ret_val);   /* its own text raised: the run's to say */
+    void *named = exception ? MP_OBJ_TO_PTR(mp_obj_new_exception_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("an error whose text takes too long"))) : NULL;
+    s_route->failed(named, what, budget);
+}
+
 /* `handler` run under `budget` ms, given `argument` unless it is MP_OBJ_NULL; false when it raised, ran past the budget
  * or was stopped, and the route told. A coroutine it returned becomes the task of `registration`: an on()'s verb, an
  * every()'s number, or MP_OBJ_NULL. */
 static bool call_guarded(mp_obj_t handler, mp_obj_t argument, uint32_t budget, const char *what, mp_obj_t registration)
 {
     nlr_buf_t *outer = nlr_get_abort();   /* the run's, restored so the error's printing stays stoppable */
+    bool within = s_in_call;   /* a timer or a verb served while the tasks' loop waits: the loop's bound counts on after it */
     nlr_buf_t nlr;
     nlr.ret_val = NULL;
     if (nlr_push(&nlr) == 0) {
         nlr_set_abort(&nlr);
         s_route->begin(budget);
+        s_in_call = true;
         s_handlers_run++;
         mp_obj_t returned = argument == MP_OBJ_NULL ? mp_call_function_0(handler) : mp_call_function_1(handler, argument);
         TASK_TAKE(returned, registration);
+        s_in_call = within;
         nlr_set_abort(outer);
         nlr_pop();
         return true;
     }
     nlr_set_abort(outer);
-    s_running = false;
-    s_route->failed(nlr.ret_val, what, budget);
+    s_running = s_in_call = false;
+    tell_failed(nlr.ret_val, what, budget);
     return false;
 }
 
@@ -398,6 +426,12 @@ static void refuse_nesting_past(mp_parse_node_t node, size_t room, size_t allowe
     const mp_parse_node_struct_t *parent = (const mp_parse_node_struct_t *) node;
     unsigned kind = MP_PARSE_NODE_STRUCT_KIND(parent);
     if (kind == RULE_const_object) return;   /* its `nodes` hold an object, not parse nodes */
+    if (kind == RULE_dotted_name) {   /* Held to the script's stack bound. @req PLG-197 */
+        size_t bytes = 0;
+        for (size_t index = 0; index < MP_PARSE_NODE_STRUCT_NUM_NODES(parent); index++) bytes += qstr_len(MP_PARSE_NODE_LEAF_ARG(parent->nodes[index])) + 1;
+        if (bytes > 256) mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("name too long"));
+        return;
+    }
     size_t levels = 1;
     if (kind == RULE_with_stmt && MP_PARSE_NODE_IS_STRUCT_KIND(parent->nodes[0], RULE_with_stmt_list))
         levels = MP_PARSE_NODE_STRUCT_NUM_NODES((const mp_parse_node_struct_t *) parent->nodes[0]);
@@ -431,7 +465,65 @@ void __wrap_mp_seq_multiply(const void *items, size_t item_size, size_t length, 
     size_t bytes;
     if (__builtin_mul_overflow(item_size, length, &bytes) || __builtin_mul_overflow(bytes, times, &bytes) || bytes > PTRDIFF_MAX)
         mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("the repeated sequence is too long"));
-    __real_mp_seq_multiply(items, item_size, length, times, destination);   // namecheck: ok ld's --wrap
+    if (bytes) __real_mp_seq_multiply(items, item_size, length, times, destination);   // namecheck: ok ld's --wrap
+}
+
+/* ------------------------------------------------- the bounds inside built-in calls -- @req PLG-197 */
+
+__typeof__(mp_cstack_check) __real_mp_cstack_check, __wrap_mp_cstack_check;   // namecheck: ok ld's --wrap names, held to its signature
+__typeof__(mp_obj_equal) __real_mp_obj_equal, __wrap_mp_obj_equal;   // namecheck: ok ld's --wrap names, held to its signature
+__typeof__(mp_unary_op) __real_mp_unary_op, __wrap_mp_unary_op;   // namecheck: ok ld's --wrap names, held to its signature
+__typeof__(mp_call_function_n_kw) __real_mp_call_function_n_kw, __wrap_mp_call_function_n_kw;   // namecheck: ok ld's --wrap names, held to its signature
+__typeof__(mp_call_method_n_kw) __real_mp_call_method_n_kw, __wrap_mp_call_method_n_kw;   // namecheck: ok ld's --wrap names, held to its signature
+__typeof__(m_malloc_maybe) __real_m_malloc_maybe, __wrap_m_malloc_maybe;   // namecheck: ok ld's --wrap names, held to its signature
+#define PYTHON_STACK_FALLBACK 256u   /* smaller ones, an exception's own among them, fit below the bound */
+#define PYTHON_CHECKS_PER_ASK 8u     /* one check may stand for a pass over a whole list */
+
+void python_vm_ask(void)   // namecheck: ok python_vm.c's prefix
+{
+    if (!s_in_call) return;
+    python_budget_poll();
+    if (MP_STATE_VM(vm_abort) || MP_STATE_THREAD(mp_pending_exception) != MP_OBJ_NULL) mp_handle_pending(true);   /* jumps to the run's abort point */
+}
+
+/* Every 8th time inside a call asks the budget too, as every 64th of the VM's branches does. */
+void __wrap_mp_cstack_check(void)   // namecheck: ok ld's --wrap
+{
+    static uint8_t s_asked;
+    __real_mp_cstack_check();   // namecheck: ok ld's --wrap
+    if (++s_asked % PYTHON_CHECKS_PER_ASK == 0) python_vm_ask();
+}
+
+/* Held to the script's stack bound. @req PLG-197 */
+void *__wrap_m_malloc_maybe(size_t bytes)   // namecheck: ok ld's --wrap
+{
+    void *block = __real_m_malloc_maybe(bytes);   // namecheck: ok ld's --wrap
+    if (!block && bytes > PYTHON_STACK_FALLBACK && mp_stack_usage() + bytes >= MP_STATE_THREAD(stack_limit)) mp_raise_recursion_depth();
+    return block;
+}
+
+bool __wrap_mp_obj_equal(mp_obj_t left, mp_obj_t right)   // namecheck: ok ld's --wrap
+{
+    mp_cstack_check();
+    return __real_mp_obj_equal(left, right);   // namecheck: ok ld's --wrap
+}
+
+mp_obj_t __wrap_mp_unary_op(mp_unary_op_t operation, mp_obj_t value)   // namecheck: ok ld's --wrap
+{
+    mp_cstack_check();
+    return __real_mp_unary_op(operation, value);   // namecheck: ok ld's --wrap
+}
+
+mp_obj_t __wrap_mp_call_function_n_kw(mp_obj_t function, size_t positional, size_t named, const mp_obj_t *arguments)   // namecheck: ok ld's --wrap
+{
+    mp_cstack_check();
+    return __real_mp_call_function_n_kw(function, positional, named, arguments);   // namecheck: ok ld's --wrap
+}
+
+mp_obj_t __wrap_mp_call_method_n_kw(size_t positional, size_t named, const mp_obj_t *arguments)   // namecheck: ok ld's --wrap
+{
+    mp_cstack_check();
+    return __real_mp_call_method_n_kw(positional, named, arguments);   // namecheck: ok ld's --wrap
 }
 
 /* --------------------------------------------------------------- the lifetime -- */
@@ -487,7 +579,7 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
     MP_STATE_VM(lumilang_timers) = mp_obj_new_list(0, NULL);
     MP_STATE_VM(lumilang_frame) = MP_OBJ_NULL;
 #if CAP_PYTHON_SESSION
-    python_tasks_reset();
+    python_tasks_reset(source, length);
 #endif
     s_timer_count = 0;
     memset(&s_frame, 0, sizeof s_frame);
@@ -517,7 +609,7 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
 void python_vm_stop(void)
 {
     if (!s_up) return;
-    s_up = s_running = false;
+    s_up = s_running = s_in_call = false;
     s_timer_count = 0;
     s_frame.handled = s_frame.owed = false;
     MP_STATE_VM(lumilang_verbs) = MP_OBJ_NULL;

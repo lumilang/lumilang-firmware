@@ -33,6 +33,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boardgen  # noqa: E402
 import derived_cache  # noqa: E402
+import driver_table  # noqa: E402
 
 # libyaml where the wheel has it: the pure-Python parser takes about 3 s over the catalogue, every call.
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
@@ -135,8 +136,11 @@ def panel_id(ident, taken):
     """The id the panel stores (31 characters at most): cut at a word, a hash added if another id has it."""
     if len(ident) <= ID_MAX:
         return ident
-    cut = LIBRARY_SETUP_PREFIX.sub("", ident)[:ID_MAX]
+    whole = LIBRARY_SETUP_PREFIX.sub("", ident)
+    cut = whole[:ID_MAX]
     cut = cut[:cut.rfind("_")] if "_" in cut else cut
+    if len(whole) <= ID_MAX and re.fullmatch(r"esp32([a-z]\d)?", cut):   # a chip's name is no board's id; published cuts stay
+        cut = whole
     return cut if cut not in taken else cut[:ID_MAX - 5] + "_" + hashlib.sha1(ident.encode()).hexdigest()[:4]
 
 
@@ -164,12 +168,12 @@ def whole_pin(value):
     return pin if pin is not None and pin >= 0 else None
 
 
-def spi_touch(touch, panel_pins, family, on_spi):
+def spi_touch(touch, panel_pins, family):
     """(dict, None) for an SPI touch controller on the panel's bus or, with sck and mosi, on its own (HW-40), else (None, why)."""
     if whole_pin(touch.get("cs")) is None:
         return None, "touch chip select is not stated"
     miso = int_pin(touch.get("miso"))
-    out = {"controller": family if on_spi else "XPT2046", "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
+    out = {"controller": family, "bus": "spi", "cs": touch["cs"], "miso": panel_pins.get("miso", -1) if miso is None else miso}
     if touch.get("separate_spi_bus") or any(int_pin(touch.get(role)) not in (None, panel_pins.get(role)) for role in ("sck", "mosi")):
         if any(whole_pin(touch.get(role)) is None for role in ("sck", "mosi", "miso")):
             return None, "touch is on its own SPI bus, whose pins are not all stated"
@@ -197,9 +201,24 @@ def touch_of(entry, panel_pins, classifier):
     known, on_spi = classifier.touch_family(name)
     if not known or re.search(r"\bor\b|/|auto|selectable", name, re.I):
         return None, f"touch controller {name!r} is not one the panel image names"
-    if on_spi or touch.get("bus") == "spi":
-        return spi_touch(touch, panel_pins, known, on_spi)
+    if on_spi:
+        return spi_touch(touch, panel_pins, known)
     return i2c_touch(touch, known)
+
+
+def wiring_problem(entry, classifier):
+    """Why the stated wiring is not safe to drive, or None (HW-74): the sources disagree on a display pin or on the touch chip
+    select, or an I2C touch part is put on SPI, whose lines would be driven as a chip select and a bus it is not on."""
+    disputed = set(entry.get("conflict_on") or []) if entry.get("conflict") else set()
+    if {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & disputed:
+        return "the sources disagree on a display pin"
+    if "touch.cs" in disputed:
+        return "the sources disagree on the touch chip select, a line the panel drives"
+    touch = entry.get("touch")
+    if not isinstance(touch, dict) or touch.get("bus") != "spi" or not touch.get("controller"):
+        return None
+    known, on_spi = classifier.touch_family(str(touch["controller"]))
+    return f"the source puts the {touch['controller']} touch chip, an I2C part, on SPI" if known and not on_spi else None
 
 
 def controller_problem(entry, support):
@@ -321,9 +340,14 @@ def init_on_gpio(entry):
         whole_pin(spi.get(line)) is not None for line in ("sck", "mosi"))
 
 
+def image_of(entry):
+    """The published image an entry's chip, flash and PSRAM take."""
+    return image_class_of({"chip": entry["mcu"], "flash_mb": flash_of(entry)[0], "psram_mode": psram_mode_of(entry)})
+
+
 def class_sets(entry, setting):
     """Whether the image class an entry's chip, flash and PSRAM take sets `setting` in its panel fragments."""
-    image = image_class_of({"chip": entry["mcu"], "flash_mb": flash_of(entry)[0], "psram_mode": psram_mode_of(entry)})
+    image = image_of(entry)
     fragments = [ROOT / "panel" / name for name in (f"sdkconfig.defaults.{image}", f"sdkconfig.{image}")]
     return any(setting in fragment.read_text().splitlines() for fragment in fragments if fragment.is_file())
 
@@ -585,6 +609,34 @@ def clock_of(entry, touch):
     return {"driver": driver, "addr": address}
 
 
+# @req HW-285: the boards whose display depends on an AXP2101 rail board_io sets, by the part= name of `pmic.display_rails`, with
+# the I2C pair (sda, scl) its maker wires the chip to. A record names one; `none` says its display needs no rail.
+PMIC_RAILS = {"cores3bl": (12, 11), "ws206pwr": (15, 14)}
+
+
+def rail_image_problem(entry):
+    """Why the image this entry's board takes does not carry the power chip rails, or None: only some do (targets.json
+    `experimental_fragments`). @req HW-285"""
+    image = image_of(entry)
+    carrying = driver_table.switches_of_some_images().get("BOARD_IO_PMIC_PANEL", set())
+    return None if image in carrying else f"the display needs a power chip rail, which the {image} image does not carry"
+
+
+def rails_of(entry, touch):
+    """(the entry's rail part or None, why it cannot be reached or None): the chip is opened on the touch pair, which must be its
+    maker's, by an image that carries the driver. @req HW-285"""
+    pmic = entry.get("pmic") if isinstance(entry.get("pmic"), dict) else {}
+    driver = pmic.get("display_rails")
+    if driver in (None, "none"):
+        return None, None
+    if driver not in PMIC_RAILS:
+        return None, f"the display needs the power chip rail {driver}, which the firmware does not set"
+    if not touch or touch.get("bus") != "i2c" or (touch.get("sda"), touch.get("scl")) != PMIC_RAILS[driver]:
+        return None, f"the power chip of {driver} sits on sda {PMIC_RAILS[driver][0]} scl {PMIC_RAILS[driver][1]}, not on this touch pair"
+    why = rail_image_problem(entry)
+    return (None, why) if why else ({"driver": driver, "addr": "0x34"}, None)
+
+
 def coprocessor_of(entry):
     """{line: gpio} and the chip of a P4 entry whose coprocessor's seven SDIO lines are all stated, or of any entry whose
     co-processor speaks the panel's COBS UART protocol on two stated GPIOs (DEV-70), else None."""
@@ -649,8 +701,7 @@ def candidate(entry, table, support, taken):
     expander, expander_why = (None, None) if why else expander_of(entry, support.oracle)
     pins, why = (None, why) if why else display_pins(entry, expander)
     why = expander_why if why and expander_why else why   # a pin missing because its expander is not driven says so
-    if not why and entry.get("conflict") and {"pins." + role for role in ROLES[entry["panel"]["bus"]]} & set(entry.get("conflict_on") or []):
-        why = "the sources disagree on a display pin"
+    why = why or wiring_problem(entry, support.oracle)
     if why:
         return None, why
     scan, why = scan_of(entry, expander)
@@ -666,6 +717,9 @@ def candidate(entry, table, support, taken):
     extra["led"] = led_beside(entry, pins_in_use(shown, data, touch), extra, table)
     extra["relays"] = relays_beside(entry, pins_in_use(shown, data, touch), extra, table)
     extra["clock"] = clock_of(entry, touch)
+    extra["rails"], why = rails_of(entry, touch)
+    if why:
+        return None, why
     extra["light"] = light_beside(entry, pins_in_use(shown, data, touch), extra, table)
     return build_record(entry, shown, data, touch, touch_note, taken) | extra, None
 
@@ -1060,9 +1114,11 @@ def expander_lines(record):
                                                       for hold in expander["holds"]] if expander["holds"] else [])
 
 
-def clock_lines(record):
-    clock = record.get("clock")
-    return ["", "peripherals:   # @req DEV-43", f'  - {{name: rtc, driver: {clock["driver"]}, bus: touch, addr: "{clock["addr"]}"}}'] if clock else []
+def part_lines(record):
+    """The clock and the power chip's display rail as `peripherals:` on the touch pair. @req DEV-43 @req HW-285"""
+    parts = [(name, record.get(key)) for name, key in (("rtc", "clock"), ("display_rail", "rails"))]
+    lines = [f'  - {{name: {name}, driver: {part["driver"]}, bus: touch, addr: "{part["addr"]}"}}' for name, part in parts if part]
+    return ["", "peripherals:   # @req DEV-43", *lines] if lines else []
 
 
 def coprocessor_lines(record):
@@ -1102,7 +1158,7 @@ def render(record):
     image = image_class_of(record)
     mcu += [f"  image_class: {image}"] if image else []
     return "\n".join(lines + ["", "mcu:", f"  chip: {record['chip']}"] + mcu + ["  unverified: true"] + supply_lines(record) + led_lines(record) + relay_lines(record)
-                     + battery_lines(record) + light_lines(record) + expander_lines(record) + coprocessor_lines(record) + clock_lines(record) + [""])
+                     + battery_lines(record) + light_lines(record) + expander_lines(record) + coprocessor_lines(record) + part_lines(record) + [""])
 
 
 def catalogue(support=None, root=ROOT):

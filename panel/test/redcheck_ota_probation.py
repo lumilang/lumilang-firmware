@@ -28,6 +28,8 @@ MUTANTS = [
      "|| broker_seen) return", "|| (broker_seen && false)) return"),
     ("the loop runs a minute first",
      "if (loop_ms < OTA_PROBATION_MINIMUM_MS) return OTA_PROBATION_WAIT;", ""),
+    ("an image whose display did not start is not kept (OTA-4)",
+     "if (!screen_shown) return OTA_PROBATION_ROLL_BACK;", "(void) screen_shown;"),
     ("an image that never answers is rolled back",
      "return loop_ms >= OTA_PROBATION_DEADLINE_MS ? OTA_PROBATION_ROLL_BACK : OTA_PROBATION_WAIT;",
      "return OTA_PROBATION_WAIT;"),

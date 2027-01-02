@@ -78,6 +78,7 @@ avoid a parser dependency. One less thing to install in every environment.
 """
 
 import argparse
+import ast
 import datetime
 import functools
 import hashlib
@@ -688,6 +689,13 @@ def generate(res, setdir, tgt):
              '#include "plug.h"', ""]
     for p in plugs:
         lines.append(f'extern const plug_api_t {p["symbol"]};')
+    def glyph(text):
+        return "".join(ch if ch.isascii() else f"\\u{ord(ch):04X}" for ch in text or "")
+
+    for p in plugs:
+        if p.get("tiles"):
+            rows = "".join(f'{{ "{t["title"]}", "{glyph(t.get("icon"))}" }}, ' for t in p["tiles"])
+            lines.append(f'static const plug_tile_t {p["symbol"]}_tiles[] = {{ {rows}{{ 0 }} }};')
     lines += ["", "const plug_entry_t g_plug_set[] = {"]
     for p in plugs:
         kind = "PLUG_LIBRARY" if p["kind"] == "library" else "PLUG_APP"
@@ -695,10 +703,11 @@ def generate(res, setdir, tgt):
         # The icon is emitted as \u-escapes rather than raw UTF-8: a glyph in
         # a generated C file is a byte sequence nobody reviewing the diff can
         # read, and one bad copy-paste away from a mojibake button.
-        icon = "".join(f"\\u{ord(ch):04X}" for ch in p.get("icon", ""))
+        icon = glyph(p.get("icon"))
+        tiles = f'{p["symbol"]}_tiles' if p.get("tiles") else "0"
         shape = (p.get("designed_for") or {}).get("shape", "any")
         lines.append(f'    {{ "{p["id"]}", "{p["version"]}", "{p["title"]}", '
-                     f'"{icon}", "{shape}", {kind}, {home}, &{p["symbol"]} }},')
+                     f'"{icon}", "{shape}", {kind}, {home}, &{p["symbol"]}, {tiles} }},')
     lines += ["};", ""]
     lines.append(f"const size_t g_plug_count = {len(plugs)};")
     lines += hardware_grants(plugs, res["components"])
@@ -1032,7 +1041,7 @@ def extra_fragments(target_record, environment, key, capability=()):
     return ([PSRAM_FRAGMENT, *target_record.get("psram_fragments", [])] if tier else []) \
         + ([QUAD_FRAGMENT] if quad else []) + ([QEMU_ESP32S3_FRAGMENT] if target_record["chip"] == "esp32s3" and (quad or environment.get("PANEL_SIM") == "1") else []) \
         + depth_fragments(environment) + profile_fragments(environment) + list(capability) \
-        + ([EXPERIMENTAL_FRAGMENT] if experimental(environment) else []) + ([SIGNED_FRAGMENT] if key else [])
+        + ([EXPERIMENTAL_FRAGMENT, *target_record.get("experimental_fragments", [])] if experimental(environment) else []) + ([SIGNED_FRAGMENT] if key else [])
 
 
 def capability_fragments(resolved):
@@ -1332,6 +1341,27 @@ def python_apps():
 def network_granted(manifest):
     """Whether `manifest` is a Python app granted the network, which runs only where the session worker is. @req PLG-124"""
     return manifest.get("kind") == "python" and bool((manifest.get("hardware") or {}).get("network"))
+
+
+def gives_filter(nodes):
+    """Whether one of `nodes` is a `.stream` that may be given a jq filter: any but xml's and one called with a list as it stands.
+    @req PLG-193"""
+    lists = {node.func for node in nodes if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], (ast.List, ast.Tuple))}
+    return any(isinstance(node, ast.Attribute) and node.attr == "stream" and node not in lists
+               and "xml" not in (getattr(node.value, "attr", ""), getattr(node.value, "id", "")) for node in nodes)
+
+
+def needs_async(manifest):
+    """Whether `manifest` is a Python app whose script has a coroutine, imports asyncio, time or calendar, or gives
+    json.stream() a filter, none of which an older panel can run: it also needs `python-async`, so that such a panel
+    refuses the install by name. @req PLG-191"""
+    if manifest.get("kind") != "python":
+        return False
+    nodes = list(ast.walk(ast.parse(((manifest.get("dir") or PLUGINS / manifest["id"]) / manifest["script"]).read_text())))
+    imported = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module for node in nodes if isinstance(node, ast.ImportFrom)}
+    waits = any(isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in nodes)
+    return waits or gives_filter(nodes) or bool(imported & {"asyncio", "time", "calendar"})
 
 
 def python_app_parts(pid):
@@ -3056,14 +3086,22 @@ def pool_bytes_in_dram(map_text):
 
 
 # A host, with or without user and port, after the scheme: format strings and scheme tests in the code carry none.
-BROKER_ADDRESS = re.compile(rb"mqtts?://(?:[^\0/@%\s]+@)?[0-9A-Za-z\[]")
+BROKER_ADDRESS = re.compile(rb"(?=(mqtts?://(?:[^\0/@%\s]+@)?[0-9A-Za-z\[][^\0]*))")
+
+
+def is_text(found):
+    """False for a scheme that stands without its zero right before other data, whose first byte happens to be a letter."""
+    try:
+        return found.decode().isprintable()
+    except UnicodeDecodeError:
+        return False
 
 
 def refuse_if_emulator_dials_a_broker(image, environment):
     """An emulator image names no broker unless PANEL_SIM_BROKER=1 asked for it. @req DEV-13"""
     if environment.get("PANEL_SIM") is None or environment.get("PANEL_SIM_BROKER") == "1":
         return
-    if BROKER_ADDRESS.search(image.read_bytes()):   # the address stays unprinted: a build log is read by others
+    if any(map(is_text, BROKER_ADDRESS.findall(image.read_bytes()))):   # the address stays unprinted: a build log is read by others
         raise Refused(f"{image.name} is an emulator image and carries a broker address, so a run with a network would "
                       f"connect to it. PANEL_SIM_BROKER=1 builds a broker in on purpose; tools/emulator_broker.cmake "
                       f"leaves it out otherwise.")

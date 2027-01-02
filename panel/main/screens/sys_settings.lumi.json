@@ -23,10 +23,11 @@
       "height": "7mm",
       "background-color": "surface-1",
       "border-radius": "1mm",
-      "padding": 4
+      "padding": "1mm"
     },
     "line": {
       "width": "fill",
+      "height": "fill",
       "align": "center",
       "gap": "1mm"
     },
@@ -44,7 +45,7 @@
       "gap": "0.3mm",
       "background-color": "surface-1",
       "border-radius": "1mm",
-      "padding": 2
+      "padding": "1mm"
     },
     "go": {
       "background-color": "accent",
@@ -81,7 +82,8 @@
         "children": [
           {
             "type": "row",
-            "class": "line",
+            "class": "pair",
+            "align": "center",
             "children": [
               {
                 "type": "label",
@@ -228,9 +230,15 @@
             },
             "children": [
               {
-                "type": "label",
-                "text": "\uf015  Home",
-                "class": "v"
+                "type": "row",
+                "class": "line",
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "\uf015  Home",
+                    "class": "v"
+                  }
+                ]
               }
             ]
           },

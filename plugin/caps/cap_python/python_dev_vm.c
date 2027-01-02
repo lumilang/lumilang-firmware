@@ -283,8 +283,7 @@ void python_dev_handlers_run(void)
 static void serve(void)
 {
     for (;;) {
-        mp_obj_t loop = python_tasks_loop();
-        if (loop != MP_OBJ_NULL && !python_vm_loop(loop)) return;
+        if (!python_tasks_run()) return;
         if (!python_vm_serving() || python_dev_wait(never, NULL, 5) == DEV_STOP) return;
         python_dev_handlers_run();
     }

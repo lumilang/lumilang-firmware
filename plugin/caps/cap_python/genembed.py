@@ -70,7 +70,6 @@ def add_asyncio(source: Path, work: Path) -> None:
     scratch = work / "asyncio"
     scratch.mkdir()
     try:
-        (work / "package" / "py" / "modasyncio.c").write_text(freeze_asyncio.scheduler(source))
         text = freeze_asyncio.freeze(source, mpy_cross(source), work / "build-embed/genhdr/qstrdefs.preprocessed.h", scratch)
     except freeze_asyncio.Moved as moved:
         raise fetchdep.FetchError(f"asyncio: {moved}") from moved
@@ -81,9 +80,9 @@ def add_asyncio(source: Path, work: Path) -> None:
 def package_dir() -> Path:
     source = fetchdep.source_dir(PIN)
     digest = hashlib.sha256()
-    for path in [PIN, CONFIG, Path(__file__), HERE / "freeze_asyncio.py", *SCANNED, *PARTS]:
+    for path in [PIN, CONFIG, Path(__file__), HERE / "freeze_asyncio.py", HERE / "panel_asyncio.py", *SCANNED, *PARTS]:
         digest.update(path.read_bytes())
-    scanned = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_math.c"] + ([*SESSION_SOURCES, source / "extmod" / "modasyncio.c"] if SESSION else [])
+    scanned = [HERE / "python_vm.c", HERE / "python_json.c", HERE / "python_math.c"] + (SESSION_SOURCES if SESSION else [])
     includes = [HERE / "include", HERE.parents[2] / "panel" / "components" / "json_stream" / "include"]
     defines = (" -DCAP_PYTHON_SESSION=1" if SESSION else "") + (" -DPANEL_DEV_PYTHON=1" if DEV else "")
     defines += "".join(f""" '-DCAP_PYTHON_SURFACES_PART="{part.name}"'""" for part in PARTS)

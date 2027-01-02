@@ -86,13 +86,32 @@ static void name_the_question(void)
     say_in_question("#", count);   /* all of them, also those the glass has no room to show at once */
 }
 
-static void show_panel(panel_view_t shown)
+/* The question's text whole, a piece at a time: its marks are filled in before it is parsed (FMT-31's exception). */
+static bool hold_piece(void *unused, const char *text, size_t length)
+{
+    (void) unused;
+    size_t held = s_panel_doc ? strlen(s_panel_doc) : 0;
+    char *grown = realloc(s_panel_doc, held + length + 1);
+    if (!grown) return false;
+    memcpy(grown + held, text, length);
+    grown[held + length] = '\0';
+    s_panel_doc = grown;
+    return true;
+}
+
+static void drop_panel_doc(void)
 {
     free(s_panel_doc);
+    s_panel_doc = NULL;
+}
+
+static void show_panel(panel_view_t shown)
+{
+    drop_panel_doc();
     s_panel = shown;
     s_own_view = shown != PANEL_NONE;
     s_drawn = false;
-    s_panel_doc = shown == PANEL_NONE ? NULL : plug_builtin("consent_ask");
+    if (shown != PANEL_NONE && !plug_builtin("consent_ask", hold_piece, NULL)) drop_panel_doc();
     if (shown == PANEL_ASK) name_the_question();
 }
 

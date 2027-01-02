@@ -5,7 +5,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "cap_keep.h"
@@ -29,7 +28,7 @@
 __attribute__((weak)) size_t cap_python_log(char *out, size_t room);
 __attribute__((weak)) const char *cap_python_report(void);
 
-/* Shown when the screen local_edit has no room to inflate: what is on can still be turned off. */
+/* Shown when the screen local_edit has no room to be read: what is on can still be turned off. */
 static const char BARE_VIEW[] =
     "{\"lumilang\":1,\"id\":\"local_edit\",\"root\":{\"type\":\"button\",\"id\":\"local_toggle\",\"width\":\"fill\",\"height\":\"fill\","
     "\"text\":\"Local editing: {on == 0 ? 'turn on' : 'turn off'}\",\"on\":{\"tap\":{\"emit\":\"local.toggle\"}}}}";
@@ -46,6 +45,7 @@ static char s_address[16];
 static char s_state[sizeof STATE_FORMAT - 5 * 2 + 2 + 1   /* the gap in the code */
                     + (sizeof s_address - 1) + (sizeof s_code - 1) + (sizeof s_shown - 1)];
 static bool s_painted;                     /* the view's state is drawn; cleared to draw it again */
+static bool s_drawing;                     /* redraw() is asking view(): its state is on the way, no tick need follow */
 static bool s_own_view = true;             /* the page is this plugin's own, not a lent document (plug.h own_view) */
 static const uint8_t *s_lent;              /* a stored document on loan from the runtime, mapped, not copied */
 static size_t s_lent_bytes;
@@ -222,14 +222,14 @@ static esp_err_t init(void)
 
 static const char *view(void)
 {
-    char *own = s_lent ? NULL : plug_builtin("local_edit");
+    plug_doc_reader_t *reader = plug_view_read_begin();
     if (!s_lent) {
-        s_painted = false;
-        if (!own) return BARE_VIEW;
+        if (!s_drawing) s_painted = false;
+        plug_builtin("local_edit", plug_doc_sink, reader);
+        const char *own = plug_view_read(reader);
+        return own ? own : BARE_VIEW;
     }
-    plug_doc_reader_t *reader = plug_view_read_begin();   /* a stored document is parsed where it lies, in mapped flash */
-    plug_doc_read(reader, own ? own : (const char *) s_lent, own ? strlen(own) : s_lent_bytes);
-    free(own);
+    plug_doc_read(reader, (const char *) s_lent, s_lent_bytes);   /* a stored document is parsed where it lies, in mapped flash */
     return plug_view_read(reader);
 }
 
@@ -241,7 +241,9 @@ static void redraw(void)
     char code[sizeof s_code + 1] = "";
     if (shown == 1) snprintf(code, sizeof code, "%.3s %s", s_code, s_code + 3);   /* two groups; the page drops the gap */
     snprintf(s_state, sizeof s_state, STATE_FORMAT, shown, cap_python_log != NULL, s_address, code, s_shown);
+    s_drawing = true;
     plug_refresh(s_state);
+    s_drawing = false;
 }
 
 /* The network came, went or gave another address since the last drawing: the glass names only one that answers. */

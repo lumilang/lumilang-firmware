@@ -139,7 +139,7 @@ PROBES = {
     "points": [[[0, 100], [100, 0], [50, 50]]], "rotate": [45], "anchor": [[0, 0]], "overflow": [12],
     "d": ["M10 10 L90 90 L10 90 Z"], "view": [[0, 0, 50, 50]], "fill-rule": ["even-odd"],
     "needle": [{"value": 40, "length": 40}], "ticks": [{"count": 6, "inner": 30, "outer": 45}],
-    "poc-trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
+    "trend": [{"value": {"$": "v"}}], "route": [{"from": "a", "to": "b"}],
     "src": ["mdi:plus"], "fit": ["cover", "fill", "none"], "alt": ["plus"], "tint": ["danger"], "radius": [12],
     "kind": ["password", "number", "pin"], "decimals": [2], "max-length": [3], "min-length": [3],
     "options": [["one", "two"]], "pattern": ["digits"], "placeholder": ["Type here"],
@@ -195,7 +195,7 @@ COMPANIONS = {
 }
 
 # Keys that stand in for another on the node: a line draws its `points` before a needle, ticks, trend or route.
-REPLACES = {"needle": "points", "ticks": "points", "poc-trend": "points", "route": "points"}
+REPLACES = {"needle": "points", "ticks": "points", "trend": "points", "route": "points"}
 
 # The parent a key needs to show: `at` places in a box, `span` covers columns of a grid, `hit-items` names a 3D item.
 PARENTS = {"at": "box", "span": "grid", "route-gap": "routes", "hit-items": "scene"}

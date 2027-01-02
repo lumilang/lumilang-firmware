@@ -1120,7 +1120,7 @@ def python_real_parts(without_renderer=False):
     stream = [JSON_STREAM / "json_stream.c"] + ([lwjson_source()] if without_renderer else [])   # a renderer build links LwJSON beside luminode.c
     return (ours + number + stream + third_party,
             [cap / "port", package, cap, cap / "include", JSON_STREAM / "include", lwjson_dir(), *([ROOT / "lumilang" / "engine", LUMILANG_INCLUDE] if without_renderer else [])],
-            ["-lm", "-Wl,--wrap=mp_compile", "-Wl,--wrap=mp_seq_multiply", "-Wl,--wrap=__assert_fail"],
+            ["-lm", "-Wl,--wrap=mp_compile", "-Wl,--wrap=mp_seq_multiply", "-Wl,--wrap=mp_cstack_check", "-Wl,--wrap=mp_obj_equal", "-Wl,--wrap=mp_unary_op,--wrap=mp_call_function_n_kw,--wrap=mp_call_method_n_kw,--wrap=m_malloc_maybe", "-Wl,--wrap=__assert_fail"],
             {**{src: [mark] for src in ours}, **{src: ["-w", mark] for src in third_party}})
 
 

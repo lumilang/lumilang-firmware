@@ -18,6 +18,7 @@ HW-182: the DSI frame gate on a scripted scan-out, with a mutant per rule. HW-21
 mutant per rule. HW-273: the esp-at modem's command lines and answer parsing, with a mutant per rule. HW-40: the SPI touch's own bus, with a
 mutant per rule. HW-220: test_board_io_storage.py's checks. Exits 1 on a failure.
 """
+import hashlib
 import json
 import os
 import re
@@ -228,10 +229,42 @@ def epd_colour_run(directory, colour_source=COMPONENT / "epd_colour.c", panel_so
     return run.returncode, run.stdout + run.stderr
 
 
+# @req HW-251. SHA-256 of what each board's glass is sent for a start and one frame. The five vendor tables that came back were recorded
+# from 7b44187b~1's epd_colour.c, the others and the `_datasheet` one from d8c447d1's.
+EPD_COLOUR_SENT = {
+    "paperlesspaper_openpaper_7": "b52e5e8bb08fafaf4c1cfab4b58cfbd7c9b12567a8521f1b3ab1f92060d008d5",
+    "soldered_inkplate_6color": "85a03faa7d2d274834f4aed71f6e8f77af577c8887f139124a7773a86525599f",
+    "soldered_inkplate_13spectra": "61411595e3a2337f8f4e8cf466725ae9cc0c931fa6024d4433904c6a03549147",
+    "paperlesspaper_openpaper_l": "4d730d9974945aa39bb0e26972993d61ae7344330aa38b2bf133a48a05aeec58",
+    "seeed_reterminal_e1002": "ddf22793c95160e72f3360f6207f7f96ea8f59a5f54cf8734425ff271b4d3ee8",
+    "seeed_ee04_73e6": "ddf22793c95160e72f3360f6207f7f96ea8f59a5f54cf8734425ff271b4d3ee8",
+    "waveshare_photopainter_73": "b4290013b5652e72f7a994c8926ae1169003cf232b961fc30e83986661b75afc",
+    "waveshare_epaper_73f": "0ec1eacd16901b71e8a3eb683fb8ba09d68bb676bb4a7e4070dbd4786b214bb4",
+    "seeed_reterminal_e1004": "9dcdd050e42099d61ffb133e651c1b7c10f0fc2ae7ca7b33c0dbde2bda3346fc",
+    "seeed_ee02": "e92cdc79e056cc7411969d129bcf2b89904b29af3ff81d6502ab1a83a5023d41",
+    "soldered_inkplate_6color_datasheet": "7c3e1ec13b0e3ab99d5363d6caa37d1cc7daf91220eb26c787752a343e0cfb61",
+    "waveshare_133e6": "cdfa2b6ed62ef07925fd2adc6183b4936493f48c997b69cf10e8eeb8136e8f9a",
+}
+TOUCH_BAR_SETTINGS = "a147a1d8c38d0a3e9911510c8bf4548c1481b1eb5ce2b16ee7a65d4ba586e7ca"   # the bytes of SETTINGS at 7b44187b~1
+
+
+def check_epd_colour_sent(directory):
+    """HW-251 @req HW-260: every colour board is sent the recorded bytes, and the TRMNL X's bar settings are the recorded ones."""
+    run = subprocess.run([str(Path(directory) / "epd_colour"), "sequences"], capture_output=True, text=True, check=True)
+    sent = {board: hashlib.sha256(rest.encode()).hexdigest() for board, rest in (line.split(" ", 1) for line in run.stdout.splitlines())}
+    changed = sorted(board for board in {*sent, *EPD_COLOUR_SENT} if sent.get(board) != EPD_COLOUR_SENT.get(board))
+    check(not changed, f"sent other bytes than recorded: {changed}")
+    table = re.search(r"SETTINGS\[\] = \{(.*?)\};", (COMPONENT / "board_io_touch_bar.c").read_text(), re.S).group(1)
+    words = re.sub(r"/\*.*?\*/", "", table, flags=re.S).replace("SYSTEM_CONTROL", "0xC0").replace("CONTROL_LOW_POWER", "0x10")
+    settings = bytes(int(word, 0) for word in re.findall(r"\w+", words))
+    check(hashlib.sha256(settings).hexdigest() == TOUCH_BAR_SETTINGS, "the touch bar's settings are not the recorded ones")
+
+
 def check_epd_colour(directory):
     """HW-251: every colour table equals its board document's bytes, and the test fails when one byte of a table moves."""
     code, output = epd_colour_run(directory)
     check(code == 0, f"test_board_io_epd_colour: {output.strip()}")
+    check_epd_colour_sent(directory)
     source = (COMPONENT / "epd_colour.c").read_text()
     for name, old, new in (("a vendor byte", "ED2208_BOOSTERS(0x16, 0x25)", "ED2208_BOOSTERS(0x17, 0x25)"),
                            ("a master-only step sent to both", "0xa5, MASTER | 3", "0xa5, 3"),
@@ -368,6 +401,61 @@ def mutated(directory, name, old, new):
     return copy
 
 
+RGB666_SLIPS = (
+    ("zero fill instead of bit replication", " | ((pixel >> 13) & 0x04)", ""),
+    ("every slice queued as colour data", "row < y_end ? esp_lcd_panel_io_tx_param", "row < 0 ? esp_lcd_panel_io_tx_param"),
+    ("the row gap dropped", "row + panel->gap_y, row + rows - 1 + panel->gap_y", "row, row + rows - 1"),
+    ("the 120 ms after a reset dropped", "    vTaskDelay(pdMS_TO_TICKS(BOARD_IO_RGB666_RESET_WAIT_MS));\n", ""),
+    ("the buffer written before the queued slice has drained", "    const uint16_t *from = color_data;\n",
+     "    const uint16_t *from = color_data;\n    panel->staging[0] ^= 0xFF;\n"),
+)
+
+
+def rgb666_run(directory, name, source):
+    program = Path(directory) / name
+    built = subprocess.run(epd_compile(["-DCONFIG_BOARD_IO_DRIVER_ILI9488_SPI=1"], "-O1", "-o", str(program), str(COMPONENT / "test" / "test_board_io_rgb666.c"),
+                                       str(EPD_STUB / "epd_stub.c"), str(source)), capture_output=True, text=True)
+    check(built.returncode == 0, f"{name} does not build: {built.stderr[-800:]}")
+    return subprocess.run([str(program)], capture_output=True, text=True) if built.returncode == 0 else None
+
+
+def rgb666_clocks(directory, switch):
+    """The one-wire SPI clock board_io_display.h gives an ILI9488 and an ST7789, built with the 18-bit row's switch at `switch`."""
+    source, program = Path(directory) / f"clock{switch}.c", Path(directory) / f"clock{switch}"
+    source.write_text('#include <stdio.h>\n#include "board_io_display.h"\nint main(void)\n{\n    printf("%d %d", '
+                      'board_io_spi_pclk_hz(BOARD_IO_PANEL_ILI9488), board_io_spi_pclk_hz(BOARD_IO_PANEL_ST7789));\n    return 0;\n}\n')
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", "-DESP_PLATFORM", f"-DCONFIG_BOARD_IO_DRIVER_ILI9488_SPI={switch}",
+                    f"-I{ROOT / 'probe/test/host/idf'}", f"-I{COMPONENT / 'include'}", "-o", str(program), str(source)], check=True)
+    return subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout
+
+
+def rgb666_pixel_cost(directory):
+    """The join slack of a one-wire SPI board at 16 bits and at 18: a 24-bit pixel at 20 MHz is three times as dear."""
+    source, program = Path(directory) / "cost.c", Path(directory) / "cost"
+    source.write_text('#include <stdio.h>\n#include "board_io_flush_cost.h"\nint main(void)\n{\n'
+                      '    board_io_flush_board_t board = {.bus = BOARD_IO_FLUSH_SPI, .cpu_mhz = 240, .cpu = BOARD_IO_CPU_XTENSA, .overlapped = true};\n'
+                      '    unsigned narrow = board_io_join_slack_px(&board);\n    board.bus = BOARD_IO_FLUSH_SPI_18BIT;\n'
+                      '    printf("%u %u", narrow, (unsigned) board_io_join_slack_px(&board));\n    return 0;\n}\n')
+    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", f"-I{COMPONENT / 'include'}", "-o", str(program), str(source),
+                    str(COMPONENT / "board_io_flush_cost.c")], check=True)
+    return [int(word) for word in subprocess.run([str(program)], capture_output=True, text=True, check=True).stdout.split()]
+
+
+def check_rgb666(directory):
+    """HW-283: the 18-bit pixels of every RGB565 value, the slices a flush goes out in, and each slip of RGB666_SLIPS caught."""
+    run = rgb666_run(directory, "rgb666", COMPONENT / "board_io_rgb666.c")
+    check(run is not None and run.returncode == 0, f"test_board_io_rgb666: {run and run.stdout[-1500:]}")
+    for index, (what, old, new) in enumerate(RGB666_SLIPS):
+        slipped = rgb666_run(directory, f"rgb666_slip{index}", mutated(directory, "board_io_rgb666.c", old, new))
+        check(slipped is not None and slipped.returncode != 0, f"rgb666: {what} is not caught")
+    clocks = [rgb666_clocks(directory, switch) for switch in (1, 0)]
+    check(clocks == ["20000000 40000000", "40000000 40000000"], f"rgb666: the SPI clocks with the switch on and off are {clocks}")
+    narrow, wide = rgb666_pixel_cost(directory)
+    # band 85000 instructions at 240 MHz + 36 us of commands = 390166 ns, over 400 ns and 1200 ns a pixel
+    check((narrow, wide) == (975, 325), f"rgb666: the join slack at 16 and 18 bits is {narrow} and {wide}")
+    print(run.stdout.strip() if run else "rgb666: did not build")
+
+
 def check_dcs(directory):
     """HW-165: dcs_panel.c sends a table byte for byte with its pauses; each table equals the bytes read out of its pinned source; a changed byte, a lost pause and a skipped step each fail."""
     fresh = dcs_run(directory, "dcs_trace")
@@ -379,19 +467,20 @@ def check_dcs(directory):
         section = re.search(rf"^== {name}\n(.*?)^(?:== |-- |init_matches)", fresh + "-- \n", re.M | re.S).group(1)
         table = section.splitlines()[1:1 + len(sequence)]
         check(table == sequence, f"{name}: board_io_sequences.c differs from golden/{name}.sequence, the bytes of its pinned source")
-    flipped = mutated(directory, "board_io_sequences.c", "{0xB6, (const uint8_t[]){0x25}", "{0xB6, (const uint8_t[]){0x26}")
+    flipped = mutated(directory, "board_io_sequences.c", "BOARD_IO_STEP(0xB6, 0, 0x25)", "BOARD_IO_STEP(0xB6, 0, 0x26)")
     check(dcs_run(directory, "dcs_flipped", sequences_source=flipped) != golden, "a changed table byte is not caught")
-    source_wait = mutated(directory, "board_io_sequences.c", "{0xE0, (const uint8_t[]){0x01}, 1, 100}", "{0xE0, (const uint8_t[]){0x01}, 1, 10}")
+    source_wait = mutated(directory, "board_io_sequences.c", "BOARD_IO_STEP(0xE0, 100, 0x01)", "BOARD_IO_STEP(0xE0, 10, 0x01)")
     check(dcs_run(directory, "dcs_source_wait", sequences_source=source_wait) != golden, "the datasheet's PLL wait turned back into the source's 10 ms is not caught")
     wrong_write = mutated(directory, "dcs_panel.c", ".write = 0x5C", ".write = 0x2C")
     check(dcs_run(directory, "dcs_wrong_write", panel_source=wrong_write) != golden, "the SSD1351 write command turned into the DCS one is not caught")
-    no_enable = mutated(directory, "board_io_sequences.c", "    {0xFE, (const uint8_t[]){0x00}, 0, 0},\n", "")
+    no_enable = mutated(directory, "board_io_sequences.c", "    BOARD_IO_STEP(0xFE, 0),\n", "")
     check(dcs_run(directory, "dcs_no_enable", sequences_source=no_enable) != golden, "the GC9107 table without the inter register enable is not caught")
-    library_bytes = mutated(directory, "board_io_sequences.c", "{0xB0, (const uint8_t[]){0x68, 0x01}, 2, 0}", "{0xB0, (const uint8_t[]){0x68}, 1, 0}")
+    library_bytes = mutated(directory, "board_io_sequences.c", "BOARD_IO_STEP(0xB0, 0, 0x68, 0x01)", "BOARD_IO_STEP(0xB0, 0, 0x68)")
     check(dcs_run(directory, "dcs_library_bytes", sequences_source=library_bytes) != golden, "the library's B0 without OSC_EN is not caught")
-    no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(each->delay_ms);\n", "")
+    no_pause = mutated(directory, "dcs_panel.c", "        pause_ms(step.pause_ms);\n", "")
     check(dcs_run(directory, "dcs_no_pause", panel_source=no_pause) != golden, "a lost pause is not caught")
-    skipped = mutated(directory, "dcs_panel.c", "for (int step = 0; step < dcs->init_count; step++)", "for (int step = 1; step < dcs->init_count; step++)")
+    skipped = mutated(directory, "dcs_panel.c", "*at = dcs->init, *end = at + dcs->init_size;",
+                      "*at = dcs->init + BOARD_IO_STEP_HEAD + dcs->init[1], *end = dcs->init + dcs->init_size;")
     check("init_matches_table 0" in dcs_run(directory, "dcs_skipped", panel_source=skipped), "a skipped first step is not caught")
 
 MAP_TEST = COMPONENT / "test" / "test_board_io_expander_map.c"
@@ -1278,7 +1367,7 @@ def check_support_tables(program):
             check(run(program, "rgb", name) == [str(int(init == "BUS"))], f"RGB controller {name!r} is not init {init}")
     check(run(program, "rgb", "GC9503V") == ["0"], "an RGB controller with no row gets no init, as before the table")
     ili9488 = {family: buses for _, family, buses, _ in lcdgolden.table_rows()}["ILI9488"]
-    check(ili9488 == "BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}; SPI waits on display-fleet#2548")
+    check(ili9488 == "ILI9488_SERIAL_BUS | BOARD_IO_BUS_I80", f"the ILI9488 row is on {ili9488}")
 
 
 def run(program, *words):
@@ -1350,6 +1439,7 @@ def main():
         check_ssd1677_part(program)
         check_epd_parallel(directory)
         check_dcs(directory)
+        check_rgb666(directory)
         check_expander(program)
         check_expander_map(directory)
         check_tca95_latch(directory)

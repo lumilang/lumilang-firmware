@@ -1,5 +1,8 @@
 /* @req UI-127. The join's slack: one refresh band's cost over one pixel's, each the CPU's part plus the bus's. */
 #include "board_io_flush_cost.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 
 /* The CPU's part, in instructions, fitted on QEMU -icount over join slacks 0..4000 (sprinklers flows,
  * turntable_house_3d): a band walks the tree from the screen, finds its top object and dispatches the draw tasks of
@@ -21,6 +24,10 @@ static bus_cost_t bus_cost(const board_io_flush_board_t *board)
     switch (board->bus) {
     case BOARD_IO_FLUSH_SPI:
         return (bus_cost_t) {36000, 16000u / (BOARD_IO_SPI_PCLK_HZ / 1000000)};
+#if !defined(ESP_PLATFORM) || CONFIG_BOARD_IO_DRIVER_ILI9488_SPI
+    case BOARD_IO_FLUSH_SPI_18BIT:
+        return (bus_cost_t) {36000, 24000u / (BOARD_IO_SPI_ILI9488_PCLK_HZ / 1000000)};
+#endif
     case BOARD_IO_FLUSH_QSPI:
         return (bus_cost_t) {36000, 16000u / (4u * (BOARD_IO_QSPI_PCLK_HZ / 1000000))};
     case BOARD_IO_FLUSH_I80: {

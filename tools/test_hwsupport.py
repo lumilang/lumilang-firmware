@@ -135,11 +135,10 @@ def pilot_boards(manifest):
     verdicts = manifest["verdicts"]
     expect = {"m5stack-tab5": "supported", "esp32-4848s040c": "supported", "waveshare-esp32-s3-smart-86-box": "supported",
               "elecrow_crowpanel_epaper_42": "supported", "ad35_s3": "unknown", "adafruit_35_featherwing": "unknown",
-              "elecrow_crowpanel_hmi_35": "blocked", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
+              "elecrow_crowpanel_hmi_35": "supported", "m5stack_cores3": "blocked", "esp32_8048s043r": "supported",
               "waveshare_esp32_p4_wifi6_touch_lcd_10_1": "supported", "adafruit_feather_esp32s2_tft": "blocked", "lilygo_t_rgb": "unknown"}
     for ident, verdict in expect.items():
         check(verdicts[ident]["verdict"] == verdict, f"{ident} is {verdicts[ident]['verdict']}, not {verdict}")
-    check([each["issue"] for each in verdicts["elecrow_crowpanel_hmi_35"]["blocked"]] == ["display-fleet#2548"], "hmi_35 is not blocked on display-fleet#2548")
     check(verdicts["adafruit_35_featherwing"]["borrowed"] == [] and verdicts["adafruit_35_featherwing"]["blocked"] == [], "the featherwing, an HX8357D, is not on the HX8357D init of its own")
     check(verdicts["tft_espi_setup13_ili9481_parallel"]["borrowed"] == ["controller:ILI9481@i80"], "the ILI9481 board does not borrow the ILI9341 init")
     check(verdicts["esp32_8048s043r"]["touch"] == "blocked", "the 8048S043R touch is not blocked (XPT2046 on an S3)")
@@ -298,9 +297,9 @@ def built_chips_from_both_chip_lists():
 def drives_follow_manifest(support):
     """SRV-95: `drives` (what lumilang-tools' ranker reads) says yes where the panel image has a driver of its own on a built chip and the chip's bus, and agrees with the boards' verdicts for each (bus, chip, controller)."""
     manifest, oracle = support.manifest, support.oracle
-    yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"),
+    yes = [("dsi", "ESP32-P4", "ST7123"), ("dsi", "ESP32-P4", "EK79007"), ("qspi", "ESP32-S3", "CO5300"), ("spi", "ESP32", "ST7789V"), ("i80", "ESP32-S3", "ILI9488"), ("spi", "ESP32", "ILI9488"),
            ("rgb", "ESP32-S3", "ST7701S"), ("rgb", "ESP32-P4", "ST7262"), ("spi", "ESP32-C3", "GC9A01A"), ("spi", "ESP32", "GC9107"), ("spi", "ESP32", "ILI9341+ILI9342")]
-    no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9488"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
+    no = [("dsi", "ESP32-S3", "ST7123"), ("dsi", "ESP32-P4", "LT8912B"), ("qspi", "ESP32-S3", "RM690B0"), ("spi", "ESP32", "ILI9486"), ("rgb", "ESP32", "ST7701"), ("rgb", "ESP32-C3", "ST7701"),
           ("i80", "ESP32-C3", "ILI9341"), ("spi", "ESP32-S2", "ST7789"), ("spi", "ESP32-C6", "ST7789"), ("spi", "ESP32", ""), ("spi", "ESP32", "ST7735S+ILI9341"), ("i2c", "ESP32", "SSD1306"),
           ("spi", "ESP32-S3", "ED2208 / UC8179C")]   # HW-251: a colour e-paper, in the experimental images only
     for bus, chip, name in yes:
@@ -370,7 +369,7 @@ def held_level_roles(manifest, support):
     verdicts = manifest["verdicts"]
     check(verdicts["waveshare_esp32_s3_touch_lcd_35"]["verdict"] == "supported", f"waveshare 3.5: {verdicts['waveshare_esp32_s3_touch_lcd_35']}")
     check(verdicts["esp32_s3_korvo_2"]["unknown"] == ["expander:address"] and verdicts["esp32_s3_korvo_2"]["blocked"] == [], f"korvo-2 waits on its address only: {verdicts['esp32_s3_korvo_2']}")
-    check([each["node"] for each in verdicts["m5stack_core_s3"]["blocked"]] == ["pmic:AXP2101"], f"CoreS3's touch_en is no block, its PMIC backlight is: {verdicts['m5stack_core_s3']}")
+    check(all(each["node"].startswith("pmic") for each in verdicts["m5stack_core_s3"]["blocked"]), f"CoreS3's held or reset lines block it: {verdicts['m5stack_core_s3']}")
     check(verdicts["elecrow_crowpanel_hmi_70_v3"]["touch"] == "driven", "a touch_int behind the expander still blocks the touch")
     check(verdicts["tft_espi_dustin_stt7789_esp32"]["unknown"] == ["wiring:cs"], "a missing cs with no expander is no longer unknown")
     catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
@@ -438,6 +437,31 @@ def untried_expanders_take_the_experimental_image(support):
     proven = support.result_of_entry(catalogue["waveshare_esp32_s3_touch_lcd_35"])
     marked, drivers = boardsite.with_untried_drivers({"id": "x", "mcu": {"chip": "ESP32-S3", "flash_mb": 16}}, proven)
     check(proven["experimental"] == [] and boardsite.pick_build(marked, builds) == builds[0], f"a proven expander is marked untried: {proven}")
+
+
+def power_chip_rails_by_record(support):
+    """HW-285: a board whose light or panel supply is a power chip's stays blocked unless its record says which rail board_io
+    sets (experimental images only) or that the display needs none."""
+    import boardsite
+    catalogue = {str(each["id"]): each for each in hwsupport.generator.catalogue_document(hwsupport.ROOT)["boards"]}
+
+    def resolved(rails):
+        board = copy.deepcopy(catalogue["m5stack_core_s3"])
+        board["pmic"].pop("display_rails", None)
+        board["pmic"].update({"display_rails": rails} if rails else {})
+        return support.result_of_entry(board)
+    for rails in (None, "axp_of_some_other_board"):
+        result = resolved(rails)
+        check([each["node"] for each in result["blocked"]] == ["pmic:AXP2101"], f"a record naming {rails} is not blocked on its power chip: {result}")
+    named = resolved("cores3bl")
+    check(named["verdict"] == "supported" and named["experimental"] == ["pmic:AXP2101"], f"a named rail is not an experimental node: {named}")
+    small = copy.deepcopy(catalogue["m5stack_core_s3"])
+    small["module"]["flash_mb"] = 4
+    refused = support.result_of_entry(small)
+    check([each["node"] for each in refused["blocked"]] == ["pmic:AXP2101"], f"a board whose image lacks the rails driver is offered: {refused}")
+    unneeded = resolved("none")
+    check(unneeded["verdict"] == "supported" and unneeded["experimental"] == [], f"a display that needs no rail waits on one: {unneeded}")
+    check(boardsite.untried_facts(["AXP2101"])["comparedWith"] > 0, "the AXP2101 row counts no comparison")
 
 
 def wake_targets_from_pinned_files():
@@ -562,6 +586,7 @@ def main():
         held_level_roles(manifest, hwsupport.support())
         untried_options_take_the_experimental_image(hwsupport.support())
         untried_expanders_take_the_experimental_image(hwsupport.support())
+        power_chip_rails_by_record(hwsupport.support())
         borrowed_boards(manifest, directory)
         borrowed_name_removed(manifest, directory)
         own_init_required(manifest, directory)

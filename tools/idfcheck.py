@@ -3,7 +3,7 @@
 
 tools/idf-image.yml names the ESP-IDF image the firmware builds with, by digest, and the ESP-IDF and mbedTLS commits in it.
 A tag can be republished under the same name, and then a build comes out of another compiler with nothing said; this reads
-the commits from the image it runs in and fails when they differ. An image built on the recorded one passes too.
+the commits from the image it runs in and fails when they differ, or when tools/http_client_log.h names other functions than its HTTP client has. An image built on the recorded one passes too.
 
     idfcheck check      compare this environment's toolchain against the record
     idfcheck show       print the record
@@ -23,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RECORD = ROOT / "tools" / "idf-image.yml"
+CLIENT_LOG = ROOT / "tools" / "http_client_log.h"
 
 # The fields `record` rewrites; the image reference is written by hand.
 DERIVED = ("idf_describe", "idf_commit",
@@ -144,6 +145,15 @@ def derive():
     return found
 
 
+def link_functions(client, header):
+    """Why tools/http_client_log.h no longer names the functions in which ESP-IDF's HTTP client takes up a link; None when it does. @req SEC-60"""
+    bodies = re.split(r"^(?=[a-z][^;{]*\)\n\{)", client, flags=re.M)
+    takes = {re.search(r"(\w+)\(", body)[1] for body in bodies
+             for call in re.findall(r"ESP_LOG[EWI]\((.*?)\);", body, re.S) if re.search(r",\s*(url|client->location)\b", call)}
+    known = set(re.findall(r'HTTP_CLIENT_IN\("(\w+)"\)', header))
+    return None if takes == known else f"ESP-IDF's HTTP client takes up links in {sorted(takes)}, tools/http_client_log.h knows {sorted(known)}"
+
+
 def cmd_check(_args):
     want = read_record()
     if not DIGEST_RE.match(want.get("image_ref", "")):
@@ -158,7 +168,10 @@ def cmd_check(_args):
         print(f"idfcheck: {want.get('image_ref')} is the recorded one — "
               f"ESP-IDF {found['idf_describe'] or found['idf_commit'][:12]}, "
               f"mbedTLS {found['mbedtls_describe'] or found['mbedtls_commit'][:12]}")
-        return 0
+        wrong = link_functions((idf_path() / "components/esp_http_client/esp_http_client.c").read_text(), CLIENT_LOG.read_text())
+        if wrong:
+            print(f"idfcheck: {wrong}", file=sys.stderr)
+        return 1 if wrong else 0
     print("idfcheck: the toolchain is NOT the one this tree records.\n",
           file=sys.stderr)
     for k in DERIVED:
