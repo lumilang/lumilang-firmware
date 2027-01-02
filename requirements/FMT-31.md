@@ -5,7 +5,7 @@
 The firmware's own screens (the board-settings check, the network picker and its password page, and the documents in
 the system layers: the navigation bar, the console strip, the FPS graph, the gesture handle, the settings sheet) are
 LumiLang documents. Stored deflated they take about a third of their text in flash, in the bundle FMT-14 already
-defines, read by the ROM's tinfl (figures in the note). On a board without PSRAM an inflated text beside the parse and
+defines, read by the engine's own inflate (figures in the note). On a board without PSRAM an inflated text beside the parse and
 the build is the largest block of all: the pairing screen's is 32 KB of a 64 KB peak. So no document is held whole as
 decoded text, whatever brings it. The navigation bar stays plain text in flash: a decoder borrows memory, and a bar
 that fails to load leaves the panel without back and home.

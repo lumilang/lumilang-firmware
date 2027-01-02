@@ -21,8 +21,7 @@ compressed, inflated and parsed document in memory at once, and must not let a s
 
 ## note
 
-The bundle, tinfl's 11 KB and a 5 KB window are held while the entry is parsed; without PSRAM that is internal RAM
+The bundle, the inflate's 1.1 KB and a 4 KB window are held while the entry is parsed; without PSRAM that is internal RAM
 on top of the parse, so a large document can build as plain text and be refused `no_memory` as a bundle. A 4 KB
-window costs 3 to 8 % in size against 32 KB. The window slides by 1 KB, so a distance between 4 and 5 KB is
-either decoded right or refused; a farther one is always refused. Every view reader takes a bundle, not only the
+window costs 3 to 8 % in size against 32 KB. A distance past 4 KB is refused. Every view reader takes a bundle, not only the
 server's document. A signature is neither needed nor checked. Figures are in the pull request.

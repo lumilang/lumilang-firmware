@@ -21,7 +21,7 @@ from lumilang_cc import MAIN, harness, run
 sys.path.insert(0, str(MAIN / "screens"))
 import screenpack  # noqa: E402
 
-STUBBED = ("sdkconfig.h", "lvgl.h", "multi_heap.h", "freertos/FreeRTOS.h", "freertos/task.h", "miniz.h",
+STUBBED = ("sdkconfig.h", "lvgl.h", "multi_heap.h", "freertos/FreeRTOS.h", "freertos/task.h",
            "psa/crypto.h")   # test_scratch_pool.c defines what they would
 
 

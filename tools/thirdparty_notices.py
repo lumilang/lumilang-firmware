@@ -38,7 +38,6 @@ PARTS = {
     "Bluetooth controller libraries": ["components/bt/controller/lib_esp32c3_family/LICENSE"],
     "tf-psa-crypto": [],
     "protobuf-c": ["components/protobuf-c/protobuf-c/LICENSE"], "esp_http_server": ["components/esp_http_server/src/httpd_main.c#", "LICENSE"],
-    "miniz (ROM tinfl)": ["components/esp_rom/include/miniz.h#"],
 }
 BSD_3 = "The conditions and the disclaimer are those of the BSD 3-clause licence, whose text stands in NOTICE under the BMI270 configuration."
 MBEDTLS = f"Copyright The Mbed TLS Contributors (the source states no year). Offered under two licences and used under the first; its text is {APACHE}."
@@ -54,7 +53,6 @@ SAID = {
                       "The list states no copyright line.",
     "http_parser": "Copyright Igor Sysoev; copyright Joyent, Inc. and other Node contributors (the source states no year).",
     "tlsf": "The text of the BSD 3-clause licence stands in lumilang-engine/NOTICE, under TLSF.",
-    "miniz (ROM tinfl)": "miniz by Rich Geldreich is in the chip's own ROM; an image holds only ESP-IDF's header for it.",
 }
 IN_NOTICE = ("components/board_io/deps/bmi270.json", "panel/main/deps/")   # NOTICE and the engine's NOTICE hold these
 LICENCE_FILE = re.compile(r"(licen[cs]e|copying|notice)(\.(txt|md))?", re.I)

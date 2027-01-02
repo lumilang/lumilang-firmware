@@ -26,7 +26,7 @@ from lumilangpack import minified  # noqa: E402
 from lumibundle import Entry, pack  # noqa: E402
 
 OUT, PLAIN_OUT = "builtin_docs.inc", "builtin_plain.inc"
-# Inflating borrows about 11 KB of heap; a navigation bar that fails to load leaves the panel without back and home.
+# Inflating borrows about 3 KB of heap; a navigation bar that fails to load leaves the panel without back and home.
 PLAIN = ("sys_nav",)
 MACROS = {"NAVBAR_TARGET_MM": ("navbar.h", "mm"), "WIFI_ROWS": ("ui_wifi.c", "")}
 

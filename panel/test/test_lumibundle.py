@@ -60,6 +60,7 @@ def corpus(tmp: Path) -> dict[str, bytes]:
         state = ROOT / "lumilang" / "examples" / f"{ex}.state.json"
         files[Path(ex).name] = lumilangpack.build(doc, {"default": json.loads(state.read_text())} if state.exists() else {})
     files["known"] = known()[0]
+    files |= {f"small-window-{distance}": small_window(distance)[0] for distance in (1700, 3000)}
     for base in ("known", "thermostat"):
         good = files[base]
         cut = list(range(0, HEADER.size + 40)) + list(range(HEADER.size + 40, len(good), 61)) + [len(good) - 1]
@@ -174,6 +175,13 @@ def repeats_at(distance: int) -> bytes:
     return unique[:distance] + unique[:200]
 
 
+def small_window(distance: int) -> tuple[bytes, bytes]:
+    """A deflate2k entry (codec 2) whose stream repeats from `distance` back, and its text: past 2 KB every reader refuses
+    it, read whole or poured."""
+    text = repeats_at(distance)
+    return one_entry(encode(text, "deflate4k"), len(text), 2), text
+
+
 def expected_one(data: bytes) -> str:
     """The Python reader's verdict on a bundle of one entry, as a pour must say it."""
     try:
@@ -194,6 +202,11 @@ def pour_corpus() -> dict[str, tuple[bytes, str]]:
     texts["reaches-as-far-as-zlib"] = repeats_at(4096 - 262)   # as far as zlib's own 4 KB window reaches
     for name, text in texts.items():
         cases[name] = (pack([Entry("doc", "document", text, "deflate4k")]), f"ok {hashlib.sha256(text).hexdigest()}")
+    for distance in (1700, 3000):
+        data, text = small_window(distance)
+        want = f"ok {hashlib.sha256(text).hexdigest()}" if distance < 2048 else "corrupt"
+        assert expected_one(data) == (want if distance < 2048 else "refused"), f"the Python reader on a distance of {distance}"
+        cases[f"small-window-{distance}"] = (data, want)
     far = repeats_at(6400)
     assert len(deflated(far)) < len(encode(far, "deflate4k")), "the 32 KB window reaches the repeat"
     cases["reaches-past-the-window"] = (one_entry(deflated(far), len(far), 1), "corrupt")

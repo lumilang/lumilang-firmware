@@ -186,6 +186,24 @@ def parse(bundle: bytes) -> tuple[dict, list[Read]]:
             "max_raw": max_raw, "raw_total": raw_total, "sha256": bundle[-32:].hex()}, out
 
 
+def _inflate(stream, body: bytes, limit: int, step: int) -> bytes:
+    """At most `limit` bytes of `body`. With `step` 1, a byte a call: zlib then holds a distance to the stream's window, as
+    the panel does a deflate2k entry; in one call it would take any distance into what the call has written. The input goes
+    in pieces so that the tail kept over stays small."""
+    if not step:
+        return stream.decompress(body, limit)
+    out, at, tail = bytearray(), 0, b""
+    while not stream.eof and len(out) < limit:
+        if not tail:
+            tail, at = body[at:at + 64], at + 64
+        piece = stream.decompress(tail, step)
+        tail = stream.unconsumed_tail
+        out += piece
+        if not piece and not tail and at >= len(body):
+            break
+    return bytes(out)
+
+
 def decode(e: Read) -> bytes:
     """An entry's bytes: stored ones checked against its sha256 before inflating, decoded ones against its length; or
     BundleError (lumibundle_read())."""
@@ -193,9 +211,9 @@ def decode(e: Read) -> bytes:
         raise BundleError("bundle-corrupt", f"'{e.name}' is not its sha256")
     if e.codec == "none":
         return e.body
-    stream = zlib.decompressobj(-15)
+    stream = zlib.decompressobj(-WINDOW_BITS[e.codec])
     try:
-        data = stream.decompress(e.body, e.raw + 1)   # never more than one byte past the length the index says
+        data = _inflate(stream, e.body, e.raw + 1, 1 if e.codec == "deflate2k" else 0)
     except zlib.error as err:
         raise BundleError("bundle-corrupt", f"'{e.name}': {err}") from None
     if len(data) != e.raw or not stream.eof:

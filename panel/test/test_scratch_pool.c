@@ -38,19 +38,7 @@ typedef const char *TaskHandle_t;
 static TaskHandle_t s_running;
 static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return s_running; }
 
-/* The ROM's inflate: one letter, of a decoder small enough for this pool. */
-typedef struct { unsigned m_dist; size_t m_dist_from_out_buf_start; } tinfl_decompressor;
-typedef enum { TINFL_STATUS_DONE, TINFL_STATUS_HAS_MORE_OUTPUT } tinfl_status;
-enum { TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF = 4, PSA_SUCCESS = 0, PSA_ALG_SHA_256 = 0 };
-#define tinfl_init(decoder) memset(decoder, 0, sizeof *(decoder))
-static tinfl_status tinfl_decompress(tinfl_decompressor *decoder, const uint8_t *in, size_t *in_size, uint8_t *start, uint8_t *out,
-                                     size_t *out_size, int flags)
-{
-    (void) decoder; (void) in; (void) start; (void) flags;
-    *out = 'x';
-    *in_size = *out_size = 1;
-    return TINFL_STATUS_DONE;
-}
+enum { PSA_SUCCESS = 0, PSA_ALG_SHA_256 = 0 };
 static int psa_hash_compute(int algorithm, const void *data, size_t size, uint8_t *out, size_t room, size_t *made)
 {
     (void) algorithm; (void) data; (void) size; (void) out; (void) room; (void) made;
@@ -76,31 +64,50 @@ static void check(const char *what, bool held)
     s_failures += !held;
 }
 
+/* The engine's inflate, faked: one letter to the sink or to `dst`, and what it was lent kept for the checks. */
+static bool s_ring;
+size_t lumibundle_inflate_size(void) { return 1100; }
+long lumibundle_inflate(struct lumibundle_inflate *state, void *dst, size_t raw, const void *src, size_t src_len, uint8_t *window,
+                        size_t window_size, lumibundle_sink_t sink, void *context)
+{
+    (void) state; (void) raw; (void) src; (void) src_len; (void) window_size;
+    s_ring = window != NULL;
+    if (dst) *(char *) dst = 'x';
+    else if (!sink(context, "x", 1)) return -LUMIBUNDLE_ERR_REFUSED;
+    return 1;
+}
+
 static bool one_letter(void *context, const char *text, size_t length)
 {
     (void) context;
     return length == 1 && text[0] == 'x';
 }
 
-/* One entry poured by `task`; the calls it made to the pool and the heap are counted anew. */
-static long pour_on(TaskHandle_t task)
+/* One entry by `task`, poured or, with `whole`, into a buffer; the calls made to the pool and the heap are counted anew. */
+static long inflate_on(TaskHandle_t task, bool whole)
 {
+    static char out[1];
     s_running = task;
     s_pool_calls = s_checked = s_unchecked = 0;
-    return lumibundle_port_ops()->inflate(NULL, 1, "", 1, one_letter, NULL);
+    return lumibundle_port_ops()->inflate(whole ? out : NULL, 1, "", 1, LUMIBUNDLE_WINDOW_SMALL, whole ? NULL : one_letter, NULL);
 }
 
 int main(void)
 {
     lv_mem_init();
-    check("before LVGL's task exists the heap above the reserve lends", pour_on("main") == 1 && !s_pool_calls && s_checked == 1);
+    check("before LVGL's task exists the heap above the reserve lends state and window",
+          inflate_on("main", false) == 1 && !s_pool_calls && s_checked == 2 && s_ring);
     panel_lvgl_task = (void *) "lvgl";
-    check("another task never touches the pool", pour_on("mqtt") == 1 && !s_pool_calls && s_checked == 1);
-    check("LVGL's task borrows from the pool and gives it back", pour_on(panel_lvgl_task) == 1 && s_pool_calls == 2 && !s_checked);
+    check("another task never touches the pool", inflate_on("mqtt", false) == 1 && !s_pool_calls && s_checked == 2);
+    check("LVGL's task borrows both from the pool and gives them back",
+          inflate_on(panel_lvgl_task, false) == 1 && s_pool_calls == 4 && !s_checked && !s_unchecked);
+    check("read whole, it borrows the state alone", inflate_on(panel_lvgl_task, true) == 1 && s_pool_calls == 2 && !s_ring);
     s_pool_full = true;
-    check("with the pool full it takes the heap above the reserve", pour_on(panel_lvgl_task) == 1 && s_pool_calls == 1 && s_checked == 1);
+    check("with the pool full it takes the heap above the reserve",
+          inflate_on(panel_lvgl_task, false) == 1 && s_pool_calls == 2 && s_checked == 2);
     s_heap_full = true;
-    check("with neither, the answer is no room", pour_on(panel_lvgl_task) == -LUMIBUNDLE_ERR_SPACE && !s_unchecked);
+    check("with neither, the answer is no room", inflate_on(panel_lvgl_task, false) == -LUMIBUNDLE_ERR_SPACE && !s_unchecked);
+    check("and read whole too", inflate_on(panel_lvgl_task, true) == -LUMIBUNDLE_ERR_SPACE);
     printf("scratch pool: %d failure(s)\n", s_failures);
     return s_failures != 0;
 }
