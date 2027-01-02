@@ -12,8 +12,9 @@ paired server's wss://. The door can go dead in four ways, and after each the br
   half     it sends half of a message and stops;
   nologin  it accepts a connection and never answers the login.
 For each: the seconds until the panel drops the line (within two keepalives; a login that is never answered within two of the
-dial's own waits, DIAL seconds each, since the MQTT client waits a second time when the first wait ends a tick early), what stands on the screen meanwhile, the seconds from
-the broker's return until a screen sent meanwhile is drawn (within a minute), and that the panel did not restart.
+dial's own waits, DIAL seconds each, since the MQTT client waits a second time when the first wait ends a tick early), what
+stands on the screen meanwhile, the seconds from the broker's return until a screen sent meanwhile is drawn (within a minute),
+and that the panel did not restart.
 A tinylab or a full lab; DEAD_BROKER_PORT (default 18881, and the one after it). Exit 0 when every check passed.
 
 @req DEV-24
@@ -81,8 +82,8 @@ class Door:
     def note(self, what, line):
         self.events.append((time.monotonic(), what, line["number"]))
 
-    def since(self, when, what):
-        return [event for event in self.events if event[0] >= when and event[1] == what]
+    def since(self, when, what=None):
+        return [event for event in self.events if event[0] >= when and what in (None, event[1])]
 
     def set(self, mode):
         """Every connection there is goes dead with the door; none comes back to life."""
@@ -246,92 +247,133 @@ def line_passes(passes, monitor):
             sys.exit(f"qemu_dead_broker: the emulator would not {'free' if passes else 'hold'} its packets: {answer}")
 
 
+def labels(board):
+    return [line for line in board.tree() if "before_" in line or "label" in line]
+
+
+def shown(board):
+    return sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
+
+
+def rounded(seconds):
+    return None if seconds is None else round(seconds, 1)
+
+
+def breaks(case, door, router, topic, monitor):
+    """The fault of `case` begins."""
+    if case == "dark":
+        return line_passes(False, monitor)
+    door.set(case)
+    if case == "half":
+        router.inject(topic, document("half_of_it" + "x" * 400), retain=True)
+    if case == "nologin":
+        door.hang_up()   # it sees that at once, and dials: the dial is what is timed
+
+
+def dropped(case, door, began, old, said):
+    """Seconds until the panel gave the line up (for nologin: how long its unanswered dial stayed open), None while it holds it."""
+    if case == "dark":
+        return time.monotonic() - began if said else None
+    closed = door.since(began, "closed")
+    if case == "nologin":
+        lives = [end[0] - taken[0] for taken in door.since(began, "taken") for end in closed if end[2] == taken[2]]
+        return lives[0] if lives else None
+    ends = [event[0] - began for event in closed if event[2] < old]
+    return ends[0] if ends else None
+
+
+def watch(case, board, door, began, start, old, keepalive):
+    """Until the panel drops the line: the seconds, what it said, and what the screen showed half a keepalive in."""
+    noticed, said, seen = None, None, None
+    while time.monotonic() - began < 3 * keepalive + 30 and noticed is None:
+        board.drain(1)
+        said = said or next((line for line in board.log[start:] if re.search(SAID, line)), None)
+        noticed = dropped(case, door, began, old, said)
+        if seen is None and time.monotonic() - began > keepalive / 2:
+            seen = shown(board)
+    return noticed, said and said.strip(), shown(board) if seen is None else seen
+
+
 def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
     print(f"{number}. {case}", flush=True)
     router.inject(topic, document(f"before_{case}"), retain=True)
     if not check(draws(board, f"before_{case}", 300) is not None, "the panel is on the broker and draws its document"):
         return
-    start, began = len(board.log), time.monotonic()
-    old = len(door.lines)
-    if case == "deaf":
-        door.set("deaf")
-    elif case == "dark":
-        line_passes(False, monitor)
-    elif case == "half":
-        door.set("half")
-        router.inject(topic, document("half_of_it" + "x" * 400), retain=True)
-    else:
-        door.set("nologin")
-        door.hang_up()   # it sees that at once, and dials: the dial is what is timed
+    start, began, old, before = len(board.log), time.monotonic(), len(door.lines), labels(board)
+    breaks(case, door, router, topic, monitor)
     router.inject(topic, document(f"during_{case}"), retain=True)   # a screen sent meanwhile
-    within = max(2 * keepalive, 2 * DIAL + 5) if case == "nologin" else 2 * keepalive
-    limit, noticed, said, seen = 3 * keepalive + 30, None, None, None
-    before = [line for line in board.tree() if "before_" in line or "label" in line]
-    while time.monotonic() - began < limit and noticed is None:
-        board.drain(1)
-        said = said or next((line for line in board.log[start:] if re.search(SAID, line)), None)
-        if case == "dark":
-            noticed = time.monotonic() - began if said else None
-        elif case == "nologin":
-            lives = [closed[0] - taken[0] for taken in door.since(began, "taken") for closed in door.since(began, "closed") if closed[2] == taken[2]]
-            noticed = lives[0] if lives else None
-        else:
-            closed = [event for event in door.since(began, "closed") if event[2] < old]
-            noticed = closed[0][0] - began if closed else None
-        if seen is None and time.monotonic() - began > keepalive / 2:
-            seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
-    if seen is None:
-        seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
-    check(noticed is not None and noticed <= within, f"the panel drops the line in time ({noticed and round(noticed, 1)} s of {within})")
-    meanwhile = [line for line in board.tree() if "before_" in line or "label" in line]
-    seen = (seen or []) + ["its labels as before" if meanwhile == before else f"labels changed: {meanwhile[:3]}"]
-    print(f"      it said: {said and said.strip()[:140]}; on the screen meanwhile: {seen}", flush=True)
-    print("      at the door: " + ", ".join(f"{what} {number} at {when - began:.1f} s" for when, what, number in door.events if when >= began), flush=True)
-    line_passes(True, monitor) if case == "dark" else door.set("pass")
+    within = max(2 * keepalive, (2 * DIAL + 5) * (case == "nologin"))
+    noticed, said, seen = watch(case, board, door, began, start, old, keepalive)
+    check(noticed is not None and noticed <= within, f"the panel drops the line in time ({rounded(noticed)} s of {within})")
+    meanwhile = labels(board)
+    seen.append("its labels as before" if meanwhile == before else f"labels changed: {meanwhile[:3]}")
+    print(f"      it said: {str(said)[:140]}; on the screen meanwhile: {seen}", flush=True)
+    print("      at the door: " + ", ".join(f"{what} {which} at {when - began:.1f} s" for when, what, which in door.since(began)), flush=True)
+    if case == "dark":
+        line_passes(True, monitor)
+    door.set("pass")
     back = draws(board, f"during_{case}", 240)
-    check(back is not None and back <= 60, f"and draws the screen sent meanwhile within a minute of the broker's return ({back and round(back, 1)} s)")
+    check(back is not None and back <= 60, f"and draws the screen sent meanwhile within a minute of the broker's return ({rounded(back)} s)")
     check(not any(re.search(RESTART, line) for line in board.log[start:]), "the panel did not restart")
-    rows.append((case, noticed, back, len(door.since(began, "taken")), seen, said and said.strip()[:100]))
+    rows.append((case, noticed, back, len(door.since(began, "taken")), seen, str(said)[:100]))
 
 
-def main():
+def asked():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--work", type=Path, default=Path("/tmp/qemu_dead_broker"))
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--wss", action="store_true")
     parser.add_argument("--keepalive", type=int, default=10)
     parser.add_argument("--only", nargs="+", choices=CASES, default=CASES)
-    arguments = parser.parse_args()
+    return parser.parse_args()
+
+
+def served(work):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(work / "server.pem")
+    return context
+
+
+def joined(board, router):
+    """The id the panel took on the broker, None when it did not come within five minutes."""
+    began = time.monotonic()
+    while time.monotonic() - began < 300:
+        for topic in sorted(router.topics):
+            if named := re.fullmatch(r"disp/([^/]+)/up/status", topic):
+                return named.group(1)
+        board.drain(1)
+    return None
+
+
+def cases(arguments, work, board, door, router, monitor, rows):
+    check(board.wait(r"mqtt-link: connecting", 120) is not None, "the bench boots")
+    if arguments.wss:
+        board.send("TESTCA " + (work / "testca").read_text())
+        check(board.wait(r"@@OK TESTCA", 60) is not None, "and takes the test's authority")
+    named = joined(board, router)
+    if check(named is not None, f"the panel is on the broker over {'wss' if arguments.wss else 'mqtt'} ({named})"):
+        for number, case in enumerate(arguments.only, 1):
+            outage(case, number, board, door, router, f"disp/{named}/dn/lumilang/doc", arguments.keepalive, monitor, rows)
+    check(not any(re.search(r"Guru Meditation|abort\(\)", line) for line in board.log), "no panic")
+
+
+def main():
+    arguments = asked()
     work, name = arguments.work, f"dead{'wss' if arguments.wss else 'plain'}{arguments.keepalive}"
     work.mkdir(parents=True, exist_ok=True)
     if not arguments.no_build:
         certificates(work)
         build(work, name, arguments.wss, arguments.keepalive)
-    context = None
-    if arguments.wss:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.maximum_version = ssl.TLSVersion.TLSv1_2
-        context.load_cert_chain(work / "server.pem")
     router = Router(PLAIN)
     router.start()
-    door = Door(context)
+    door = Door(served(work) if arguments.wss else None)
     monitor = work / "monitor"
     flash = bench.flash_image(work, work / "panel.bin", ROOT / "panel" / "sets" / "esp32s3" / name / "build", ota_rows=[])
     board = Board(flash, icount=None, extra=(*THREADS, "-qmp", f"unix:{monitor},server,nowait"), network="user,id=net0")
     rows = []
     try:
-        check(board.wait(r"mqtt-link: connecting", 120) is not None, "the bench boots")
-        if arguments.wss:
-            board.send("TESTCA " + (work / "testca").read_text())
-            check(board.wait(r"@@OK TESTCA", 60) is not None, "and takes the test's authority")
-        began = time.monotonic()
-        while time.monotonic() - began < 300 and not any(re.fullmatch(r"disp/[^/]+/up/status", topic) for topic in router.topics):
-            board.drain(1)
-        named = next((re.fullmatch(r"disp/([^/]+)/up/status", topic) for topic in sorted(router.topics) if re.fullmatch(r"disp/[^/]+/up/status", topic)), None)
-        if check(named is not None, f"the panel is on the broker over {'wss' if arguments.wss else 'mqtt'} ({named and named.group(1)})"):
-            for number, case in enumerate(arguments.only, 1):
-                outage(case, number, board, door, router, f"disp/{named.group(1)}/dn/lumilang/doc", arguments.keepalive, monitor, rows)
-        check(not any(re.search(r"Guru Meditation|abort\(\)", line) for line in board.log), "no panic")
+        cases(arguments, work, board, door, router, monitor, rows)
     finally:
         (work / f"console-{name}.log").write_text("\n".join(board.log))
         board.stop()
