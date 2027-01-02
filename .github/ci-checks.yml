@@ -91,11 +91,11 @@ checks:
     reviewed: 2026-10-19
   - step: logic/An imported board config passes the board checks and names no reserved pin
     catches: the importer's copy of pl_pin_reserved drifting from logic.c, an imported board the board tools or the page refuse, or a new disagreement with a board on file
-    evidence: "none yet, review by 2027-01-08"
+    evidence: "#145: the importer mirrored the picture of an openHASP board; #147 took the importer that no longer does"
     cost_s: 3
     tier: gate
     owner: CI owner
-    reviewed: 2026-10-08
+    reviewed: 2027-01-02
   - step: logic/An imported name is a name its module defines
     catches: a `from <module of this repository> import <name>` the module no longer defines, which leaves every test behind that module dead with every job green (two helpers removed with WAMR, ten QEMU modules dead at import, 2026-12-25) (CI-62)
     evidence: "none yet, review by 2027-06-25"
@@ -126,11 +126,11 @@ checks:
     reviewed: 2026-10-08
   - step: logic/Chain-load orders
     catches: a chain-load order that parses wrong or does not round-trip, or a release build that accepts a broker-topic source (OTA-13)
-    evidence: "none yet, review by 2027-01-08"
+    evidence: "none yet, review by 2027-04-07"
     cost_s: 2
     tier: gate
     owner: CI owner
-    reviewed: 2026-10-08
+    reviewed: 2027-01-02
   - step: "logic/Control announce capabilities"
     catches: a control announce that loses the i2c or uart entry (or a LumiLang entry) when the capability list outgrows its buffer
     evidence: "#2569"
@@ -175,11 +175,11 @@ checks:
     reviewed: 2026-11-22
   - step: logic/JPEG decode refusals
     catches: a progressive, truncated, odd-sized or over-budget JPEG reaching the P4 codec, or a stride that overruns the decode buffer
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 2
+    evidence: "none yet, review by 2027-04-07"
+    cost_s: 24
     tier: gate
     owner: panel owner
-    reviewed: 2026-10-25
+    reviewed: 2027-01-02
   - step: logic/Job time, scope, declared value and dated-hold expiry (cibudget)
     catches: a job or run over its time budget, a step reading a growing set, a check with no declared value, a disabled step with no expiry
     evidence: "none yet, review by 2027-01-15"
@@ -266,11 +266,11 @@ checks:
     reviewed: 2026-10-22
   - step: logic/Probe console steps
     catches: a probe command (rail, step, i2cscan, expander, touchrst, lamp, draw, xpt2046, hello) that drives a pin it must refuse, stops printing its record, or prints one a simulated board contradicts
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 45
+    evidence: "#69: two planted touch faults changed nothing any more, because the line they alter had been rewritten"
+    cost_s: 79
     tier: gate
     owner: probe owner
-    reviewed: 2026-10-22
+    reviewed: 2027-01-02
   - step: logic/Probe records against the golden records
     catches: a probe change that moves a fingerprint record (a field, a format, a section) without lumilang-tools' golden records moving with it (HW-34)
     evidence: "none yet, review by 2027-04-14"
@@ -406,14 +406,14 @@ checks:
     reviewed: 2026-10-20
   - step: lvglcmp/The e-paper flushes send the bytes a real I1 render drew
     catches: an e-paper flush reading LVGL's I1 buffer with the wrong stride, offset or palette, or an SSD1683/UC8179 stream with the wrong geometry, window or refresh order
-    evidence: "none yet, review by 2027-01-06"
-    cost_s: 2
+    evidence: "none yet, review by 2027-04-07"
+    cost_s: 90
     tier: post-merge
     owner: renderer owner
-    reviewed: 2026-10-06
+    reviewed: 2027-01-02
   - step: "lvglcmp/The host builds go through ccache when the runner has the volume (CI-12)"
     catches: a pod compiling host LVGL and the lvglcmp arms again although os-e2e compiled the same objects on this node, because no compiler cache outlives a pod
-    evidence: "none yet, review by 2027-01-15"
+    evidence: "none yet, review by 2027-02-02"
     cost_s: 5
     tier: gate
     owner: CI owner
@@ -499,14 +499,14 @@ checks:
     reviewed: 2026-10-04
   - step: "os-e2e-web/The host and wasm builds go through ccache when the runner has the volume (CI-12)"
     catches: a pod compiling the unchanged host harness and the wasm LVGL and renderer objects again, because no compiler cache outlives it
-    evidence: "none yet, review by 2027-01-15"
+    evidence: "none yet, review by 2027-02-02"
     cost_s: 5
     tier: gate
     owner: CI owner
     reviewed: 2026-12-09
   - step: "os-e2e-web/The host and wasm builds' ccache hits (CI-12)"
     catches: the host or wasm builds missing the compiler cache without anyone seeing it, because the tree still passes
-    evidence: "none yet, review by 2027-01-15"
+    evidence: "none yet, review by 2027-02-02"
     cost_s: 1
     tier: gate
     owner: CI owner
@@ -866,18 +866,18 @@ checks:
     reviewed: 2026-10-20
   - step: "os-e2e/The host builds go through ccache when the runner has the volume (CI-12)"
     catches: a pod with no parked tree compiling an unchanged LVGL and the shared harness sources again, because no compiler cache outlives it
-    evidence: "none yet, review by 2027-01-02"
+    evidence: "none yet, review by 2027-02-02"
     cost_s: 5
     tier: gate
     owner: CI owner
-    reviewed: 2026-11-03
+    reviewed: 2027-01-02
   - step: "os-e2e/The host builds' ccache hits (CI-12)"
     catches: the host builds missing the compiler cache without anyone seeing it, because the tree still passes
-    evidence: "none yet, review by 2027-01-02"
+    evidence: "none yet, review by 2027-02-02"
     cost_s: 1
     tier: gate
     owner: CI owner
-    reviewed: 2026-11-03
+    reviewed: 2027-01-02
   - step: os-e2e/The minimal engine draws its document as the full engine does
     catches: an engine built with every optional part out (LUMILANG_MINIMAL) that no longer compiles, draws the minimal document differently from the full engine at rest, pressed or tapped, or draws a document of a part it leaves out
     evidence: "none yet, review by 2027-06-08"
@@ -957,25 +957,25 @@ checks:
     reviewed: 2026-12-09
   - step: panel-kernels/LumiLang blend loops hold their instruction cost a pixel
     catches: a compiler or source change that makes one of LumiLang's blend loops cost more instructions a pixel on esp32s3 (-O2) or esp32c3 (-Os) than its ceiling, or draw a pixel a one-pixel mix does not (the flat-row memo path once ran 34.3 a pixel on esp32s3 against 10.8)
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 120
+    evidence: "none yet, review by 2027-04-07"
+    cost_s: 668
     tier: gate
     owner: renderer owner
-    reviewed: 2026-11-25
+    reviewed: 2027-01-02
   - step: panel-kernels/PIE blend kernels against LVGL's scalar loops
     catches: an esp32s3 vector blend kernel (fill, fill at an opacity, masked fill, copy, lumilang span) that draws a pixel LVGL's scalar loop does not, or writes outside its area
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 80
+    evidence: "none yet, review by 2027-04-07"
+    cost_s: 121
     tier: gate
     owner: renderer owner
-    reviewed: 2026-10-07
+    reviewed: 2027-01-02
   - step: "panel-kernels/Pixel kernels' vector bodies against their scalar references"
     catches: a vector body of panel/main/pixel_kernels (the esp32s3 PIE covered-row blend, the SWAR half turn) that draws a pixel its scalar reference does not, at any width, alignment, coverage, opacity or dither
-    evidence: "none yet, review by 2027-01-07"
+    evidence: "none yet, review by 2027-04-07"
     cost_s: 240
     tier: gate
     owner: renderer owner
-    reviewed: 2026-11-27
+    reviewed: 2027-01-02
   - step: "panel-kernels/Should this job do real work (CI-9)"
     catches: a kernel job that builds when the panel does not, or skips when it builds (CI-9)
     evidence: "none yet, review by 2027-06-09"
@@ -1237,11 +1237,11 @@ checks:
     reviewed: 2026-10-06
   - step: validate/Every dependency is listed with its source and licence
     catches: a dependency, patch or compiled-in asset with no entry, source or licence, a new floating version, and a published open verdict
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 2
+    evidence: "#206: a compiled-in font, symbols_14.c, came with an engine update and had no entry"
+    cost_s: 4
     tier: gate
     owner: CI owner
-    reviewed: 2026-11-30
+    reviewed: 2027-01-02
   - step: validate/Every job names a GitHub-hosted runner
     catches: a workflow job on a self-hosted runner, which a public repository must not use
     evidence: "none yet, review by 2027-04-09"
@@ -1314,11 +1314,11 @@ checks:
     reviewed: 2026-10-19
   - step: validate/The dependency inventory check is shown able to fail
     catches: a depinventory check that passes a tree it should refuse
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 10
+    evidence: "none yet, review by 2027-04-07"
+    cost_s: 4
     tier: gate
     owner: CI owner
-    reviewed: 2026-10-07
+    reviewed: 2027-01-02
   - step: validate/The documents an AI learns LumiLang from hold their best-practice ratchet
     catches: an example or store plugin document that teaches a lumilangcheck warning or a copied widget subtree where a component belongs (FMT-20)
     evidence: "none yet, review by 2027-01-21"
@@ -1363,8 +1363,8 @@ checks:
     reviewed: 2026-10-04
   - step: "validate/lumilangcheck's rules hold, and every shipped document passes them"
     catches: a lumilangcheck rule that no longer fires on the document written for it, or a shipped document, fixture or plugin screen it refuses
-    evidence: "none yet, review by 2027-01-07"
-    cost_s: 130
+    evidence: "#4237: an example named a binding h, which its shapes group already uses for its height (2026-11-16)"
+    cost_s: 55
     tier: gate
     owner: renderer owner
-    reviewed: 2026-10-07
+    reviewed: 2027-01-02
