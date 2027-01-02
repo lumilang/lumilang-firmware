@@ -20,12 +20,34 @@ opens for the first time. What is marked "network" below is there only then.
 |---|---|
 | `asyncio` (network, newer firmware) | `CancelledError`, `create_task`, `current_task`, `Event`, `gather`, `get_event_loop`, `Lock`, `new_event_loop`, `run`, `sleep`, `sleep_ms`, `Task`, `TimeoutError`, `wait_for`, `wait_for_ms` |
 | `calendar` (network, newer firmware) | `timegm` |
+| `datetime` (network, newer firmware) | `date`, `timedelta` |
 | `errno` | the numbers of an `OSError`, such as `ETIMEDOUT` |
 | `json` | `dumps`, `loads` |
 | `lumilang` | the screen, timers, the web, keys: the next pages |
 | `math` | `acos`, `asin`, `atan`, `atan2`, `ceil`, `copysign`, `cos`, `degrees`, `e`, `exp`, `fabs`, `floor`, `fmod`, `hypot`, `inf`, `isfinite`, `isinf`, `isnan`, `log`, `log10`, `log2`, `modf`, `nan`, `pi`, `pow`, `radians`, `sin`, `sqrt`, `tan`, `tau`, `trunc` |
 | `time` (network, newer firmware) | `gmtime`, `localtime`, `ticks_add`, `ticks_diff`, `ticks_ms` |
 <!-- end -->
+
+## Dates
+
+On newer firmware an app with the network has `date` and `timedelta`, as on a computer but for whole days:
+
+```python new
+from datetime import date, timedelta
+
+pickup = date.fromisoformat("2027-01-04")
+print(pickup, pickup.weekday() == 0, pickup + timedelta(weeks=2))
+print((date(2027, 3, 1) - pickup).days, "days")
+print("MÜLL".casefold() == "müll".casefold())
+```
+```text
+2027-01-04 True 2027-01-18
+56 days
+True
+```
+
+`date.today()` is the panel's day; until the panel knows the time it is in 1970. Dates compare and sort. There is no `strftime()`: build a
+text from `.day`, `.month` and `.year`.
 
 ## Built-in functions and types
 
@@ -43,7 +65,8 @@ Not there: `bytearray`, `filter`, `format`, `frozenset`, `input`, `open`, `prope
 | `requests`, `urllib`, `socket` | `lumilang.http`: [the web](web.md) |
 | `open()`, `os`, `pathlib` | there are no files: [what an app keeps](keeping.md) |
 | `re` | `find()`, `split()`, `partition()`, `startswith()`; for JSON the filter in [the web](web.md) |
-| `datetime` | `time.localtime()` on newer firmware |
+| a time of day in `datetime` | `time.localtime()` on newer firmware. `datetime` has whole days only: [dates](#dates) |
+| `text.lower()` for letters such as `Ä` | `text.casefold()` on newer firmware with the network: `lower()` knows A to Z only |
 | `struct` | `int.from_bytes(piece, "big")` |
 | `threading` | tasks: [waiting without standing still](waiting.md) |
 | `eval()`, `exec()` | nothing: all code comes with the app |

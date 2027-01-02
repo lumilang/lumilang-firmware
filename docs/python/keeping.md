@@ -3,10 +3,31 @@
 | What | How long |
 |---|---|
 | variables of the script, values set with `lumilang.set()` | until the app closes or the panel restarts |
+| values in `lumilang.storage` (network, newer firmware) | until the app removes them, or the app itself is removed |
 | a key for a service, stored by a person | until it is removed, or the app is |
 
-An app cannot store anything itself yet. Write it so that it finds its state again when it opens: fetch what the web knows, and set a
-first value for the rest.
+## Values for the next time
+
+`lumilang.storage` is a dict that is still there after a restart. This app counts how often it was opened:
+
+```python new stored screen="opened = 2"
+import lumilang
+
+opened = lumilang.storage.get("opened", 0) + 1
+lumilang.storage["opened"] = opened
+lumilang.set(opened=opened)
+```
+
+- A value can be all that JSON can hold: a number, a text, `True`, `None`, a list or a dict of these. `storage["plan"]` raises `KeyError`
+  when there is none, `storage.get("plan", default)` does not, and `del storage["plan"]` removes it.
+- To change a stored dict or list, change yours and store it again. Changing the one you got back stores nothing.
+- An app has 4,000 bytes, names included. A name has 1 to 15 bytes.
+- Store a value when it has changed, not on a timer. Storing the same value again writes nothing. When the store is full, or the apps
+  write too often, it raises `OSError` and the value before it stays.
+- Only an installed app has a store. Be ready for a value that is gone: one that was damaged reads as missing.
+
+An app on older firmware, or without the network, stores nothing. Write it so that it finds its state again when it opens: fetch what the
+web knows, and set a first value for the rest.
 
 ## Keys and passwords
 

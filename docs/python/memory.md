@@ -12,7 +12,7 @@
 | The shortest period of a timer | not below 33 ms |
 | Timers | 8 |
 | Events the app listens for | 64 |
-| Different names one function sets | 64 |
+| Different names an app sets | 64 |
 | One text on the screen | 1,024 bytes |
 | Events one function sends | 8 |
 | One `read()` of an answer | 1,024 bytes |

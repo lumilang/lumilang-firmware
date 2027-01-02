@@ -11,10 +11,11 @@ are made by running each line on both.
 | `print("7".zfill(3))` | `AttributeError` | `007` | `"%03d" % 7` |
 | `print("ab".ljust(4, "."))` | `AttributeError` | `ab..` | `"%-4s" % "ab"`, with spaces |
 | `print(list(filter(None, [0, 1])))` | `NameError` | `[1]` | `[x for x in items if x]` |
-| `match 1: case 1: print(1)` | `SyntaxError` | `1` | `if` and `elif` |
+| `match` with `case` | `SyntaxError` | `1` | `if` and `elif` |
 | `print((n := 2) + n)` | `SyntaxError` | `4` | an assignment on its own line |
 | `import random; print(random.choice([1]))` | `ImportError` | `1` | `lumilang.uptime()` as a start |
-| `from datetime import date; print(date(2027, 1, 2))` | `ImportError` | `2027-01-02` | text such as `2027-01-02`, which also sorts |
+| `from datetime import datetime; print(datetime(2027, 1, 2).year)` | `ImportError` | `2027` | `date`, and `time.localtime()` for the hour |
+| `print("MÜLL".lower())` | `mÜll` | `müll` | `casefold()` (network, newer firmware) |
 
 The same on both:
 
@@ -24,7 +25,8 @@ The same on both:
 - `print(list(map(abs, [-1, 2])))`
 - `print(round(21.456, 1))`
 - `print("ü".encode())`
-- `def f(a: int) -> str: return str(a) print(f(1))`
+- `size: int = 2; print(size)`
+- `date` and `timedelta` from `datetime` (network, newer firmware)
 - `print(sorted([3, 1], reverse=True))`
 - `import json; print(json.loads("[1, null]"))`
 <!-- end -->

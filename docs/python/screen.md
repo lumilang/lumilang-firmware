@@ -45,6 +45,30 @@ lumilang.on("light.toggle", toggle)
 
 `lumilang.emit("light", 1)` sends an event of your own to the server the panel is connected to, for example Home Assistant.
 
+## While a finger is down
+
+A button sends its event when the finger lifts. For a talk button the app must know that the finger is still there. A node with
+`"drag": {"pressed": "talking"}` holds the value `talking` at 1 for as long. No event comes with it, so look at the value often:
+
+```python taps="talking=1 150 talking=0 150" screen="note = Released after a hold"
+import lumilang
+
+talking = False
+
+def follow():
+    global talking
+    held = lumilang.get("talking") == 1
+    if held != talking:
+        talking = held
+        lumilang.emit("talk.start" if held else "talk.stop")
+        lumilang.set(note="Listening" if held else "Released after a hold")
+
+lumilang.every(50, follow)
+```
+
+- A press shorter than the 50 ms can go unseen. One that has ended is never read as held.
+- When the app is closed it sends nothing more. What receives `talk.start` needs a time limit of its own.
+
 ## Timers
 
 `lumilang.every(milliseconds, function)` runs the function again and again.
@@ -65,6 +89,31 @@ lumilang.every(50, tick)
 ```
 
 Take the longest period that still looks right: a second for a clock, minutes for the weather.
+
+## Every frame
+
+`lumilang.on_frame(function)` calls `function(ms)` before each frame the panel draws. `ms` is the time since the frame before, 0 the first
+time. Only an app without the network has it.
+
+```python frames="200" screen="x = 100"
+import lumilang
+
+x = 0
+
+def step(ms):
+    global x
+    if x < 100:
+        x = min(100, x + ms * 0.05)   # 50 a second, however fast the panel draws
+        lumilang.set(x=x)
+
+lumilang.on_frame(step)
+```
+
+- A frame in which the function changes a value is followed by the next. When nothing changes, the calls stop, and the app costs nothing.
+- While the screen is hidden nothing is drawn. The `ms` after such a pause is long: put a bound on it where that matters.
+- There is one such function. A second call replaces it, and `lumilang.on_frame(None)` ends it.
+
+Most movement needs no Python: the screen can move a value to its new place by itself.
 
 ## Lists
 
@@ -88,5 +137,5 @@ print(lumilang.get("rows"), lumilang.get("name1"))
 2 Milk
 ```
 
-Use the same names again for whatever is shown, here `name0` to `name3`. One function can set only so many different names
-([memory and limits](memory.md)).
+Use the same names again for whatever is shown, here `name0` to `name3`. An app can set 64 different names in all; one more raises
+`MemoryError` ([memory and limits](memory.md)).

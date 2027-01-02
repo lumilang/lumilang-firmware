@@ -13,13 +13,10 @@ The app needs the network ([what runs](what-runs.md)). `fetch()` and `each()` ne
 import asyncio, lumilang
 
 async def main():
-    answer = await lumilang.http.fetch("GET", "https://api.example.org/pulls.json")
-    if answer.status != 200:
-        print("the server says", answer.status)
-        answer.close()
-        return
-    async for pull in answer.each(".items[] | {title, author: .user.login}"):
-        print(pull["title"], "by", pull["author"])
+    async with lumilang.http.fetch("GET", "https://api.example.org/pulls.json") as answer:
+        answer.raise_for_status()
+        async for pull in answer.each(".items[] | {title, author: .user.login}"):
+            print(pull["title"], "by", pull["author"])
 
 asyncio.run(main())
 ```
@@ -102,7 +99,8 @@ For a server that wants a sign-in, give `auth=("bearer", key)` or `auth=("basic"
 ## When it does not work
 
 - No connection, an unknown name, a wrong certificate or a timeout raises `OSError`. Its text says which.
-- An error from the server raises nothing. Look at `answer.status`.
+- An error from the server raises nothing by itself. Look at `answer.status`, or call `answer.raise_for_status()`: from 400 on it raises
+  `lumilang.http.Error`, with the number in `.status`. This is an `OSError` too, so catch it first.
 - A certificate is always checked. A device at home with a certificate it signed itself is reached only by `http://`, and then others in
   the same network can read along.
 
@@ -111,19 +109,21 @@ import asyncio, lumilang
 
 async def load():
     try:
-        answer = await lumilang.http.fetch("GET", "https://api.example.org/missing")
+        async with lumilang.http.fetch("GET", "https://api.example.org/missing") as answer:
+            answer.raise_for_status()
+            print(await answer.text())
+    except lumilang.http.Error as error:
+        print("the server says", error.status)
     except OSError as error:
         print("no connection:", error)
-        return
-    if answer.status != 200:
-        answer.close()
-        print("the server says", answer.status)
 
 asyncio.run(load())
 ```
 ```text
 the server says 404
 ```
+
+`async with` closes the answer however its block ends, also by an error.
 
 Leave on the screen what was there before, say that it is old, and try again after a minute, then after five.
 
