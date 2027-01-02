@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A document's script, and a Python app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
+"""A Python app's script, and an app pushed as a plugin, on QEMU esp32s3 with quad PSRAM.
 
-    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--cycles N | --faults | --redraw | --stall [top|timer|tap]]
+    python3 panel/test/qemu_python.py [--no-build] [--seconds 12] [--cycles N | --apps | --faults | --redraw | --stall [top|timer|tap]]
 
 espsim boots only the esp32c3, which has no PSRAM and so no `python`; this builds the launcher, lumilang-remote and
 mqtt-link for esp32s3 with PANEL_SIM=1 (the QEMU backend and LUMILANG verb), PANEL_PSRAM=quad, the OpenCores NIC and
@@ -15,13 +15,15 @@ Then the same image boots without PSRAM, announces no `python`, and refuses the 
 broker needed): a store served at PANEL_STORE_ORIGIN_OVERRIDE on the lab's loopback (10.0.2.2) lists Scarf Hare in the
 plugin manager; a tap on Install against a file whose bytes differ from apps.json's sha256 installs nothing; the same
 tap against the real file installs it, the home screen gets the tile, Scarf Hare opens and its score moves, from the
-bundle the store serves (PLG-126), unpacked once on open; the panel's own screens inflate from their bundle (FMT-31);
+bundle the store serves (PLG-126), which its host reads as it is stored (PLG-130); the panel's own screens inflate from their bundle (FMT-31);
 the internal RAM free at the fetch is read from the log. The Sonos app (PLG-125), on a fresh flash and a boot of its
 own, installs from the same list with one tap, asks for the network at its first open (PLG-150), runs as a
 network-granted app after a yes, and one tap removes it. The no-PSRAM boot lists no store app and never asks for apps.json. Under
 -icount shift=3 a microsecond is 125 instructions; a board's time is not measured here. `--cycles N` runs only this
 instead: the Sonos app installed, then opened and closed N times, HEALTH's internal and PSRAM free read before the first
 open and after each close: the first close gives back what the open took, and the later closes hold steady (PLG-124).
+`--apps` runs only this instead: every app the store lists installed from its bundle, then from its former one-file form, each opened,
+tapped, closed and removed, with the free memory before the open and after the close (PLG-130).
 `--stall` (a PANEL_CRASH_TEST=1 image; PLG-140) boots one document per boot that makes one long built-in call, which its budget ends (PLG-197), from its top
 level, a timer or a tap: the display loop keeps passing and nothing restarts the panel; where it froze, `WDOG fire` ends the stall
 and the same document is put up again, as a retained one is, to show whether it loops (this QEMU keeps no RTC memory across the reset: the guard's strikes are unseen).
@@ -33,7 +35,7 @@ through cap_python's size check (PLG-139). CI's scheduled run runs it.
 `--redraw` boots only SEC-28's proof: taps on a screen whose script handler redraws it (lumilang.set) each reach the script, in
 order, with the panel answering and no panic.
 
-@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-136 @req PLG-139 @req PLG-150 @req FMT-31 @req SEC-28
+@req PLG-102 @req PLG-103 @req PLG-107 @req PLG-119 @req PLG-126 @req PLG-130 @req PLG-136 @req PLG-139 @req PLG-150 @req FMT-31 @req SEC-28
 """
 import argparse
 import hashlib
@@ -177,7 +179,13 @@ class Panel:
         self.wait(r"^@@TREE_END|^@@ENDTREE|^@@W_END|^@@ERR TREE", 30)
         return [line for line in self.log[start:] if line.startswith("@@W")]
 
-    def push(self, doc):
+    def push(self, app):
+        """`app`'s document up with its `script` beside it, as python-host opens one; a document without one, alone."""
+        doc = {name: value for name, value in app.items() if name != "script"}
+        if "script" in app:
+            self.send("APPSCRIPT " + app["script"].encode().hex())
+            if self.wait(r"@@OK APPSCRIPT", 30) is None:
+                return None
         self.send("LUMILANG " + json.dumps(doc, separators=(",", ":")))
         return self.wait(r"@@LUMILANG ", 60)
 
@@ -211,7 +219,7 @@ def label_text(widgets, node_id):
 
 def counter_proof(panel):
     """every() moves a bound label; a runaway on() handler is stopped and the panel still answers."""
-    check(panel.push(COUNTER) is not None, "a document with a script goes up")
+    check(panel.push(COUNTER) is not None, "an app's document and script go up")
     panel.drain(2)
     first = label_text(panel.tree(), "count")
     panel.drain(2)
@@ -227,17 +235,31 @@ def counter_proof(panel):
     check(panel.wait(r"@@HERE", 10) is not None, "and the panel still answers")
 
 
+def design_proof(panel):
+    """A design that carries a `script`, as one could until 2027-01: shown, none of it run, said once. @req PLG-130"""
+    start = len(panel.log)
+    panel.send("FSTATE " + json.dumps({"word": "drawn"}))
+    panel.send("LUMILANG " + json.dumps(COUNTER | {"id": "pydesign"}, separators=(",", ":")))
+    check(panel.wait(r'@@LUMILANG \{"ok":true', 60) is not None, "a design that carries a script goes up")
+    panel.drain(3)
+    shown = label_text(panel.tree(), "count")
+    check(shown == "drawn", f"its screen shows and its script does not run: {shown!r}")
+    said = [line for line in panel.log[start:] if re.search(r"lumilang: (F121\b|script: a design runs none)", line)]   # an image logs the message's number
+    check(len(said) == 1, f"and the log says so once: {said}")
+    panel.send("FSTATE {}")
+
+
 def json_proof(panel):
-    """json.loads and json.dumps in a document's script, 16 containers deep, on the target's floats. @req PLG-119"""
-    check(panel.push(JSON_APP) is not None, "a document whose script uses json goes up")
+    """json.loads and json.dumps in an app's script, 16 containers deep, on the target's floats. @req PLG-119"""
+    check(panel.push(JSON_APP) is not None, "an app whose script uses json goes up")
     panel.drain(2)
     text = label_text(panel.tree(), "out")
-    check(text == "[1, 2.5, 2, null, 32]", f"loads then dumps on the panel: {text!r}")
+    check(text == "[1, 2.5, 1, null, 32]", f"loads then dumps on the panel: {text!r}")
 
 
 def redraw_proof(panel):
     """Taps on a screen whose handler redraws it each reach the script, in order. @req SEC-28"""
-    check(panel.push(REDRAW) is not None, "a document whose handler redraws its screen goes up")
+    check(panel.push(REDRAW) is not None, "an app whose handler redraws its screen goes up")
     panel.drain(2)
     tap_awake(panel)
     for tap in range(1, 6):
@@ -253,7 +275,7 @@ def redraw_proof(panel):
 def nesting_proof(panel):
     """A script nested past the bound is refused and said and one at the bound compiles, neither a panic. @req PLG-102"""
     start = len(panel.log)
-    check(panel.push(TOO_DEEP) is not None, "a document whose script nests 192 brackets goes up")
+    check(panel.push(TOO_DEEP) is not None, "an app whose script nests 192 brackets goes up")
     refusal = r"python: the script does not compile: .*line 1 nests more than 48 levels deep"
     check(any(re.search(refusal, line) for line in panel.log[start:]), "its script is refused, naming line and bound")
     check(panel.push(AT_BOUND) is not None, "the pybound document goes up")
@@ -265,7 +287,7 @@ def nesting_proof(panel):
 
 def ticking(panel):
     """The counter's every() moving its label: the script after a stop runs."""
-    check(panel.push(COUNTER) is not None, "the next document with a script goes up")
+    check(panel.push(COUNTER) is not None, "the next app goes up")
     panel.drain(2)
     first = label_text(panel.tree(), "count")
     panel.drain(2)
@@ -582,9 +604,7 @@ def install_proof(panel, seconds):
     check(refusal is None, f"Scarf Hare is pushed into the panel's plugin storage ({refusal or 'stored'})")
     if refusal is not None:
         return
-    unpacked = len(unpack_lines(panel))
     scarf_proof(panel, seconds)
-    check(len(unpack_lines(panel)) == unpacked, "the former form, pushed, opens with no unpack (PLG-126)")
 
 
 def serve_store():
@@ -675,14 +695,11 @@ def store_proof(panel, app_file, seconds):
     check(sum("apps.json" in line for line in requests) >= 2 and sum("apps/scarf-hare.fbnd" in line for line in requests) >= 2,
           "the store saw apps.json and the app's bundle requested by the panel")
     scarf_proof(panel, seconds)
-    unpacked = unpack_lines(panel)
-    print(f"  unpack: {unpacked}")
-    check(len(unpacked) == 1 and unpacked[0]["stored"] == len(real) and unpacked[0]["joined"] == len(plugc.python_app_bytes("scarf-hare")),
-          "the bundle is unpacked once, on open, to the bytes the former form holds (PLG-126)")
+    check(lent_bytes(panel, "scarf-hare")[-1:] == [len(real)], "the host is lent the bundle as it is stored, nothing joined (PLG-130)")
 
 
 def former_proof(panel, app_file, seconds):
-    """The store row without its bundle: Scarf Hare removed and installed again comes in its former form and opens with no unpack. @req PLG-126"""
+    """The store row without its bundle: Scarf Hare removed and installed again comes in its former form and opens. @req PLG-126"""
     listing_path = app_file.parent.parent / "apps.json"
     listing = json.loads(listing_path.read_text())
     for row in listing["apps"]:
@@ -699,14 +716,14 @@ def former_proof(panel, app_file, seconds):
     if tap_node(panel, widgets, "pm_get_scarf-hare"):
         check(panel.wait(r"plugstore: install done", 180) is not None, "the former form installs from the store")
     panel.drain(3)
-    unpacked = len(unpack_lines(panel))
     scarf_proof(panel, seconds)
-    check(len(unpack_lines(panel)) == unpacked, "the former form opens with no unpack (PLG-126)")
+    check(lent_bytes(panel, "scarf-hare")[-1:] == [len(plugc.python_app_bytes("scarf-hare"))], "the host is lent the former form as it is stored (PLG-126)")
 
 
-def unpack_lines(panel):
-    """Each @@UNPACK the panel printed: a stored bundle joined on open. @req PLG-126"""
-    return [json.loads(line.split("@@UNPACK ", 1)[1]) for line in panel.log if "@@UNPACK {" in line]
+def lent_bytes(panel, app):
+    """How many bytes the host was lent at each open of stored `app`, from the @@STORED lines. @req PLG-130"""
+    stored = [json.loads(line.split("@@STORED ", 1)[1]) for line in panel.log if "@@STORED {" in line]
+    return [line["len"] for line in stored if line["id"] == app]
 
 
 def open_sonos(panel):
@@ -805,6 +822,58 @@ def cycles_proof(panel, cycles):
         judge_closes(before, after)
 
 
+def app_round(panel, app, manifest, size):
+    """`app` installed from the store, opened, tapped, closed and removed; its free figures before and after."""
+    widgets = open_plugin_manager(panel)
+    if not tap_node(panel, widgets, f"pm_get_{app}"):
+        return
+    check(panel.wait(r"plugstore: install done", 180) is not None, f"{app}: one tap installs it")
+    go_home(panel)
+    panel.drain(4)
+    before = free_figures(panel)
+    if tap_node(panel, go_home(panel), f"open_{app}"):
+        opened = panel.wait(rf'@@OPEN \{{"id":"{app}","stored":true,"host":"python-host"', 30)
+        check(opened is not None, f"{app}: its tile opens it on python-host")
+        check(lent_bytes(panel, app)[-1:] == [size], f"{app}: the host is lent the {size} stored bytes")
+        panel.drain(3)
+        if (manifest.get("hardware") or {}).get("network"):
+            check(asks(panel), f"{app}: it asks for the network")
+            tap_node(panel, panel.tree(), "python_host_allow")
+            panel.drain(8)
+        first = panel.tree()
+        check(len(first) > 1 and not asks(panel) and not any("python_host" in line for line in first), f"{app}: its own screen is up ({len(first)} nodes)")
+        for _ in range(3):
+            panel.send("TAP 160 120")
+            panel.drain(1)
+        during = free_figures(panel)
+        start = len(panel.log)
+        go_home(panel)
+        panel.drain(4)
+        stopped = [line for line in panel.log[start:] if re.search(r"python: .*stopped after|pyapp: the app ended", line)]
+        script = (manifest["dir"] / manifest["script"]).read_text()
+        if re.search(r"lumilang\.(on|every|on_frame)\(|async def", script):   # a store app that is only a picture has a script of one comment
+            check(bool(stopped), f"{app}: its script ends with its screen: {stopped[:1]}")
+        after = free_figures(panel)
+        print(f"  {app}: internal, PSRAM free before {before}, open {during}, closed {after}")
+        check(None not in (before, after) and before[0] - after[0] <= 1024 and before[1] - after[1] <= 2048, f"{app}: its close gives the memory back")
+    tap_node(panel, open_plugin_manager(panel), f"pm_del_{app}")
+    panel.drain(3)
+
+
+def apps_proof(panel):
+    """Every shipped app in both forms the store has. @req PLG-130 @req PLG-126"""
+    apps = {app: manifest for app, manifest in plugc.python_apps().items() if not manifest.get("android_only")}
+    listing_path = STORE_DIRECTORY / "q3wnp" / "apps.json"
+    listing = json.loads(listing_path.read_text())
+    for form in ("bundle", "former"):
+        print(f"{form} form")
+        for app in sorted(apps):
+            app_round(panel, app, apps[app], len(plugc.python_app_bundle(app) if form == "bundle" else plugc.python_app_bytes(app)))
+        for row in listing["apps"]:
+            row.pop("bundle", None)
+        listing_path.write_text(json.dumps(listing, separators=(",", ":")) + "\n")
+
+
 def judge_closes(before, after):
     """Each close's free figures against before the first open; the first close's and the spread of the rest held."""
     print(f"  before the first open (internal, PSRAM free): {before}")
@@ -846,6 +915,7 @@ def main():
     parser.add_argument("--no-build", action="store_true", help="boot the last build")
     parser.add_argument("--seconds", type=float, default=12, help="how long Scarf Hare is tapped")
     parser.add_argument("--cycles", type=int, default=0, help="only open and close the Sonos app this many times")
+    parser.add_argument("--apps", action="store_true", help="only every shipped app opened, tapped and closed, in both stored forms")
     parser.add_argument("--faults", action="store_true", help="only the failed-check proofs (PLG-136), on their own boots")
     parser.add_argument("--stall", nargs="?", const="all", choices=["all", *STALLS],
                         help="only the proof that one long built-in call does not freeze the screen (PLG-140; PANEL_CRASH_TEST=1 image)")
@@ -873,6 +943,8 @@ def main():
     try:
         if arguments.cycles:
             own_boot(flash, lambda panel: cycles_proof(panel, arguments.cycles), "/tmp/qemu_python.log")
+        elif arguments.apps:
+            own_boot(flash, apps_proof, "/tmp/qemu_python_apps.log")
         else:
             psram_proofs(flash, broker, app_file, arguments.seconds)
             refusal_proof(flash, broker)
@@ -902,6 +974,7 @@ def psram_proofs(flash, broker, app_file, seconds):
         check(panel.wait(r"@@READY", 300) is not None, "the esp32s3 image boots to @@READY under QEMU")
         check(any("python: up" in line for line in panel.log), "python came up from PSRAM at boot")
         counter_proof(panel)
+        design_proof(panel)
         json_proof(panel)
         nesting_proof(panel)
         redraw_proof(panel)

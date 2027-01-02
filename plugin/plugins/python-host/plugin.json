@@ -21,6 +21,14 @@
     {
       "header": "esp_log.h",
       "why": "One line per refused app (no heap, over the bound, no memory), so no refusal is silent."
+    },
+    {
+      "header": "lumibundle.h",
+      "why": "The renderer's bundle reader (FMT-14), in every panel image for the panel's own screens: a stored app is a bundle, and the host takes the document and the script its manifest names out of it. It reads bytes the host was lent."
+    },
+    {
+      "header": "json_stream.h",
+      "why": "json-stream, the panel's JSON reader (PLG-59): an ESP-IDF component in every panel image, so it is linked, not composed. It reads the two names in the app's manifest and the script of a one-file app."
     }
   ],
   "provenance": {
@@ -32,7 +40,7 @@
       "panel/test/qemu_python.py",
       "plugin/test/test_boundaries.py"
     ],
-    "note": "reload() takes stored bytes, view() shows them. Nothing here runs the script; the renderer starts it with the document."
+    "note": "reload() takes stored bytes, view() shows them. The core starts the script beside the document it shows; no document carries one."
   },
   "runtime_bounds": "the lent document, at most four times the python capability's script bound, held in PSRAM (or a host's one heap) from the loan to its return. The script it carries is bounded by the python capability: a 64 KB heap, a time budget per handler, the lumilang and math modules only."
 }

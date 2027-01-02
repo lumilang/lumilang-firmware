@@ -217,7 +217,7 @@ def python_manifests():
 
 
 def check_python_app(fail, folder, app):
-    """One python app: no source, only the python capability, a document with a top-level `script`."""
+    """One python app: no source, only the python capability, a document and its script in two files."""
     code = sorted(path.name for path in folder.iterdir()
                   if path.suffix in (".c", ".h", ".cpp") or path.name == "CMakeLists.txt")
     if code:
@@ -231,7 +231,7 @@ def check_python_app(fail, folder, app):
         fail(f"{app['id']}'s document {document.name} does not read as JSON: {error}")
         return
     if carried is not None:
-        fail(f"{app['id']}'s document carries a `script`; the script is {script.name}, joined when the app is pushed.")
+        fail(f"{app['id']}'s document carries a `script`; the script is {script.name}, which the host starts beside it.")
     if not script.is_file() or not script.read_text().strip():
         fail(f"{app['id']} names the script {script.name}, which is missing or empty.")
 
@@ -316,6 +316,11 @@ def owned_headers():
         for h in d.rglob("*.h"):
             owner.setdefault(h.name, ("core", h.name))
     return owner
+
+
+def undeclared(owner, uses):
+    """`owner` without the core's headers a manifest's `uses` gives a reason for."""
+    return {name: whose for name, whose in owner.items() if whose[0] != "core" or name not in uses}
 
 
 def declared_caps(p):
@@ -403,6 +408,7 @@ def check_plugin_includes(fail):
                      f"this project owns goes in `requires`, where the "
                      f"resolver can refuse an unsatisfiable set.")
 
+        others = undeclared(owner, uses)
         for src in sorted(d.glob("*.c")):
             here = set(allowed)
             if src.name.startswith("test_"):
@@ -415,8 +421,8 @@ def check_plugin_includes(fail):
                 name = Path(inc).name
                 if name in here:
                     continue
-                if name in owner:
-                    kind, who = owner[name]
+                if name in others:
+                    kind, who = others[name]
                     fail(f"{src.relative_to(ROOT)} includes {inc}, which "
                          f"belongs to {kind} '{who}'. {p['id']} did not "
                          f"declare it, so nothing resolved it and nothing "

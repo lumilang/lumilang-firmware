@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build and run test_lumilang_python_frame.c: a document's script wakes the renderer only when a handler is due or a frame
+"""Build and run test_lumilang_python_frame.c: an app's script wakes the renderer only when a handler is due or a frame
 is drawn, on the records build over the real python capability (MicroPython's embed package, genembed.py).
 
     python3 panel/test/test_lumilang_python_frame.py            build and run
     python3 panel/test/test_lumilang_python_frame.py --keep     ...and keep the binary
 
-@req PLG-182
+@req PLG-182 @req PLG-130
 """
 
 import sys

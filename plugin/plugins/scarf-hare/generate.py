@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""generate - Scarf Hare, a Python app: a LumiLang document whose `script` owns the run, the jumps and the score.
+"""generate - Scarf Hare, a Python app: a LumiLang document whose script, beside it, owns the run, the jumps and the score.
 
     python3 plugin/plugins/scarf-hare/generate.py           write scarf-hare.lumi.json, the app's document
     python3 plugin/plugins/scarf-hare/generate.py --check   fail if scarf-hare.lumi.json is stale
 
-The script is scarf_hare.py; plugc.py's python_app_bytes() puts it into the document as `script` when the app is
-pushed, so the committed document is one lumilangcheck reads.
+The script is scarf_hare.py, which the app host starts beside the document: the document holds none.
 
 One `shapes` widget draws the scene, its moving points read from state the script writes each frame; its `kx` and
 `ky` come from the widget's own size, so one document keeps the hare's proportions on a wide, tall or round glass.

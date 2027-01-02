@@ -1,5 +1,5 @@
-/* A stored Python app packed as an FMT-14 bundle (PLG-126): its document and script entries joined into the bytes
- * plugc.py's python_app_bytes() writes, so the host app is lent what it was lent before the bundle. */
+/* What tells a bundle from other bytes, and the one-file form of a stored Python app made from one (PLG-126): its document with its
+ * script joined in, the bytes plugc.py's python_app_bytes() writes. No panel image joins (PLG-130); the Android app's store still does. */
 #pragma once
 
 #include <stdbool.h>

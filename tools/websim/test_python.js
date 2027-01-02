@@ -1,12 +1,13 @@
-/* The virtual panel runs a document's script: panel.js announces `python`, Scarf Hare (plugin/plugins/scarf-hare, its
- * document with its script joined as plugc.py's python_app_bytes() joins them) plays frame by frame, and a tap
+/* The virtual panel runs a Python app: panel.js announces `python`, Scarf Hare (plugin/plugins/scarf-hare, its
+ * document and its script) plays frame by frame, and a tap
  * jumps: the emit goes upstream and the score label moves. Then a script follows a `pressed` key, as SPEC "Hold to
  * act" writes it: one verb when the finger lands, one when it lifts or the control's page is left. Last, a script
- * fails a MicroPython check: it alone stops, with no trap, and the next document's script runs (PLG-136).
+ * fails a MicroPython check: it alone stops, with no trap, and the next app's script runs (PLG-136). A document that
+ * carries a `script` itself is shown and runs none of it.
  *
  *   node tools/websim/test_python.js [render.wasm]
  *
- * @req PLG-103 @req UI-196 @req PLG-136
+ * @req PLG-103 @req PLG-130 @req UI-196 @req PLG-136
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,8 +30,7 @@ function check(ok, what) {
 
 const app = join(ROOT, "plugin", "plugins", "scarf-hare");
 const manifest = JSON.parse(readFileSync(join(app, "plugin.json"), "utf8"));
-const scarf = JSON.parse(readFileSync(join(app, manifest.document), "utf8"));
-scarf.script = readFileSync(join(app, manifest.script), "utf8");
+const ofApp = (name) => readFileSync(join(app, name), "utf8");
 
 const sent = [];
 const transport = {
@@ -44,7 +44,7 @@ const panel = await startPanel({ module, transport, id: "virtual-python", fw: "t
 const announce = JSON.parse(sent.find((m) => m.leaf === "announce").text);
 check(announce.caps.includes("python"), `the announce names python (${announce.caps.join(",")})`);
 
-panel.receive("lumilang/doc", JSON.stringify(scarf));
+panel.app(ofApp(manifest.document), ofApp(manifest.script));
 const score = () => panel.tree().find((w) => w.name === "score")?.text;
 const started = performance.now();
 let frames = 0;
@@ -68,8 +68,8 @@ console.log(`frames: ${frames}, ${each.toFixed(2)} ms each in this V8 (renderer 
 const intercom = { lumilang: 1, id: "intercom", root: { type: "col", width: "fill", height: "fill", children: [
     { type: "col", hidden: "{page != 0}", width: "fill", height: "hug", children: [
         { type: "col", id: "talk", width: "fill", height: 80, drag: { pressed: "talking" },
-            children: [{ type: "label", text: "Hold to talk" }] }] }] },
-script: [
+            children: [{ type: "label", text: "Hold to talk" }] }] }] } };
+const follow = [
     "import lumilang",
     "talking = False",
     "def follow():",
@@ -79,8 +79,8 @@ script: [
     "        talking = held",
     "        lumilang.emit('talk.start' if held else 'talk.stop')",
     "lumilang.every(50, follow)",
-].join("\n") };
-panel.receive("lumilang/doc", JSON.stringify(intercom));
+].join("\n");
+panel.app(JSON.stringify(intercom), follow);
 await run(10);
 const talkVerbs = () => sent.filter((m) => m.leaf === "lumilang/emit").map((m) => JSON.parse(m.text).v).filter((v) => v.startsWith("talk.")).join(" ");
 const finger = async (x, y, down) => { panel.touch(x, y, down); await run(30); };
@@ -98,18 +98,24 @@ await finger(160, 40, false);
 check(talkVerbs() === "talk.start talk.stop talk.start talk.stop", `and the lift after it says nothing (${talkVerbs()})`);
 
 // super() over a tuple of classes fails MicroPython v1.29's own check at py/objtype.c:1358.
-const scripted = (script) => JSON.stringify({ lumilang: 1, id: "scripted", script, root: { type: "label", id: "word", text: "{word}" } });
+const scripted = { lumilang: 1, id: "scripted", root: { type: "label", id: "word", text: "{word}" } };
+const runs = (script) => panel.app(JSON.stringify(scripted), script);
 const word = () => panel.tree().find((w) => w.name === "word")?.text;
 let trapped = "";
 try {
-    panel.receive("lumilang/doc", scripted("super((object,), 1).x\n"));
+    runs("super((object,), 1).x\n");
     await run(2);
-    panel.receive("lumilang/doc", scripted("lumilang.set(word='after')\n"));
+    runs("lumilang.set(word='after')\n");
     await run(2);
 } catch (error) {
     trapped = String(error);
 }
 check(!trapped && word() === "after", `a failed MicroPython check stops its script alone: the next one runs (${trapped || JSON.stringify(word())})`);
+
+panel.receive("lumilang/doc", JSON.stringify({ ...scripted, id: "design", script: "lumilang.set(word='ran')\n" }));
+panel.receive("lumilang/state", JSON.stringify({ word: "shown" }));
+await run(5);
+check(word() === "shown", `a design's own script is not run, and the design is shown (${JSON.stringify(word())})`);
 if (fail.length) {
     console.log(`test_python: ${fail.length} failed`);
     process.exit(1);

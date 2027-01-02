@@ -116,9 +116,7 @@ endif()
 # @req SEC-65: every chain the image verifies judges a certificate's dates by the panel's clock once it is known
 # (tls_dates.c). Not in the set() above, which the host tiers compile whole: they have no bundle.
 list(APPEND PANEL_SRCS "tls_dates.c" "tls_receive.c")
-if(NOT CONFIG_PANEL_PLUG_BUNDLE)   # @req PLG-126: its refusal strings would stay linked though nothing calls it
-    list(REMOVE_ITEM PANEL_SRCS "plug_bundle.c")
-endif()
+list(REMOVE_ITEM PANEL_SRCS "plug_bundle.c")   # @req PLG-130: no image joins a bundle; the set() above lists it for the Android app, whose store does
 
 # @req HW-185: PANEL_JPEG_SELFTEST=1 (test builds) decodes an embedded picture at boot and logs the verdict.
 if(DEFINED ENV{PANEL_JPEG_SELFTEST})
