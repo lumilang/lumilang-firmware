@@ -136,6 +136,7 @@ its end before the next request: a new request ends the one before.
 import lumilang
 
 answer = lumilang.http.request("GET", "https://api.example.org/log.txt")
+print("the server says", answer.status)
 size = 0
 while True:
     piece = answer.read(1024)
@@ -143,8 +144,9 @@ while True:
         break
     size += len(piece)
 answer.close()
-print(answer.status, size)
+print(size, "bytes")
 ```
 ```text
-200 31980
+the server says 200
+33980 bytes
 ```

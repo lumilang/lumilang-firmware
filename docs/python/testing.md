@@ -8,8 +8,8 @@ On a Linux machine, in a copy of this repository:
 python3 tools/light_build.py browser hello.lumi.json
 ```
 
-Your browser shows the screen as a panel draws it, and draws it again when you save the file. Values for it stand in
-`hello.state.json` beside it, for example `{"n": 2}`.
+Your browser shows the screen as a panel does, and follows each time you save the file. Put values for it into `hello.state.json`
+beside it, for example `{"n": 2}`.
 
 ## The thinking part, with your own Python
 

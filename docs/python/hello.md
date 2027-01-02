@@ -9,9 +9,11 @@ panel. They meet in two places:
 `hello.lumi.json`, the screen:
 
 ```json
-{"lumilang": 1, "id": "hello", "root": {"type": "col", "width": "fill", "height": "fill", "align": "center", "justify": "center", "gap": "2mm", "children": [
+{"lumilang": 1, "id": "hello",
+ "classes": {"key": {"background-color": "accent", "color": "on-accent", "border-radius": "2mm"}},
+ "root": {"type": "col", "width": "fill", "height": "fill", "align": "center", "justify": "center", "gap": "3mm", "children": [
   {"type": "label", "id": "number", "text": "{n}", "width": "20mm", "text-align": "center"},
-  {"type": "button", "id": "more", "text": "More", "width": "20mm", "height": "10mm", "on": {"tap": "count.more"}}]}}
+  {"type": "button", "id": "more", "class": "key", "text": "More", "width": "24mm", "height": "10mm", "on": {"tap": "count.more"}}]}}
 ```
 
 `hello.py`, the script:

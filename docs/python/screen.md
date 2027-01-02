@@ -19,7 +19,7 @@ None
 
 - A value is a number or a text. For on and off set 1 and 0, so that the screen can calculate with it.
 - Set values that belong together in one call: they appear together.
-- Set only what changed. The screen draws again only what depends on it.
+- Set only what changed. The rest of the screen stays as it is.
 
 ## Taps
 

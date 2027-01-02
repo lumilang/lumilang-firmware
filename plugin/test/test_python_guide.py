@@ -6,7 +6,7 @@
 An example is a ```python block; a ```text block right after it is what it prints. In the fence's first line `taps="a 50 b"` are events the
 screen sends and milliseconds to wait, and `screen="n = 2 | on = 1"` is what the screen then has. `new` marks one the release of
 1 January 2027 cannot run. https://api.example.org is a server in this file.
-@req PLG-205
+@req PLG-171
 """
 import concurrent.futures
 import http.server
@@ -31,13 +31,14 @@ ANSWERS = {
 }
 MODULES = ("asyncio", "calendar", "collections", "datetime", "errno", "json", "lumilang", "math", "os", "random", "re", "struct", "sys", "time")
 NETWORK = ("asyncio", "calendar", "time")   # dir() names their contents; they come with newer firmware and the network
+INSIDE = ("bounded", "core", "event", "funcs", "lock", "task", "task_failed", "top_level")   # asyncio's files and the panel's own hooks
 BUILT_IN = """abs all any bin bool bytearray bytes callable chr classmethod dict dir divmod enumerate filter float format frozenset getattr hasattr hash hex
 input int isinstance issubclass iter len list map max min next object oct open ord pow print property range repr reversed round set setattr slice sorted
 staticmethod str sum super tuple type zip""".split()
 DIFFERENCES = (   # a line, and what to write here
-    ("print(len({1, 1, 2}))", "a dict: `len({1: 1, 2: 1})`"), ('print("{:>5}|".format("ab"))', "the same"), ('print(f"{21.5:.1f}")', "the same"),
+    ("print(len({1, 1, 2}))", "a dict: `len({1: 1, 2: 1})`"), ('print("{:*>5}".format("ab"))', "the same"), ('print(f"{21.5:.1f}")', "the same"),
     ('print("a-b".replace("-", " ").title())', "`upper()` of the first letter"), ('print("7".zfill(3))', '`"%03d" % 7`'),
-    ('print("ab".ljust(4) + "|")', '`"%-4s|" % "ab"`'), ('print([1, 2, 3, 4][::2])', "a loop over `range(0, 4, 2)`"),
+    ('print("ab".ljust(4, "."))', '`"%-4s" % "ab"`, with spaces'), ('print([1, 2, 3, 4][::2])', "the same"),
     ("print(list(map(abs, [-1, 2])))", "the same"), ("print(list(filter(None, [0, 1])))", "`[x for x in items if x]`"), ("print(round(21.456, 1))", "the same"),
     ('print("ü".encode())', "the same"), ("match 1:\n    case 1: print(1)", "`if` and `elif`"), ("print((n := 2) + n)", "an assignment on its own line"),
     ("def f(a: int) -> str: return str(a)\nprint(f(1))", "the same"), ("import random; print(random.choice([1]))", "`lumilang.uptime()` as a start"),
@@ -109,8 +110,10 @@ def modules_table(binary: Path) -> str:
         if name == "lumilang":
             names = "the screen, timers, the web, keys: the next pages"
         else:
-            names = ", ".join(f"`{word}`" for word in sorted(names.split(), key=str.lower) if not word.isupper() or name != "errno")
-        rows.append(f"| `{name}`{' (network, newer firmware)' if name in NETWORK else ''} | {names or 'the error numbers of `OSError`, such as `ETIMEDOUT`'} |")
+            names = ", ".join(f"`{word}`" for word in sorted(names.split(), key=str.lower) if word not in INSIDE)
+        if name == "errno":
+            names = "the numbers of an `OSError`, such as `ETIMEDOUT`"
+        rows.append(f"| `{name}`{' (network, newer firmware)' if name in NETWORK else ''} | {names} |")
     return "\n".join(rows)
 
 
@@ -132,16 +135,19 @@ def limits_table(_) -> str:
 
 
 def differences_table(binary: Path) -> str:
-    rows = ["| Code | Here | On a computer | Write here |", "|---|---|---|---|"]
+    rows, same = ["| Code | Here | On a computer | Write here |", "|---|---|---|---|"], []
     for code, instead in DIFFERENCES:
         here = run(binary, code)[0].splitlines()
         there = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True).stdout.strip()
         found = here[-1] if here else ""
-        cells = [" ".join(line.strip() for line in code.splitlines()), found.split(":")[0] if "Error" in found else found, there]
-        rows.append("| " + " | ".join(f"`{cell}`".replace("|", "\\|") for cell in cells) + f" | {'the same' if found == there else instead} |")
+        line = " ".join(line.strip() for line in code.splitlines())
+        if found == there:
+            same.append(f"- `{line}`")
+        else:
+            rows.append(f"| `{line}` | `{found.split(':')[0]}` | `{there}` | {instead} |")
         if (found == there) != (instead == "the same"):
-            rows[-1] += " WRONG: the test's table says otherwise"
-    return "\n".join(rows)
+            rows.append(f"WRONG: the test's list says otherwise of {line}")
+    return "\n".join([*rows, "", "The same on both:", "", *same])
 
 
 TABLES = {"version": version_table, "modules": modules_table, "builtins": builtins_table, "limits": limits_table, "differences": differences_table}
@@ -161,6 +167,8 @@ def main() -> int:
         examples = len(found)
         for page in pages:
             text = page.read_text()
+            for screen in re.findall(r"^```json\n(.*?)^```", text, re.M | re.S):
+                json.loads(screen)
             made = re.sub(r"(<!-- generated: (\w+) -->\n).*?(<!-- end -->)", lambda part: f"{part[1]}{TABLES[part[2]](binary)}\n{part[3]}", text, flags=re.S)
             for link in re.findall(r"\]\((\w[\w-]*\.md)\)", text):
                 if not (GUIDE / link).exists():

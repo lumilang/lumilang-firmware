@@ -1,6 +1,21 @@
 # Memory and limits
 
 <!-- generated: limits -->
+| | At most |
+|---|---|
+| The script | 16,384 bytes |
+| Memory for an app | 64 KB |
+| Memory for an app with the network | 128 KB |
+| The top level | 200 ms |
+| One function for a tap or a timer | 20 ms |
+| With the network: each of these, or one step of a task | 10 s |
+| The shortest period of a timer | not below 33 ms |
+| Timers | 8 |
+| Events the app listens for | 64 |
+| Different names one function sets | 64 |
+| One text on the screen | 1,024 bytes |
+| Events one function sends | 8 |
+| One `read()` of an answer | 1,024 bytes |
 <!-- end -->
 
 An app that passes a limit gets an error that names it, or ends with that text in the panel's log. The rest of the panel goes on.
