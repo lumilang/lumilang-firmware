@@ -153,35 +153,32 @@ def differences_table(binary: Path) -> str:
 TABLES = {"version": version_table, "modules": modules_table, "builtins": builtins_table, "limits": limits_table, "differences": differences_table}
 
 
+def page_faults(page: Path, binary: Path, write: bool) -> list:
+    """What is wrong with a page's screens, links and tables; `write` puts the tables in."""
+    text, faults = page.read_text(), []
+    for screen in re.findall(r"^```json\n(.*?)^```", text, re.M | re.S):
+        json.loads(screen)
+    faults += [f"{page.name}: no page {link}" for link in re.findall(r"\]\((\w[\w-]*\.md)\)", text) if not (GUIDE / link).exists()]
+    made = re.sub(r"(<!-- generated: (\w+) -->\n).*?(<!-- end -->)", lambda part: f"{part[1]}{TABLES[part[2]](binary)}\n{part[3]}", text, flags=re.S)
+    faults += [f"{page.name}: {line}" for line in made.splitlines() if line.startswith("WRONG")]
+    if made != text:
+        faults.append(f"{page.name}: a table is not what the source gives; --write puts it in")
+        if write:
+            page.write_text(made)
+    return faults
+
+
 def main() -> int:
-    fails = examples = 0
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     pages = sorted(GUIDE.glob("*.md"))
     with tempfile.TemporaryDirectory() as temp, concurrent.futures.ThreadPoolExecutor(4) as pool:
         binary = session.build(Path(temp))
-        found = [pool.submit(wrong_with, binary, server.server_port, page, example) for page in pages for example in EXAMPLE.finditer(page.read_text())]
-        for wrong in filter(None, (one.result() for one in found)):
-            fails += 1
-            print(f"  FAIL  {wrong}")
-        examples = len(found)
-        for page in pages:
-            text = page.read_text()
-            for screen in re.findall(r"^```json\n(.*?)^```", text, re.M | re.S):
-                json.loads(screen)
-            made = re.sub(r"(<!-- generated: (\w+) -->\n).*?(<!-- end -->)", lambda part: f"{part[1]}{TABLES[part[2]](binary)}\n{part[3]}", text, flags=re.S)
-            for link in re.findall(r"\]\((\w[\w-]*\.md)\)", text):
-                if not (GUIDE / link).exists():
-                    fails += 1
-                    print(f"  FAIL  {page.name}: no page {link}")
-            if made == text and "WRONG" not in made:
-                continue
-            if "--write" in sys.argv:
-                page.write_text(made)
-            fails += 1
-            print(f"  FAIL  {page.name}: a table is not what the source gives; --write puts it in" + "".join(f"\n{line}" for line in made.splitlines() if "WRONG" in line))
-    print(f"test_python_guide: {examples} examples, {fails} failed")
-    return 1 if fails or not examples else 0
+        runs = [pool.submit(wrong_with, binary, server.server_port, page, example) for page in pages for example in EXAMPLE.finditer(page.read_text())]
+        faults = [fault for fault in (one.result() for one in runs) if fault]
+        faults += [fault for page in pages for fault in page_faults(page, binary, "--write" in sys.argv)]
+    print("".join(f"  FAIL  {fault}\n" for fault in faults) + f"test_python_guide: {len(runs)} examples, {len(faults)} failed")
+    return 1 if faults or not runs else 0
 
 
 if __name__ == "__main__":
