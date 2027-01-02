@@ -11,7 +11,8 @@ paired server's wss://. The door can go dead in four ways, and after each the br
            back, a filter-buffer on its network; its link stays up, so nothing but the silence tells the panel);
   half     it sends half of a message and stops;
   nologin  it accepts a connection and never answers the login.
-For each: the seconds until the panel drops the line (within two keepalives), what stands on the screen meanwhile, the seconds from
+For each: the seconds until the panel drops the line (within two keepalives; a login that is never answered within two of the
+dial's own waits, DIAL seconds each, since the MQTT client waits a second time when the first wait ends a tick early), what stands on the screen meanwhile, the seconds from
 the broker's return until a screen sent meanwhile is drawn (within a minute), and that the panel did not restart.
 A tinylab or a full lab; DEAD_BROKER_PORT (default 18881, and the one after it). Exit 0 when every check passed.
 
@@ -50,6 +51,7 @@ def check(ok, what):
     return bool(ok)
 
 
+DIAL = 15   # MQTT_LINK_DIAL_MS, the longer of the two: esp-mqtt's own is 10 s
 CASES = ("deaf", "dark", "half", "nologin")
 RESTART = r"rst:0x|ESP-ROM:|Guru Meditation|abort\(\)|Rebooting"
 SAID = r"^[EW] \(\d+\) (mqtt\w*|MQTT\w*|transport\w*|esp-tls\w*|websocket\w*|mqtt-link)[:. ]"
@@ -262,7 +264,9 @@ def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
         door.set("nologin")
         door.hang_up()   # it sees that at once, and dials: the dial is what is timed
     router.inject(topic, document(f"during_{case}"), retain=True)   # a screen sent meanwhile
+    within = max(2 * keepalive, 2 * DIAL + 5) if case == "nologin" else 2 * keepalive
     limit, noticed, said, seen = 3 * keepalive + 30, None, None, None
+    before = [line for line in board.tree() if "before_" in line or "label" in line]
     while time.monotonic() - began < limit and noticed is None:
         board.drain(1)
         said = said or next((line for line in board.log[start:] if re.search(SAID, line)), None)
@@ -278,7 +282,9 @@ def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
             seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
     if seen is None:
         seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
-    check(noticed is not None and noticed <= 2 * keepalive, f"the panel drops the line within two keepalives ({noticed and round(noticed, 1)} s of {2 * keepalive})")
+    check(noticed is not None and noticed <= within, f"the panel drops the line in time ({noticed and round(noticed, 1)} s of {within})")
+    meanwhile = [line for line in board.tree() if "before_" in line or "label" in line]
+    seen = (seen or []) + ["its labels as before" if meanwhile == before else f"labels changed: {meanwhile[:3]}"]
     print(f"      it said: {said and said.strip()[:140]}; on the screen meanwhile: {seen}", flush=True)
     print("      at the door: " + ", ".join(f"{what} {number} at {when - began:.1f} s" for when, what, number in door.events if when >= began), flush=True)
     line_passes(True, monitor) if case == "dark" else door.set("pass")
