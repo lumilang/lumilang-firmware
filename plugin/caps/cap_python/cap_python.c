@@ -559,6 +559,28 @@ static __attribute__((noinline)) void stop_at_failed_check(const char *file, int
 #endif
 __attribute__((noreturn)) void __real___assert_func(const char *file, int line, const char *function, const char *expression);   // namecheck: ok the linker's --wrap names it
 __attribute__((noreturn)) void __wrap___assert_func(const char *file, int line, const char *function, const char *expression);
+#if CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT
+/* `text` from `at` on, but not past `end`; the place behind it. In IRAM with its caller, the wrapper. */
+static char *IRAM_ATTR put_text(char *at, const char *text, const char *end)
+{
+    while (*text && at < end) *at++ = *text++;
+    return at;
+}
+
+/* `value` in `base` with `least` digits or more, ten at most; the place behind it. */
+static char *IRAM_ATTR put_number(char *at, uint32_t value, uint32_t base, int least)
+{
+    char digits[10];
+    int count = 0;
+    for (; value || count < least; value /= base) {
+        uint32_t digit = value % base;
+        digits[count++] = (char) (digit < 10 ? '0' + digit : 'a' + digit - 10);
+    }
+    while (count) *at++ = digits[--count];
+    return at;
+}
+#endif
+
 /* IRAM code asserts with the flash cache off: nothing in flash may run or be read on that path. */
 void IRAM_ATTR __wrap___assert_func(const char *file, int line, const char *function, const char *expression)
 {
@@ -567,23 +589,13 @@ void IRAM_ATTR __wrap___assert_func(const char *file, int line, const char *func
 #if CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT
     /* IDF's silent report names its caller, which is this wrapper: the check's own address is written here, then the
      * file and line a MicroPython check still carries (port/python_check.h). No text of flash is read with the cache off. */
-    char report[80];
-    char *at = report;
-    for (const char *head = DRAM_STR("assert failed: 0x"); *head; head++) *at++ = *head;
-    uint32_t caller = (uint32_t) (__builtin_return_address(0) - ASSERT_CALL_BYTES);
-    for (int shift = 28; shift >= 0; shift -= 4) {
-        uint32_t digit = (caller >> shift) & 15u;
-        *at++ = (char) (digit < 10 ? '0' + digit : 'a' + digit - 10);
-    }
+    char report[80], *at = put_text(report, DRAM_STR("assert failed: 0x"), report + sizeof report);
+    at = put_number(at, (uint32_t) (__builtin_return_address(0) - ASSERT_CALL_BYTES), 16, 8);
     if (line > 0) {
         *at++ = ' ';
-        if (file && spi_flash_cache_enabled())
-            for (const char *letter = file; *letter && at < report + sizeof report - 12; letter++) *at++ = *letter;
+        if (file && spi_flash_cache_enabled()) at = put_text(at, file, report + sizeof report - 14);   /* ':', ten digits, ' ' and the end after it */
         *at++ = ':';
-        char digits[6];
-        int count = 0;
-        for (uint32_t rest = (uint32_t) line; count < (int) sizeof digits && (rest || !count); rest /= 10) digits[count++] = (char) ('0' + rest % 10);
-        while (count) *at++ = digits[--count];
+        at = put_number(at, (uint32_t) line, 10, 1);
         *at++ = ' ';
     }
     *at = '\0';
