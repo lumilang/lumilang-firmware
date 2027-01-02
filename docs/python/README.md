@@ -12,4 +12,5 @@ Write an app for a panel: a screen and a Python script that runs on the panel it
 8. [Testing an app](testing.md)
 9. [Python here and Python on a computer](differences.md)
 
-"Newer firmware" means firmware after the release of 1 January 2027. What needs it says so.
+"Newer firmware" means a panel with Python 1.1: firmware after the release of 1 January 2027. What needs it says so, and
+[what runs](what-runs.md#versions) tells how an app runs on both.

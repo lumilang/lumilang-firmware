@@ -13,6 +13,30 @@ The panel runs MicroPython 1.29.0: Python 3 with f-strings, classes, generators 
 An app asks for the network in its `plugin.json` with `"hardware": {"network": true}`. A person allows it on the panel when the app
 opens for the first time. What is marked "network" below is there only then.
 
+## Versions
+
+Python on the panel has a version of its own. Firmware up to the release of 1 January 2027 has 1.0, newer firmware has 1.1. What this
+guide marks "newer firmware" came with 1.1. The second number rises when something is added.
+
+You don't have to write down which version your app needs. It is read from the script when the app is built for the store, and a panel
+with an older version is not offered the app. An app that should run on both asks first:
+
+```python new
+import lumilang
+
+NEW = getattr(lumilang, "version", (1, 0)) >= (1, 1)
+if NEW:
+    from datetime import date
+    print(date(2027, 1, 4).isoformat())
+else:
+    print("no dates on this panel")
+```
+```text
+2027-01-04
+```
+
+Only `async` and `await` can't be asked for: a panel with 1.0 can't read a script that holds them.
+
 ## Modules
 
 <!-- generated: modules -->
