@@ -13,6 +13,16 @@
 
 #include "cap_python.h"
 #include "python_vm.h"
+
+#define AS_TEXT(number) #number
+#if CAP_PYTHON_SESSION
+#define NETWORK ",\"python-net\""
+#else
+#define NETWORK
+#endif
+#define ANNOUNCED(major, minor) NETWORK ",\"python-" AS_TEXT(major) "." AS_TEXT(minor) "\""
+const char cap_python_announced[] = ANNOUNCED(CAP_PYTHON_MAJOR, CAP_PYTHON_MINOR);
+
 #if CAP_PYTHON_SESSION
 
 /* A session (python_dev_session.c: a network-granted app, PLG-124, or a dev session, DEV-49) borrows the one

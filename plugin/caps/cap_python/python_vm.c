@@ -370,6 +370,8 @@ static mp_obj_t lumilang_uptime(void)
 }
 MP_DEFINE_CONST_FUN_OBJ_0(python_lumilang_uptime_obj, lumilang_uptime);
 
+const mp_rom_obj_tuple_t python_lumilang_version_obj = { { &mp_type_tuple }, 2, { MP_ROM_INT(CAP_PYTHON_MAJOR), MP_ROM_INT(CAP_PYTHON_MINOR) } };
+
 static const mp_rom_map_elem_t lumilang_module_globals_table[] = {
     PYTHON_LUMILANG_CORE_ENTRIES
     { MP_ROM_QSTR(MP_QSTR_on_frame), MP_ROM_PTR(&lumilang_on_frame_obj) },

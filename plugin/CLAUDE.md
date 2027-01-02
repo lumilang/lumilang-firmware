@@ -46,6 +46,15 @@ A capability's `internal_dram` (cap_ble on esp32) makes plugc refuse a set befor
 - Our code is the port and the bindings; `python_math.c` is the `math` module (`MICROPY_PY_MATH` 0), over LumiLang's number functions: `host/python_number_host.c` is those functions on a host with no renderer.
 - `python3 tools/micropythoncheck.py check` enforces this in CI.
 
+## The version of the panel's Python (PLG-209)
+
+`caps/cap_python/names.json` holds each name a script can use: the version it came with, the ability it needs, its arguments.
+The version itself is `CAP_PYTHON_MAJOR` and `CAP_PYTHON_MINOR` in `cap_python.h`; the store, the panel and apps compare it.
+
+- A new name or argument belongs to the next minor version after the last published firmware's. Several additions between two releases share it. `test/test_python_names.py --write` enters them.
+- A name that goes away, or takes its arguments differently, belongs to the next major version, whose minor is 0. `test/test_python_names.py` is red otherwise.
+- An old name that behaves differently is such a change too, and no test sees it: the version is then raised by hand, and the requirement says what changed.
+
 ## What the build redirects at link time
 
 `-Wl,--wrap=NAME` sends calls of NAME from other object files to `__wrap_NAME`; calls inside NAME's own file stay. Every link of cap_python passes these flags: `caps/cap_python/CMakeLists.txt`, `host/harness.py` `python_real_parts` (wasm, Android, fuzz) and the host tests; `android/mkapk.py` adds `__assert2`. A new redirect joins this list.

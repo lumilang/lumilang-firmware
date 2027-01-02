@@ -195,14 +195,14 @@ static void a_network_app_is_offered_only_where_python_network_is_announced(void
              "and only the app that asks for the network says before Install what it may reach");
 }
 
-static void an_async_app_is_offered_only_where_python_async_is_announced(void)
+static void an_app_is_offered_only_where_its_python_is_announced(void)
 {
-    s_also = ",\"python-async ^0.1.0\"";
+    s_also = ",\"python-1.1 ^0.1.0\"";
     open_with(scarf_and_sonos);
     fake_plugins_announce("python,python-net");
     reload();
-    hp_check(shows("pm_get_scarf-hare") && !shows("pm_get_sonos-app"), "a panel without python-async does not offer an app that needs it");
-    fake_plugins_announce("python,python-net,python-async");
+    hp_check(shows("pm_get_scarf-hare") && !shows("pm_get_sonos-app"), "a panel without python-1.1 does not offer an app that needs it");
+    fake_plugins_announce("python,python-net,python-1.1");
     reload();
     hp_check(shows("pm_get_sonos-app") && strstr(hp_doc(), "home network and internet"), "one that announces it does, and says what the app may reach");
     s_also = "";
@@ -453,7 +453,7 @@ int main(void)
     other_panels_apps_are_not_offered();
     an_app_needing_what_the_panel_lacks_is_not_offered();
     a_network_app_is_offered_only_where_python_network_is_announced();
-    an_async_app_is_offered_only_where_python_async_is_announced();
+    an_app_is_offered_only_where_its_python_is_announced();
     a_store_that_changed_after_the_list_is_checked_again();
     an_address_outside_the_store_is_not_offered();
     only_the_rows_this_panel_runs_are_kept();

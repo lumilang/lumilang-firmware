@@ -3,6 +3,7 @@
 #include "plug_bundle.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 bool plug_install_kind_ok(const char *kind, bool sig_ok)
@@ -26,8 +27,11 @@ bool plug_install_id_ok(const char *id)
 bool plug_install_cap_announced(const char *announced, const char *name)
 {
     char quoted[24];
-    return announced != NULL && snprintf(quoted, sizeof quoted, "\"%s\"", name) < (int) sizeof quoted
-        && strstr(announced, quoted) != NULL;
+    if (announced == NULL || snprintf(quoted, sizeof quoted, "\"%s\"", name) >= (int) sizeof quoted) return false;
+    char *minor = strchr(quoted, '.');
+    if (minor != NULL) minor[1] = '\0';   /* @req PLG-209: the same major, this minor or a higher one */
+    const char *had = strstr(announced, quoted);
+    return had != NULL && (minor == NULL || atoi(had + (minor + 1 - quoted)) >= atoi(name + (minor - quoted)));
 }
 
 /* The first name of `caps` the panel does not announce, into `missing`; false when there is one. */

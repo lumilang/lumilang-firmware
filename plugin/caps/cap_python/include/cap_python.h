@@ -7,6 +7,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* What an app may rely on, lumilang.version: names.json beside this says which name came with which. @req PLG-209 */
+#define CAP_PYTHON_MAJOR 1   /* something an app uses went away, or behaves differently */
+#define CAP_PYTHON_MINOR 1   /* something was added: at most one step between two releases */
+
+_Static_assert(CAP_PYTHON_MAJOR == 1, "a 2.x panel refuses apps for 1.x: plug_install_missing_hint() then has to say 'update the app' for them");
+_Static_assert(CAP_PYTHON_MAJOR < 10 && CAP_PYTHON_MINOR < 100, "ctrl_caps() holds room for python-9.99");
+
 #define CAP_PYTHON_SOURCE_MAX     16384u   /* a script's bytes; past it the script is refused */
 #define CAP_PYTHON_NESTING_MAX       48u   /* parse nodes one inside another; past it a source is not compiled */
 #define CAP_PYTHON_HEAP_BYTES     65536u   /* the interpreter's fixed heap, from PSRAM */
@@ -62,6 +69,7 @@ void cap_python_no_memory(const char *key);
  * and then the panel does not announce `python`. */
 bool cap_python_up(const cap_python_host_t *host);
 bool cap_python_ready(void);
+extern const char cap_python_announced[];   /* what follows `python` in the panel's list: ,"python-net" with the session worker, ,"python-1.1" */
 
 /* Compile and run a script's top level; the previous one is stopped first. False: refused or
  * stopped, cap_python_report() says why. */

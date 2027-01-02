@@ -4293,6 +4293,14 @@ requirements:
     depends_on: [PLG-192]
     text: requirements/PLG-208.md
 
+  - id: PLG-209
+    title: An app knows which Python a panel has, and a panel refuses an app that needs a newer one
+    status: next
+    kind: constraint
+    projects: [panel]
+    depends_on: [PLG-121, PLG-134]
+    text: requirements/PLG-209.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next

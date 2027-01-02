@@ -533,8 +533,8 @@ def sonos_stored_and_lead():
     return stored, b'{"hardware":{"network":"' + hashlib.sha256(script.encode()).hexdigest().encode() + b'"},"'
 
 
-def test_an_async_app_requires_python_async():
-    """PLG-191: a script with a coroutine, or an import an older panel lacks, adds python-async to the row, whose name that
+def test_an_app_requires_its_python():
+    """PLG-209: a script with a coroutine, or a name an older panel lacks, adds python-1.1 to the row, whose name that
     panel then refuses; the word in a comment or a string does not. Such an app runs only where the session worker is."""
     base = {"kind": "python", "id": "x", "script": "x.py", "requires": [{"cap": "python", "range": "^0.1.0"}], "hardware": {"network": True}}
     with tempfile.TemporaryDirectory() as scratch:
@@ -545,11 +545,17 @@ def test_an_async_app_requires_python_async():
                               ("import lumilang\nlumilang.json.stream('.a[]')\n", True), ("import lumilang\nWANTED = '.a[]'\nlumilang.json.stream(WANTED)\n", True), ("import lumilang\nopens = lumilang.json.stream\n", True), ("import lumilang\nlumilang.json.stream(['/a'])\nlumilang.xml.stream(P)\n", False),
                               ("# async\ntext = 'await time'\nimport lumilang, json\n", False)):
             (Path(scratch) / "x.py").write_text(script)
-            wanted = ["python ^0.1.0", "python-net ^0.1.0"] + ["python-async ^0.1.0"] * wants
-            check(f"{script!r}: python-async {'required' if wants else 'not required'}", mkstore.row_requires(manifest) == wanted, str(mkstore.row_requires(manifest)))
+            wanted = ["python ^0.1.0", "python-net ^0.1.0"] + ["python-1.1 ^0.1.0"] * wants
+            check(f"{script!r}: python-1.1 {'required' if wants else 'not required'}", mkstore.row_requires(manifest) == wanted, str(mkstore.row_requires(manifest)))
         (Path(scratch) / "x.py").write_text("import asyncio\n")
-        shipped = sorted(app for app, its in plugc.python_apps().items() if plugc.needs_async(its))
+        shipped = sorted(app for app, its in plugc.python_apps().items() if "python-1.1" in plugc.python_needs(its))
         check("no shipped app from before asks for it, so each stays on the panels that run it", not shipped, str(shipped))
+        check("the manifest's own version stands, in the row too", "python-1.4 ^0.1.0" in mkstore.row_requires(dict(manifest, python="1.4")), "")
+        try:
+            mkstore.row_requires(dict(manifest, python="one"))
+            check("a version that is none is refused", False, "taken")
+        except plugc.Refused as refusal:
+            check("a version that is none is refused", "major.minor" in str(refusal), str(refusal))
         check("it runs where the session worker is", "esp32s3-4mb-quad" not in mkstore.python_runs_on(dict(manifest, hardware={}))
               and "esp32s3" in mkstore.python_runs_on(dict(manifest, hardware={})), "")
 
@@ -816,7 +822,7 @@ def main():
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
-               test_an_async_app_requires_python_async,
+               test_an_app_requires_its_python,
                test_the_sonos_app_is_listed_with_its_network_grant,
                test_the_world_globe_is_offered_where_python_runs,
                test_python_host_reads_the_lead_plugc_writes,

@@ -169,13 +169,32 @@ Against a server whose `/api/states` is 20000 bytes it prints `states 200 20000 
 | ESP32-S3 with 4 MB flash and quad PSRAM | without the network | no: `import asyncio` raises ImportError |
 | ESP32-C3, ESP32, any board without PSRAM | no: the panel refuses the app, since it "needs the capability 'python', which this panel does not announce" | no |
 
-A panel says what it has: `python` among the `caps` it announces, and `python-async` where there is `asyncio`. The script inside a
-design has no `asyncio` on any board; it is told that async needs the network allowed.
+A panel says what it has: `python` among the `caps` it announces, `python-net` where an app may be allowed the network, and the version
+of its Python, `python-1.1`. The script inside a design has no `asyncio` on any board; it is told that async needs the network allowed.
 
-An app that uses `async`, `json.stream(filter)`, `lumilang.storage`, `raise_for_status()` or `casefold()`, or imports `asyncio`, `time`, `calendar` or `datetime`, needs `python-async`. The store adds the name to the app's entry
-by itself. An app you push yourself (`dn/plug/begin`) names it in `caps`: `["python", "python-net", "python-async"]`. A panel whose
-firmware is too old then refuses it with "needs the capability 'python-async', which this panel does not announce", instead of storing
-an app whose first line is a syntax error to it.
+The version is major.minor. The minor rises when something is added, the major only when something an app uses goes away or behaves
+differently. A panel with 1.3 runs what was written for 1.0 to 1.3 and refuses an app for 1.4 or for 2.0. Panels that announce no version
+have 1.0. Which name came with which version, and whether it needs `python-net`, is in
+[names.json](../../plugin/caps/cap_python/names.json).
+
+`python3 plugin/python_names.py app.py` prints what a script needs, and the store adds it to the app's entry by itself. An app you push
+yourself (`dn/plug/begin`) names it in `caps`: `["python", "python-net", "python-1.1"]`. A panel with an older version then refuses it with
+"needs the capability 'python-1.2', which this panel does not announce: update the panel" instead of storing an app that stops at its first line.
+
+An app runs on an older panel too when it asks first. What stands behind such a question does not raise what the app needs:
+
+```python
+import lumilang
+
+NEW = getattr(lumilang, "version", (1, 0)) >= (1, 1)
+if NEW:
+    lumilang.storage["seen"] = 1
+```
+
+`try: import time` with `except ImportError`, `hasattr(lumilang, "storage")` and `getattr(lumilang, "storage", None)` count as well. `async` and
+`await` always need 1.1, since an older panel cannot read a script that holds them. The code does not tell it when a guard is spread over
+functions, a name is put together at run time, or a method with a common name is called on a value the app was handed. Then the app says it
+in its `plugin.json`: `"python": "1.1"`.
 
 - There: `run` at the app's top level, `create_task`, `sleep`, `sleep_ms`, `gather`, `wait_for`, `wait_for_ms`, `Event`, `Lock`, `current_task`, `CancelledError`,
   `TimeoutError`; `async def` handlers for `lumilang.on` and `lumilang.every`; `await lumilang.http.fetch()`.

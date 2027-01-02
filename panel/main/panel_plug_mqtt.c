@@ -248,7 +248,7 @@ static void do_begin(const char *json)
         return;
     }
     if (!announced) {
-        say("refused: '%s' needs the capability '%s', which this panel does not announce", plugin.id, missing);
+        say("refused: '%s' needs the capability '%s', which this panel does not announce%s", plugin.id, missing, plug_install_missing_hint(missing));
         return;
     }
     char filename[PLUGINFS_FILENAME_LEN];

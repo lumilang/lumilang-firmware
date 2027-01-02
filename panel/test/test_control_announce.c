@@ -27,7 +27,9 @@ const char *cap_uart_error_name(int32_t code) { (void) code; return "uart"; }
 const char *cap_ble_error_name(int32_t code) { (void) code; return "ble"; }
 #endif
 #ifdef WITH_PYTHON
-bool cap_python_lend_network(const uint8_t digest[32]) { (void) digest; return true; }
+const char cap_python_announced[] = ",\"python-net\",\"python-1.1\"";
+#else
+const char cap_python_announced[] = ",\"python-1.1\"";
 #endif
 
 int main(int argc, char **argv)
