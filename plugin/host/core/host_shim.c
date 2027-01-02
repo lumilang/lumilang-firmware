@@ -221,8 +221,8 @@ esp_err_t esp_timer_delete(esp_timer_handle_t t)
 
 /* A constant, not a model: the host has no internal-RAM budget to spend from,
  * so there is nothing honest to subtract. First needed by PLG-60's
- * before/after log line (samsung_tv_wasm.c, clock_face_wasm.c) once either
- * plugin got a host test - a diagnostic read, changing nothing, so a fixed
+ * before/after log line once a plugin that had one
+ * got a host test - a diagnostic read, changing nothing, so a fixed
  * answer is exactly as truthful here as a moving one; the real figure is
  * `plugc.py ram`'s job (RAM-MEASURING.md), on the target it is about.
  *

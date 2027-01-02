@@ -66,22 +66,4 @@ Console (`NET-3`): a line from the broker writes one line on the panel's console
 | `SCOPE`, `DISCOVER`, `PING <ip>`, `PORTSCAN <ip>` | `plugin/plugins/net-scan/net_scan.c` | authorise a network scope and discover/ping/port-scan inside it (`NET-2`); reaches `cap_control_dispatch()` now that the core's own liveness echo above is `ALIVE`, not `PING` (`LAB-16`) |
 | `NET`, `DNS`, `SSDP`, `OPEN`, `SEND`, `STREAM`, `RECV`, `CLOSE`, `UDP`, `HTTPS` | `plugin/plugins/net-agent/net_agent.c` | raw network access for an MCP-driven agent (`PLG-13`'s worked example) |
 | `CONTRACT` | `plugin/plugins/cap-contract/cap_contract_plugin.c` | run every capability's contract test against the real device and print the verdicts |
-| `TV` | `plugin/plugins/samsung-tv/samsung_tv.c` | drive a paired Samsung TV — see below (`PLG-52`) |
 | `RADAR` | `plugin/plugins/ld2410-presence/ld2410_presence.c` | an LD2410 radar on the plugin UART: bare, the port, frames, target and last exchange; `READ` asks the radar for its gates and hold; `SET <moving gate> <still gate> <hold s>` writes them only where the radar stores others (`PLG-185`) |
-
-### `TV` — the Samsung TV remote
-
-| verb | does |
-|---|---|
-| `TV STATUS` | whether this plugin has been opened, the TV's phase (`search`/`online`/`offline`/`waking`), pairing state, name, address, volume and mute — everything `samsung_tv.c` already tracks, read with no new state added to carry it |
-| `TV KEY <name>` | send one key (`samsung_tv_keys.lumi.json`'s names — `power`, `volup`, `ok`, ... — `tv_key_index()` in `samsung_proto.c` is the full list) |
-| `TV LAUNCH <id>` | launch one app by its catalogue id (`samsung_tv.c`'s `APPS[]`), not by the view's slot number |
-
-`TV KEY`/`TV LAUNCH` reach the same `post()`/`handle()` the view's own keys
-and app tiles use, refusing immediately (not silently, not queued) when the
-plugin has never been opened, when a key is sent unpaired, or when the TV is
-not answering. `KEY_POWER` and `KEY_SOURCE` skip the view's two-tap arm on
-this path by design: see `requirements/PLG-52.md`'s `need` for why. Sending
-an action only takes effect while this plugin is the one on screen — an
-"app"-kind plugin's job system runs only then (`PLG-31`); `TV STATUS` alone
-works regardless.

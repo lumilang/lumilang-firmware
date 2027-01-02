@@ -24,7 +24,7 @@ uses, like plug_refresh(NULL), stays).
 - `tools/hazardcheck.py check` fails when a marker's id does not resolve, a `prior:` entry is not a well-formed `#`-prefixed number, or a `begin` region has no matching `end` (or an `end` has no matching `begin`); passes on a clean tree
 - `tools/hazardcheck.py touched <base>` reads the diff against `<base>` and names every `@glass-hazard` region the diff's changed lines fall inside, so a pull request touching known-glass-fragile code carries a visible, named signal rather than relying on a reviewer's memory
 - `tools/hazardcheck.py selftest` builds scratch fixtures - not the real tree - and proves `check` actually catches each failure mode above (unresolvable id, malformed `prior:`, unterminated region) as well as passing a well-formed marker, and proves `touched` finds a hazard a diff's changed lines actually cross and stays silent on one they do not
-- `samsung_tv.c`'s `tv_info()`, `plugin_manager.c`'s `fetch_job()`/`tick()`, and UI-18's live-apply rotation path (`panel_rotation.c`'s `panel_orient_apply()` and `ui_settings.c`'s rotation handler) each carry a marker citing the real incident above
+- `plugin_manager.c`'s `fetch_job()`/`tick()`, and UI-18's live-apply rotation path (`panel_rotation.c`'s `panel_orient_apply()` and `ui_settings.c`'s rotation handler) each carry a marker citing the real incident above
 - a prior fix confirmed (on the tier that can see the bug) not to have resolved it, and carrying no independently demonstrated benefit of its own, is reverted or cleanly superseded rather than left layered under a later attempt; a prior fix that is confirmed insufficient alone but independently serves another purpose is not reverted on that basis alone
 
 ## note

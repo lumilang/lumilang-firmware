@@ -31,7 +31,7 @@ esp_tls and replaces the chain verdict with the pin verdict at depth 0, so a
 build that dropped it would fail closed. The default mode (display-fleet#922)
 is proved by the host test and an esp32s3 link; no tier has run a handshake
 against a peer the bundle refuses. `cap_ws.c` had never been linked into a
-real esp32 build before 2026-09-08 (only `samsung-tv` requires `websocket`).
+real esp32 build before 2026-09-08 (only the TV remote required `websocket`; it left the tree 2027-01-02).
 Two mbedtls v4 issues, invisible to host tests: `mbedtls/sha256.h` moved to
 `mbedtls/private/sha256.h` (fixed by updating the include); and esp32s3's
 hardware-SHA config `#undef`s `MBEDTLS_SHA1_C`, routing SHA-1 through the PSA

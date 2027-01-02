@@ -19,13 +19,10 @@ their own checks rather than a file someone has to know to look for:
 
     luminode           panel/test/fuzz_luminode.py           lumilang/engine/luminode.c -
                     the lumilang document parser (issue #258)
-    samsung_proto   plugin/test/fuzz_samsung_proto.py  plugin/plugins/samsung-proto/
-                    samsung_proto.c - bytes off a real network device
     ws_wire         plugin/test/fuzz_ws_wire.py         plugin/caps/cap_ws/ws_wire.c -
                     the websocket wire format test_ws_wire.c exercises
     json_stream     plugin/test/fuzz_json_stream.py     panel/components/json_stream/ -
-                    the streaming JSON query reader; named only, never in the
-                    default set (fuzz.yml's `targets` input runs it)
+                    the streaming JSON query reader
     python          plugin/test/fuzz_python.py          a document's script through
                     MicroPython's compiler and VM and cap_python's `lumilang` module;
                     named only, 64-bit here (`fuzz_python.py` alone builds 32-bit)
@@ -61,8 +58,8 @@ NOT A SCHEDULED JOB ITSELF. This is a command a person or a CI job runs; it
 does not install one. `.github/workflows/fuzz.yml` is that job, running this
 on a schedule against the volume `fuzz-runner.yml` provisions.
 
-Needs clang (libFuzzer is a clang feature). `samsung_proto` and `json_stream`
-also need lwjson (fetched at its pin, as plugin/test/host_tests.sh does);
+Needs clang (libFuzzer is a clang feature). `json_stream`
+also needs lwjson (fetched at its pin, as plugin/test/host_tests.sh does);
 `luminode` and `ws_wire` need nothing beyond the tree itself.
 
 Does NOT run fuzz_luminode.py's `--no-gencheck`-guarded staleness check on
@@ -86,15 +83,14 @@ import fuzz_json_stream    # noqa: E402
 import fuzz_python         # noqa: E402
 import fuzz_luminode          # noqa: E402
 import fuzz_outside_text   # noqa: E402
-import fuzz_samsung_proto  # noqa: E402
 import fuzz_ws_wire        # noqa: E402
 
-TARGETS = ("luminode", "samsung_proto", "ws_wire")
+TARGETS = ("luminode", "json_stream", "ws_wire")
 # The renderer's own targets (lumilang/fuzz/fuzz_lumilang.py): named only, so the nightly job's budget is a choice.
 LUMILANG_TARGETS = tuple(f"lumilang_{t}" for t in fuzz_lumilang.TARGETS)
 # Named only: both fuzz runners are busy from about 02:37 to 06:06 UTC already.
 TEXT_TARGETS = tuple(fuzz_outside_text.TARGETS)
-NAMED_TARGETS = ("json_stream", "python") + TEXT_TARGETS + LUMILANG_TARGETS
+NAMED_TARGETS = ("python",) + TEXT_TARGETS + LUMILANG_TARGETS
 DEFAULT_RUNS = 3_000_000
 
 
@@ -105,15 +101,6 @@ def where():
         print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
     print(f"seeds   {fuzz_luminode.SEED_DIRS[0]} "
           f"({len(list(fuzz_luminode.SEED_DIRS[0].iterdir()))} files)")
-
-    print("-- samsung_proto --")
-    print(f"clang   {fuzz_samsung_proto.clang()}")
-    try:
-        print(f"lwjson  {fuzz_samsung_proto.harness.lwjson_dir()}")
-    except SystemExit as e:
-        print(f"lwjson  MISSING ({e})")
-    for s in fuzz_samsung_proto.SOURCES:
-        print(f"src     {s} ({'present' if s.exists() else 'MISSING'})")
 
     print("-- text from outside --")
     print(f"targets {', '.join(TEXT_TARGETS)} (plugin/test/fuzz_outside_text.py)")
@@ -151,8 +138,6 @@ def run_one(name, budget, corpus_root=None):
             exit_code = fuzz_outside_text.build_and_run(tmp, budget, corpus_dir, name)
         elif name in LUMILANG_TARGETS:
             exit_code = fuzz_lumilang.build_and_run(tmp, budget, corpus_dir, name[len("lumilang_"):])
-        elif name == "samsung_proto":
-            exit_code = fuzz_samsung_proto.build_and_run(tmp, budget, corpus_dir)
         else:
             raise ValueError(name)
     dt = time.time() - t0

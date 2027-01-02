@@ -3406,7 +3406,7 @@ requirements:
     text: requirements/PLG-18.md
 
   - id: PLG-19
-    title: A Samsung TV is a paired remote, and is woken by broadcast
+    title: A sleeping device is woken by broadcast
     status: done
     kind: capability
     projects: [plugins]
@@ -3655,7 +3655,7 @@ requirements:
 
   - id: PLG-52
     title: The Samsung TV remote's actions are control-channel verbs, not only touches
-    status: done
+    status: obsolete   # its code left the tree with the remote
     kind: capability
     projects: [plugins]
     depends_on: [PLG-19, PLG-13]

@@ -26,7 +26,7 @@ time:
 
 images:
   - name: current
-    set: [launcher, plugin-manager, samsung-tv]
+    set: [launcher, plugin-manager, sonos-remote]
     version: 0.2.0
     boots: true
 

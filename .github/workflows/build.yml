@@ -689,9 +689,6 @@ jobs:
       #                   been given Wi-Fi yet - which is every panel one
       #                   minute after it is flashed - it opens on an empty
       #                   list. The first set should not need a network.
-      #   samsung-tv      not fit to ship (owner decision 2026-12-25); it
-      #                   returns only after a rework. Shipped 2026-09-08 to
-      #                   2026-12-25; its source and tests stay in the tree.
       #
       # Adding to this list is a product decision and it costs flash: the
       # step below prints what is left in the app slot.
@@ -3730,10 +3727,10 @@ jobs:
               python3 tools/ci_shard.py --step 'os-e2e/The HA library acknowledges a press and is still at rest' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The HA library acknowledges a press and is still at rest' --traced --check || exit 0
               python3 lumilang/test_ha_look.py
-          # The sweep above composes each plugin alone, which makes samsung-tv its
-          # own home app - so plug.c never calls stop(), and the test asking
-          # whether a queued control command survives an app close skips itself.
-          # @req PLG-52
+          # The sweep above composes each plugin alone, which makes sonos-remote its
+          # own home app - so plug.c never calls stop(), and the tests asking what a
+          # stopped app's job delivers and what a set spends on stacks skip themselves.
+          # @req PLG-31
           # lumilang-remote's claim on the front needs a home app and another.
           # @req PLG-94
           - name: Tests that need a second app in the set (tier 1)
@@ -3742,7 +3739,7 @@ jobs:
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Tests that need a second app in the set (tier 1)' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Tests that need a second app in the set (tier 1)' --traced --check || exit 0
-              python3 plugin/host/harness.py test samsung-tv --with sonos-remote
+              python3 plugin/host/harness.py test sonos-remote --with calculator
               python3 plugin/host/harness.py test lumilang-remote --with launcher --with calculator
               python3 plugin/host/harness.py test lumilang-remote --with launcher --with example-browser
               python3 plugin/host/harness.py test example-browser --with launcher
@@ -4973,7 +4970,7 @@ jobs:
         run: |
           set -euo pipefail
           lvgl=$(sed -n 's/.*lvgl\/lvgl: *"[~^]*\([0-9.]*\)".*/\1/p' panel/main/idf_component.yml)
-          cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/plugins/samsung-proto/deps/cjson.json)   # cJSON is host-only (PLG-133)
+          cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/test/deps/cjson.json)   # cJSON is host-only (PLG-133)
           for v in "$lvgl" "$cjson"; do
             [ -n "$v" ] || { echo "a pinned version could not be read - see this step"; exit 1; }
           done

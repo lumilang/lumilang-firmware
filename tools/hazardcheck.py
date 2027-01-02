@@ -6,7 +6,7 @@ something narrower and retrospective: this region shipped or was pushed to a
 real board with a bug that every host/QEMU tier ran clean on, and only a
 real board caught or confirmed it. REG-6 is the requirement this checker
 answers to; read it for the three real cases that motivated it
-(`samsung_tv.c`'s `tv_info()`, `plugin_manager.c`'s `fetch_job()`/`tick()`,
+(a TV remote's reply buffer, `plugin_manager.c`'s `fetch_job()`/`tick()`,
 UI-18's rotation path) and for the marker grammar in full.
 
     /* @glass-hazard <ID>: <reason> */

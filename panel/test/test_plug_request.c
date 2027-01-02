@@ -100,7 +100,7 @@ static void test_arriving_is_only_this_id(void)
     /* Somebody pushing an unrelated module while we wait is not an answer,
      * and reporting it as one would show a progress bar for another
      * plugin's bytes. */
-    plug_request_world_t theirs = arriving("samsung-tv");
+    plug_request_world_t theirs = arriving("sonos-remote");
     CHECK(plug_request_state(&r, &theirs, SECOND) == PLUG_REQUEST_WAITING,
           "a push for a different id leaves us waiting");
 }
@@ -162,7 +162,7 @@ static void test_update_of_a_held_id(void)
     CHECK(plug_request_state(&r, &rebuilt, SECOND) == PLUG_REQUEST_INSTALLED,
           "and so is the same version with different bytes");
 
-    CHECK(plug_request_open(&r, &newer, "samsung-tv", 2 * SECOND) == NULL,
+    CHECK(plug_request_open(&r, &newer, "sonos-remote", 2 * SECOND) == NULL,
           "an installed update is replaced");
     CHECK(!r.held, "and the new request does not inherit its baseline");
 
@@ -181,24 +181,24 @@ static void test_only_one_live_request(void)
     plug_request_t r = {0};
     plug_request_world_t w = nothing();
     CHECK(plug_request_open(&r, &w, "clock-face", 0) == NULL, "the first is fine");
-    CHECK(plug_request_open(&r, &w, "samsung-tv", SECOND) != NULL,
+    CHECK(plug_request_open(&r, &w, "sonos-remote", SECOND) != NULL,
           "a second while the first is waiting is refused");
     CHECK(!strcmp(r.id, "clock-face"), "and the refusal left the first alone");
 
     plug_request_world_t mine = arriving("clock-face");
-    CHECK(plug_request_open(&r, &mine, "samsung-tv", 2 * SECOND) != NULL,
+    CHECK(plug_request_open(&r, &mine, "sonos-remote", 2 * SECOND) != NULL,
           "refused while the first is arriving too");
 
     /* A finished or expired request is replaced without complaint - otherwise
      * a board that asked once and was never answered could never ask again. */
-    CHECK(plug_request_open(&r, &w, "samsung-tv", PLUG_REQUEST_WAIT_US) == NULL,
+    CHECK(plug_request_open(&r, &w, "sonos-remote", PLUG_REQUEST_WAIT_US) == NULL,
           "an expired request is replaced");
-    CHECK(!strcmp(r.id, "samsung-tv"), "by the new id");
+    CHECK(!strcmp(r.id, "sonos-remote"), "by the new id");
 
     plug_request_t r2 = {0};
     plug_request_open(&r2, &w, "clock-face", 0);
     plug_request_world_t done = installed();
-    CHECK(plug_request_open(&r2, &done, "samsung-tv", SECOND) == NULL,
+    CHECK(plug_request_open(&r2, &done, "sonos-remote", SECOND) == NULL,
           "an installed request is replaced");
 }
 

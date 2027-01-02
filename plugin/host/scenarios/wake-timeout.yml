@@ -24,7 +24,7 @@
 # the television is on. So: virtual time for the five minutes, and
 # `dispatched: []` for the part no screenshot can grade.
 #
-# These panels drive a Samsung television, Sonos zones and Wake-on-LAN. That is
+# These panels drive televisions, Sonos zones and Wake-on-LAN. That is
 # the whole reason the rule exists, and it is why the middle step below is the
 # point of this file.
 
@@ -126,7 +126,7 @@ steps:
       # not happen. The panel is awake: the touch was not ignored.
       display: active
       # Nothing was dispatched: the calculator did not get a 7, and on a
-      # sonos-remote or a samsung-tv nothing was switched on.
+      # sonos-remote nothing was switched on.
       dispatched: []
       # And nothing was pressed - `hit` is read out of LV_STATE_PRESSED by the
       # driver, so an empty one is the tree dump saying no widget ever took

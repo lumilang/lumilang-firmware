@@ -40,3 +40,5 @@ test samsung-tv --with sonos-remote` as its own step, because the default
 sweep composes samsung-tv alone and the stop() test skips itself. Making an
 app-kind plugin's jobs run while off screen is a change to the PLG-31 split
 and out of scope.
+
+Obsolete since 2027-01-02: the remote left the tree, and its verbs with it. The list of verbs in `panel/CONTROL.md` is LAB-16's.

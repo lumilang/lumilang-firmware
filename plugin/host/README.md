@@ -605,7 +605,7 @@ cannot predict is a timestamp no test ever asserts on.
 **A task is created and runs nothing until the test pumps it.** The first
 version ran the body inline inside `xTaskCreate()`, which is fine for a task
 that finishes and a deadlock for the shape every other worker has —
-`for (;;) { ... vTaskDelay(...); }`. Rendering the Samsung TV plugin hung and
+`for (;;) { ... vTaskDelay(...); }`. Rendering a plugin with one hung and
 had to be driven with `--ticks 0`. Now `hp_pump()` gives each task a turn
 until it blocks or ends, `hp_settle(ms)` runs until nothing is left, and
 `hp_tasks_pending()` says what is outstanding. Real threads handed a baton:

@@ -1,7 +1,7 @@
 """Shared corpus-priming helper for this tree's libFuzzer harnesses.
 
 Each `fuzz_*.py` driver (panel/test/fuzz_luminode.py,
-plugin/test/fuzz_samsung_proto.py, plugin/test/fuzz_ws_wire.py) needs the
+plugin/test/fuzz_ws_wire.py) needs the
 same two kinds of seed: the tree's own real documents/fixtures, and
 deliberate truncations of them at every offset - issue #258's own list asks
 for "truncation at every offset of a valid document" rather than trusting

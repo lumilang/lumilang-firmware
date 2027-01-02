@@ -34,7 +34,7 @@
 # where PLG-28's bundles are going and the host side of it does not exist yet.
 
 scenario: first-run
-title: Boot, install the calculator, and open the Samsung remote
+title: Boot, install the calculator, and open the Sonos remote
 
 panel:
   # Not the 320x240 bench board, and the reason is a finding rather than a
@@ -81,17 +81,17 @@ store:
       state: draft      # unpublished: no channel, no image, and so no button
 
 images:
-  # The panel as it comes off the shelf: a launcher, the store, and a TV remote.
+  # The panel as it comes off the shelf: a launcher, the store, and a Sonos remote.
   - name: remote
     store_id: remote
-    set: [launcher, plugin-manager, samsung-tv]
+    set: [launcher, plugin-manager, sonos-remote]
     version: 0.1.0
     boots: true
   # And the set that carries the calculator. Following the `desk` row is the
   # whole act of installing it.
   - name: desk
     store_id: desk
-    set: [launcher, plugin-manager, calculator, samsung-tv]
+    set: [launcher, plugin-manager, calculator, sonos-remote]
     version: 0.2.0
 
 steps:
@@ -101,7 +101,7 @@ steps:
       image: remote
       open: launcher
       at_home: true
-      present: [home_title, open_plugin-manager, open_samsung-tv, nav_back, nav_home]
+      present: [home_title, open_plugin-manager, open_sonos-remote, nav_back, nav_home]
       absent: [open_calculator]
       # Zero, and the day it was one is worth keeping in view: the tiles were
       # 6 px apart where TOUCH-3 wants 2 mm, because the launcher's document
@@ -153,7 +153,7 @@ steps:
       image: desk
       open: launcher
       at_home: true
-      present: [open_calculator, open_plugin-manager, open_samsung-tv]
+      present: [open_calculator, open_plugin-manager, open_sonos-remote]
       follows: sets/desk/firmware.json
       # Was 2: the two the launcher's own document owned. Both are gone with
       # the reflow, and a fourth app in this set no longer adds one.
@@ -225,7 +225,7 @@ steps:
       open: launcher
       at_home: true
       absent: [calc_readout, k7, keq]
-      present: [open_calculator, open_samsung-tv]
+      present: [open_calculator, open_sonos-remote]
       min_nodes: 6
 
   - name: back-at-home
@@ -237,7 +237,7 @@ steps:
       # leave an empty screen behind. @req DEV-9
       at_home: true
       open: launcher
-      present: [home_title, open_calculator, open_plugin-manager, open_samsung-tv]
+      present: [home_title, open_calculator, open_plugin-manager, open_sonos-remote]
       min_nodes: 6
       # Was 2, and one of them was the launcher's. What is left is the console
       # strip drawing `sys_said` in #212121 on #211c18 - Lc 0.0, invisible
@@ -248,112 +248,37 @@ steps:
 
   - name: remote
     do: tap
-    target: open_samsung-tv
+    target: open_sonos-remote
     expect:
-      hit: open_samsung-tv
-      verb: open.samsung-tv
-      open: samsung-tv
+      hit: open_sonos-remote
+      verb: open.sonos-remote
+      open: sonos-remote
       at_home: false
-      # The second finding, and this step used to pin it. The remote's screen
-      # was 52 document nodes and 83 widgets - one document carrying all five
-      # of its pages, four of them `hidden` - against a ceiling of 76 from the
-      # 64 KB LV_MEM pool at lumilang.c's 800 bytes a node. It was refused at
-      # every geometry, including tier 2 with an empty pool, which is how we
-      # knew it was the plugin and not the OS around it: the runtime opened
-      # the app, the renderer refused the document, CAP-1 left the launcher on
-      # the glass, and the person tapped Samsung TV and nothing happened.
-      #
-      # view() now hands over one document per state, so the screen below is
-      # the remote's and not the launcher's - which is why `open_samsung-tv`
-      # and `open_calculator` moved from `present` to `absent`. That pair is
-      # the regression test: if the document stops fitting, the launcher stays
-      # up and those two come back.
-      absent: [open_samsung-tv, open_calculator]
-      # There is no TV on this bench - the ssdp double answers nothing - so the
-      # remote is showing what it should show a panel that cannot find the set:
-      # the offline document. `wake` is not among them because waking needs a
-      # MAC the TV has never had a chance to give this panel. The keys are
-      # absent because there are none to press, not because they did not fit;
-      # plugin/test/test_samsung_loop.sh asserts the same thing against a real
-      # mock TV, and is where the keys themselves get exercised.
-      present: [status, offline, search, why]
+      # The remote's document replaces the launcher's. If it stops fitting the
+      # pool, CAP-1 leaves the launcher on the glass and these two come back.
+      absent: [open_sonos-remote, open_calculator]
+      # No speaker on this bench: the ssdp double answers nothing.
+      present: [sonos_title, sonos_note, btn_play, btn_vol_up]
       text:
-        status: no Samsung TV found on this network
+        sonos_note: no Sonos in 3 rounds - tap to retry
       min_nodes: 6
       uicheck: 1
 
-  # The step nobody wrote, and the reason #47 matters more than #46. "It opens"
-  # is not "it works": the calculator opens in this same scenario and then
-  # cannot redraw itself, because lumilang_render() builds the replacement screen
-  # before deleting the original and a screen therefore needs twice its size to
-  # replace itself. Every one of its keys reaches its widget carrying the right
-  # verb, the readout never changes, and no step here noticed for two merges.
-  #
-  # So: press something on the remote and require the panel still to be the
-  # remote's afterwards, with its controls and its readout. What this step
-  # proves is that the tap reached the widget, the verb was dispatched, the app
-  # kept the glass and the screen is not blank (DEV-9).
-  #
-  # What it does NOT prove, stated here rather than left to be assumed: that
-  # the readout *changed*. There is no television on this bench - the ssdp
-  # double answers nothing - so the one control the offline document offers is
-  # `search`, and searching again for a set that is not there produces the same
-  # sentence it produced the first time. A tap that ends where it started
-  # cannot distinguish a redraw that happened from one that was refused, which
-  # is exactly the hole the calculator fell into. Two places close it, and
-  # neither is a scenario step:
-  #
-  #   * plugin/test/test_samsung_loop.sh drives the same plugin against the
-  #     reference mock TV on the bench, taps k_volup and requires the status to
-  #     go from "vol 10" to "vol 11". That is the real assertion; it needs an
-  #     emulator and a mock, so it does not run here.
-  #   * The redraw itself is arithmetic and tier 2 can measure it directly:
-  #
-  #       python3 plugin/host/harness.py render samsung-tv \
-  #           --doc plugin/plugins/samsung-tv/samsung_tv_keys.lumi.json \
-  #           --state '{"pw":"Power",...}' --again --again-state '{"pw":"Off?",...}'
-  #
-  #     which renders the document, then renders it again with the readout a
-  #     guarded key press would produce (Power -> "Off?", KEYS.md rule 5) and
-  #     reports whether the screen rebuilt.
-  #
-  #     Measured 2026-09-02, and NO LONGER TRUE: `keys` (58 widgets) was
-  #     refused, wanting 46400 bytes of pool against 21240 free with itself
-  #     already on the glass. Both halves of that have since moved. The pool
-  #     went 64 KB -> 96 KB (#77, bisected in CAP-1), the flat 800-bytes-a-
-  #     widget charge became a per-kind table, and #144 made lumilang_render()
-  #     delete the screen it can put back BEFORE building the replacement, so
-  #     a redraw is no longer charged against a pool still holding a copy of
-  #     itself - which was #47's doubling.
-  #
-  #     Re-measured 2026-09-06 on current main, and it now fits with room to
-  #     spare. `keys` in the state that builds every widget it has - all nine
-  #     app shortcuts visible, which is the 58-widget worst case - opens at a
-  #     pool high-water of 35,448 bytes of the ~91,200 usable, and redrawing
-  #     it does not raise that high-water by one byte. The figures are held
-  #     by panel/test/lvglcmp `shipped-remote` and `shipped-remote-redraw`,
-  #     so this is a ratchet rather than a note: the day the document, the
-  #     pool or the cost table stops admitting it, that suite fails. Host
-  #     tier - x86-64, real LVGL at the target's own CONFIG_LV_* block.
-  #
-  # Giving this scenario a television is the fix, and it is a change to the
-  # runner rather than to this file: `store:` and `wifi:` are blocks here
-  # because host_scenario.c grew doubles for them, and an `ssdp:` block with a
-  # hit in it would let this step tap k_volup and assert "vol 11" the way the
-  # bench does. @req CAP-1
+  # "It opens" is not "it works" (#47): press something on the remote and the
+  # panel is still the remote's, with its controls and its readout. What this
+  # cannot prove is that the readout changed: with no speaker a second search
+  # says what the first did. `sum` above holds the redraw. @req CAP-1
   - name: remote-key
     do: tap
-    target: search
+    target: btn_play
     after_ms: 4000            # the search runs on a job, as it does on a panel
     expect:
-      hit: search
-      verb: search
-      open: samsung-tv
+      hit: btn_play
+      verb: play
+      open: sonos-remote
       at_home: false
-      present: [status, offline, search, why]
-      # The readout is still the remote's and still says what it means. If the
-      # document ever stops fitting, `open:` above and this line both go.
+      present: [sonos_title, sonos_note, btn_play, btn_vol_up]
       text:
-        status: no Samsung TV found on this network
+        sonos_note: no Sonos in 3 rounds - tap to retry
       min_nodes: 6
       uicheck: 1

@@ -9,8 +9,8 @@
  *
  *     static void worker(void *arg) { for (;;) { ... vTaskDelay(...); } }
  *
- * The Samsung TV plugin starts one on its first tick, so rendering it with
- * the default two ticks hung; it had to be rendered with --ticks 0, which is
+ * A TV remote started one on its first tick, so rendering it with the
+ * default two ticks hung; it had to be rendered with --ticks 0, which is
  * a workaround for the harness rather than a property of the plugin. Sonos
  * has the same shape. So the model changed - a task is created and runs
  * nothing until the test pumps it, and hands control back at vTaskDelay -

@@ -8,8 +8,8 @@
     flashcost.py bisect TARGET METRIC GOOD BAD     which commits moved text/data/bss/bin_bytes
     flashcost.py ledger [--out FILE]               per-commit flash cost table (the 'what did each fix cost' view)
 
-The image is `plugc.py --target T build SET`, SET being the ship set the recorded history was built with
-(main's ship set has since added lumilang-remote). On demand only: nothing in CI runs it. text/data/bss are the ELF's (binutils size); bin_bytes is the app .bin, i.e. the flash the image takes.
+The image is `plugc.py --target T build SET`, SET being the recorded history's set less the TV remote that left the tree
+(rows are keyed by set; main's ship set has since added lumilang-remote). On demand only: nothing in CI runs it. text/data/bss are the ELF's (binutils size); bin_bytes is the app .bin, i.e. the flash the image takes.
 Builds go into one worktree and are incremental; a commit that does not build, whose set does not resolve or is over budget is
 a row with a status, never an abort. Shares its Store, bisect and ranking with tools/memhistory.py.
 
@@ -31,7 +31,7 @@ import memhistory as mh                                    # noqa: E402
 ROOT = mh.ROOT
 VERSION = "1"
 CSV_PATH = ROOT / "benchmarks" / "flash-history.csv"
-SET = "launcher plugin-manager calculator clock-faces mqtt-link samsung-tv"
+SET = "launcher plugin-manager calculator clock-faces mqtt-link"
 TARGETS = ["esp32s3", "esp32c3"]
 COLUMNS = ["commit", "commit_date", "subject", "pr", "content_key", "target", "set", "status",
            "text", "data", "bss", "bin_bytes", "flash_bytes", "build_seconds", "note", "tool_version"]

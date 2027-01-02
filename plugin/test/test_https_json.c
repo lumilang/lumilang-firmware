@@ -109,7 +109,7 @@ static void test_cut_mid_document(void)
     CHECK(https_json_why()[0] != '\0');
     /* The prefix reached the parser and the path matched, and it is still a
      * refusal - not a double that failed before delivering anything. Without
-     * it, out[0] is what samsung-tv writes to NVS. */
+     * it, out[0] is what a plugin would keep. */
     CHECK(out[0].found && strcmp(out[0].buf, "Fernseher") == 0);
 }
 

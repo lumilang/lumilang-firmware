@@ -772,7 +772,7 @@ def check_sets_admitted(spec, withdrawn):
     A set's own `plugins` and the admission list are two separate lists in
     store.json, and nothing before this checked them against each other -
     the same drift `shipped`'s own summary already names for the other
-    direction (a set naming a plugin build.yml does not compose; samsung-tv,
+    direction (a set naming a plugin build.yml does not compose;
     #423, --require-set is that guard). This is a plugin build.yml *does*
     compose, that nothing told this catalogue about: plugin_entry() never
     emits a row for it, so the human-facing store says nothing about a

@@ -1507,7 +1507,7 @@ _BUCKET_SCENARIOS = [
     ("probe/ starts only probe",
      {"probe/main/logic.c": "int x = 1;\n"}, _want(("probe",), ("upload_probe",))),
     ("panel/, lumilang/ and plugin/ start the four firmware jobs, not probe",
-     {"panel/main/new.c": "c\n", "lumilang/new.py": "c\n", "plugin/plugins/samsung-tv/x.c": "c\n"},
+     {"panel/main/new.c": "c\n", "lumilang/new.py": "c\n", "plugin/plugins/sonos-remote/x.c": "c\n"},
      _FW_WANT),
     ("android/ starts nothing: the app builds in lumilang-android",
      {"android/mkapk.py": "# e\n"}, _want()),
