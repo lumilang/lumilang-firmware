@@ -7,7 +7,8 @@ The bench of qemu_ota_https.py (the NIC, unsigned) in the clock of the lab, its 
 (10; the image people get has 60: run it once with 60), dialling a door in front of the test's router: mqtt://, or with --wss a
 paired server's wss://. The door can go dead in four ways, and after each the broker is healthy again:
   deaf     it keeps the connection open and answers nothing, pings included;
-  dark     packets vanish with no end of the connection, as behind a router that is off (the emulator's link, QMP set_link);
+  dark     packets vanish with no end of the connection, as behind a router that is off (the emulator holds every packet
+           back, a filter-buffer on its network; its link stays up, so nothing but the silence tells the panel);
   half     it sends half of a message and stops;
   nologin  it accepts a connection and never answers the login.
 For each: the seconds until the panel drops the line (within two keepalives), what stands on the screen meanwhile, the seconds from
@@ -227,17 +228,20 @@ def draws(board, label, seconds):
     return None
 
 
-def link(up, monitor):
-    """The emulator's NIC link, up or down: down, packets vanish."""
+def line_passes(passes, monitor):
+    """The emulator's network lets packets through, or holds every one back for an hour: the link itself stays up."""
+    held = {"execute": "object-add", "arguments": {"qom-type": "filter-buffer", "id": "dark", "netdev": "net0", "queue": "all", "interval": 3600000000}}
     with socket.socket(socket.AF_UNIX) as control:
         control.connect(str(monitor))
         reader = control.makefile("r")
         reader.readline()
-        for command in ({"execute": "qmp_capabilities"}, {"execute": "set_link", "arguments": {"name": "open_eth.0", "up": up}}):
+        for command in ({"execute": "qmp_capabilities"}, {"execute": "object-del", "arguments": {"id": "dark"}} if passes else held):
             control.sendall(json.dumps(command).encode() + b"\n")
             answer = reader.readline()
+            while '"event"' in answer:
+                answer = reader.readline()
         if "error" in answer:
-            sys.exit(f"qemu_dead_broker: the emulator would not move its link: {answer}")
+            sys.exit(f"qemu_dead_broker: the emulator would not {'free' if passes else 'hold'} its packets: {answer}")
 
 
 def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
@@ -250,7 +254,7 @@ def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
     if case == "deaf":
         door.set("deaf")
     elif case == "dark":
-        link(False, monitor)
+        line_passes(False, monitor)
     elif case == "half":
         door.set("half")
         router.inject(topic, document("half_of_it" + "x" * 400), retain=True)
@@ -272,12 +276,12 @@ def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
             noticed = closed[0][0] - began if closed else None
         if seen is None and time.monotonic() - began > keepalive / 2:
             seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
-    if case != "dark" and noticed is None:
-        board.drain(2)
+    if seen is None:
+        seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
     check(noticed is not None and noticed <= 2 * keepalive, f"the panel drops the line within two keepalives ({noticed and round(noticed, 1)} s of {2 * keepalive})")
     print(f"      it said: {said and said.strip()[:140]}; on the screen meanwhile: {seen}", flush=True)
     healed = time.monotonic()
-    link(True, monitor) if case == "dark" else door.set("pass")
+    line_passes(True, monitor) if case == "dark" else door.set("pass")
     back = draws(board, f"during_{case}", 240)
     check(back is not None and back <= 60, f"and draws the screen sent meanwhile within a minute of the broker's return ({back and round(back, 1)} s)")
     check(not any(re.search(RESTART, line) for line in board.log[start:]), "the panel did not restart")
@@ -307,10 +311,10 @@ def main():
     door = Door(context)
     monitor = work / "monitor"
     flash = bench.flash_image(work, work / "panel.bin", ROOT / "panel" / "sets" / "esp32s3" / name / "build", ota_rows=[])
-    board = Board(flash, icount=None, extra=(*THREADS, "-qmp", f"unix:{monitor},server,nowait"))
+    board = Board(flash, icount=None, extra=(*THREADS, "-qmp", f"unix:{monitor},server,nowait"), network="user,id=net0")
     rows = []
     try:
-        check(board.wait(r"ota: running \S+", 300) is not None, "the bench boots")
+        check(board.wait(r"mqtt-link: connecting", 120) is not None, "the bench boots")
         if arguments.wss:
             board.send("TESTCA " + (work / "testca").read_text())
             check(board.wait(r"@@OK TESTCA", 60) is not None, "and takes the test's authority")
