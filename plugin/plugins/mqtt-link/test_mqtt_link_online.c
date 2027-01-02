@@ -12,21 +12,9 @@
 #include "fakes.h"
 #include "hostplug.h"
 #include "test_mqtt_link_boot.h"
+#include "test_mqtt_link_health.h"
 
-static void (*s_watcher)(void);
 static int  s_sleep_kind;
-
-void presence_watcher_set(void (*watcher)(void));
-void presence_watcher_set(void (*watcher)(void))
-{
-    s_watcher = watcher;
-}
-
-bool ctrl_health(char *out, size_t size);   // namecheck: ok the core's function this double replaces
-bool ctrl_health(char *out, size_t size)    // namecheck: ok the core's function this double replaces
-{
-    return (size_t) snprintf(out, size, "{\"up_ms\":1}") < size;
-}
 
 int core_sleep_kind(void);
 int core_sleep_kind(void)   // namecheck: ok the core's function this double replaces
