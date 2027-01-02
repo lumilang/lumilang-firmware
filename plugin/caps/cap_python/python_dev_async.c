@@ -123,10 +123,10 @@ static const mp_obj_module_t panel_module;
 /* What only a session has; MP_OBJ_NULL: `name` is none of it. */
 static mp_obj_t session_module(qstr name)
 {
-    if (name != MP_QSTR_asyncio && name != MP_QSTR_time && name != MP_QSTR_calendar) return MP_OBJ_NULL;
+    if (name != MP_QSTR_asyncio && name != MP_QSTR_time && name != MP_QSTR_calendar && name != MP_QSTR_datetime) return MP_OBJ_NULL;
     if (!python_dev_owns_vm()) mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("%q needs the network allowed"), name == MP_QSTR_asyncio ? MP_QSTR_async : name);
     if (name == MP_QSTR_asyncio) return asyncio_module();
-    return MP_OBJ_FROM_PTR(name == MP_QSTR_time ? &python_time_module : &python_calendar_module);
+    return MP_OBJ_FROM_PTR(name == MP_QSTR_time ? &python_time_module : name == MP_QSTR_calendar ? &python_calendar_module : &python_datetime_module);
 }
 
 /* `import`: a session's asyncio, time and calendar; a document's script is told what they need. A module

@@ -13,15 +13,20 @@
 #include "cap_i2c.h"
 #include "cap_i2c_python.h"
 #endif
+#include "cap_keep_app.h"
 #include "cap_secret.h"
 #include "python_dev.h"
 #include "python_vm.h"
 #ifdef ESP_PLATFORM
 #define HAS_SECRETS true
+#define HAS_STORE true
 #else
 #pragma weak cap_secret_row
 #pragma weak cap_secret_use   /* the Android app and the browser panel compose no `secret`: an app there has none */
 #define HAS_SECRETS (cap_secret_use != NULL)
+#pragma weak cap_keep_app_get
+#pragma weak cap_keep_app_set
+#define HAS_STORE (cap_keep_app_set != NULL)
 #endif
 #ifndef CAP_PYTHON_BLE
 #define CAP_PYTHON_BLE 0   /* CMakeLists.txt sets it to 1 in a set that composes cap_ble */
@@ -358,16 +363,14 @@ typedef struct {
     void (*http_body)(void *);
     void *http_context;
     bool http_busy;
-    /* the secret a request asks the UI task for, and the app it runs for (SEC-67) */
+    /* the app it runs for, whose secrets and stored values these are (SEC-67, PLG-206) */
     char owner[CAP_SECRET_ID_BYTES], app_owner[CAP_SECRET_ID_BYTES];   /* the run's; the waiting app's */
 #if PANEL_DEV_PYTHON
     char dev_owner[CAP_SECRET_ID_BYTES];   /* PYRUN's app= */
 #endif
-    const char *secret_name, *secret_origin;
-    char *secret_out;
-    size_t secret_room;
-    esp_err_t secret_result;
-    bool secret_pending, secret_taken, secret_done;
+    void (*call)(void *context);   /* python_dev_on_ui()'s */
+    void *call_context;
+    bool call_pending, call_taken, call_done;
     char pump_json[CAP_PYTHON_DEV_CHUNK_B64 + 128];   /* one event as pump() publishes it */
     uint8_t out_bytes[CAP_PYTHON_DEV_CHUNK_BYTES];     /* one `out` event's bytes before base64 */
 } session_t;
@@ -936,34 +939,65 @@ dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found)
     return waited;
 }
 
-static bool secret_answered(void *unused)
+static bool call_answered(void *unused)
 {
     (void) unused;
     python_dev_lock();
-    bool done = session.secret_done;
+    bool done = session.call_done;
     python_dev_unlock();
     return done;
 }
 
-dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, size_t room, esp_err_t *result)
+dev_wait_t python_dev_on_ui(void (*call)(void *context), void *context, bool *done)
 {
     python_dev_lock();
-    session.secret_name = name;
-    session.secret_origin = origin;
-    session.secret_out = out;
-    session.secret_room = room;
-    session.secret_done = false;
-    session.secret_pending = true;
+    session.call = call;
+    session.call_context = context;
+    session.call_done = false;
+    session.call_pending = true;
     python_dev_unlock();
-    dev_wait_t waited = python_dev_wait(secret_answered, NULL, PYTHON_DEV_CALL_MS);
-    for (bool taken = true; taken;) {   /* one the UI task took is waited out: it writes into the caller's buffer */
+    dev_wait_t waited = python_dev_wait(call_answered, NULL, PYTHON_DEV_CALL_MS);
+    for (bool taken = true; taken;) {   /* one the UI task took is waited out: it works on the caller's stack */
         python_dev_lock();
-        session.secret_pending = false;
-        taken = session.secret_taken;
-        *result = session.secret_done ? session.secret_result : ESP_ERR_TIMEOUT;
+        session.call_pending = false;
+        taken = session.call_taken;
+        *done = session.call_done;
         python_dev_unlock();
         if (taken) python_dev_nap(2);
     }
+    return waited;
+}
+
+typedef struct { const char *name, *origin; char *out; size_t room; esp_err_t result; } secret_call_t;
+
+static void secret_call(void *context)
+{
+    secret_call_t *asked = context;
+    asked->result = HAS_SECRETS && session.owner[0] ? cap_secret_use(session.owner, asked->name, asked->origin, asked->out, asked->room) : ESP_ERR_NOT_SUPPORTED;
+}
+
+dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, size_t room, esp_err_t *result)
+{
+    secret_call_t asked = { name, origin, out, room, ESP_ERR_TIMEOUT };
+    bool done = false;
+    dev_wait_t waited = python_dev_on_ui(secret_call, &asked, &done);
+    *result = done ? asked.result : ESP_ERR_TIMEOUT;
+    return waited;
+}
+
+static void store_call(void *context)
+{
+    python_store_t *asked = context;
+    if (!HAS_STORE || !session.owner[0]) asked->result = ESP_ERR_NOT_SUPPORTED;
+    else if (asked->write) asked->result = cap_keep_app_set(session.owner, asked->name, asked->bytes, asked->length);
+    else asked->result = cap_keep_app_get(session.owner, asked->name, asked->bytes, &asked->length);
+}
+
+dev_wait_t python_dev_store(python_store_t *asked)
+{
+    bool done = false;
+    dev_wait_t waited = python_dev_on_ui(store_call, asked, &done);
+    if (!done) asked->result = ESP_ERR_TIMEOUT;
     return waited;
 }
 
@@ -1091,7 +1125,7 @@ static const char *const RESULTS[] = {"ok", "stopped", "budget", "stalled", "err
 /* A new run's stop and end cleared, not what the run before it set last (under the session's lock). */
 static void run_begin_locked(void)
 {
-    session.stop = session.ended = session.closed = session.get_pending = session.secret_pending = false;
+    session.stop = session.ended = session.closed = session.get_pending = session.call_pending = false;
     session.end_detail[0] = '\0';
     session.verb_count = 0;
 }
@@ -1685,15 +1719,12 @@ static void tick_get(const cap_python_host_t *renderer, const char *key)
     python_dev_unlock();
 }
 
-static void tick_secret(void)
+static void tick_call(void)
 {
-    esp_err_t result = ESP_ERR_NOT_SUPPORTED;
-    if (HAS_SECRETS && session.owner[0])
-        result = cap_secret_use(session.owner, session.secret_name, session.secret_origin, session.secret_out, session.secret_room);
+    session.call(session.call_context);
     python_dev_lock();
-    session.secret_result = result;
-    session.secret_done = true;
-    session.secret_taken = false;
+    session.call_done = true;
+    session.call_taken = false;
     python_dev_unlock();
 }
 
@@ -1722,15 +1753,15 @@ static void session_tick(void)
     /* lumilang.render()/document(): taken under the lock, run without it (a load stops and starts a document's script,
      * which asks this lock), and the worker waits for a taken one however long its own bound says. */
     python_dev_lock();
-    bool render = session.render_pending, document = session.document_pending, secret = session.secret_pending;
-    session.render_pending = session.document_pending = session.secret_pending = false;
-    session.secret_taken = secret;
+    bool render = session.render_pending, document = session.document_pending, call = session.call_pending;
+    session.render_pending = session.document_pending = session.call_pending = false;
+    session.call_taken = call;
     session.render_taken = render;
     session.document_taken = document;
     python_dev_unlock();
     if (render) tick_render();
     if (document) tick_document();
-    if (secret) tick_secret();
+    if (call) tick_call();
     if (get) tick_get(renderer, key);
 }
 

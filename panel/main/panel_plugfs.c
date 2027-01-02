@@ -25,6 +25,7 @@ static const char *TAG = "plugfs";
 #if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
 /* cap_secret; weak so an image without it links. */
 __attribute__((weak)) esp_err_t cap_secret_erase(const char *app, const char *name);
+__attribute__((weak)) esp_err_t cap_keep_app_forget(const char *app);   /* cap_keep's, as above */
 #endif
 
 static struct {
@@ -298,6 +299,9 @@ bool panel_plugfs_remove_locked(const char *id, char *why, size_t why_size)
 #if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)
     if (cap_secret_erase) {
         cap_secret_erase(id, NULL);   /* a removed app's secrets go with it @req SEC-67 */
+    }
+    if (cap_keep_app_forget) {
+        cap_keep_app_forget(id);   /* and what it stored @req PLG-206 */
     }
 #endif
     /* A plugin running this id as its override goes back to its linked bytes (reload(NULL, 0)); best effort, a refusal keeps the old bytes until its next stop(). @req PLG-50 */

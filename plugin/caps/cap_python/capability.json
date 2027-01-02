@@ -4,11 +4,15 @@
   "version": "0.1.0",
   "component": "cap_python",
   "header": "cap_python.h",
-  "summary": "Experimental. Runs a LumiLang document's `script` in MicroPython's embed port: a fixed 64 KB PSRAM heap, a time budget per handler, and only the `lumilang`, `json` and `math` modules. A Python app whose manifest grants the network runs on a worker task instead, with lumilang.http, lumilang.ssdp, lumilang.network, the JSON and XML streams (PLG-124), asyncio with awaited requests (PLG-191) and the clock (PLG-192).",
+  "summary": "Experimental. Runs a LumiLang document's `script` in MicroPython's embed port: a fixed 64 KB PSRAM heap, a time budget per handler, and only the `lumilang`, `json` and `math` modules. A Python app whose manifest grants the network runs on a worker task instead, with lumilang.http, lumilang.ssdp, lumilang.network, the JSON and XML streams (PLG-124), asyncio with awaited requests (PLG-191), the clock and dates (PLG-192, PLG-208) and a store (PLG-206).",
   "requires": [
     {
       "cap": "https",
       "range": "^1.5"
+    },
+    {
+      "cap": "keep",
+      "range": "^1.0"
     },
     {
       "cap": "network",

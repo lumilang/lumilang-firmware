@@ -8,11 +8,11 @@
 # takes an I2C grant. @req PLG-124 @req PLG-134
 set(session 0)
 set(session_sources)
-set(session_requires cap_https cap_network cap_secret cap_ssdp cap_time json_stream mbedtls xml_stream)
+set(session_requires cap_https cap_keep cap_network cap_secret cap_ssdp cap_time json_stream mbedtls xml_stream)
 if(CAP_PYTHON_SESSION OR "$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
     set(session 1)
     set(session_sources "python_dev_session.c" "python_dev_vm.c" "python_dev_http.c" "python_dev_codec.c"
-                        "python_dev_stream.c" "python_dev_filter.c" "python_dev_async.c" "python_dev_time.c" "../cap_network/cap_network_python.c" "../cap_ssdp/cap_ssdp_python.c")
+                        "python_dev_stream.c" "python_dev_filter.c" "python_dev_async.c" "python_dev_time.c" "python_dev_store.c" "python_dev_text.c" "../cap_network/cap_network_python.c" "../cap_ssdp/cap_ssdp_python.c")
 endif()
 if("$ENV{PANEL_DEV_PYTHON}" STREQUAL "1")
     list(APPEND session_sources "../cap_i2c/cap_i2c_python.c")
@@ -59,7 +59,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                  genembed.py freeze_asyncio.py panel_asyncio.py micropython.json port/mpconfigport.h python_vm.c python_vm.h python_json.c python_math.c include/cap_python.h
-                 python_dev_vm.c python_dev_http.c python_dev_stream.c python_dev_filter.c python_dev_filter.h python_dev_async.c python_dev_time.c python_dev.h include/cap_python_dev.h)
+                 python_dev_vm.c python_dev_http.c python_dev_stream.c python_dev_filter.c python_dev_filter.h python_dev_async.c python_dev_time.c python_dev_store.c python_dev_text.c python_dev.h include/cap_python_dev.h)
     file(GLOB core_sources ${package}/py/*.c)
     set(third_party ${core_sources} ${package}/shared/runtime/gchelper_generic.c ${package}/port/mphalport.c)
     target_sources(${COMPONENT_LIB} PRIVATE ${third_party})
@@ -77,6 +77,9 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_compile")
     # python_vm.c's __wrap_mp_seq_multiply() refuses a repetition larger than any object. @req PLG-139
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_seq_multiply")
+    if(session)   # python_dev_text.c's table of a text's methods has casefold() too. @req PLG-207
+        target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_obj_str_locals_dict")
+    endif()
     # python_vm.c asks a script's bounds inside built-in calls. @req PLG-197
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_cstack_check")
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mp_obj_equal")

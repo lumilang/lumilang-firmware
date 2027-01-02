@@ -15,5 +15,5 @@ mp_obj_t python_waits_serve(void);         /* the next request started, answers 
 void python_wait_remove(mp_obj_t wait);    /* its task is cancelled: its request is closed, unless it was served */
 
 /* python_dev_time.c @req PLG-192 */
-extern const mp_obj_module_t python_time_module, python_calendar_module;
+extern const mp_obj_module_t python_time_module, python_calendar_module, python_datetime_module;
 extern const mp_obj_fun_builtin_fixed_t python_ticks_obj, python_ticks_diff_obj, python_ticks_add_obj;   /* time's, and the loop's */
