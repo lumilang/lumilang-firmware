@@ -551,10 +551,13 @@ def load_boards(directory):
     return [each for each in files if each.document.get("id")]
 
 
+NO_CANDIDATE = ("driver_only", "example")   # no panel, or no product: the ranker's maps are built from this bundle (HW-155)
+
+
 def load_rows(directory):
     paths = sorted((Path(directory) / "reference" / "boards").glob("*.yaml"))
     rows = [ReferenceRow(yaml.load(path.read_text(), Loader=LOADER), f"boards/reference/boards/{path.name}") for path in paths]
-    return [row for row in rows if not row.document.get("driver_only")]   # no panel: the ranker's maps are built from this bundle (HW-155)
+    return [row for row in rows if not any(row.document.get(flag) for flag in NO_CANDIDATE)]
 
 
 def link_owners(boards):
