@@ -8,6 +8,9 @@ doubles. Bounds are compiled smaller (a stall ends in 1.5 s, not 60).
 
 A failed MicroPython check inside a held SSDP search aborts, in a process of its own (PLG-136).
 
+The cases run one after another in one process, as a panel opens apps, in the table's order and backwards; beside them, in
+processes and with servers of their own, what reads a log, ends the process or draws.
+
 Then the mutation checks: each gate (arming, the sha256 check, the stdin window) broken in a copy of the source, and
 the cases that guard it must fail; a mutant that passes is a gate no test holds. The same for a Response cut short by a
 later request(), which must raise rather than end clean (#3317).
@@ -20,6 +23,8 @@ app builds it (APP-21).
 
 Needs libcurl's headers (libcurl4-openssl-dev). UBSan only. @req DEV-49 @req PLG-124 @req APP-21
 """
+import concurrent.futures
+import functools
 import hashlib
 import http.server
 import os
@@ -90,6 +95,7 @@ BROKEN = {"/short": (STATES, 0), "/cut/": (2000, 0), "/stall/": (2000, 1.5)}   #
 COMPONENTS = ROOT / "panel" / "components"
 FIXTURES = ROOT / "plugin" / "host" / "fixtures" / "sonos-remote"
 BIG_JSON_ITEMS = 60000
+BUILT = "CAP_PYTHON_DEV_BUILT"
 EXAMPLE_ENVIRONMENT = dict(os.environ, EXAMPLE_DOC=str(ROOT / "docs" / "architecture" / "calling-capabilities.md"))   # its examples run as written
 
 
@@ -145,7 +151,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         return None
 
     def do_GET(self):
-        Server.seen.append((self.command, self.path, dict(self.headers)))
+        self.seen.append((self.command, self.path, dict(self.headers)))
         if self.path.startswith(("/fixture/", "/slow/")) or self.path == "/big.json":   # PLG-121: chunked, as a Sonos answers
             return self.chunked()
         if self.path == "/big":
@@ -170,14 +176,14 @@ class Server(http.server.BaseHTTPRequestHandler):
 
     def told(self) -> str:
         """What a header held, for the script to compare; or how often /order was asked for."""
-        return self.headers.get("X-Key") or "" if self.path == "/echo" else str(sum(path == "/order" for _, path, _ in Server.seen))
+        return self.headers.get("X-Key") or "" if self.path == "/echo" else str(sum(path == "/order" for _, path, _ in self.seen))
 
     def after(self, wait: str, text: str):
         """`text` after `wait` ms; how many were asked for at once is counted."""
-        Server.held += 1
-        Server.most = max(Server.most, Server.held)
+        type(self).held += 1
+        type(self).most = max(type(self).most, type(self).held)
         time.sleep(int(wait) / 1000)
-        Server.held -= 1
+        type(self).held -= 1
         self.reply(200, text.encode())
 
     def broken(self, declared: int, stalls: float):
@@ -190,7 +196,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_PUT(self):
-        Server.seen.append((self.command, self.path, dict(self.headers)))
+        self.seen.append((self.command, self.path, dict(self.headers)))
         digest = hashlib.sha256()
         size = 0
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
@@ -212,6 +218,19 @@ class Server(http.server.BaseHTTPRequestHandler):
                 left -= len(block)
         ok = self.headers.get("Authorization") == "Basic dTpw" and self.headers.get("X-Probe") == "dev-48"
         self.reply(200 if ok else 401, f"{size} {digest.hexdigest()}".encode() if ok else b"no")
+
+
+class Quiet(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):   # a client closing a 5 MB answer early is a case, not a fault
+        pass
+
+
+def serve() -> tuple:
+    """A server for one run alone, since it counts what it was asked: its class and its port."""
+    own = type("Own", (Server,), {"seen": [], "held": 0, "most": 0})
+    server = Quiet(("127.0.0.1", 0), own)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return own, str(server.server_address[1])
 
 
 SSDP_ZONE_PLAYER = "urn:schemas-upnp-org:device:ZonePlayer:1"
@@ -251,6 +270,7 @@ def start_ssdp_responders() -> None:
     SSDP_TARGET[:] = ['-DCAP_SSDP_ADDR="127.0.0.1"', f"-DCAP_SSDP_PORT={listener.getsockname()[1]}"]
 
 
+@functools.cache
 def dev_package(variable="PANEL_DEV_PYTHON") -> Path | None:
     env = dict(os.environ, **{variable: "1"})
     made = subprocess.run([sys.executable, str(CAP / "genembed.py")], capture_output=True, text=True, env=env)
@@ -346,6 +366,8 @@ def build_app_render(out: Path) -> Path | None:
 
 
 def build(out: Path, swap: dict | None = None) -> Path | None:
+    if not swap and os.environ.get(BUILT):   # a test this one starts: the same build, made already
+        return Path(os.environ[BUILT])
     package = dev_package()
     if not package:
         return None
@@ -358,24 +380,17 @@ def build(out: Path, swap: dict | None = None) -> Path | None:
                                   "-Wl,--wrap=cap_ssdp_search,--wrap=mp_init"])
 
 
-def app_prints_to_the_log(binary: Path, port: str) -> bool:
+def app_prints_to_the_log(own, log: str) -> str:
     """PLG-124: an app's print() is a `pyapp:` log line, not a dev event."""
-    run = subprocess.run([str(binary), port, "app"], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT)
-    held = run.returncode == 0 and "pyapp: fetched ['PLAYING']" in run.stderr
-    print(f"  {'ok  ' if held else 'FAIL'}  an app's print() goes to the log")
-    return held
+    return "" if "pyapp: fetched ['PLAYING']" in log else "the app's print() is not in the log"
 
 
-def tasks_report(binary: Path, port: str) -> bool:
+def tasks_report(own, log: str) -> str:
     """PLG-191: a task's exception is in the log whole, the line that names it led by the app; the requests went one at a time."""
-    Server.most = 0
-    run = subprocess.run([str(binary), port, "async"], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT)
     wanted = ['pyapp:   File "script", line 10, in deep', 'the app: on("bad"), line 10: ValueError: lost?',
               "RuntimeError: ran 0 s without an await; that task ended, the app goes on"]
-    missing = [text for text in wanted if text not in run.stderr]
-    held = run.returncode == 0 and not missing and Server.most <= 1
-    print(f"  {'ok  ' if held else 'FAIL'}  a task's fault goes to the log, requests one at a time{f' (missing {missing}, {Server.most} at once)' if not held else ''}")
-    return held
+    missing = [text for text in wanted if text not in log]
+    return f"missing in the log {missing}, {own.most} requests at once" if missing or own.most > 1 else ""
 
 
 def line_bounds_agree() -> bool:
@@ -412,110 +427,149 @@ def build_gate_holds() -> bool:
     return all(outcomes.values())
 
 
-def server_saw_auth() -> bool:
+def server_saw_login(own, log: str) -> str:
     """The server's side of it: what it was sent, read where the panel cannot lie about it."""
-    gets = [headers for command, path, headers in Server.seen if path == "/big"]
-    if not gets or gets[0].get("Authorization") != f"Bearer {BEARER}" or gets[0].get("X-Probe") != "dev-48":
-        print("  FAIL  the server did not see the bearer and X-Probe on /big", file=sys.stderr)
-        return False
-    print("  ok    the server saw Authorization: Bearer and X-Probe")
-    return True
+    gets = [headers for command, path, headers in own.seen if path == "/big"]
+    if gets and gets[0].get("Authorization") == f"Bearer {BEARER}" and gets[0].get("X-Probe") == "dev-48":
+        return ""
+    return "the server did not see the bearer and X-Probe on /big"
 
 
-def held_search_aborts(binary: Path, port: str) -> bool:
+def backwards() -> list:
+    """test_cap_python_dev.c's cases from the last to the first, but those of a panel not armed yet, which no later case can make."""
+    table = Path(__file__).with_suffix(".c").read_text().partition("static const case_t CASES[] = {")[2].partition("};")[0]
+    names = re.findall(r'\{"(\w+)", case_\w+\}', table)
+    return names[:2] + names[:1:-1]
+
+
+def cases_pass(binary: Path, cases: list, read_after=None) -> str:
+    """`cases`, or all, one after another in a process and with a server of its own; what went wrong."""
+    own, port = serve()
+    run = subprocess.run([str(binary), port, *cases], capture_output=True, text=True, errors="replace", env=EXAMPLE_ENVIRONMENT)
+    if run.returncode:
+        return f"exit {run.returncode}\n{run.stdout}\n{run.stderr[-6000:]}"
+    return read_after(own, run.stderr) if read_after else ""
+
+
+def held_search_aborts(binary: Path) -> str:
     """A failed check while the SSDP search holds its region aborts, in a process of its own. @req PLG-136"""
-    run = run_without_core([str(binary), port, "ssdp_held"], binary.parent)
-    passed = aborted_in_assert(run, "micropython-py-")
-    print(f"  {'ok  ' if passed else 'FAIL'}  a failed check in a held SSDP search aborts")
-    if not passed:
-        print(f"exit {run.returncode}\n{run.stdout[-600:]}\n{run.stderr[-600:]}")
-    return passed
+    run = run_without_core([str(binary), serve()[1], "ssdp_held"], binary.parent)
+    return "" if aborted_in_assert(run, "micropython-py-") else f"exit {run.returncode}\n{run.stdout[-600:]}\n{run.stderr[-600:]}"
 
 
-def runs_on_ends(binary: Path, port: str) -> bool:
+def runs_on_ends(binary: Path, where: str) -> str:
     """A script that no longer answers, on the session's worker: a process each, since no script runs after it. @req PLG-203"""
-    passed = True
-    for where in ("app", "left", "session"):
-        run = subprocess.run([str(binary), port, f"runs_on_{where}"], capture_output=True, text=True, timeout=60)
-        passed &= run.returncode == 0
-        print(f"  {'ok  ' if run.returncode == 0 else 'FAIL'}  a script that no longer answers: {where}")
-        if run.returncode:
-            print(f"exit {run.returncode}\n{run.stdout[-900:]}\n{run.stderr[-600:]}")
-    return passed
+    run = subprocess.run([str(binary), serve()[1], f"runs_on_{where}"], capture_output=True, text=True, timeout=60)
+    return f"exit {run.returncode}\n{run.stdout[-900:]}\n{run.stderr[-600:]}" if run.returncode else ""
 
 
-def cases_pass(out: Path, port: str, cases: list) -> bool:
-    binary = build(out)
-    if not binary or subprocess.run([str(binary), port, *cases], env=EXAMPLE_ENVIRONMENT).returncode:
-        return False
-    for case, reads_the_log in (("app", app_prints_to_the_log), ("async", tasks_report), ("a whole run", held_search_aborts),
-                                ("runs_on", runs_on_ends)):
-        if (not cases or case in cases) and not reads_the_log(binary, port):
-            return False
-    for case, build_case in (("render_real", build_render), ("app_render", build_app_render)):
-        if cases and case not in cases:
-            continue
-        (out / case).mkdir()
-        drawn = build_case(out / case)
-        if not drawn or subprocess.run([str(drawn)]).returncode:
-            return False
-    return bool(cases and "http" not in cases) or server_saw_auth()
+def draws(out: Path, build_it) -> str:
+    """A build over the real renderer, and its run."""
+    out.mkdir()
+    drawn = build_it(out)
+    if not drawn:
+        return "no build"
+    run = subprocess.run([str(drawn)], capture_output=True, text=True, errors="replace")
+    return f"exit {run.returncode}\n{run.stdout}\n{run.stderr[-6000:]}" if run.returncode else ""
 
 
-def mutants_caught(out: Path, port: str) -> bool:
-    for name, file, before, after, guards in MUTANTS:
-        mutated = out / f"mutant_{name}"
-        mutated.mkdir()
-        text = (CAP / file).read_text()
-        if text.count(before) != 1:
-            print(f"  FAIL  mutant {name}: the gate '{before}' is not once in {file}", file=sys.stderr)
-            return False
-        (mutated / file).write_text(text.replace(before, after, 1))
-        mutant = build(mutated, {file: mutated / file})
-        if not mutant:
-            return False
-        caught = subprocess.run([str(mutant), port, *guards], capture_output=True, text=True, env=EXAMPLE_ENVIRONMENT).returncode != 0
-        print(f"  {'ok  ' if caught else 'FAIL'}  mutant {name}: {'caught' if caught else 'survived'} by {', '.join(guards)}")
-        if not caught:
-            return False
-    return True
+def mutant_caught(out: Path, file: str, before: str, after: str, guards: list) -> str:
+    text = (CAP / file).read_text()
+    if text.count(before) != 1:
+        return f"the gate '{before}' is not once in {file}"
+    out.mkdir()
+    (out / file).write_text(text.replace(before, after, 1))
+    mutant = build(out, {file: out / file})
+    if not mutant:
+        return "no build"
+    run = subprocess.run([str(mutant), serve()[1], *guards], capture_output=True, text=True, errors="replace",
+                         env=dict(EXAMPLE_ENVIRONMENT, FIRST_FAILURE_ENDS="1"))
+    noticed = [line.strip() for line in run.stdout.splitlines() if line.startswith("  FAIL")]
+    print(f"        {out.name}: {noticed[0][:160] if noticed else f'exit {run.returncode}'}")
+    return "" if run.returncode else f"survived {', '.join(guards)}"
 
 
-def filters_are_jq() -> int:
-    """test_cap_python_filter.py, which needs jq: the CI image has it, and a machine without it says what did not run."""
-    if not shutil.which("jq") and not os.environ.get("CI"):
-        print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
-        return 0
-    plain = {name: value for name, value in os.environ.items() if name != "HOST_SANITIZE"}
-    return subprocess.run([sys.executable, str(Path(__file__).with_name("test_cap_python_filter.py"))], env=plain).returncode
+def another_test(name: str, binary: Path) -> str:
+    """A test beside this one that drives the same build; it gets the binary."""
+    run = subprocess.run([sys.executable, str(Path(__file__).with_name(name))], capture_output=True, text=True, env=dict(os.environ, **{BUILT: str(binary)}))
+    return f"exit {run.returncode}\n{run.stdout}\n{run.stderr[-6000:]}" if run.returncode else ""
 
 
-def asyncio_is_micropythons() -> int:
-    """test_cap_python_asyncio.py: the files of the pinned release, and MicroPython's own programs for them. @req PLG-135 @req PLG-202"""
-    return subprocess.run([sys.executable, str(Path(__file__).with_name("test_cap_python_asyncio.py"))]).returncode
+# A job is (what, its function, its arguments). Each works in processes of its own, so they run side by side.
+READ_AFTER = {"async": tasks_report, "app": app_prints_to_the_log, "http": server_saw_login}
+DRAWN = {"render_real": build_render, "app_render": build_app_render}
+
+
+def alone(binary: Path, case: str) -> tuple:
+    return f"the case {case} and what is read after it", cases_pass, (binary, [case], READ_AFTER[case])
+
+
+def jobs_runs_on(binary: Path) -> list:
+    return [(f"a script that no longer answers: {where}", runs_on_ends, (binary, where)) for where in ("app", "left", "session")]
+
+
+def jobs_drawn(out: Path, cases) -> list:
+    harness.build_lvgl(quiet=True)   # once, before those that link it
+    return [(case, draws, (out / case, DRAWN[case])) for case in cases]
+
+
+def jobs_named(out: Path, binary: Path, cases: list) -> list:
+    """Those of the command line: what the table holds in one process, in the order given."""
+    drawn = [case for case in cases if case in DRAWN]
+    in_table = [case for case in cases if case not in DRAWN and case != "runs_on"]
+    jobs = [alone(binary, case) for case in cases if case in READ_AFTER]
+    if in_table:
+        jobs.append((", ".join(in_table), cases_pass, (binary, in_table)))
+    if "runs_on" in cases:
+        jobs += jobs_runs_on(binary)
+    return jobs + (jobs_drawn(out, drawn) if drawn else [])
+
+
+def jobs_mutants(out: Path) -> list:
+    return [(f"mutant {name}: caught by {', '.join(guards)}", mutant_caught, (out / f"mutant_{name}", file, before, after, guards))
+            for name, file, before, after, guards in MUTANTS]
+
+
+def jobs_all(out: Path, binary: Path, mutants: bool) -> list:
+    # A panel opens one app after another: what one case leaves must not hurt the next, whichever it is.
+    jobs = [alone(binary, "async"), alone(binary, "app"),
+            ("every case, one after another", cases_pass, (binary, [], server_saw_login)),
+            ("every case, the last one first", cases_pass, (binary, backwards())),
+            ("a failed check in a held SSDP search aborts", held_search_aborts, (binary,)),
+            *jobs_runs_on(binary), *jobs_drawn(out, DRAWN), *(jobs_mutants(out) if mutants else []),
+            # asyncio: the files of the pinned release, and MicroPython's own programs for them. @req PLG-135 @req PLG-202
+            ("MicroPython's own asyncio", another_test, ("test_cap_python_asyncio.py", binary))]
+    if shutil.which("jq") or os.environ.get("CI"):   # the CI image has jq
+        return [*jobs, ("the filters are jq's", another_test, ("test_cap_python_filter.py", binary))]
+    print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
+    return jobs
+
+
+def timed(check, *arguments) -> tuple:
+    began = time.monotonic()
+    return check(*arguments), time.monotonic() - began
 
 
 def main() -> int:
     args = sys.argv[1:]
     if not line_bounds_agree() or not build_gate_holds():
         return 1
-    mutants = "--no-mutants" not in args
     start_ssdp_responders()
     cases = [arg for arg in args if not arg.startswith("--")]
-    class Quiet(http.server.ThreadingHTTPServer):
-        def handle_error(self, request, client_address):   # a client closing a 5 MB answer early is a case, not a fault
-            pass
-
-    server = Quiet(("127.0.0.1", 0), Server)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    port = str(server.server_address[1])
-    with tempfile.TemporaryDirectory() as temp:
-        out = Path(temp)
-        if not cases_pass(out, port, cases):
+    failed = 0
+    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(harness.JOBS) as pool:
+        out = Path(folder)
+        binary = build(out)
+        if not binary:
             return 1
-        if mutants and not cases and not mutants_caught(out, port):
-            return 1
-    return 0 if cases else filters_are_jq() or asyncio_is_micropythons()
+        jobs = jobs_named(out, binary, cases) if cases else jobs_all(out, binary, "--no-mutants" not in args)
+        running = {pool.submit(timed, check, *arguments): what for what, check, arguments in jobs}
+        for done in concurrent.futures.as_completed(running):
+            wrong, seconds = done.result()
+            failed += bool(wrong)
+            print(f"  {'FAIL' if wrong else 'ok  '}  {running[done]} ({seconds:.1f} s){': ' + wrong if wrong else ''}", flush=True)
+    print(f"test_cap_python_dev: {len(running)} jobs, {failed} failed")
+    return 1 if failed else 0
 
 if __name__ == "__main__":
     sys.exit(main())
