@@ -459,6 +459,13 @@ dependencies:
     version: "3.003"
     why: the theme's display and numeral text (UI-14)
     kept: as the Figtree faces
+  asset LVGL symbols without Montserrat:
+    files: [lumilang/engine/theme/symbols_14.c]
+    license: OFL-1.1
+    source: https://github.com/lvgl/lvgl/blob/master/src/font/lv_font_montserrat_14.c
+    version: lvgl/lvgl's, its LV_SYMBOL_* glyphs alone (Font Awesome Free 5)
+    why: the symbols a text falls back to in a build that leaves Montserrat 14 out
+    kept: part of the engine's pinned tree
   asset Phosphor icon faces:
     files: [lumilang/engine/theme/icons_fill_24.c, lumilang/engine/theme/icons_regular_24.c]
     license: MIT

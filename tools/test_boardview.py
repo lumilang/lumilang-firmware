@@ -323,9 +323,9 @@ def check_committed_sources():
     summary = bundle["summary"]
     boards = list(boardview.ROOT.glob("boards/*.yml"))
     documents = [yaml.safe_load(path.read_text()) for path in (boardview.ROOT / "boards/reference/boards").glob("*.yaml")]
-    flagged = {each["id"] for each in documents if each.get("driver_only")}
-    check(summary["board_files"] == len(boards) and summary["reference_entries"] == len(documents) - len(flagged), "every input file is read but the driver-only ones")
-    check(flagged and not flagged & {each["id"] for each in bundle["boards"]}, "a driver-only entry is no record of the bundle (HW-155)")
+    flagged = {each["id"] for each in documents if any(each.get(flag) for flag in boardview.NO_CANDIDATE)}
+    check(summary["board_files"] == len(boards) and summary["reference_entries"] == len(documents) - len(flagged), "every input file is read but the driver-only ones and the wiring examples")
+    check(flagged and not flagged & {each["id"] for each in bundle["boards"]}, "a driver-only entry or a wiring example is no record of the bundle (HW-155)")
     spellings = [{boardview.normal(name) for name in [each["id"], *each["aliases"]]} for each in bundle["boards"]]
     check(sum(len(each) for each in spellings) == len(set().union(*spellings)), "no name resolves to two boards")
     covered = set().union(*spellings)

@@ -628,10 +628,10 @@ def pin_use_nodes(entry, shown, extra, touch_record):
 
 
 def load_boards():
-    """[(id, hand-written file or None, reference entry or None)] for each board of the board data bundle and each driver-only entry."""
+    """[(id, hand-written file or None, reference entry or None)] for each board of the board data bundle and each entry it leaves out."""
     population = [item["id"] for item in boardview.bundle()["boards"]]
     entries = {str(entry["id"]): entry for entry in generator.catalogue_document(ROOT)["boards"]}
-    population += sorted(ident for ident, entry in entries.items() if entry.get("driver_only"))   # the bundle leaves them out
+    population += sorted(ident for ident, entry in entries.items() if any(entry.get(flag) for flag in boardview.NO_CANDIDATE))   # the bundle leaves them out
     files = {}
     for path in sorted((ROOT / "boards").glob("*.yml")):
         board = yaml.safe_load(path.read_text()) or {}
