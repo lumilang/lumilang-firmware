@@ -30,9 +30,11 @@ LUMILANG_INCLUDES = [f"-I{ROOT / 'lumilang' / 'engine'}", f"-I{ROOT / 'lumilang'
 
 
 MICROPYTHON_WRAPS = "-Wl,--wrap=mp_compile,--wrap=mp_seq_multiply,--wrap=mp_cstack_check,--wrap=mp_obj_equal,--wrap=mp_unary_op,--wrap=mp_call_function_n_kw,--wrap=mp_call_method_n_kw,--wrap=m_malloc_maybe"   # as CMakeLists.txt links; test_cap_python_dev.py links it too
+SESSION_WRAPS = MICROPYTHON_WRAPS + ",--wrap=mp_obj_str_locals_dict"   # where python_dev_text.c is linked @req PLG-207
 # What CMakeLists.txt redirects for the image (plugin/CLAUDE.md lists each).
 IMAGE_WRAPS = ("mp_compile", "mp_seq_multiply", "mp_cstack_check", "mp_obj_equal", "mp_unary_op",
-              "mp_call_function_n_kw", "mp_call_method_n_kw", "m_malloc_maybe", "__assert_func")
+              "mp_call_function_n_kw", "mp_call_method_n_kw", "m_malloc_maybe", "__assert_func",
+              "mp_obj_str_locals_dict")
 # MicroPython's `sequence * count`: str and bytes, list, tuple.
 REPETITIONS = {"mp_obj_str_binary_op", "list_binary_op", "mp_obj_tuple_binary_op"}
 

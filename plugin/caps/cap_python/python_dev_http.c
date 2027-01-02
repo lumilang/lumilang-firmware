@@ -644,8 +644,8 @@ typedef struct answer {
 } answer_t;
 
 /* What a task awaits: a request's turn and answer, or its body whole or by the piece. While its task sleeps it stands in the list. */
-typedef enum { WAIT_ANSWER, WAIT_TEXT, WAIT_JSON, WAIT_PIECE, WAIT_RESULT, WAIT_OVER } wait_kind_t;
-static const char *const WAIT_NAMES[] = {"fetch", "text", "json", "chunk", "each", "fetch"};
+typedef enum { WAIT_ANSWER, WAIT_TEXT, WAIT_JSON, WAIT_PIECE, WAIT_RESULT, WAIT_READY, WAIT_OVER } wait_kind_t;
+static const char *const WAIT_NAMES[] = {"fetch", "text", "json", "chunk", "each", "with", "fetch"};
 
 /* What each(filter) loops over: the piece of the body that is being read, and the filter it goes through. @req PLG-193 */
 typedef struct {
@@ -661,6 +661,7 @@ typedef struct wait {
     mp_obj_base_t base;
     uint8_t kind;
     bool listed;              /* its task sleeps */
+    bool entered;             /* of `async with fetch()`, which closes its answer */
     uint32_t collected_ms;    /* when a collection was last tried for its turn; 0: never */
     struct wait *next;
     mp_obj_t task;            /* that awaits it; MP_OBJ_NULL before */
@@ -668,6 +669,7 @@ typedef struct wait {
     answer_t *answer;         /* NULL until the request's turn */
     each_t *each;             /* a WAIT_RESULT's */
     mp_obj_t refused;         /* raised by the request's start, for its task */
+    mp_obj_t value;           /* a WAIT_READY's, and the answer of one `entered` */
     vstr_t body;
 } wait_t;
 
@@ -929,6 +931,7 @@ static mp_obj_t wait_result(wait_t *wait)
         job->touched_ms = python_dev_now_ms();
         answer->status = job->reply.status;
         answer->length = answer_length(job);
+        if (wait->entered) wait->value = MP_OBJ_FROM_PTR(answer);
         return MP_OBJ_FROM_PTR(answer);
     }
     if (!body_gather(wait)) return MP_OBJ_NULL;
@@ -953,6 +956,10 @@ static mp_obj_t wait_iternext(mp_obj_t self)
 {
     wait_t *wait = MP_OBJ_TO_PTR(self);
     mp_obj_t task = python_task_current(), result = MP_OBJ_NULL;
+    if (wait->kind == WAIT_READY) {
+        wait->kind = WAIT_OVER;
+        return mp_make_stop_iteration(wait->value);
+    }
     if (wait->kind == WAIT_OVER || wait->listed || (wait->task != MP_OBJ_NULL && wait->task != task)) wait_twice();
     if (wait->task == MP_OBJ_NULL) wait_begin(wait, task);
     else result = wait_result(wait);
@@ -987,10 +994,15 @@ static mp_obj_t wait_close(mp_obj_t self)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(wait_close_obj, wait_close);
 
+static const mp_obj_fun_builtin_fixed_t wait_enter_obj;
+static const mp_obj_fun_builtin_var_t wait_leave_obj;
+
 static const mp_rom_map_elem_t wait_methods_table[] = {
     { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&wait_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_throw), MP_ROM_PTR(&wait_throw_obj) },
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&wait_close_obj) },
+    { MP_ROM_QSTR(MP_QSTR___aenter__), MP_ROM_PTR(&wait_enter_obj) },
+    { MP_ROM_QSTR(MP_QSTR___aexit__), MP_ROM_PTR(&wait_leave_obj) },
 };
 static MP_DEFINE_CONST_DICT(wait_methods, wait_methods_table);
 
@@ -1061,6 +1073,72 @@ static mp_obj_t answer_closed(mp_obj_t self)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(answer_closed_obj, answer_closed);
 
+/* What `async with` awaits before and after its block: done at once. @req PLG-205 */
+static mp_obj_t ready(mp_obj_t value)
+{
+    wait_t *wait = m_new0(wait_t, 1);
+    wait->base.type = &python_wait_type;
+    wait->kind = WAIT_READY;
+    wait->value = value;
+    return MP_OBJ_FROM_PTR(wait);
+}
+
+/* `async with await fetch(...) as r`, and a second block over the same answer. */
+static mp_obj_t answer_enter(mp_obj_t self) { return ready(self); }
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_enter_obj, answer_enter);
+
+static mp_obj_t answer_leave(size_t count, const mp_obj_t *arguments)
+{
+    (void) count;
+    answer_close(MP_OBJ_TO_PTR(arguments[0]));
+    return ready(mp_const_none);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(answer_leave_obj, 4, 4, answer_leave);
+
+/* `async with fetch(...) as r`: the request itself is what is awaited, and it knows the answer to close. */
+static mp_obj_t wait_enter(mp_obj_t self)
+{
+    wait_t *wait = MP_OBJ_TO_PTR(self);
+    if (wait->kind != WAIT_ANSWER) mp_raise_TypeError(MP_ERROR_TEXT("http: 'async with' takes a fetch() or its answer"));
+    wait->entered = true;
+    return self;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(wait_enter_obj, wait_enter);
+
+static mp_obj_t wait_leave(size_t count, const mp_obj_t *arguments)
+{
+    (void) count;
+    wait_t *wait = MP_OBJ_TO_PTR(arguments[0]);
+    if (wait->value != MP_OBJ_NULL) answer_close(MP_OBJ_TO_PTR(wait->value));
+    return ready(mp_const_none);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(wait_leave_obj, 4, 4, wait_leave);
+
+/* http.Error(404): an OSError, so what an app catches today still catches it. `status` is its argument, a whole number or what a script gave. */
+static void error_print(const mp_print_t *print, mp_obj_t self, mp_print_kind_t kind)
+{
+    if ((kind & ~PRINT_EXC_SUBCLASS) == PRINT_REPR) {
+        mp_obj_exception_print(print, self, kind);
+        return;
+    }
+    mp_print_str(print, kind == PRINT_EXC ? "http.Error: HTTP " : "HTTP ");
+    mp_obj_print_helper(print, mp_obj_exception_get_value(self), PRINT_STR);
+}
+
+static void error_attr(mp_obj_t self, qstr attribute, mp_obj_t *destination)
+{
+    mp_obj_exception_attr(self, attribute == MP_QSTR_status && destination[0] == MP_OBJ_NULL ? MP_QSTR_value : attribute, destination);
+}
+static MP_DEFINE_CONST_OBJ_TYPE(error_type, MP_QSTR_Error, MP_TYPE_FLAG_NONE, make_new, mp_obj_exception_make_new, print, error_print, attr, error_attr, parent, &mp_type_OSError);
+
+static mp_obj_t answer_raise(mp_obj_t self)
+{
+    mp_int_t status = ((answer_t *) MP_OBJ_TO_PTR(self))->status;
+    if (status >= 400) nlr_raise(mp_obj_new_exception_arg1(&error_type, MP_OBJ_NEW_SMALL_INT(status)));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(answer_raise_obj, answer_raise);
+
 static const char *answer_lines(const answer_t *answer)
 {
     if (answer->transfer.job) return answer->transfer.job->answer_headers;
@@ -1081,6 +1159,9 @@ static const mp_rom_map_elem_t answer_methods_table[] = {
     { MP_ROM_QSTR(MP_QSTR_each), MP_ROM_PTR(&answer_each_obj) },
     { MP_ROM_QSTR(MP_QSTR_header), MP_ROM_PTR(&answer_header_obj) },
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&answer_closed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_raise_for_status), MP_ROM_PTR(&answer_raise_obj) },
+    { MP_ROM_QSTR(MP_QSTR___aenter__), MP_ROM_PTR(&answer_enter_obj) },
+    { MP_ROM_QSTR(MP_QSTR___aexit__), MP_ROM_PTR(&answer_leave_obj) },
     { MP_ROM_QSTR(MP_QSTR___aiter__), MP_ROM_PTR(&answer_aiter_obj) },
     { MP_ROM_QSTR(MP_QSTR___anext__), MP_ROM_PTR(&answer_anext_obj) },
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&response_close_obj) },   /* in a collection: keeps nothing, allocates nothing */
@@ -1116,6 +1197,7 @@ static const mp_rom_map_elem_t http_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_http) },
     { MP_ROM_QSTR(MP_QSTR_request), MP_ROM_PTR(&http_request_obj) },
     { MP_ROM_QSTR(MP_QSTR_fetch), MP_ROM_PTR(&http_fetch_obj) },
+    { MP_ROM_QSTR(MP_QSTR_Error), MP_ROM_PTR(&error_type) },
 };
 static MP_DEFINE_CONST_DICT(http_globals, http_globals_table);
 const mp_obj_module_t python_dev_http_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &http_globals };

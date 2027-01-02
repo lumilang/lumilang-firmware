@@ -96,6 +96,7 @@ static int       s_refuse_writes;
 static int       s_writes_before_cut = -1;   /* -1: the power stays on */
 static bool      s_cut;
 static bool      s_corrupt_next_blob;
+static size_t    s_available = 500;   /* nvs_get_stats()'s, whatever is stored */
 
 struct nvs_opaque_iterator_t {   // namecheck: ok ESP-IDF's opaque iterator type
     char       ns[NS_MAX];
@@ -516,6 +517,14 @@ esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *out_value, si
     return ESP_OK;
 }
 
+esp_err_t nvs_get_stats(const char *part_name, nvs_stats_t *nvs_stats)   // namecheck: ok ESP-IDF's signature
+{
+    (void) part_name;
+    memset(nvs_stats, 0, sizeof(*nvs_stats));
+    nvs_stats->available_entries = s_available;
+    return ESP_OK;
+}
+
 static nvs_type_t type_of(const entry_t *entry)
 {
     return entry->type == T_STR ? NVS_TYPE_STR : entry->type == T_I32 ? NVS_TYPE_I32 : entry->type == T_U8 ? NVS_TYPE_U8 : NVS_TYPE_BLOB;
@@ -533,18 +542,10 @@ static int next_match(const struct nvs_opaque_iterator_t *cursor, int from)
     return -1;
 }
 
-esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t type, nvs_iterator_t *output_iterator)   // namecheck: ok ESP-IDF's signature
+static esp_err_t find_in(const char *namespace_name, nvs_type_t type, nvs_iterator_t *output_iterator)
 {
-    if (!output_iterator) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    *output_iterator = NULL;
-    handle_t *opened = held(handle);
-    if (!opened) {
-        return ESP_ERR_NVS_INVALID_HANDLE;
-    }
     struct nvs_opaque_iterator_t probe = {.type = type};
-    snprintf(probe.ns, sizeof(probe.ns), "%s", opened->ns);
+    snprintf(probe.ns, sizeof(probe.ns), "%s", namespace_name);
     probe.at = next_match(&probe, 0);
     if (probe.at < 0) {
         return ESP_ERR_NVS_NOT_FOUND;
@@ -555,6 +556,25 @@ esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t type, nvs_ite
     }
     **output_iterator = probe;
     return ESP_OK;
+}
+
+esp_err_t nvs_entry_find_in_handle(nvs_handle_t handle, nvs_type_t type, nvs_iterator_t *output_iterator)   // namecheck: ok ESP-IDF's signature
+{
+    if (!output_iterator) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *output_iterator = NULL;
+    handle_t *opened = held(handle);
+    return opened ? find_in(opened->ns, type, output_iterator) : ESP_ERR_NVS_INVALID_HANDLE;
+}
+
+esp_err_t nvs_entry_find(const char *part_name, const char *namespace_name, nvs_type_t type, nvs_iterator_t *output_iterator)   // namecheck: ok ESP-IDF's signature
+{
+    if (!part_name || !output_iterator) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *output_iterator = NULL;
+    return s_inited && namespace_name ? find_in(namespace_name, type, output_iterator) : ESP_ERR_NVS_NOT_FOUND;
 }
 
 esp_err_t nvs_entry_next(nvs_iterator_t *iterator)   // namecheck: ok ESP-IDF's signature
@@ -596,6 +616,7 @@ void fake_nvs_reset(void)
     s_writes_before_cut = -1;
     s_cut = false;
     s_corrupt_next_blob = false;
+    s_available = 500;
     s_commits = 0;
     s_erases = 0;
     s_refuse_writes = 0;
@@ -672,6 +693,8 @@ void fake_nvs_cut_after(int writes)
 }
 
 bool fake_nvs_was_cut(void) { return s_cut; }
+
+void fake_nvs_available(size_t entries) { s_available = entries; }
 
 void fake_nvs_corrupt_next_blob(void) { s_corrupt_next_blob = true; }
 

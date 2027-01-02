@@ -172,7 +172,7 @@ Against a server whose `/api/states` is 20000 bytes it prints `states 200 20000 
 A panel says what it has: `python` among the `caps` it announces, and `python-async` where there is `asyncio`. The script inside a
 design has no `asyncio` on any board; it is told that async needs the network allowed.
 
-An app that uses `async` or `json.stream(filter)`, or imports `asyncio`, `time` or `calendar`, needs `python-async`. The store adds the name to the app's entry
+An app that uses `async`, `json.stream(filter)`, `lumilang.storage`, `raise_for_status()` or `casefold()`, or imports `asyncio`, `time`, `calendar` or `datetime`, needs `python-async`. The store adds the name to the app's entry
 by itself. An app you push yourself (`dn/plug/begin`) names it in `caps`: `["python", "python-net", "python-async"]`. A panel whose
 firmware is too old then refuses it with "needs the capability 'python-async', which this panel does not announce", instead of storing
 an app whose first line is a syntax error to it.
@@ -203,6 +203,15 @@ def show():
 lumilang.every(1000, show)
 ```
 
+`datetime` has `date` and `timedelta`, as in Python but for whole days (PLG-208): `date(2027, 1, 4)`, `date.today()`,
+`date.fromisoformat('2027-01-04')`, `str(day)`, `day.weekday()`, `day + timedelta(weeks=1)`, `(end - day).days`, and dates compare and sort. There is no
+`datetime.datetime`, no hours, no `strftime()`.
+
+What an app should find again after a restart it stores (PLG-206): `lumilang.storage['plan'] = {...}` takes what JSON can hold,
+`lumilang.storage.get('plan', default)` gives it back, `del` forgets it. An app has 4,000 bytes, names of 1 to 15 bytes included, and only an installed
+app has any. Store a value when it has changed, not on a timer: a write past what the flash stands for raises `OSError`, as does a full store, and
+the value before it stays. What a power cut or a bad flash page spoiled reads as not there.
+
 An app awaits the same request instead, so that its taps and timers go on meanwhile (PLG-191): `lumilang.http.fetch()` takes
 `request()`'s arguments (a body as str or bytes) and gives, once the headers are there, `status`, `length`, `content_type`,
 `header(name)`, the body as `await r.text()`, `await r.json()` (16 KB at most), `async for one in r.each(filter)` or `async for chunk in r`,
@@ -210,6 +219,9 @@ and `close()` for one not read to its end. Fetches wait their turn; a blocking `
 A cancelled or closed fetch is over for the app at once, but the next one starts only when the network call returns: after
 4 s (http) or 12 s (https) from a server that sends nothing, and from one that goes on sending a little at a time when 1 KB
 or the body is full (7.5 s seen with a body of 10 s). So show the cancel at once and let the next request wait its turn.
+
+`async with lumilang.http.fetch('GET', address) as r:` closes the answer when its block is left, by an error or a cancel too, and `r.raise_for_status()`
+raises `lumilang.http.Error` for a status of 400 and more, with the number in `status` (PLG-205). It is an `OSError`, so catch it first where the two differ.
 
 ```python
 import asyncio
