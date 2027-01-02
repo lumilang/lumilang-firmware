@@ -7,6 +7,7 @@
 #include "py/objstr.h"
 #include "py/parsenum.h"
 #include "py/runtime.h"
+#include "py/objint.h"
 #include "py/smallint.h"
 
 #include "cap_python.h"
@@ -37,7 +38,7 @@ static void bounded_put(void *data, const char *text, size_t length)
 }
 
 /* WIRE: compact, UTF-8 as is (the document, lumilang.render); LITERAL: lumilang.set's scalar or flat list; PYTHON: json.dumps as CPython writes it. */
-typedef enum { STYLE_WIRE, STYLE_LITERAL, STYLE_PYTHON } style_t;
+typedef enum { STYLE_WIRE, STYLE_LITERAL, STYLE_PYTHON, STYLE_KEPT } style_t;   /* KEPT: lumilang.storage's, WIRE less what would not read back the same */
 
 /* The bytes JSON escapes short, and each one's letter at the same index. */
 static const char ESCAPED[] = "\"\\\n\r\t\b\f", LETTERS[] = "\"\\nrtbf";
@@ -128,17 +129,35 @@ static void write_array(const mp_print_t *print, mp_obj_t value, int depth, styl
     mp_print_str(print, "]");
 }
 
+/* Whether a whole number reads back whole: the reader keeps 18 digits, and a longer one would come back a float. */
+static bool whole_kept(mp_obj_t value)
+{
+#if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE
+    long long whole = MP_OBJ_SMALL_INT_VALUE(value);
+#else
+    long long whole = mp_obj_is_small_int(value) ? MP_OBJ_SMALL_INT_VALUE(value) : ((mp_obj_int_t *) MP_OBJ_TO_PTR(value))->val;
+#endif
+    return whole > -1000000000000000000LL && whole < 1000000000000000000LL;
+}
+
+/* A whole number, any width; lumilang.storage's only when it reads back whole. */
+static void write_whole(const mp_print_t *print, mp_obj_t value, style_t style)
+{
+    if (style == STYLE_KEPT && !whole_kept(value)) mp_raise_ValueError(MP_ERROR_TEXT("storage: a whole number over 18 digits"));
+#if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE
+    mp_printf(print, "%ld", (long) mp_obj_get_int(value));
+#else
+    mp_obj_print_helper(print, value, PRINT_REPR);   /* any width */
+#endif
+}
+
 /* STYLE_LITERAL: a lumilang.set value, so a scalar or, at depth 0, a list of them. @req PLG-173 */
 static void write_value(const mp_print_t *print, mp_obj_t value, int depth, style_t style)
 {
     if (mp_obj_is_bool(value)) {
         mp_print_str(print, mp_obj_is_true(value) ? "true" : "false");
     } else if (mp_obj_is_int(value)) {
-#if MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_NONE
-        mp_printf(print, "%ld", (long) mp_obj_get_int(value));
-#else
-        mp_obj_print_helper(print, value, PRINT_REPR);   /* any width */
-#endif
+        write_whole(print, value, style);
     } else if (mp_obj_is_float(value)) {
         write_float(print, value, style);
     } else if (mp_obj_is_str(value)) {
@@ -166,6 +185,13 @@ size_t python_json_write(void *value, char *out, size_t room)
     write_value(&print, (mp_obj_t) value, 0, STYLE_WIRE);
     vstr_null_terminated_str(&text);
     return text.len;
+}
+
+void python_json_kept(void *value, vstr_t *out, size_t room)
+{
+    bounded_t sink = { out, room, MP_ERROR_TEXT("json: over %d bytes") };
+    mp_print_t print = { &sink, bounded_put };
+    write_value(&print, (mp_obj_t) value, 0, STYLE_KEPT);
 }
 
 void python_literal_text(mp_obj_t value, vstr_t *out)

@@ -208,7 +208,7 @@ lumilang.every(1000, show)
 `datetime.datetime`, no hours, no `strftime()`.
 
 What an app should find again after a restart it stores (PLG-206): `lumilang.storage['plan'] = {...}` takes what JSON can hold,
-`lumilang.storage.get('plan', default)` gives it back, `del` forgets it. An app has 4,000 bytes under at most 32 names, the names of 1 to 15 bytes included, and only an installed
+`lumilang.storage.get('plan', default)` gives it back, `del` forgets it. A whole number comes back exact up to 18 digits; a longer one is refused with a `ValueError`, since it would come back rounded. An app has 4,000 bytes under at most 32 names, the names of 1 to 15 bytes included, and only an installed
 app has any. Store a value when it has changed, not on a timer: a write past what the flash stands for raises `OSError`, as does a full store, and
 the value before it stays. What a power cut or a bad flash page spoiled reads as not there.
 

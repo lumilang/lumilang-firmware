@@ -7,6 +7,7 @@
 #include "cap_keep_app.h"
 #include "python_dev.h"
 #include "python_json.h"
+#include "python_lumilang_core.h"
 
 static MP_NORETURN void refused(esp_err_t result)
 {
@@ -57,14 +58,14 @@ static mp_obj_t storage_item(mp_obj_t self, mp_obj_t name, mp_obj_t value)
         if (value == MP_OBJ_NULL) mp_raise_type_arg(&mp_type_KeyError, name);
         return value;
     }
-    char *text = NULL;
-    size_t length = 0;
+    vstr_t text = { 0 };   /* as long as the value's text, not the quota: a heap in pieces has no 4,001 bytes in a row */
     if (value != MP_OBJ_NULL) {
-        text = m_new(char, CAP_KEEP_APP_QUOTA + 1);
-        length = python_json_write(MP_OBJ_TO_PTR(value), text, CAP_KEEP_APP_QUOTA + 1);
+        vstr_init(&text, 32);
+        python_json_kept(MP_OBJ_TO_PTR(value), &text, CAP_KEEP_APP_QUOTA + 1);
     }
-    esp_err_t result = ask(name, text, &length, true);
-    if (text) m_del(char, text, CAP_KEEP_APP_QUOTA + 1);
+    size_t length = text.len;
+    esp_err_t result = ask(name, value != MP_OBJ_NULL ? text.buf : NULL, &length, true);
+    vstr_clear(&text);
     if (result != ESP_OK) refused(result);
     return mp_const_none;
 }
