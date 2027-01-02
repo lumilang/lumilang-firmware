@@ -280,7 +280,7 @@ def outage(case, number, board, door, router, topic, keepalive, monitor, rows):
         seen = sorted({found for line in board.tree() for found in re.findall(r"(before_\w+|during_\w+|half_of_it)", line)})
     check(noticed is not None and noticed <= 2 * keepalive, f"the panel drops the line within two keepalives ({noticed and round(noticed, 1)} s of {2 * keepalive})")
     print(f"      it said: {said and said.strip()[:140]}; on the screen meanwhile: {seen}", flush=True)
-    healed = time.monotonic()
+    print("      at the door: " + ", ".join(f"{what} {number} at {when - began:.1f} s" for when, what, number in door.events if when >= began), flush=True)
     line_passes(True, monitor) if case == "dark" else door.set("pass")
     back = draws(board, f"during_{case}", 240)
     check(back is not None and back <= 60, f"and draws the screen sent meanwhile within a minute of the broker's return ({back and round(back, 1)} s)")
