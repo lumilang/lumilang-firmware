@@ -236,6 +236,11 @@ Drivers the build fetches and links as they are:
   IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
   POSSIBILITY OF SUCH DAMAGE.
 
+MicroPython v1.29.0 (github.com/micropython/micropython at 0fd6c573), linked into images with plugin/caps/cap_python:
+the interpreter and extmod/asyncio/{core,event,funcs,lock,task}.py, unchanged. The sources are fetched, not kept
+here. The MIT License (its text is below, at
+Phosphor Icons), Copyright (c) 2013-2026 Damien P. George, and for extmod/asyncio Copyright (c) 2019-2020 Damien P. George.
+
 Font bitmaps: the engine's web/driver/hidpi/fonts/*_2x.c, which the simulator draws with, are two-times renders of lumilang-engine's faces (Figtree and
 Young Serif: hearth_*; Phosphor Icons: icons_*); the digits of Oswald
 and Outfit are drawn as outlines in plugin/plugins/clock-faces. Under these notices:

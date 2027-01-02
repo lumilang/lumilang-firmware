@@ -20,10 +20,10 @@ _Static_assert(STACK_ENTRIES <= UINT16_MAX && BUFFER_BYTES <= UINT16_MAX && TEXT
 
 /* One query path, pointing into the caller's string. */
 typedef struct {
-    const char *text;      /* "/a/b/^/c" */
-    uint8_t     segments;  /* how many segments it has */
+    const char *text;      /* `.a.b[].c` */
+    uint8_t     segments;  /* how many steps it has */
     uint8_t     matched;   /* how many of them match the parser's position */
-    bool        key_equal; /* the member name arriving still equals segment `matched` */
+    bool        key_equal; /* the member name arriving still equals step `matched` */
 } query_path_t;
 
 struct json_stream {
@@ -63,36 +63,81 @@ struct json_stream {
     query_path_t paths[];   /* path_count of them, allocated with the struct */
 };
 
-/* Segment `index` of a path that starts with '/': its first byte, its length in *length. */
-static const char *segment(const char *path, size_t index, size_t *length)
+/* A step of the older spelling, /a/b/^/c; `name` is past its slash. */
+static bool slash_step(const char **at, const char *name, json_path_step_t *step)
 {
-    const char *start = path + 1;
-    for (; index; index--) {
-        start = strchr(start, '/') + 1;
-    }
-    const char *slash = strchr(start, '/');
-    *length = slash ? (size_t) (slash - start) : strlen(start);
-    return start;
+    size_t length = strcspn(name, "/");
+    bool each = length == 1 && *name == '^';
+    *step = (json_path_step_t) {each ? NULL : name, each ? 0 : length};
+    *at += length ? length + 1 : 0;   /* an empty one stays where it is, so that the path does not pass for a whole one */
+    return length != 0;
 }
 
-/* How many segments "/a/b/^/c" has; 0 when it does not start with '/', has
- * an empty segment, or is deeper than a document this parser accepts. */
+bool json_path_step(const char **at, bool first, json_path_step_t *step)
+{
+    const char *from = *at;
+    if (*from == '/') {
+        return slash_step(at, from + 1, step);
+    }
+    bool dot = *from == '.';
+    from += dot;
+    bool bracket = *from == '[';
+    from += bracket;
+    if (first && !dot) {
+        return false;
+    }
+    *step = (json_path_step_t) {NULL, 0};
+    if (bracket && *from == ']') {
+        *at = from + 1;
+        return true;
+    }
+    bool quoted = *from == '"';
+    from += quoted;
+    size_t length = quoted ? strcspn(from, "\"\\") : json_path_word(from);
+    if (quoted ? from[length] != '"' || (!dot && !bracket) : !length || !dot || bracket) {
+        return false;
+    }
+    *step = (json_path_step_t) {from, length};
+    from += length + quoted;
+    if (bracket && *from++ != ']') {
+        return false;
+    }
+    *at = from;
+    return true;
+}
+
+size_t json_path_word(const char *text)
+{
+    size_t length = 0;
+    for (;; length++) {
+        char lower = (char) (text[length] | 0x20);
+        bool digit = text[length] >= '0' && text[length] <= '9';
+        if (!(lower >= 'a' && lower <= 'z') && text[length] != '_' && !(digit && length)) {
+            return (unsigned char) text[length] < 0x80 ? length : 0;   /* `größe` is no plain name, nor is its `gr` */
+        }
+    }
+}
+
+/* Step `index` of a path that parses. */
+static json_path_step_t step_at(const char *path, size_t index)
+{
+    json_path_step_t step;
+    json_path_step(&path, true, &step);
+    while (index--) {
+        json_path_step(&path, false, &step);
+    }
+    return step;
+}
+
+/* How many steps `.a.b[].c` has; 0 when it is no path of ours, `.` alone, or deeper than a document this parser accepts. */
 static size_t count_segments(const char *path)
 {
-    if (!path || path[0] != '/') {
-        return 0;
-    }
+    json_path_step_t step;
     size_t count = 0;
-    for (const char *start = path + 1;; count++) {
-        const char *slash = strchr(start, '/');
-        if ((slash ? slash : start + strlen(start)) == start) {
-            return 0;
-        }
-        if (!slash) {
-            return count + 1 > 2 * JSON_STREAM_MAX_LEVELS ? 0 : count + 1;
-        }
-        start = slash + 1;
+    while (path && json_path_step(&path, count == 0, &step)) {
+        count++;
     }
+    return !path || *path || count > 2 * JSON_STREAM_MAX_LEVELS ? 0 : count;
 }
 
 bool json_stream_path_parses(const char *path)
@@ -100,7 +145,7 @@ bool json_stream_path_parses(const char *path)
     return count_segments(path) != 0;
 }
 
-/* The parser's position as a path depth: one segment per member name and per array on its stack. */
+/* The parser's position as a path depth: one step per member name and per array on its stack. */
 static size_t position_depth(const lwjson_stream_parser_t *parser)
 {
     size_t depth = 0;
@@ -122,7 +167,7 @@ static size_t settle(json_stream_t *js)
     return depth;
 }
 
-/* The path whose every segment matches the position the value sits at, or -1. */
+/* The path whose every step matches the position the value sits at, or -1. */
 static int match_current(json_stream_t *js)
 {
     size_t depth = settle(js);
@@ -134,14 +179,13 @@ static int match_current(json_stream_t *js)
     return -1;
 }
 
-/* An array is about to be pushed: a path whose next segment is `^` matches one deeper. */
+/* An array is about to be pushed: a path whose next step is `[]` matches one deeper. */
 static void on_array(json_stream_t *js)
 {
-    size_t depth = settle(js), length;
+    size_t depth = settle(js);
     for (size_t index = 0; index < js->path_count; index++) {
         query_path_t *path = &js->paths[index];
-        if (path->matched == depth && depth < path->segments
-            && *segment(path->text, depth, &length) == '^' && length == 1) {
+        if (path->matched == depth && depth < path->segments && !step_at(path->text, depth).name) {
             path->matched++;
         }
     }
@@ -245,22 +289,21 @@ static int decode_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser,
     return parser->data.str.is_last && (js->escape_step || js->want_low) ? -1 : length;
 }
 
-/* One chunk of a member name; on its last, a path whose next segment equals
+/* One chunk of a member name; on its last, a path whose next step is
  * the whole decoded name matches one deeper. */
 static void on_key_chunk(json_stream_t *js, const lwjson_stream_parser_t *parser, const char *decoded, int count)
 {
-    size_t depth = settle(js), length, arrived = (size_t) count;
+    size_t depth = settle(js), arrived = (size_t) count;
     bool first = !js->key_open;
     for (size_t index = 0; index < js->path_count; index++) {
         query_path_t *path = &js->paths[index];
         if (path->matched != depth || depth >= path->segments) {
             continue;
         }
-        const char *name = segment(path->text, depth, &length);
-        path->key_equal = (first || path->key_equal) && js->key_length + arrived <= length
-                          && !memcmp(name + js->key_length, decoded, arrived);
-        if (parser->data.str.is_last && path->key_equal
-            && js->key_length + arrived == length && !(length == 1 && name[0] == '^')) {
+        json_path_step_t step = step_at(path->text, depth);
+        path->key_equal = step.name && (first || path->key_equal) && js->key_length + arrived <= step.length
+                          && !memcmp(step.name + js->key_length, decoded, arrived);
+        if (parser->data.str.is_last && path->key_equal && js->key_length + arrived == step.length) {
             path->matched++;
         }
     }

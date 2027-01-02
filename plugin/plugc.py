@@ -78,6 +78,7 @@ avoid a parser dependency. One less thing to install in every environment.
 """
 
 import argparse
+import ast
 import datetime
 import functools
 import hashlib
@@ -1340,6 +1341,27 @@ def python_apps():
 def network_granted(manifest):
     """Whether `manifest` is a Python app granted the network, which runs only where the session worker is. @req PLG-124"""
     return manifest.get("kind") == "python" and bool((manifest.get("hardware") or {}).get("network"))
+
+
+def gives_filter(nodes):
+    """Whether one of `nodes` is a `.stream` that may be given a jq filter: any but xml's and one called with a list as it stands.
+    @req PLG-193"""
+    lists = {node.func for node in nodes if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], (ast.List, ast.Tuple))}
+    return any(isinstance(node, ast.Attribute) and node.attr == "stream" and node not in lists
+               and "xml" not in (getattr(node.value, "attr", ""), getattr(node.value, "id", "")) for node in nodes)
+
+
+def needs_async(manifest):
+    """Whether `manifest` is a Python app whose script has a coroutine, imports asyncio, time or calendar, or gives
+    json.stream() a filter, none of which an older panel can run: it also needs `python-async`, so that such a panel
+    refuses the install by name. @req PLG-191"""
+    if manifest.get("kind") != "python":
+        return False
+    nodes = list(ast.walk(ast.parse(((manifest.get("dir") or PLUGINS / manifest["id"]) / manifest["script"]).read_text())))
+    imported = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module for node in nodes if isinstance(node, ast.ImportFrom)}
+    waits = any(isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in nodes)
+    return waits or gives_filter(nodes) or bool(imported & {"asyncio", "time", "calendar"})
 
 
 def python_app_parts(pid):

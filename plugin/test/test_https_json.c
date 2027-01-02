@@ -25,7 +25,7 @@ static int g_pass, g_fail;
 
 #define URL "http://tv/api"
 
-static const char *PATHS[] = { "/device/name", "/device/id", "/items/^/id" };
+static const char *PATHS[] = { ".device.name", ".device.id", ".items[].id" };
 
 /* A document whose interesting field sits early, so that a cut past it
  * leaves the value matched and the document unfinished at the same time -
@@ -172,7 +172,7 @@ static void test_post_round_trip(void)
 static void test_truncated_root_scalar(void)
 {
     const char *refused[] = { "true", "123", "-1.5e3", "tru", "fals", "1e", "-" };
-    const char *p[] = { "/a" };
+    const char *p[] = { ".a" };
     https_json_value_t out[1];
 
     for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {

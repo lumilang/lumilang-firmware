@@ -43,6 +43,7 @@
 #define DEV_SAY(...) ESP_LOGW("devpy", __VA_ARGS__)
 #define APP_SAY(...) ESP_LOGI("pyapp", __VA_ARGS__)
 #else
+#include <errno.h>
 #include <malloc.h>
 #include <pthread.h>
 #include <time.h>
@@ -59,6 +60,7 @@ _Static_assert(PYTHON_DEV_STALL_NOTE_MS == 2000u && PYTHON_DEV_STALL_END_MS == 6
 #else
 uint32_t python_dev_cpu_limit = PYTHON_DEV_CPU_MS;
 uint32_t python_dev_minute_ms = 60000u;
+uint32_t python_dev_watch_ms = 1000u;
 size_t python_app_heap_limit = PYTHON_APP_HEAP_BYTES;
 #endif
 _Static_assert(CAP_PYTHON_DEV_STDIN_RING >= CAP_PYTHON_DEV_WINDOW * CAP_PYTHON_DEV_CHUNK_BYTES,
@@ -123,6 +125,22 @@ static void task_end_self(session_task_t self)
     vTaskDeleteWithCaps(NULL);
 }
 static unsigned stack_least(session_task_t task) { return task ? (unsigned) uxTaskGetStackHighWaterMark(task) : 0; }
+/* A look at the worker once a second, from esp_timer's task: it goes on whatever holds the UI task or the worker. */
+typedef esp_timer_handle_t session_watch_t;
+static bool watch_make(void (*look)(void *), session_watch_t *watch)
+{
+    const esp_timer_create_args_t every = { .callback = look, .name = "devpy-watch", .skip_unhandled_events = true };
+    if (esp_timer_create(&every, watch) != ESP_OK) return false;
+    if (esp_timer_start_periodic(*watch, WATCH_MS * 1000u) == ESP_OK) return true;
+    esp_timer_delete(*watch);
+    return false;
+}
+static void watch_end(session_watch_t watch)
+{
+    esp_timer_stop(watch);
+    esp_timer_delete(watch);
+}
+static void task_stop_for_good(session_task_t task) { vTaskSuspend(task); }
 #else
 typedef struct { pthread_t thread; pthread_mutex_t mutex; pthread_cond_t cond; bool given, quit; void (*body)(void *); } host_task_t;
 typedef host_task_t *session_task_t;
@@ -224,6 +242,33 @@ static void task_end(session_task_t task)
     pthread_join(task->thread, NULL);
     task_gone(task);
 }
+typedef session_task_t session_watch_t;
+static void (*s_look)(void *);
+static void watch_body(void *unused)
+{
+    (void) unused;
+    host_task_t *self = s_self;
+    pthread_mutex_lock(&self->mutex);
+    while (!self->quit) {
+        struct timespec next;
+        clock_gettime(CLOCK_REALTIME, &next);
+        next.tv_nsec += (long) (WATCH_MS % 1000u) * 1000000L;
+        next.tv_sec += (time_t) (WATCH_MS / 1000u) + next.tv_nsec / 1000000000L;
+        next.tv_nsec %= 1000000000L;
+        if (pthread_cond_timedwait(&self->cond, &self->mutex, &next) != ETIMEDOUT) continue;
+        pthread_mutex_unlock(&self->mutex);
+        s_look(NULL);
+        pthread_mutex_lock(&self->mutex);
+    }
+    pthread_mutex_unlock(&self->mutex);
+}
+static bool watch_make(void (*look)(void *), session_watch_t *watch)
+{
+    s_look = look;
+    return task_make(watch_body, "devpy-watch", 256u * 1024u, watch);
+}
+static void watch_end(session_watch_t watch) { task_end(watch); }
+static void task_stop_for_good(session_task_t task) { (void) task; }   /* a thread cannot be suspended: beat() keeps it */
 static bool task_end_affordable(void) { return true; }
 static void task_end_self(session_task_t unused)
 {
@@ -245,6 +290,7 @@ typedef struct {
     session_lock_t lock;
     const cap_python_dev_host_t *host;
     session_task_t worker, http;   /* while a run waits or runs: made by workers_make, ended by workers_end */
+    session_watch_t watch;         /* theirs too */
     bool armed;
     uint32_t armed_until;
     /* the session */
@@ -304,7 +350,8 @@ typedef struct {
     char *app_source;   /* PSRAM, the worker's once taken */
     size_t app_bytes;
     bool app_go, app;
-    uint32_t call_start_ms, call_waited_ms;   /* the handler running, for an app's per-call bound */
+    uint32_t call_start_ms, call_waited_ms;   /* the handler or the task's step running, for an app's per-call bound */
+    bool step, overran;   /* it is a task's step; the task was told that it ran too long */
     char app_line[160];
     size_t app_line_used;
     /* the one cap_https job */
@@ -331,6 +378,40 @@ void python_dev_lock(void) { lock_take(&session.lock); }
 void python_dev_unlock(void) { lock_give(&session.lock); }
 /* Read on every 64th branch of any script (cap_python.c's python_budget_poll): a word, no lock. */
 static volatile bool s_owns;
+
+static bool session_locked(void);
+static void session_unlocked(void);
+
+/* ------------------------------------------------------------- the worker's sign of life -- @req PLG-140 */
+
+/* Given at every look of the VM at its bounds and in every wait. */
+static volatile uint32_t s_beats;
+#if PANEL_DEV_PYTHON
+static volatile bool s_publishing;   /* in the broker's client, which may wait for a dead link longer than the rounds last */
+#endif
+static bool s_stuck;   /* the worker was stopped for good: the interpreter is its own until a restart */
+
+static __attribute__((noinline)) void beat(void)   /* one copy: it is called from every wait */
+{
+#ifdef ESP_PLATFORM
+    while (__atomic_load_n(&s_stuck, __ATOMIC_ACQUIRE)) vTaskDelay(portMAX_DELAY);   /* on two cores it may run a moment past its stop */
+#else
+    while (__atomic_load_n(&s_stuck, __ATOMIC_ACQUIRE)) pause();
+#endif
+    s_beats++;
+}
+
+void python_dev_nap(uint32_t milliseconds)
+{
+    beat();
+    python_dev_sleep_ms(milliseconds);
+}
+
+#define STUCK_WHY "the script no longer answered and was ended: no script runs until the panel restarts"
+const char *python_dev_stuck(void)
+{
+    return __atomic_load_n(&s_stuck, __ATOMIC_ACQUIRE) ? STUCK_WHY : NULL;
+}
 
 /* ------------------------------------------------------------------------------------------- events -- */
 
@@ -476,7 +557,9 @@ static void pump(void)
             break;
         }
         python_dev_unlock();
+        s_publishing = true;
         bool sent = session.host->publish(json, length);
+        s_publishing = false;
         python_dev_lock();
         published_locked(&what, sent);
         python_dev_unlock();
@@ -566,7 +649,7 @@ static dev_wait_t ring_write(const char *data, size_t length)
             python_dev_end(DEV_STALLED, detail);
             return DEV_STALLED;
         }
-        python_dev_sleep_ms(2);
+        python_dev_nap(2);
     }
     wait_note(began, python_dev_now_ms());
     return DEV_OK;
@@ -620,7 +703,7 @@ dev_wait_t python_dev_stdin_read(uint8_t *out, size_t room, size_t *got)
             python_dev_end(DEV_BUDGET, detail);
             return DEV_BUDGET;
         }
-        python_dev_sleep_ms(2);
+        python_dev_nap(2);
     }
 #else
     (void) began, (void) out, (void) room;
@@ -646,7 +729,7 @@ dev_wait_t python_dev_wait(bool (*ready)(void *context), void *context, uint32_t
             wait_note(began, now);
             return DEV_BUDGET;   /* the caller says which bound; under PYTHON_DEV_CALL_MS it is the script's own timeout */
         }
-        python_dev_sleep_ms(2);
+        python_dev_nap(2);
     }
     wait_note(began, python_dev_now_ms());
     return DEV_OK;
@@ -663,44 +746,62 @@ void python_dev_end(dev_wait_t why, const char *detail)
     python_dev_unlock();
 }
 
+/* A busy script would starve the idle task on its core: one tick back, counted as a wait. */
+static void idle_yield(void)
+{
+    size_t heap_free = python_dev_vm_heap_free();
+    uint32_t began = python_dev_now_ms();
+    python_dev_sleep_ms(1);
+    python_dev_lock();
+    session.yielded_ms = python_dev_now_ms();
+    session.waited_ms += session.yielded_ms - began;
+    session.heap_free = heap_free;
+    if (heap_free < session.heap_least) session.heap_least = heap_free;
+    python_dev_unlock();
+}
+
+static void budget_spent(bool app)
+{
+    char detail[64];
+    if (app) snprintf(detail, sizeof detail, "one handler ran past %u ms of interpreter time", PYTHON_APP_CALL_CPU_MS);
+    else snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
+    python_dev_end(DEV_BUDGET, detail);
+}
+
 /* CPU time is the run's wall time less what it spent waiting. Every 64th branch (the VM hook). */
 void python_dev_poll(void)
 {
     uint32_t now = python_dev_now_ms();
+    beat();
     python_dev_lock();
     bool stop = session.stop || session.ended;
     bool app = session.app;
     uint32_t cpu = app ? now - session.call_start_ms - (session.waited_ms - session.call_waited_ms) : now - session.run_start_ms - session.waited_ms;
     bool yield = now - session.yielded_ms >= 100;
+    bool tell = app && session.step && !session.overran && cpu > PYTHON_APP_CALL_CPU_MS;
+    if (session.overran) cpu = cpu > PYTHON_APP_STEP_GRACE_MS ? cpu - PYTHON_APP_STEP_GRACE_MS : 0;
+    session.overran |= tell;
     python_dev_unlock();
+    if (tell && !stop) {   /* the task alone ends, unless it goes on all the same */
+        python_dev_step_overran();
+        return;
+    }
     if (!stop && cpu > (app ? PYTHON_APP_CALL_CPU_MS : PYTHON_DEV_CPU_BOUND)) {
-        char detail[64];
-        if (app) snprintf(detail, sizeof detail, "one handler ran past %u ms of interpreter time", PYTHON_APP_CALL_CPU_MS);
-        else snprintf(detail, sizeof detail, "the %u s CPU budget of one PYRUN ran out", PYTHON_DEV_CPU_BOUND / 1000u);
-        python_dev_end(DEV_BUDGET, detail);
+        budget_spent(app);
         stop = true;
     }
     if (stop) {
         python_dev_vm_abort();
         return;
     }
-    if (yield) {
-        size_t heap_free = python_dev_vm_heap_free();
-        /* A busy script would starve the idle task on its core: one tick back, counted as a wait. */
-        uint32_t began = python_dev_now_ms();
-        python_dev_sleep_ms(1);
-        python_dev_lock();
-        session.yielded_ms = python_dev_now_ms();
-        session.waited_ms += session.yielded_ms - began;
-        session.heap_free = heap_free;
-        if (heap_free < session.heap_least) session.heap_least = heap_free;
-        python_dev_unlock();
-    }
+    if (yield) idle_yield();
 }
 
-void python_dev_call_begin(void)
+void python_dev_call_begin(bool step)
 {
     python_dev_lock();
+    session.step = step;
+    session.overran = false;
     session.call_start_ms = python_dev_now_ms();
     session.call_waited_ms = session.waited_ms;
     python_dev_unlock();
@@ -744,6 +845,18 @@ void python_dev_error(const char *phase, const char *detail)
     pump();
 }
 
+void python_dev_task_failed(const char *text, bool alone)
+{
+    char safe[160];
+    json_text(safe, sizeof safe, text);
+    python_dev_lock();
+    bool app = session.app;
+    if (app) APP_SAY("%s: %s%s", session.owner[0] ? session.owner : "the app", text, alone ? "; that task ended, the app goes on" : "");
+    else control_locked("error", ",\"phase\":\"run\",\"detail\":\"%s\"", safe);
+    python_dev_unlock();
+    if (!app) pump();
+}
+
 typedef struct { const char *key, *literal, *verb; const double *value; } queued_t;
 
 void python_dev_batch(bool open)
@@ -782,7 +895,7 @@ static const char *queue_until(const char *(*put)(const queued_t *), const queue
             wait_note(began, python_dev_now_ms());
             return refused == PYTHON_QUEUE_FULL ? full : refused;
         }
-        python_dev_sleep_ms(5);
+        python_dev_nap(5);
     }
 }
 
@@ -849,7 +962,7 @@ dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, si
         taken = session.secret_taken;
         *result = session.secret_done ? session.secret_result : ESP_ERR_TIMEOUT;
         python_dev_unlock();
-        if (taken) python_dev_sleep_ms(2);
+        if (taken) python_dev_nap(2);
     }
     return waited;
 }
@@ -897,6 +1010,14 @@ bool python_dev_spawn(void (*body)(void *context), void *context)
     return free_task;
 }
 
+bool python_dev_transferring(void)
+{
+    python_dev_lock();
+    bool taken = session.http_busy;
+    python_dev_unlock();
+    return taken;
+}
+
 static const cap_python_dev_renderer_t *s_renderer;
 
 void cap_python_dev_renderer(const cap_python_dev_renderer_t *renderer) { s_renderer = renderer; }
@@ -926,7 +1047,7 @@ dev_wait_t python_dev_render(const char *document, const char *state, bool *load
         session.render_pending = false;
         taken = session.render_taken;
         python_dev_unlock();
-        if (taken) python_dev_sleep_ms(2);
+        if (taken) python_dev_nap(2);
     }
     python_dev_lock();
     *loaded = session.render_done && session.render_loaded;
@@ -957,7 +1078,7 @@ dev_wait_t python_dev_document(char *out, size_t room, long *length)
         session.document_pending = false;
         taken = session.document_taken;
         python_dev_unlock();
-        if (taken) python_dev_sleep_ms(2);
+        if (taken) python_dev_nap(2);
     }
     python_dev_lock();
     *length = session.document_done ? session.document_length : 0;
@@ -1028,6 +1149,7 @@ static void run_claimed(const char *source, size_t source_bytes, bool app)
         if (busy) python_dev_sleep_ms(1);
     }
     python_dev_lock();
+    beat();
     s_owns = true;
     session.run_start_ms = session.yielded_ms = python_dev_now_ms();
     session.waited_ms = 0;
@@ -1042,6 +1164,7 @@ static void run_claimed(const char *source, size_t source_bytes, bool app)
     cap_ble_python_grant(session.ble_grant[0] && !app ? session.ble_grant : NULL);
 #endif
     python_dev_vm_run(heap, heap_bytes, source, source_bytes);
+    beat();
     python_dev_http_cancel_all();
 #if PANEL_DEV_PYTHON
     size_t closed = cap_i2c_python_release();
@@ -1074,9 +1197,8 @@ static void worker_free_locked(void)
 }
 
 /* The dev run's `done` event, its cpu_ms and why it ended. */
-static void dev_done(void)
+static void done_locked(void)
 {
-    python_dev_lock();
     const char *result = session.ended ? RESULTS[session.end_why] : "ok";
     char detail[100];   /* the tail's other fields take at most 51 of CONTROL_TAIL's 160: cpu_ms is never cut */
     json_text(detail, sizeof detail, session.end_detail);
@@ -1084,6 +1206,12 @@ static void dev_done(void)
     control_locked("done", ",\"result\":\"%s\",\"detail\":\"%s\",\"cpu_ms\":%" PRIu32, result, detail, cpu);
     session.phase = PHASE_ENDED;
     session.ended = true;
+}
+
+static void dev_done(void)
+{
+    python_dev_lock();
+    done_locked();
     worker_free_locked();
     python_dev_unlock();
     pump();
@@ -1119,9 +1247,10 @@ static worker_end_t end_of_locked(const session_t *own)
 
 /* What ends with the worker taken out of `own`, its lock held; `own` unpublished and returned unless the dev
  * transport holds it. */
-static session_t *end_take_locked(session_t *own, session_task_t *http, char **literals)
+static session_t *end_take_locked(session_t *own, session_task_t *http, session_watch_t *watch, char **literals)
 {
     *http = own->http;
+    *watch = own->watch;
     *literals = own->queue.literals;
     own->worker = own->http = NULL;
     own->queue.literals = NULL;
@@ -1136,12 +1265,13 @@ static bool workers_end(session_task_t self)   /* @req PLG-124 @req DEV-49 */
 {
     session_t *own = s_session, *ending = NULL;   /* only its worker unpublishes a session */
     session_task_t http = NULL;
+    session_watch_t watch = NULL;
     char *literals = NULL;
     worker_end_t end;
     for (;;) {
         lock_take(&own->lock);
         end = end_of_locked(own);
-        if (end == WORKER_ENDS_NOW) ending = end_take_locked(own, &http, &literals);
+        if (end == WORKER_ENDS_NOW) ending = end_take_locked(own, &http, &watch, &literals);
         if (own->go || own->app_go) wake(own->worker);   /* asked for during the last run, which may have taken its wake; `self` is NULL on a chip */
         lock_give(&own->lock);
         if (end != WORKER_ENDS_LATER) break;
@@ -1149,6 +1279,7 @@ static bool workers_end(session_task_t self)   /* @req PLG-124 @req DEV-49 */
     }
     if (end == WORKER_SHORT_OF_RAM) APP_SAY("internal RAM short: the worker stays up");
     if (end != WORKER_ENDS_NOW) return false;
+    watch_end(watch);
     task_end(http);
     python_dev_free(literals);
     if (ending) session_free(ending);
@@ -1171,7 +1302,49 @@ static void app_over_locked(void)
     python_dev_free(__atomic_exchange_n(&s_app_over, kept, __ATOMIC_ACQ_REL));   /* whole before the UI task can read it */
 }
 
-const char *python_app_over(void) { return s_app_over; }
+const char *python_app_over(void) { return python_dev_stuck() ? python_dev_stuck() : s_app_over; }
+
+/* The run ends here and its worker never goes on: its heap, its source and what it lent stay as they are, and so does its
+ * hold on the interpreter (`claim`, `worker_busy`). */
+static void stuck_locked(void)
+{
+    __atomic_store_n(&s_stuck, true, __ATOMIC_RELEASE);
+    task_stop_for_good(session.worker);
+    python_dev_http_stuck_locked();
+    s_owns = false;
+    python_vm_abandon();
+#if PANEL_DEV_PYTHON
+    if (!session.app) {
+        session.ended = true;
+        session.end_why = DEV_BUDGET;
+        snprintf(session.end_detail, sizeof session.end_detail, "%s", python_dev_stuck());
+        done_locked();
+    }
+#endif
+    session.batch = false;
+    if (!session.applying) session.queue.write_count = session.queue.emit_count = 0;
+    session.app = session.app_go = false;
+    python_dev_free(session.app_source);
+    session.app_source = NULL;
+}
+
+/* Rounds, not a clock: a process or a panel that stood still as a whole is no worker that gave no sign of life. @req PLG-140 */
+static void worker_look(void *unused)
+{
+    static uint32_t seen, quiet;
+    (void) unused;
+    if (!session_locked()) return;
+    bool silent = s_owns && s_beats == seen;
+#if PANEL_DEV_PYTHON
+    silent = silent && !s_publishing;
+#endif
+    quiet = silent ? quiet + 1 : 0;
+    seen = s_beats;
+    bool stuck = quiet >= WATCH_ROUNDS;
+    if (stuck) stuck_locked();
+    session_unlocked();
+    if (stuck) APP_SAY("%s", python_dev_stuck());
+}
 
 static void worker_task(void *self)
 {
@@ -1274,7 +1447,11 @@ static bool workers_make(session_t *into)
 {
     if (into->worker) return true;
     if (!task_make(worker_task, "devpy", PYTHON_DEV_WORKER_STACK, &into->worker)) return false;
-    if (task_make(http_task, "devpy-http", DEV_HTTP_STACK, &into->http)) return true;
+    if (task_make(http_task, "devpy-http", DEV_HTTP_STACK, &into->http)) {
+        if (watch_make(worker_look, &into->watch)) return true;
+        task_end(into->http);
+        into->http = NULL;
+    }
     task_end(into->worker);   /* never woken: asleep in its first wait */
     into->worker = NULL;
     return false;
@@ -1319,6 +1496,7 @@ void python_app_secrets(const char *app) { snprintf(s_lent_owner, sizeof s_lent_
 const char *python_app_start(const char *source, size_t length)
 {
     static const char NO_MEMORY[] = "no PSRAM for the app: it is not started";
+    if (python_dev_stuck()) return python_dev_stuck();
     char *copy = python_dev_alloc(length + 1);
     if (!copy) return NO_MEMORY;
     memcpy(copy, source, length);
@@ -1657,6 +1835,7 @@ static void state_event(void)
 /* Stops what runs and waits (bounded) for the worker; false when it did not let go. */
 static bool stop_previous(void)
 {
+    if (python_dev_stuck()) return false;
     python_dev_lock();
     if (session.worker_busy) stop_locked("a new PYRUN");
     session.stop |= session.app;   /* the interpreter is one: the session takes it from the app */
@@ -1780,7 +1959,8 @@ static void on_run(char *arguments, const char *unused)
     bool granted = false;
     const char *app = NULL, *ble = NULL;   /* point into `arguments` until session_begin_locked() copies it */
     const char *why = run_refusal(bytes, sha, arguments + used, digest, &grant, &granted, &ble, &app);
-    if (!why && !stop_previous()) why = ",\"why\":\"the previous session is still stopping\"";
+    if (!why && !stop_previous())
+        why = python_dev_stuck() ? ",\"why\":\"" STUCK_WHY "\"" : ",\"why\":\"the previous session is still stopping\"";
     python_dev_lock();
     if (!why && !workers_make(s_session)) why = ",\"why\":\"no worker task: no PSRAM for its stack\"";
     if (!why && !buffers_take()) why = ",\"why\":\"no PSRAM for the session's buffers\"";

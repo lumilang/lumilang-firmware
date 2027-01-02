@@ -227,10 +227,10 @@ static size_t entries_read(const char *text, size_t length, const char *list, co
 {
     char paths[14][32];
     const char *path_list[14];
-    snprintf(paths[0], sizeof paths[0], "/%s", list);
-    snprintf(paths[1], sizeof paths[1], "/%s/^", list);
+    snprintf(paths[0], sizeof paths[0], ".%s", list);
+    snprintf(paths[1], sizeof paths[1], ".%s[]", list);
     for (size_t index = 0; index < count; index++) {
-        snprintf(paths[index + 2], sizeof paths[index + 2], "/%s/^/%s", list, members[index]);
+        snprintf(paths[index + 2], sizeof paths[index + 2], ".%s[].%s", list, members[index]);
     }
     for (size_t index = 0; index < count + 2; index++) {
         path_list[index] = paths[index];
@@ -298,8 +298,8 @@ static void check_vectors(const char *verify_path, const char *pair_path)
     static const char *const VERIFY[] = {"key", "nonce", "server", "endpoint", "answer"};
     size_t length = file_read(verify_path, text, sizeof text);
     size_t verifies = entries_read(text, length, "verify", VERIFY, 5, verify_entry);
-    static const char *const DRAFT[] = {"/draft/password", "/draft/context", "/draft/session", "/draft/generator", "/draft/scalar_a",
-                                        "/draft/share_a", "/draft/scalar_b", "/draft/share_b", "/draft/shared", "/draft"};
+    static const char *const DRAFT[] = {".draft.password", ".draft.context", ".draft.session", ".draft.generator", ".draft.scalar_a",
+                                        ".draft.share_a", ".draft.scalar_b", ".draft.share_b", ".draft.shared", ".draft"};
     static const char *const JOIN[] = {"code", "panel", "server", "panel_nonce", "panel_scalar", "begin", "panel_share", "body", "login",
                                        "confirm", "pairing_key"};
     length = file_read(pair_path, text, sizeof text);
@@ -315,7 +315,7 @@ static void check_vectors(const char *verify_path, const char *pair_path)
         draft_entry(draft);
     }
     json_pick_close(pick);
-    static const char *const REFUSED[] = {"/refused_shares", "/refused_shares/^"};
+    static const char *const REFUSED[] = {".refused_shares", ".refused_shares[]"};
     size_t refused = strings_read(text, length, REFUSED, refused_share_entry);
     size_t joins = entries_read(text, length, "joins", JOIN, 11, join_entry);
     CHECK(verifies >= 3 && refused >= 14 && joins >= 3);

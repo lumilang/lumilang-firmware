@@ -1,5 +1,5 @@
-/* lumilang.json.stream / lumilang.xml.stream: json_stream (PLG-59) and xml_stream (PLG-121) for a dev session, one shape.
- * @req PLG-121 */
+/* lumilang.xml.stream(paths), and lumilang.json.stream(paths) as it was before filters (python_dev_filter.c): xml_stream and
+ * json_stream for a session, one shape. @req PLG-121 @req PLG-193 */
 #include <string.h>
 
 #include "py/nlr.h"
@@ -9,6 +9,7 @@
 
 #include "json_stream.h"
 #include "python_dev.h"
+#include "python_dev_filter.h"
 #include "python_json.h"
 #include "python_lumilang_core.h"
 #include "xml_stream.h"
@@ -35,8 +36,7 @@ typedef struct {
     size_t fed;          /* bytes fed, for the error's offset */
 } stream_object_t;
 
-static const mp_obj_type_t json_stream_type;
-static const mp_obj_type_t xml_stream_type;
+static const mp_obj_type_t stream_type;
 
 static const char *grammar(const stream_object_t *stream)
 {
@@ -90,7 +90,7 @@ static const char *parsed_path(bool xml, size_t index, mp_obj_t object)
 }
 
 /* stream(paths, scratch=1024): paths is a list or tuple of 1 to 32 path strs. */
-static mp_obj_t stream_open(bool xml, size_t count, const mp_obj_t *positional, mp_map_t *keywords)
+mp_obj_t python_paths_open(bool xml, size_t count, const mp_obj_t *positional, mp_map_t *keywords)
 {
     enum { PATHS, SCRATCH };
     static const mp_arg_t allowed[] = {
@@ -113,7 +113,7 @@ static mp_obj_t stream_open(bool xml, size_t count, const mp_obj_t *positional, 
         if (!s_open[index].handle) slot = (int) index;
     }
     if (slot < 0) mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("%s: 4 streams are open; close one"), name);
-    stream_object_t *stream = mp_obj_malloc(stream_object_t, xml ? &xml_stream_type : &json_stream_type);
+    stream_object_t *stream = mp_obj_malloc(stream_object_t, &stream_type);
     stream->slot = -1;
     stream->xml = xml;
     stream->paths = mp_obj_new_tuple(path_count, paths);
@@ -131,15 +131,9 @@ static mp_obj_t stream_open(bool xml, size_t count, const mp_obj_t *positional, 
     return MP_OBJ_FROM_PTR(stream);
 }
 
-static mp_obj_t json_open(size_t count, const mp_obj_t *positional, mp_map_t *keywords)
-{
-    return stream_open(false, count, positional, keywords);
-}
-static MP_DEFINE_CONST_FUN_OBJ_KW(json_open_obj, 1, json_open);   // namecheck: ok MicroPython's macro
-
 static mp_obj_t xml_open(size_t count, const mp_obj_t *positional, mp_map_t *keywords)
 {
-    return stream_open(true, count, positional, keywords);
+    return python_paths_open(true, count, positional, keywords);
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(xml_open_obj, 1, xml_open);   // namecheck: ok MicroPython's macro
 
@@ -204,15 +198,7 @@ static const mp_rom_map_elem_t stream_locals_table[] = {
 };
 static MP_DEFINE_CONST_DICT(stream_locals, stream_locals_table);   // namecheck: ok MicroPython's macro
 
-static MP_DEFINE_CONST_OBJ_TYPE(json_stream_type, MP_QSTR_json_stream, MP_TYPE_FLAG_NONE, locals_dict, &stream_locals);   // namecheck: ok MicroPython's macro
-static MP_DEFINE_CONST_OBJ_TYPE(xml_stream_type, MP_QSTR_xml_stream, MP_TYPE_FLAG_NONE, locals_dict, &stream_locals);   // namecheck: ok MicroPython's macro
-
-static const mp_rom_map_elem_t json_globals_table[] = {
-    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_json) },
-    { MP_ROM_QSTR(MP_QSTR_stream), MP_ROM_PTR(&json_open_obj) },
-};
-static MP_DEFINE_CONST_DICT(json_globals, json_globals_table);   // namecheck: ok MicroPython's macro
-const mp_obj_module_t json_stream_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *) &json_globals };
+static MP_DEFINE_CONST_OBJ_TYPE(stream_type, MP_QSTR_stream, MP_TYPE_FLAG_NONE, locals_dict, &stream_locals);   // namecheck: ok MicroPython's macro
 
 static const mp_rom_map_elem_t xml_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_xml) },

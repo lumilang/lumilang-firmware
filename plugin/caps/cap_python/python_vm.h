@@ -9,6 +9,7 @@
 
 #include "cap_python.h"
 #include "py/nlr.h"
+#include "py/obj.h"
 
 /* Measured at -Os: mp_compile() takes under 950 B and 192 B a node (`try`, S3 and P4); remeasure on a MicroPython bump. */
 #define PYTHON_COMPILE_BASE_BYTES  1024u
@@ -38,6 +39,7 @@ bool python_vm_start(void *heap, size_t heap_bytes, const char *source, size_t l
                      void (*compiled)(void));
 void python_vm_stop(void);
 void python_vm_abandon(void);     /* a call never came back: nothing runs again, and no teardown touches the interpreter */   // namecheck: ok python_vm.c's prefix
+void python_vm_ask(void);        /* the bound looked at inside a long C call; may raise or end the call @req PLG-197 */   // namecheck: ok python_vm.c's prefix
 bool python_vm_running(void);     /* up, and no handler failed since */   // namecheck: ok python_vm.c's prefix
 bool python_vm_serving(void);     /* running, with a timer or a verb handler */   // namecheck: ok python_vm.c's prefix
 bool python_vm_verb(const char *verb);
@@ -48,6 +50,17 @@ bool python_vm_frame(uint32_t now_ms);    /* false: no handler, or it failed */ 
 bool python_vm_has_timers(void);
 uint32_t python_vm_handlers_run(void);   /* every handler and top level since boot */
 bool python_vm_between_calls(void);   /* no handler runs: every live object is reachable from the roots */
+
+#if CAP_PYTHON_SESSION
+uint32_t python_vm_period(unsigned timer);   /* that every()'s, ms */   // namecheck: ok python_vm.c's prefix
+bool python_vm_loop(mp_obj_t loop);          /* asyncio's loop as one guarded call, until no task is left; false: the run is over */   // namecheck: ok python_vm.c's prefix
+
+/* python_dev_async.c, for python_vm.c. A registration is an on()'s verb or an every()'s number. @req PLG-191 */
+void python_tasks_reset(const char *source, size_t length);   /* a new interpreter for this script: no asyncio, no task */
+bool python_task_busy(mp_obj_t registration);       /* the task its handler last started has not ended */
+void python_task_forget(mp_obj_t registration);     /* registered anew */
+void python_task_take(mp_obj_t returned, mp_obj_t registration);   /* a coroutine becomes a task; TypeError outside a session */
+#endif
 
 /* The document's route (python_vm.c), over the cap_python.c functions below. */
 extern const python_route_t PYTHON_DOCUMENT_ROUTE;

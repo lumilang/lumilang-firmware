@@ -15,8 +15,8 @@ enum {
     MEMBER_ID, MEMBER_SIZE, MEMBER_SHA256, MEMBER_VERSION, CAPS, CAP, PATHS,
 };
 static const char *const HEADER_PATHS[PATHS] = {
-    "/id", "/size", "/sha256", "/version", "/target", "/kind", "/requires", "/requires/^", "/set", "/set/^",
-    "/set/^/id", "/set/^/size", "/set/^/sha256", "/set/^/version", "/caps", "/caps/^",
+    ".id", ".size", ".sha256", ".version", ".target", ".kind", ".requires", ".requires[]", ".set", ".set[]",
+    ".set[].id", ".set[].size", ".set[].sha256", ".set[].version", ".caps", ".caps[]",
 };
 
 /* Value `index`'s text when it is of `kind`, else NULL. */

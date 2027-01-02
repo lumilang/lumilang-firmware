@@ -19,7 +19,7 @@ consumer vendors a copy.
 
 ## accepts
 
-- `json_stream.h` (`panel/components/json_stream/`) publishes `json_stream_open()`, `_feed()`, `_error()` and `_close()`: a caller names any number of paths in a JSONPointer-like syntax (`/device/modelName`, `/items/^/id`), feeds bytes in whatever pieces arrive, and gets a callback per resolved value (once per scalar, once per element for a `^` wildcard, in document order) without holding the whole document
+- `json_stream.h` (`panel/components/json_stream/`) publishes `json_stream_open()`, `_feed()`, `_error()` and `_close()`: a caller names any number of jq paths (`.device.modelName`, `.items[].id`; what else jq has is refused at the open, PLG-193), feeds bytes in whatever pieces arrive, and gets a callback per resolved value (once per scalar, once per value under a `[]`, in document order) without holding the whole document
 - Held state is bounded by the query (path count, nesting depth, one
   caller-sized value scratch buffer) and not by the document: measured on
   a real esp32c3 build and stated as this entry's `costs:` block, the same
@@ -60,3 +60,5 @@ bounded-state accepts were first evidenced only at a 200-byte document;
 largest fixed reply buffer used, the bar of PLG-58's test) through the same
 64-byte scratch at several chunk sizes and the queried fields resolve
 byte-correct. Small-document cases still cover malformed JSON and truncation.
+
+The paths were `/items/^/id`, JSON Pointer with a `^` of our own, until PLG-193 made them jq's.

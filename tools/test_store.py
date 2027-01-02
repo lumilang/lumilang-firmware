@@ -533,6 +533,25 @@ def sonos_stored_and_lead():
     return stored, b'{"hardware":{"network":"' + hashlib.sha256(script.encode()).hexdigest().encode() + b'"},"'
 
 
+def test_an_async_app_requires_python_async():
+    """PLG-191: a script with a coroutine, or an import an older panel lacks, adds python-async to the row, whose name that
+    panel then refuses; the word in a comment or a string does not. Such an app runs only where the session worker is."""
+    base = {"kind": "python", "id": "x", "script": "x.py", "requires": [{"cap": "python", "range": "^0.1.0"}], "hardware": {"network": True}}
+    with tempfile.TemporaryDirectory() as scratch:
+        manifest = dict(base, dir=Path(scratch))
+        for script, wants in (("async def go():\n    pass\n", True), ("import asyncio\n", True), ("import lumilang, time\n", True),
+                              ("from calendar import timegm\n", True), ("import lumilang\nlumilang.json.stream('.a[]')\n", True), ("import lumilang\nWANTED = '.a[]'\nlumilang.json.stream(WANTED)\n", True), ("import lumilang\nopens = lumilang.json.stream\n", True), ("import lumilang\nlumilang.json.stream(['/a'])\nlumilang.xml.stream(P)\n", False),
+                              ("# async\ntext = 'await time'\nimport lumilang, json\n", False)):
+            (Path(scratch) / "x.py").write_text(script)
+            wanted = ["python ^0.1.0", "python-net ^0.1.0"] + ["python-async ^0.1.0"] * wants
+            check(f"{script!r}: python-async {'required' if wants else 'not required'}", mkstore.row_requires(manifest) == wanted, str(mkstore.row_requires(manifest)))
+        (Path(scratch) / "x.py").write_text("import asyncio\n")
+        shipped = sorted(app for app, its in plugc.python_apps().items() if plugc.needs_async(its))
+        check("no shipped app from before asks for it, so each stays on the panels that run it", not shipped, str(shipped))
+        check("it runs where the session worker is", "esp32s3-4mb-quad" not in mkstore.python_runs_on(dict(manifest, hardware={}))
+              and "esp32s3" in mkstore.python_runs_on(dict(manifest, hardware={})), "")
+
+
 def test_the_sonos_app_is_listed_with_its_network_grant():
     """PLG-124, PLG-125: the Sonos app is listed beside Scarf Hare as a pushed python app; its stored bytes lead with the
     network grant, bound to its script's sha256, in the one shape python-host lends; its card names the grant; any other
@@ -795,6 +814,7 @@ def main():
                test_a_shipped_set_without_lumilang_remote_is_refused,
                test_a_hardware_grant_is_compiled_and_shown,
                test_a_python_app_is_listed_as_pushed_and_experimental,
+               test_an_async_app_requires_python_async,
                test_the_sonos_app_is_listed_with_its_network_grant,
                test_the_world_globe_is_offered_where_python_runs,
                test_python_host_reads_the_lead_plugc_writes,
