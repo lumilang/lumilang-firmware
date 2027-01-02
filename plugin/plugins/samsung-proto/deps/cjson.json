@@ -1,0 +1,10 @@
+{
+  "url": "https://github.com/DaveGamble/cJSON.git",
+  "commit": "c859b25da02955fef659d658b8f324b5cde87be3",
+  "license": "MIT",
+  "source": "https://github.com/DaveGamble/cJSON/releases/tag/v1.7.19",
+  "note": "v1.7.19; host tests and lvglcmp's older arms only, the firmware reads JSON with json_stream (PLG-133)",
+  "patches": [],
+  "why": "cJSON for host tests: the oracle and harness readers that are never in an image",
+  "ships": false
+}
