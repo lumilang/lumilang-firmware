@@ -299,12 +299,12 @@ say(deep=says(lambda: put('plan', nested()))[:10], plan=storage['plan'], fits=sa
 """)
     check("what cannot be stored is refused by name, and the value before it stays", got == {"name": "ValueError storage: a name is 1 to 15 bytes", "empty": "ValueError storage: a name is 1 to 15 bytes",
           "nul": "ValueError storage: a name is 1 to 15 bytes", "number": "TypeError", "get": "TypeError", "big": "ValueError json: over 4000 bytes",
-          "quota": "OSError storage: full; an app stores 4000 bytes, names included", "keys": "TypeError", "object": "TypeError", "nan": "ValueError", "deep": "ValueError", "plan": "old", "fits": "none",
+          "quota": "OSError storage: full, 4000 bytes an app", "keys": "TypeError", "object": "TypeError", "nan": "ValueError", "deep": "ValueError", "plan": "old", "fits": "none",
           "done": 1, "end": "done"}, got)
     got = panel.play(("scarf-hare", panel.script("storage['plan'] = 'old'")), "LEFT=40", ("scarf-hare", panel.script(refusals + "say(full=says(lambda: put('plan', 'new')), plan=storage['plan'])")))[1]
-    check("a panel whose flash is full refuses, and the old value stays", got == {"full": "OSError storage: full; an app stores 4000 bytes, names included", "plan": "old", "done": 1, "end": "done"}, got)
+    check("a panel whose flash is full refuses, and the old value stays", got == {"full": "OSError storage: full, 4000 bytes an app", "plan": "old", "done": 1, "end": "done"}, got)
     got = panel.play(("-", panel.script(refusals + "say(put=says(lambda: put('plan', 1)), get=says(lambda: storage.get('plan')))")))[0]
-    check("a script that is no installed app has no store", got == {"put": "OSError storage: only an installed app stores anything", "get": "OSError storage: only an installed app stores anything", "done": 1, "end": "done"}, got)
+    check("a script that is no installed app has no store", got == {"put": "OSError storage: for installed apps", "get": "OSError storage: for installed apps", "done": 1, "end": "done"}, got)
     got = panel.run("""
 good = bad = 0
 for at in range(400):
@@ -320,7 +320,7 @@ for at in range(400):
 say(good=good, bad=bad, last=last, kept=storage['n'][1000:])
 """, ms=60000)
     check("a loop writes what the flash stands for and is told the rest", 13 <= got.get("good", 0) <= 16 and got["good"] + got["bad"] == 400
-          and got["last"] == "storage: too often; store a value when it has changed" and int(got["kept"]) < 20, got)
+          and got["last"] == "storage: written too often" and int(got["kept"]) < 20, got)
 
 
 def case_memory(panel, _seeds):

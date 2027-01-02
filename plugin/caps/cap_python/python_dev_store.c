@@ -11,10 +11,10 @@
 static MP_NORETURN void refused(esp_err_t result)
 {
     if (result == ESP_ERR_INVALID_ARG) mp_raise_ValueError(MP_ERROR_TEXT("storage: a name is 1 to 15 bytes"));
-    mp_raise_msg(&mp_type_OSError, result == ESP_ERR_NO_MEM ? MP_ERROR_TEXT("storage: full; an app stores 4000 bytes, names included")
-                 : result == ESP_ERR_NOT_FINISHED ? MP_ERROR_TEXT("storage: too often; store a value when it has changed")
-                 : result == ESP_ERR_NOT_SUPPORTED ? MP_ERROR_TEXT("storage: only an installed app stores anything")
-                 : MP_ERROR_TEXT("storage: the panel's flash refused it"));
+    mp_raise_msg(&mp_type_OSError, result == ESP_ERR_NO_MEM ? MP_ERROR_TEXT("storage: full, 4000 bytes an app")
+                 : result == ESP_ERR_NOT_FINISHED ? MP_ERROR_TEXT("storage: written too often")
+                 : result == ESP_ERR_NOT_SUPPORTED ? MP_ERROR_TEXT("storage: for installed apps")
+                 : MP_ERROR_TEXT("storage: flash error"));
 }
 
 static esp_err_t ask(mp_obj_t name_in, void *bytes, size_t *length, bool write)

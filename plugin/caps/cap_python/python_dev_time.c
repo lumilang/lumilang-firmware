@@ -116,11 +116,11 @@ static void date_fields(mp_int_t days, int field[3])
 
 static mp_obj_t date_of(mp_int_t year, mp_int_t month, mp_int_t day)
 {
-    int back[3] = {0};
     bool sane = year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
     mp_int_t days = sane ? days_of(year, month, day) : 0;
-    if (sane) date_fields(days, back);
-    if (back[1] != month || back[2] != day) mp_raise_ValueError(MP_ERROR_TEXT("date: no such day"));
+    int back[3];
+    date_fields(days, back);
+    if (!sane || back[1] != month) mp_raise_ValueError(MP_ERROR_TEXT("date: no such day"));
     return day_new(&date_type, days);
 }
 

@@ -317,10 +317,10 @@ static size_t app_used(nvs_handle_t handle, const char *name)
 static bool app_may_write(size_t length)
 {
     enum { AT_ONCE = 16000, A_SECOND = 4, ENTRY = 32 };
-    static int64_t s_paid_until;   /* microseconds */
-    int64_t now = esp_timer_get_time(), from = s_paid_until > now ? s_paid_until : now;
-    int64_t until = from + (int64_t) (length + 3 * ENTRY) * 1000000 / A_SECOND;
-    if (until - now > (int64_t) AT_ONCE * 1000000 / A_SECOND) return false;
+    static uint32_t s_paid_until;   /* seconds */
+    uint32_t now = (uint32_t) (esp_timer_get_time() / 1000000);
+    uint32_t until = (s_paid_until > now ? s_paid_until : now) + (uint32_t) (length + 3 * ENTRY) / A_SECOND;
+    if (until - now > AT_ONCE / A_SECOND) return false;
     s_paid_until = until;
     return true;
 }

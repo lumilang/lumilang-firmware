@@ -4,20 +4,18 @@
 #include "py/objstr.h"
 #include "py/runtime.h"
 
+/* `count` letters from `first` on are `add` away from what they fold to. */
+static const struct { uint16_t first, count; int16_t add; } FOLDS[] = {
+    { 'A', 26, 32 }, { 0xB5, 1, 0x3BC - 0xB5 }, { 0xC0, 23, 32 }, { 0xD8, 7, 32 }, { 0x178, 1, 0xFF - 0x178 }, { 0x17F, 1, 's' - 0x17F },
+    { 0x386, 1, 38 }, { 0x388, 3, 37 }, { 0x38C, 1, 64 }, { 0x38E, 2, 63 }, { 0x391, 17, 32 }, { 0x3A3, 9, 32 }, { 0x3C2, 1, 1 }, { 0x400, 16, 80 }, { 0x410, 32, 32 },
+};
+
 static unsigned folded(unsigned letter)
 {
-    if (letter - 'A' < 26u || (letter - 0xC0 < 31u && letter != 0xD7)) return letter + 32;
-    if (letter < 0x100) return letter == 0xB5 ? 0x3BC : letter;
-    if (letter < 0x180) {
-        if (letter == 0x17F) return 's';
-        if (letter == 0x178) return 0xFF;
-        if (letter == 0x138) return letter;
-        return letter - 0x139 < 16u || letter > 0x178 ? letter + (letter & 1) : letter | 1;
-    }
-    if (letter - 0x391 < 27u || letter - 0x410 < 32u) return letter + 32;
-    if (letter - 0x400 < 16u) return letter + 80;
-    if (letter - 0x388 < 3u) return letter + 37;
-    return letter == 0x386 ? 0x3AC : letter == 0x38C ? 0x3CC : letter == 0x38E || letter == 0x38F ? letter + 63 : letter == 0x3C2 ? 0x3C3 : letter;
+    for (size_t at = 0; at < MP_ARRAY_SIZE(FOLDS); at++)
+        if (letter - FOLDS[at].first < FOLDS[at].count) return letter + FOLDS[at].add;
+    if (letter - 0x100 >= 0x80 || letter == 0x138) return letter;
+    return letter - 0x139 < 16 || letter > 0x178 ? letter + (letter & 1) : letter | 1;   /* in pairs, the capital even or odd */
 }
 
 static mp_obj_t text_casefold(mp_obj_t self)

@@ -55,7 +55,7 @@ def made():
     text = "%04d-%02d-%02d" % (abs(y), abs(m), abs(d))
     at = rnd(10)
     bad = text[:at] + "x /:-+ \t٣"[rnd(9)] + text[at + 1:]
-    return [what(lambda: date(y, m, d)), what(lambda: date(day=d, year=y, month=m)), what(lambda: date.fromisoformat(text)),
+    return [what(lambda: date(y, m, d)), what(lambda: date(day=d, year=y, month=m)), what(lambda: date(y, m % 2, d % 2)), what(lambda: date.fromisoformat(text)),
             what(lambda: date.fromisoformat(bad)), what(lambda: date.fromisoformat(text + "x")), what(lambda: date.fromisoformat(text[:9]))]
 
 def odd():
@@ -73,8 +73,8 @@ def odd():
 def setattr_year(one):
     one.year = 5
 
-LETTERS = [chr(c) for r in ((0, 0x149), (0x14A, 0x180), (0x386, 0x387), (0x388, 0x38B), (0x38C, 0x38D), (0x38E, 0x390), (0x391, 0x3A2), (0x3A3, 0x3B0), (0x3B1, 0x3CF),
-                            (0x400, 0x460), (0x1E9E, 0x1E9F), (0x4E00, 0x4E10), (0x1F600, 0x1F608)) for c in range(r[0], r[1])]
+LETTERS = [chr(c) for r in ((0, 0x180), (0x386, 0x3CF), (0x400, 0x460), (0x1E9E, 0x1E9F), (0x4E00, 0x4E10), (0x1F600, 0x1F608))
+           for c in range(r[0], r[1]) if c not in (0x149, 0x390, 0x3B0)]
 
 def folds():
     a = "".join([LETTERS[rnd(len(LETTERS))] for _ in range(rnd(40))])
