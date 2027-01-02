@@ -36,19 +36,37 @@ static void store(mp_obj_t dict, qstr key, mp_obj_t value) { mp_obj_dict_store(d
 
 static mp_obj_t text(const char *value) { return mp_obj_new_str(value, strlen(value)); }
 
-static mp_obj_t number(uint32_t value) { return mp_obj_new_int_from_uint(value); }
+static mp_obj_t name_or_none(const char *name) { return name ? text(name) : mp_const_none; }
+
+static void store_text(mp_obj_t dict, qstr key, const char *value) { store(dict, key, text(value)); }
+
+static void store_number(mp_obj_t dict, qstr key, uint32_t value) { store(dict, key, mp_obj_new_int_from_uint(value)); }
+
+static void store_small(mp_obj_t dict, qstr key, mp_int_t value) { store(dict, key, MP_OBJ_NEW_SMALL_INT(value)); }
+
+static void store_bool(mp_obj_t dict, qstr key, bool value) { store(dict, key, mp_obj_new_bool(value)); }
+
+static void store_address(mp_obj_t dict, const uint8_t address[6])
+{
+    char printed[18];
+    snprintf(printed, sizeof printed, "%02x:%02x:%02x:%02x:%02x:%02x", address[0], address[1], address[2], address[3],
+             address[4], address[5]);
+    store_text(dict, MP_QSTR_address, printed);
+}
 
 static mp_obj_t span_bytes(const cap_ble_device_t *device, cap_ble_span_t span)
 {
     return mp_obj_new_bytes(device->advert + span.at, span.length);
 }
 
-static mp_obj_t uuid_text(const cap_ble_device_t *device, cap_ble_span_t span)
+static mp_obj_t uuid_text(const uint8_t *bytes, uint8_t length)
 {
-    char uuid[37];
-    cap_ble_uuid_text(device->advert + span.at, span.length, uuid, sizeof uuid);
-    return text(uuid);
+    char printed[37];
+    cap_ble_uuid_text(bytes, length, printed, sizeof printed);
+    return text(printed);
 }
+
+static mp_obj_t uuid_at(const cap_ble_device_t *device, cap_ble_span_t span) { return uuid_text(device->advert + span.at, span.length); }
 
 static mp_obj_t optional(bool present, mp_int_t value) { return present ? mp_obj_new_int(value) : mp_const_none; }
 
@@ -57,35 +75,31 @@ static mp_obj_t device_dict(const cap_ble_device_t *device)
 {
     cap_ble_advert_t advert;
     cap_ble_advert_parse(device->advert, device->advert_length, &advert);
-    const uint8_t *address = device->address;
-    char printed[18];
-    snprintf(printed, sizeof printed, "%02x:%02x:%02x:%02x:%02x:%02x", address[0], address[1], address[2], address[3],
-             address[4], address[5]);
     mp_obj_t dict = mp_obj_new_dict(19);
-    store(dict, MP_QSTR_address, text(printed));
-    store(dict, MP_QSTR_address_type, text(cap_ble_address_kind(device)));
-    store(dict, MP_QSTR_connectable, mp_obj_new_bool(device->connectable));
-    store(dict, MP_QSTR_rssi, MP_OBJ_NEW_SMALL_INT(device->rssi));
-    store(dict, MP_QSTR_reports, number(device->reports));
-    store(dict, MP_QSTR_first_seen_ms, number(device->first_seen_ms));
-    store(dict, MP_QSTR_last_seen_ms, number(device->last_seen_ms));
+    store_address(dict, device->address);
+    store_text(dict, MP_QSTR_address_type, cap_ble_address_kind(device));
+    store_bool(dict, MP_QSTR_connectable, device->connectable);
+    store_small(dict, MP_QSTR_rssi, device->rssi);
+    store_number(dict, MP_QSTR_reports, device->reports);
+    store_number(dict, MP_QSTR_first_seen_ms, device->first_seen_ms);
+    store_number(dict, MP_QSTR_last_seen_ms, device->last_seen_ms);
     store(dict, MP_QSTR_name, device->name_length ? mp_obj_new_str((const char *) device->name, device->name_length)
                                                   : mp_const_none);
-    store(dict, MP_QSTR_name_complete, mp_obj_new_bool(device->name_complete));
+    store_bool(dict, MP_QSTR_name_complete, device->name_complete);
     mp_obj_t services = mp_obj_new_list(0, NULL);
     for (size_t index = 0; index < advert.service_count; index++) {
         mp_obj_t service = mp_obj_new_dict(2);
         const char *name = cap_ble_service_name(device->advert + advert.services[index].at, advert.services[index].length);
-        store(service, MP_QSTR_uuid, uuid_text(device, advert.services[index]));
-        store(service, MP_QSTR_name, name ? text(name) : mp_const_none);
+        store(service, MP_QSTR_uuid, uuid_at(device, advert.services[index]));
+        store(service, MP_QSTR_name, name_or_none(name));
         mp_obj_list_append(services, service);
     }
     store(dict, MP_QSTR_services, services);
-    store(dict, MP_QSTR_services_complete, mp_obj_new_bool(advert.services_complete));
+    store_bool(dict, MP_QSTR_services_complete, advert.services_complete);
     mp_obj_t service_data = mp_obj_new_list(0, NULL);
     for (size_t index = 0; index < advert.service_data_count; index++) {
         mp_obj_t entry = mp_obj_new_dict(2);
-        store(entry, MP_QSTR_uuid, uuid_text(device, advert.service_data_uuid[index]));
+        store(entry, MP_QSTR_uuid, uuid_at(device, advert.service_data_uuid[index]));
         store(entry, MP_QSTR_data, span_bytes(device, advert.service_data[index]));
         mp_obj_list_append(service_data, entry);
     }
@@ -93,7 +107,7 @@ static mp_obj_t device_dict(const cap_ble_device_t *device)
     mp_obj_t manufacturer = mp_const_none;
     if (advert.has_manufacturer) {
         manufacturer = mp_obj_new_dict(2);
-        store(manufacturer, MP_QSTR_company, MP_OBJ_NEW_SMALL_INT(advert.company));
+        store_small(manufacturer, MP_QSTR_company, advert.company);
         store(manufacturer, MP_QSTR_data, span_bytes(device, advert.manufacturer_data));
     }
     store(dict, MP_QSTR_manufacturer, manufacturer);
@@ -104,7 +118,7 @@ static mp_obj_t device_dict(const cap_ble_device_t *device)
     for (size_t index = 0; index < advert.unresolved_count; index++)
         mp_obj_list_append(unresolved, MP_OBJ_NEW_SMALL_INT(advert.unresolved[index]));
     store(dict, MP_QSTR_unresolved, unresolved);
-    store(dict, MP_QSTR_malformed, mp_obj_new_bool(advert.malformed));
+    store_bool(dict, MP_QSTR_malformed, advert.malformed);
     store(dict, MP_QSTR_advert, mp_obj_new_bytes(device->advert, device->advert_length));
     store(dict, MP_QSTR_response, mp_obj_new_bytes(device->response, device->response_length));
     return dict;
@@ -113,20 +127,20 @@ static mp_obj_t device_dict(const cap_ble_device_t *device)
 static mp_obj_t status_dict(const cap_ble_scan_status_t *status)
 {
     mp_obj_t dict = mp_obj_new_dict(17);
-    store(dict, MP_QSTR_scan, number((uint32_t) status->scan));
-    store(dict, MP_QSTR_state, text(cap_ble_state_name(status->state)));
-    store(dict, MP_QSTR_end, text(cap_ble_end_name(status->end)));
+    store_number(dict, MP_QSTR_scan, (uint32_t) status->scan);
+    store_text(dict, MP_QSTR_state, cap_ble_state_name(status->state));
+    store_text(dict, MP_QSTR_end, cap_ble_end_name(status->end));
     store(dict, MP_QSTR_stack_code, mp_obj_new_int(status->stack_code));
-    store(dict, MP_QSTR_duration_ms, number(status->duration_ms));
-    store(dict, MP_QSTR_elapsed_ms, number(status->elapsed_ms));
-    store(dict, MP_QSTR_remaining_ms, number(status->remaining_ms));
-    store(dict, MP_QSTR_min_rssi, MP_OBJ_NEW_SMALL_INT(status->min_rssi));
-    store(dict, MP_QSTR_mode, text(cap_ble_scan_mode_name(status->mode)));
-    store(dict, MP_QSTR_device_count, number(status->devices));
-    store(dict, MP_QSTR_reports, number(status->reports));
-    store(dict, MP_QSTR_reports_dropped, number(status->reports_dropped));
-    store(dict, MP_QSTR_reports_weak, number(status->reports_weak));
-    store(dict, MP_QSTR_head, number(status->head));
+    store_number(dict, MP_QSTR_duration_ms, status->duration_ms);
+    store_number(dict, MP_QSTR_elapsed_ms, status->elapsed_ms);
+    store_number(dict, MP_QSTR_remaining_ms, status->remaining_ms);
+    store_small(dict, MP_QSTR_min_rssi, status->min_rssi);
+    store_text(dict, MP_QSTR_mode, cap_ble_scan_mode_name(status->mode));
+    store_number(dict, MP_QSTR_device_count, status->devices);
+    store_number(dict, MP_QSTR_reports, status->reports);
+    store_number(dict, MP_QSTR_reports_dropped, status->reports_dropped);
+    store_number(dict, MP_QSTR_reports_weak, status->reports_weak);
+    store_number(dict, MP_QSTR_head, status->head);
     return dict;
 }
 
@@ -177,8 +191,8 @@ static mp_obj_t ble_read(size_t count, const mp_obj_t *arguments)
     cap_ble_scan_status(&status);
     mp_obj_t page = status_dict(&status);
     store(page, MP_QSTR_devices, devices);
-    store(page, MP_QSTR_next, number(cursor));
-    store(page, MP_QSTR_more, mp_obj_new_bool(status.scan == scan && status.head > cursor));
+    store_number(page, MP_QSTR_next, cursor);
+    store_bool(page, MP_QSTR_more, status.scan == scan && status.head > cursor);
     return page;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ble_read_obj, 1, 3, ble_read);   // namecheck: ok MicroPython's macro
@@ -190,14 +204,7 @@ static mp_obj_t value_bytes(const uint8_t *value, uint16_t length)
     return mp_obj_new_bytes(value, length < CAP_BLE_VALUE_MAX ? length : CAP_BLE_VALUE_MAX);
 }
 
-static mp_obj_t uuid_of(const cap_ble_uuid_t *uuid)
-{
-    char printed[37];
-    cap_ble_uuid_text(uuid->bytes, uuid->length, printed, sizeof printed);
-    return text(printed);
-}
-
-static mp_obj_t name_or_none(const char *name) { return name ? text(name) : mp_const_none; }
+static mp_obj_t uuid_of(const cap_ble_uuid_t *uuid) { return uuid_text(uuid->bytes, uuid->length); }
 
 static mp_obj_t characteristic_dict(const cap_ble_characteristic_t *characteristic, const cap_ble_service_t *service)
 {
@@ -207,14 +214,14 @@ static mp_obj_t characteristic_dict(const cap_ble_characteristic_t *characterist
     store(dict, MP_QSTR_service, uuid_of(&service->uuid));
     store(dict, MP_QSTR_uuid, uuid_of(&characteristic->uuid));
     store(dict, MP_QSTR_name, name_or_none(cap_ble_characteristic_name(characteristic->uuid.bytes, characteristic->uuid.length)));
-    store(dict, MP_QSTR_handle, MP_OBJ_NEW_SMALL_INT(characteristic->value_handle));
+    store_small(dict, MP_QSTR_handle, characteristic->value_handle);
     mp_obj_t properties = mp_obj_new_list(0, NULL);
     for (size_t bit = 0; bit < 8; bit++) {
         if (characteristic->properties & (1u << bit)) mp_obj_list_append(properties, text(PROPERTIES[bit]));
     }
     store(dict, MP_QSTR_properties, properties);
-    store(dict, MP_QSTR_subscribable, mp_obj_new_bool(characteristic->configuration_handle != 0));
-    store(dict, MP_QSTR_subscribed, text(cap_ble_subscribe_name(characteristic->subscribed)));
+    store_bool(dict, MP_QSTR_subscribable, characteristic->configuration_handle != 0);
+    store_text(dict, MP_QSTR_subscribed, cap_ble_subscribe_name(characteristic->subscribed));
     return dict;
 }
 
@@ -228,9 +235,9 @@ static mp_obj_t services_list(int32_t connection)
         mp_obj_t dict = mp_obj_new_dict(6);
         store(dict, MP_QSTR_uuid, uuid_of(&service.uuid));
         store(dict, MP_QSTR_name, name_or_none(cap_ble_service_name(service.uuid.bytes, service.uuid.length)));
-        store(dict, MP_QSTR_start_handle, MP_OBJ_NEW_SMALL_INT(service.start_handle));
-        store(dict, MP_QSTR_end_handle, MP_OBJ_NEW_SMALL_INT(service.end_handle));
-        store(dict, MP_QSTR_granted, mp_obj_new_bool(service.granted));
+        store_small(dict, MP_QSTR_start_handle, service.start_handle);
+        store_small(dict, MP_QSTR_end_handle, service.end_handle);
+        store_bool(dict, MP_QSTR_granted, service.granted);
         mp_obj_t characteristics = mp_obj_new_list(0, NULL);
         for (size_t at = 0; cap_ble_characteristics_read(connection, at, &characteristic, 1) == 1; at++) {
             if (characteristic.service == index) mp_obj_list_append(characteristics, characteristic_dict(&characteristic, &service));
@@ -248,28 +255,25 @@ static mp_obj_t link_dict(void)
     cap_ble_link_status(&status);
     cap_ble_device_t kind = {.address_type = status.address_type};
     memcpy(kind.address, status.address, 6);
-    char printed[18];
-    snprintf(printed, sizeof printed, "%02x:%02x:%02x:%02x:%02x:%02x", status.address[0], status.address[1],
-             status.address[2], status.address[3], status.address[4], status.address[5]);
     mp_obj_t dict = mp_obj_new_dict(20);
-    store(dict, MP_QSTR_connection, number((uint32_t) status.connection));
-    store(dict, MP_QSTR_state, text(cap_ble_link_state_name(status.state)));
-    store(dict, MP_QSTR_end, text(cap_ble_link_end_name(status.end)));
+    store_number(dict, MP_QSTR_connection, (uint32_t) status.connection);
+    store_text(dict, MP_QSTR_state, cap_ble_link_state_name(status.state));
+    store_text(dict, MP_QSTR_end, cap_ble_link_end_name(status.end));
     store(dict, MP_QSTR_stack_code, mp_obj_new_int(status.stack_code));
-    store(dict, MP_QSTR_address, text(printed));
-    store(dict, MP_QSTR_address_type, text(status.connection ? cap_ble_address_kind(&kind) : ""));
-    store(dict, MP_QSTR_mtu, MP_OBJ_NEW_SMALL_INT(status.mtu));
-    store(dict, MP_QSTR_elapsed_ms, number(status.elapsed_ms));
-    store(dict, MP_QSTR_service_count, number(status.services));
-    store(dict, MP_QSTR_services_unlisted, number(status.services_unlisted));
-    store(dict, MP_QSTR_characteristic_count, number(status.characteristics));
-    store(dict, MP_QSTR_characteristics_unlisted, number(status.characteristics_unlisted));
-    store(dict, MP_QSTR_notifications, number(status.notifications));
-    store(dict, MP_QSTR_notifications_dropped, number(status.notifications_dropped));
-    store(dict, MP_QSTR_notifications_unknown, number(status.notifications_unknown));
-    store(dict, MP_QSTR_head, number(status.head));
-    store(dict, MP_QSTR_operation, number((uint32_t) status.operation));
-    store(dict, MP_QSTR_operation_state, text(cap_ble_operation_state_name(status.operation_state)));
+    store_address(dict, status.address);
+    store_text(dict, MP_QSTR_address_type, status.connection ? cap_ble_address_kind(&kind) : "");
+    store_small(dict, MP_QSTR_mtu, status.mtu);
+    store_number(dict, MP_QSTR_elapsed_ms, status.elapsed_ms);
+    store_number(dict, MP_QSTR_service_count, status.services);
+    store_number(dict, MP_QSTR_services_unlisted, status.services_unlisted);
+    store_number(dict, MP_QSTR_characteristic_count, status.characteristics);
+    store_number(dict, MP_QSTR_characteristics_unlisted, status.characteristics_unlisted);
+    store_number(dict, MP_QSTR_notifications, status.notifications);
+    store_number(dict, MP_QSTR_notifications_dropped, status.notifications_dropped);
+    store_number(dict, MP_QSTR_notifications_unknown, status.notifications_unknown);
+    store_number(dict, MP_QSTR_head, status.head);
+    store_number(dict, MP_QSTR_operation, (uint32_t) status.operation);
+    store_text(dict, MP_QSTR_operation_state, cap_ble_operation_state_name(status.operation_state));
     bool listed = status.state == CAP_BLE_LINK_READY || (status.state == CAP_BLE_LINK_ENDED && status.services);
     store(dict, MP_QSTR_services, listed ? services_list(status.connection) : mp_obj_new_list(0, NULL));
     return dict;
@@ -278,15 +282,15 @@ static mp_obj_t link_dict(void)
 static mp_obj_t operation_dict(const cap_ble_operation_t *operation)
 {
     mp_obj_t dict = mp_obj_new_dict(10);
-    store(dict, MP_QSTR_operation, number((uint32_t) operation->operation));
-    store(dict, MP_QSTR_kind, text(cap_ble_operation_kind_name(operation->kind)));
-    store(dict, MP_QSTR_state, text(cap_ble_operation_state_name(operation->state)));
-    store(dict, MP_QSTR_error, text(operation->error ? cap_ble_error_name(operation->error) : ""));
-    store(dict, MP_QSTR_att_error, MP_OBJ_NEW_SMALL_INT(operation->att_error));
-    store(dict, MP_QSTR_handle, MP_OBJ_NEW_SMALL_INT(operation->handle));
-    store(dict, MP_QSTR_elapsed_ms, number(operation->elapsed_ms));
-    store(dict, MP_QSTR_length, MP_OBJ_NEW_SMALL_INT(operation->length));
-    store(dict, MP_QSTR_truncated, mp_obj_new_bool(operation->truncated));
+    store_number(dict, MP_QSTR_operation, (uint32_t) operation->operation);
+    store_text(dict, MP_QSTR_kind, cap_ble_operation_kind_name(operation->kind));
+    store_text(dict, MP_QSTR_state, cap_ble_operation_state_name(operation->state));
+    store_text(dict, MP_QSTR_error, operation->error ? cap_ble_error_name(operation->error) : "");
+    store_small(dict, MP_QSTR_att_error, operation->att_error);
+    store_small(dict, MP_QSTR_handle, operation->handle);
+    store_number(dict, MP_QSTR_elapsed_ms, operation->elapsed_ms);
+    store_small(dict, MP_QSTR_length, operation->length);
+    store_bool(dict, MP_QSTR_truncated, operation->truncated);
     bool read = operation->kind == CAP_BLE_OPERATION_READ && operation->state == CAP_BLE_OPERATION_DONE;
     store(dict, MP_QSTR_value, read ? value_bytes(operation->value, operation->length) : mp_const_none);
     return dict;
@@ -439,12 +443,12 @@ static mp_obj_t ble_notifications(size_t count, const mp_obj_t *arguments)
         skipped += gap;
         if (read == 0) break;
         mp_obj_t entry = mp_obj_new_dict(7);
-        store(entry, MP_QSTR_sequence, number(notification.sequence));
-        store(entry, MP_QSTR_handle, MP_OBJ_NEW_SMALL_INT(notification.handle));
-        store(entry, MP_QSTR_kind, text(notification.indication ? "indicate" : "notify"));
-        store(entry, MP_QSTR_at_ms, number(notification.at_ms));
-        store(entry, MP_QSTR_length, MP_OBJ_NEW_SMALL_INT(notification.length));
-        store(entry, MP_QSTR_truncated, mp_obj_new_bool(notification.truncated));
+        store_number(entry, MP_QSTR_sequence, notification.sequence);
+        store_small(entry, MP_QSTR_handle, notification.handle);
+        store_text(entry, MP_QSTR_kind, notification.indication ? "indicate" : "notify");
+        store_number(entry, MP_QSTR_at_ms, notification.at_ms);
+        store_small(entry, MP_QSTR_length, notification.length);
+        store_bool(entry, MP_QSTR_truncated, notification.truncated);
         store(entry, MP_QSTR_value, value_bytes(notification.value, notification.length));
         mp_obj_list_append(notifications, entry);
     }
@@ -452,9 +456,9 @@ static mp_obj_t ble_notifications(size_t count, const mp_obj_t *arguments)
     cap_ble_link_status_t status;
     cap_ble_link_status(&status);
     store(page, MP_QSTR_notifications, notifications);
-    store(page, MP_QSTR_next, number(cursor));
-    store(page, MP_QSTR_more, mp_obj_new_bool(status.connection == link && status.head > cursor));
-    store(page, MP_QSTR_skipped, number(skipped));
+    store_number(page, MP_QSTR_next, cursor);
+    store_bool(page, MP_QSTR_more, status.connection == link && status.head > cursor);
+    store_number(page, MP_QSTR_skipped, skipped);
     return page;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ble_notifications_obj, 1, 4, ble_notifications);   // namecheck: ok MicroPython's macro
