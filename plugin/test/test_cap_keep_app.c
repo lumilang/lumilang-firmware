@@ -58,6 +58,15 @@ static void names(void)
     ok(cap_keep_app_forget("never") == ESP_OK, "and one that stored nothing goes as well");
 }
 
+/* Every first letter has a namespace cap_keep.h's calls cannot name. */
+static void spaces(void)
+{
+    for (char app[] = "a"; app[0] <= 'z'; app[0]++) {
+        char ns[NS_MAX];
+        ok(set(app, "n", "1") == ESP_OK && !ns_of(app, ns) == 0 && ns[0] == 'k' && fake_nvs_has((char[]) { (char) ('!' + app[0] - 'a'), 0 }, "n"), "app %s stores under its own namespace", app);
+    }
+}
+
 /* What the panel keeps for an app elsewhere: under the app's id with a capital, as an AI's daily count and a person's limits are. */
 static void apart(void)
 {
@@ -80,10 +89,23 @@ static void apart(void)
     ok(cap_keep_app_forget("waste") == ESP_OK && nvs_get_str(handle, "ai-used", NULL, &length) == ESP_OK && nvs_get_str(handle, "ai-calls", NULL, &length) == ESP_OK,
        "an app removed takes what it stored, not what was kept for it");
     nvs_close(handle);
-    for (char app[] = "a"; app[0] <= 'z'; app[0]++) {   /* every first letter has a namespace cap_keep.h's calls cannot name */
-        char ns[NS_MAX];
-        ok(set(app, "n", "1") == ESP_OK && !ns_of(app, ns) == 0 && ns[0] == 'k' && fake_nvs_has((char[]) { (char) ('!' + app[0] - 'a'), 0 }, "n"), "app %s stores under its own namespace", app);
+    spaces();
+}
+
+/* Each name costs flash the bytes do not show, so their count has a bound of its own. */
+static void entries(void)
+{
+    fresh();
+    char name[8];
+    for (int at = 0; at < CAP_KEEP_APP_NAMES; at++) {
+        snprintf(name, sizeof name, "n%d", at);
+        ok(set("waste", name, "0") == ESP_OK, "name %d of %d is stored", at + 1, CAP_KEEP_APP_NAMES);
+        s_now += 100000000;
     }
+    ok(set("waste", "more", "0") == ESP_ERR_INVALID_SIZE && get("waste", "more") == ESP_ERR_NOT_FOUND, "one name more is refused: each costs flash the bytes do not show");
+    ok(set("waste", "n3", "[1, 2]") == ESP_OK && holds("waste", "n3", "[1, 2]"), "a name that is there takes a new value");
+    ok(set("other", "more", "0") == ESP_OK, "another app stores after it");
+    ok(set("waste", "n0", NULL) == ESP_OK && set("waste", "more", "0") == ESP_OK, "and a forgotten name makes room for one");
 }
 
 static void quota(void)
@@ -97,17 +119,7 @@ static void quota(void)
     ok(set("other", "b", "1") == ESP_OK, "which is no other app's loss");
     ok(set("waste", "plan", "short") == ESP_OK && set("waste", "b", "1") == ESP_OK && holds("waste", "plan", "short"), "a shorter value makes room");
     ok(set("waste", "plan", NULL) == ESP_OK && get("waste", "plan") == ESP_ERR_NOT_FOUND && holds("waste", "b", "1"), "and a forgotten one");
-    fresh();
-    char name[8];
-    for (int at = 0; at < CAP_KEEP_APP_NAMES; at++) {
-        snprintf(name, sizeof name, "n%d", at);
-        ok(set("waste", name, "0") == ESP_OK, "name %d of %d is stored", at + 1, CAP_KEEP_APP_NAMES);
-        s_now += 100000000;
-    }
-    ok(set("waste", "more", "0") == ESP_ERR_INVALID_SIZE && get("waste", "more") == ESP_ERR_NOT_FOUND, "one name more is refused: each costs flash the bytes do not show");
-    ok(set("waste", "n3", "[1, 2]") == ESP_OK && holds("waste", "n3", "[1, 2]"), "a name that is there takes a new value");
-    ok(set("other", "more", "0") == ESP_OK, "another app stores after it");
-    ok(set("waste", "n0", NULL) == ESP_OK && set("waste", "more", "0") == ESP_OK, "and a forgotten name makes room for one");
+    entries();
     fresh();
     set("waste", "plan", "old");
     fake_nvs_available(APP_LEAVES + 2);

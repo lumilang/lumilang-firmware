@@ -338,13 +338,20 @@ static bool app_may_write(const char *app, size_t length)
     return true;
 }
 
+/* Whether a value of this length under this name keeps the app inside its bytes and its names. */
+static bool app_fits(nvs_handle_t handle, const char *name, size_t length)
+{
+    size_t others = 0;
+    return app_used(handle, name, &others) + strlen(name) + length <= CAP_KEEP_APP_QUOTA && others < CAP_KEEP_APP_NAMES;
+}
+
 static esp_err_t app_write(const char *app, nvs_handle_t handle, const char *name, const void *data, size_t length)
 {
     nvs_stats_t stats;
-    size_t kept = 0, others = 0;
+    size_t kept = 0;
     if (!data && nvs_get_blob(handle, name, NULL, &kept) == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     if (data && app_holds(handle, name, data, length)) return ESP_OK;
-    if (data && (app_used(handle, name, &others) + strlen(name) + length > CAP_KEEP_APP_QUOTA || others >= CAP_KEEP_APP_NAMES)) return ESP_ERR_INVALID_SIZE;
+    if (data && !app_fits(handle, name, length)) return ESP_ERR_INVALID_SIZE;
     if (data && (nvs_get_stats(NULL, &stats) != ESP_OK || stats.available_entries < APP_LEAVES + length / 32 + 3)) return ESP_ERR_NO_MEM;   /* the old value stays until the new one is whole */
     if (!app_may_write(app, data ? length : 0)) return ESP_ERR_NOT_FINISHED;
     esp_err_t err = data ? nvs_set_blob(handle, name, data, length) : nvs_erase_key(handle, name);
