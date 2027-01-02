@@ -30,6 +30,7 @@
 #include "python_vm.h"
 
 extern const mp_obj_module_t python_dev_http_module;
+extern const mp_obj_base_t python_storage_obj;   /* python_dev_store.c */
 extern const mp_obj_fun_builtin_fixed_t python_dev_secret_obj;   // namecheck: ok MicroPython's MP_DEFINE_CONST_FUN_OBJ names its objects _obj
 extern const mp_obj_module_t json_stream_module;
 extern const mp_obj_module_t xml_stream_module;
@@ -189,6 +190,7 @@ static const mp_rom_map_elem_t dev_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stdin), MP_ROM_PTR(&stdin_module) },
     { MP_ROM_QSTR(MP_QSTR_http), MP_ROM_PTR(&python_dev_http_module) },
     { MP_ROM_QSTR(MP_QSTR_secret), MP_ROM_PTR(&python_dev_secret_obj) },
+    { MP_ROM_QSTR(MP_QSTR_storage), MP_ROM_PTR(&python_storage_obj) },
     { MP_ROM_QSTR(MP_QSTR_json), MP_ROM_PTR(&json_stream_module) },
     { MP_ROM_QSTR(MP_QSTR_xml), MP_ROM_PTR(&xml_stream_module) },
 #if PANEL_DEV_PYTHON

@@ -128,6 +128,26 @@ esp_err_t cap_keep_get_secret(const char *plugin, const char *key, char *out, si
  * caller wants it gone, and it is. */
 esp_err_t cap_keep_erase(const char *plugin, const char *key);
 
+/* ------------------------------------------------- what a Python app stores
+ * @req PLG-206. Under a namespace of its own: the app's id with its first letter in upper case, which no plugin's (`kp.`) and none of
+ * the panel's has. In NVS as well, a value being one blob: a power cut leaves the old one or the new one, and one whose bytes went bad
+ * reads as not there. */
+
+/* What one app may store, names and values together: a year of dates for a dozen bins is about 2,200 bytes. */
+#define CAP_KEEP_APP_QUOTA  4000
+
+/* `name`'s bytes into `out`, which has *length, and their number. ESP_ERR_NOT_FOUND: there is none, or it cannot be read;
+ * ESP_ERR_INVALID_SIZE, and the number, when `out` is NULL or too small; ESP_ERR_INVALID_ARG: no such name can be. */
+esp_err_t cap_keep_app_get(const char *app, const char *name, void *out, size_t *length);
+
+/* `length` bytes kept as `name`; NULL: forgotten. ESP_ERR_NO_MEM, the value before it still there, when the app's quota or the
+ * panel's flash is full; ESP_ERR_NOT_FINISHED when all apps together have written more than the flash stands for long. The bytes
+ * that are there already are not written again. */
+esp_err_t cap_keep_app_set(const char *app, const char *name, const void *data, size_t length);
+
+/* All of it, when the app is removed. */
+esp_err_t cap_keep_app_forget(const char *app);
+
 /* Bytes of the quota this plugin is using, so a plugin that keeps a growing
  * thing can decide before it is refused rather than after. */
 size_t cap_keep_used(const char *plugin);

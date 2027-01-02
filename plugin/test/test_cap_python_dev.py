@@ -39,7 +39,7 @@ CAP = CAPS / "cap_python"
 HOST = ROOT / "plugin" / "host"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_cap_python import (MICROPYTHON_WRAPS, STOP_LINK, aborted_in_assert, compile_and_link as link_python,  # noqa: E402
+from test_cap_python import (SESSION_WRAPS, STOP_LINK, aborted_in_assert, compile_and_link as link_python,  # noqa: E402
                              harness, run_without_core, sanitize, stop_flags, third_party)
 
 BIG = 5 * 1024 * 1024
@@ -267,7 +267,7 @@ def compile_and_link(out: Path, ours: list, theirs: list, includes: list, name: 
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DPANEL_DEV_PYTHON=1", "-DCAP_PYTHON_BLE=1",
              *BOUNDS, *SSDP_TARGET, *defines, *stop_flags(package),
              *sanitize(), *[f"-I{include}" for include in includes]]
-    return link_python(out, ours, theirs, flags, name, link=["-pthread", MICROPYTHON_WRAPS, *STOP_LINK, *link],
+    return link_python(out, ours, theirs, flags, name, link=["-pthread", SESSION_WRAPS, *STOP_LINK, *link],
                        libs=[*libraries, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
 
@@ -276,7 +276,7 @@ def session_sources(swap=None) -> list:
     """The dev session as a PANEL_DEV_PYTHON=1 image compiles it, and what it reaches on the host."""
     ours = [CAP / name for name in ("cap_python.c", "python_vm.c", "python_dev_session.c", "python_dev_vm.c",
                                     "python_dev_http.c", "python_json.c", "python_math.c", "python_dev_codec.c",
-                                    "python_dev_stream.c", "python_dev_filter.c", "python_dev_async.c", "python_dev_time.c")]
+                                    "python_dev_stream.c", "python_dev_filter.c", "python_dev_async.c", "python_dev_time.c", "python_dev_store.c", "python_dev_text.c")]
     ours = [(swap or {}).get(source.name, source) for source in ours]
     return ours + [CAPS / "cap_i2c" / "cap_i2c_python.c", CAPS / "cap_i2c" / "cap_i2c.c", HOST / "fakes" / "fake_cap_i2c.c",
                    CAPS / "cap_network" / "cap_network_python.c", HOST / "fakes" / "fake_cap_network.c",
@@ -341,7 +341,7 @@ def build_app_render(out: Path) -> Path | None:
     flags = ["-std=gnu99", "-O1", "-g", "-pthread", "-DPANEL_PYTHON=1", "-DCAP_PYTHON_SESSION=1", "-DPANEL_PYTHON_SESSION=1",
              *SSDP_TARGET, *defines, *stop_flags(package), *sanitize(), *[f"-I{include}" for include in includes]]
     return link_python(out, ours, engine + third_party(package), flags, "test_cap_python_app_render",
-                       link=["-pthread", MICROPYTHON_WRAPS, *STOP_LINK], libs=[*libraries, "-lcurl", "-lm"],
+                       link=["-pthread", SESSION_WRAPS, *STOP_LINK], libs=[*libraries, "-lcurl", "-lm"],
                        threads=min(4, os.cpu_count() or 4))
 
 

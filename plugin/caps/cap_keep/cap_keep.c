@@ -19,9 +19,11 @@
  *            read can refuse a credential without a schema, a second
  *            namespace or a list of key names kept in sync by hand.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -255,3 +257,106 @@ esp_err_t cap_keep_erase(const char *plugin, const char *key)
     nvs_close(h);
     return err;
 }
+
+#if PANEL_NETWORK_CONSENT || !defined(ESP_PLATFORM)   /* cap_python's: an image with the worker that stores. @req PLG-206 */
+/* ------------------------------------------------------- a Python app's -- */
+
+#define APP_LEAVES 64   /* entries of 32 bytes that stay for the panel's own settings */
+
+static bool app_open(const char *app, const char *name, nvs_open_mode_t mode, nvs_handle_t *handle, esp_err_t *err)
+{
+    char ns[NS_MAX];
+    size_t length = strlen(app), named = strlen(name);
+    *err = ESP_ERR_INVALID_ARG;
+    if (*app < 'a' || *app > 'z' || length >= NS_MAX || !named || named >= NS_MAX) return false;
+    memcpy(ns, app, length + 1);
+    ns[0] = (char) (*app - 'a' + 'A');
+    *err = nvs_open(ns, mode, handle);
+    return *err == ESP_OK;
+}
+
+esp_err_t cap_keep_app_get(const char *app, const char *name, void *out, size_t *length)
+{
+    nvs_handle_t handle;
+    esp_err_t err;
+    if (!app_open(app, name, NVS_READONLY, &handle, &err)) return err == ESP_ERR_INVALID_ARG ? err : ESP_ERR_NOT_FOUND;
+    err = nvs_get_blob(handle, name, out, length);
+    nvs_close(handle);
+    if (err == ESP_ERR_NVS_INVALID_LENGTH || (err == ESP_OK && !out)) return ESP_ERR_INVALID_SIZE;
+    return err == ESP_OK ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+/* Whether the bytes are there already. */
+static bool app_holds(nvs_handle_t handle, const char *name, const void *data, size_t length)
+{
+    size_t kept = 0;
+    if (nvs_get_blob(handle, name, NULL, &kept) != ESP_OK || kept != length) return false;
+    void *old = malloc(length);
+    bool same = old && nvs_get_blob(handle, name, old, &kept) == ESP_OK && !memcmp(old, data, length);
+    free(old);
+    return same;
+}
+
+/* What the app's other values take, their names included. */
+static size_t app_used(nvs_handle_t handle, const char *name)
+{
+    size_t total = 0;
+    nvs_iterator_t entry = NULL;
+    for (esp_err_t err = nvs_entry_find_in_handle(handle, NVS_TYPE_BLOB, &entry); err == ESP_OK; err = nvs_entry_next(&entry)) {
+        nvs_entry_info_t info;
+        size_t length = 0;
+        nvs_entry_info(entry, &info);
+        if (strcmp(info.key, name) && nvs_get_blob(handle, info.key, NULL, &length) == ESP_OK) total += strlen(info.key) + length;
+    }
+    nvs_release_iterator(entry);
+    return total;
+}
+
+/* Every app's writes together, a value as the flash it takes: 16,000 bytes at once, then 4 bytes a second. An app that writes without
+ * a pause then erases each page of the store 14 times a day, 19 years for the 100,000 times it is rated for. */
+static bool app_may_write(size_t length)
+{
+    enum { AT_ONCE = 16000, A_SECOND = 4, ENTRY = 32 };
+    static int64_t s_paid_until;   /* microseconds */
+    int64_t now = esp_timer_get_time(), from = s_paid_until > now ? s_paid_until : now;
+    int64_t until = from + (int64_t) (length + 3 * ENTRY) * 1000000 / A_SECOND;
+    if (until - now > (int64_t) AT_ONCE * 1000000 / A_SECOND) return false;
+    s_paid_until = until;
+    return true;
+}
+
+static esp_err_t app_write(nvs_handle_t handle, const char *name, const void *data, size_t length)
+{
+    nvs_stats_t stats;
+    size_t kept = 0;
+    if (!data && nvs_get_blob(handle, name, NULL, &kept) == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (data && app_holds(handle, name, data, length)) return ESP_OK;
+    if (data && (app_used(handle, name) + strlen(name) + length > CAP_KEEP_APP_QUOTA || nvs_get_stats(NULL, &stats) != ESP_OK
+                 || stats.available_entries < APP_LEAVES + length / 32 + 3)) return ESP_ERR_NO_MEM;   /* the old value stays until the new one is whole */
+    if (!app_may_write(data ? length : 0)) return ESP_ERR_NOT_FINISHED;
+    esp_err_t err = data ? nvs_set_blob(handle, name, data, length) : nvs_erase_key(handle, name);
+    if (err == ESP_ERR_NVS_NOT_ENOUGH_SPACE) return ESP_ERR_NO_MEM;
+    return err == ESP_OK ? nvs_commit(handle) : err;
+}
+
+esp_err_t cap_keep_app_set(const char *app, const char *name, const void *data, size_t length)
+{
+    nvs_handle_t handle;
+    esp_err_t err;
+    if (!app_open(app, name, NVS_READWRITE, &handle, &err)) return err == ESP_ERR_NVS_NOT_ENOUGH_SPACE ? ESP_ERR_NO_MEM : err;
+    err = app_write(handle, name, data, length);
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t cap_keep_app_forget(const char *app)
+{
+    nvs_handle_t handle;
+    esp_err_t err;
+    if (!app_open(app, "x", NVS_READWRITE, &handle, &err)) return err;
+    err = nvs_erase_all(handle);
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
+}
+#endif

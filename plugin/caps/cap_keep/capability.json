@@ -1,7 +1,7 @@
 {
   "capability": 1,
   "name": "keep",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "component": "cap_keep",
   "header": "cap_keep.h",
   "summary": "A plugin's own small key/value memory across reboots, in a namespace this capability assigns from the plugin's id. Not the firmware store: `store` is which manifest the panel follows.",
@@ -12,7 +12,10 @@
     "cap_keep_set_secret",
     "cap_keep_get_secret",
     "cap_keep_erase",
-    "cap_keep_used"
+    "cap_keep_used",
+    "cap_keep_app_get",
+    "cap_keep_app_set",
+    "cap_keep_app_forget"
   ],
-  "note": "Six rather than the four a key/value store needs, because a credential is not an ordinary value (BIZ-4). set_secret marks it, get refuses it afterwards, and get_secret is the single greppable name through which any credential in this project is read - which is what lets test_boundaries.py print the complete list of plugins that read one, every run."
+  "note": "The three cap_keep_app_ calls are for what a Python app stores (PLG-206). The others are six rather than the four a key/value store needs, because a credential is not an ordinary value (BIZ-4). set_secret marks it, get refuses it afterwards, and get_secret is the single greppable name through which any credential in this project is read - which is what lets test_boundaries.py print the complete list of plugins that read one, every run."
 }

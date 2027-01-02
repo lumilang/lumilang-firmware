@@ -4261,6 +4261,38 @@ requirements:
     depends_on: [PLG-121, PLG-191, PLG-193]
     text: requirements/PLG-204.md
 
+  - id: PLG-205
+    title: "An app reacts to a server's refusal in the words of Python, and an answer it does not read to the end is closed for it"
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-191, PLG-202]
+    text: requirements/PLG-205.md
+
+  - id: PLG-206
+    title: "An app finds what it stored after a restart, and no app can fill or wear out the panel's flash"
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-25, PLG-191]
+    text: requirements/PLG-206.md
+
+  - id: PLG-207
+    title: An app compares texts without regard to upper and lower case, in the languages of Europe
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-121]
+    text: requirements/PLG-207.md
+
+  - id: PLG-208
+    title: An app calculates with dates as in Python
+    status: next
+    kind: capability
+    projects: [panel]
+    depends_on: [PLG-192]
+    text: requirements/PLG-208.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next

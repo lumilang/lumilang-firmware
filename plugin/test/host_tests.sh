@@ -114,6 +114,10 @@ $CC -o "$OUT/test_cap_keep" test_cap_keep.c ../host/fakes/fake_cap_keep.c \
     -I../caps/cap_keep/include -I../host/shim -I../host/fakes
 run test_cap_keep
 
+$CC -o "$OUT/test_cap_keep_app" test_cap_keep_app.c ../host/platform/fake_nvs.c \
+    -I../caps/cap_keep/include -I../host/shim -I../host/platform
+run test_cap_keep_app
+
 # SEC-67: a Python app's secrets, over the same double.
 $CC -o "$OUT/test_cap_secret" test_cap_secret.c ../caps/cap_secret/cap_secret.c ../host/fakes/fake_cap_keep.c \
     ../host/fakes/fake_reset.c -I../caps/cap_secret/include -I../caps/cap_keep/include -I../host/shim -I../host/fakes
