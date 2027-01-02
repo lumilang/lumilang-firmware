@@ -455,6 +455,20 @@ static void a_recorded_refusal_reaches_the_glass(void)
               "job that never finished");
 }
 
+/* A track's title is a stranger's: quotes, a backslash and a byte that is not UTF-8 stay text. @req SEC-30 */
+static void a_track_title_stays_text(void)
+{
+    fake_reset_all();
+    from_the_recording("sonos-remote/AVTransport.GetPositionInfo.xml");
+    fake_https_reply("/AVTransport/Control",
+                     "<TrackMetaData>&lt;dc:title&gt;A\",\"vol\":7,\\ \xff B&lt;/dc:title&gt;</TrackMetaData>");
+    hp_emit("play");
+    drain();
+    hp_check(hp_state_parses(), "the state with this title parses: %s", hp_state() ? hp_state() : "(none)");
+    hp_eq_str(hp_state_str("track"), "A\",\"vol\":7,\\ ? B", "the screen shows the title as letters");
+    hp_check(!strstr(hp_state(), ",\"vol\":7"), "the title added no member to the state");
+}
+
 int main(void)
 {
     opening_it_starts_work_without_starting_a_task();
@@ -465,6 +479,7 @@ int main(void)
     a_stopped_plugins_job_delivers_nothing();
     a_recorded_speaker_is_found_named_and_playing();
     a_recorded_refusal_reaches_the_glass();
+    a_track_title_stays_text();
     a_composed_set_creates_one_task();
     return hp_done("sonos-remote");
 }
