@@ -2099,10 +2099,10 @@ static void run_cases(int argc, char **argv)
 {
     const size_t count = sizeof CASES / sizeof CASES[0];
     for (size_t index = 0; argc == 2 && index < count; index++) run_case(&CASES[index]);
-    for (int arg = 2; arg < argc; arg++) {
+    for (int given = 2; given < argc; given++) {
         size_t index = 0;
-        while (index < count && strcmp(argv[arg], CASES[index].name)) index++;
-        ok(index < count, "a case named %s", argv[arg]);
+        while (index < count && strcmp(argv[given], CASES[index].name)) index++;
+        ok(index < count, "a case named %s", argv[given]);
         if (index < count) run_case(&CASES[index]);
     }
 }

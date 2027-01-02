@@ -427,7 +427,7 @@ def build_gate_holds() -> bool:
     return all(outcomes.values())
 
 
-def server_saw_auth(own, log: str) -> str:
+def server_saw_login(own, log: str) -> str:
     """The server's side of it: what it was sent, read where the panel cannot lie about it."""
     gets = [headers for command, path, headers in own.seen if path == "/big"]
     if gets and gets[0].get("Authorization") == f"Bearer {BEARER}" and gets[0].get("X-Probe") == "dev-48":
@@ -489,43 +489,59 @@ def mutant_caught(out: Path, file: str, before: str, after: str, guards: list) -
     return "" if run.returncode else f"survived {', '.join(guards)}"
 
 
-NOT_IN_TABLE = ("runs_on", "render_real", "app_render")   # cases of a process, or a build, of their own
-
-
 def another_test(name: str, binary: Path) -> str:
     """A test beside this one that drives the same build; it gets the binary."""
     run = subprocess.run([sys.executable, str(Path(__file__).with_name(name))], capture_output=True, text=True, env=dict(os.environ, **{BUILT: str(binary)}))
     return f"exit {run.returncode}\n{run.stdout}\n{run.stderr[-6000:]}" if run.returncode else ""
 
 
-def jobs_of(out: Path, binary: Path, cases: list, mutants: bool) -> list:
-    """(what, its function, its arguments): each in processes of its own, so they run side by side."""
-    in_table = [case for case in cases if case not in NOT_IN_TABLE]
-    jobs = [(f"the case {case} and its log", cases_pass, (binary, [case], reads)) for case, reads in (("async", tasks_report), ("app", app_prints_to_the_log))
-            if not cases or case in cases]
+# A job is (what, its function, its arguments). Each works in processes of its own, so they run side by side.
+READ_AFTER = {"async": tasks_report, "app": app_prints_to_the_log, "http": server_saw_login}
+DRAWN = {"render_real": build_render, "app_render": build_app_render}
+
+
+def alone(binary: Path, case: str) -> tuple:
+    return f"the case {case} and what is read after it", cases_pass, (binary, [case], READ_AFTER[case])
+
+
+def jobs_runs_on(binary: Path) -> list:
+    return [(f"a script that no longer answers: {where}", runs_on_ends, (binary, where)) for where in ("app", "left", "session")]
+
+
+def jobs_drawn(out: Path, cases) -> list:
+    harness.build_lvgl(quiet=True)   # once, before those that link it
+    return [(case, draws, (out / case, DRAWN[case])) for case in cases]
+
+
+def jobs_named(out: Path, binary: Path, cases: list) -> list:
+    """Those of the command line: what the table holds in one process, in the order given."""
+    drawn = [case for case in cases if case in DRAWN]
+    in_table = [case for case in cases if case not in DRAWN and case != "runs_on"]
+    jobs = [alone(binary, case) for case in cases if case in READ_AFTER]
     if in_table:
-        jobs.append((", ".join(in_table), cases_pass, (binary, in_table, server_saw_auth if "http" in cases else None)))
-    if not cases:   # a panel opens one app after another: what one case leaves must not hurt the next, whichever it is
-        jobs += [("every case, one after another", cases_pass, (binary, [], server_saw_auth)),
-                 ("every case, the last one first", cases_pass, (binary, backwards())),
-                 ("a failed check in a held SSDP search aborts", held_search_aborts, (binary,))]
-    if not cases or "runs_on" in cases:
-        jobs += [(f"a script that no longer answers: {where}", runs_on_ends, (binary, where)) for where in ("app", "left", "session")]
-    if not cases or {"render_real", "app_render"} & set(cases):
-        harness.build_lvgl(quiet=True)   # once, before the two that link it
-    for case, build_it in (("render_real", build_render), ("app_render", build_app_render)):
-        if not cases or case in cases:
-            jobs.append((case, draws, (out / case, build_it)))
-    if mutants and not cases:
-        jobs += [(f"mutant {name}: caught by {', '.join(guards)}", mutant_caught, (out / f"mutant_{name}", file, before, after, guards))
-                 for name, file, before, after, guards in MUTANTS]
-    if not cases:
-        # asyncio: the files of the pinned release, and MicroPython's own programs for them. @req PLG-135 @req PLG-202
-        jobs.append(("MicroPython's own asyncio", another_test, ("test_cap_python_asyncio.py", binary)))
-        if shutil.which("jq") or os.environ.get("CI"):   # the CI image has jq
-            jobs.append(("the filters are jq's", another_test, ("test_cap_python_filter.py", binary)))
-        else:
-            print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
+        jobs.append((", ".join(in_table), cases_pass, (binary, in_table)))
+    if "runs_on" in cases:
+        jobs += jobs_runs_on(binary)
+    return jobs + (jobs_drawn(out, drawn) if drawn else [])
+
+
+def jobs_mutants(out: Path) -> list:
+    return [(f"mutant {name}: caught by {', '.join(guards)}", mutant_caught, (out / f"mutant_{name}", file, before, after, guards))
+            for name, file, before, after, guards in MUTANTS]
+
+
+def jobs_all(out: Path, binary: Path, mutants: bool) -> list:
+    # A panel opens one app after another: what one case leaves must not hurt the next, whichever it is.
+    jobs = [alone(binary, "async"), alone(binary, "app"),
+            ("every case, one after another", cases_pass, (binary, [], server_saw_login)),
+            ("every case, the last one first", cases_pass, (binary, backwards())),
+            ("a failed check in a held SSDP search aborts", held_search_aborts, (binary,)),
+            *jobs_runs_on(binary), *jobs_drawn(out, DRAWN), *(jobs_mutants(out) if mutants else []),
+            # asyncio: the files of the pinned release, and MicroPython's own programs for them. @req PLG-135 @req PLG-202
+            ("MicroPython's own asyncio", another_test, ("test_cap_python_asyncio.py", binary))]
+    if shutil.which("jq") or os.environ.get("CI"):   # the CI image has jq
+        return [*jobs, ("the filters are jq's", another_test, ("test_cap_python_filter.py", binary))]
+    print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
     return jobs
 
 
@@ -541,11 +557,13 @@ def main() -> int:
     start_ssdp_responders()
     cases = [arg for arg in args if not arg.startswith("--")]
     failed = 0
-    with tempfile.TemporaryDirectory() as temp, concurrent.futures.ThreadPoolExecutor(harness.JOBS) as pool:
-        binary = build(Path(temp))
+    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(harness.JOBS) as pool:
+        out = Path(folder)
+        binary = build(out)
         if not binary:
             return 1
-        running = {pool.submit(timed, check, *arguments): what for what, check, arguments in jobs_of(Path(temp), binary, cases, "--no-mutants" not in args)}
+        jobs = jobs_named(out, binary, cases) if cases else jobs_all(out, binary, "--no-mutants" not in args)
+        running = {pool.submit(timed, check, *arguments): what for what, check, arguments in jobs}
         for done in concurrent.futures.as_completed(running):
             wrong, seconds = done.result()
             failed += bool(wrong)
