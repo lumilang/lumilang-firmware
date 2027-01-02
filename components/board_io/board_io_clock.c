@@ -2,6 +2,8 @@
  * weekdays, months, years in BCD from the seconds register; bit 7 of seconds is VL or OS, set while the time is lost. */
 #include "board_io_clock.h"
 
+#include <time.h>
+
 #define CONTROL_STOP 0x20         /* Control_1 bit 5 on both chips */
 #define CONTROL_12_HOUR 0x02      /* PCF85063A Control_1 bit 1 */
 #define SECONDS_TIME_LOST 0x80
@@ -48,13 +50,13 @@ static int month_days(int year, int month)
 }
 
 /* Days since 1970-01-01 of a date from 1970 on (H. Hinnant's days_from_civil, non-negative years only). */
-static int64_t days_of(int year, int month, int day)
+static int days_of(int year, int month, int day)
 {
     year -= month <= 2;
     int era = year / 400, year_of_era = year - era * 400;
     int day_of_year = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
     int day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    return (int64_t) era * 146097 + day_of_era - 719468;
+    return era * 146097 + day_of_era - 719468;
 }
 
 bool board_io_clock_decode(board_io_clock_chip_t chip, const uint8_t *registers, int64_t *seconds)
@@ -74,35 +76,28 @@ bool board_io_clock_decode(board_io_clock_chip_t chip, const uint8_t *registers,
     if (day > month_days(year, month)) {
         return false;
     }
-    *seconds = days_of(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second;
+    *seconds = (int64_t) days_of(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second;
     return true;
 }
 
 bool board_io_clock_encode(board_io_clock_chip_t chip, int64_t seconds, uint8_t out[BOARD_IO_CLOCK_WRITE_SIZE])
 {
     const layout_t *layout = &LAYOUTS[chip];
-    int64_t first = days_of(2000, 1, 1) * SECONDS_PER_DAY, end = days_of(layout->century ? 2200 : 2100, 1, 1) * SECONDS_PER_DAY;
+    int64_t first = (int64_t) days_of(2000, 1, 1) * SECONDS_PER_DAY, end = (int64_t) days_of(layout->century ? 2200 : 2100, 1, 1) * SECONDS_PER_DAY;
     if (seconds < first || seconds >= end) {
         return false;
     }
-    int64_t days = seconds / SECONDS_PER_DAY;
-    int within = (int) (seconds % SECONDS_PER_DAY);
-    /* H. Hinnant's civil_from_days, from 1970 on. */
-    int64_t shifted = days + 719468;
-    int era = (int) (shifted / 146097), day_of_era = (int) (shifted - (int64_t) era * 146097);
-    int year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
-    int day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    int month_index = (5 * day_of_year + 2) / 153;
-    int day = day_of_year - (153 * month_index + 2) / 5 + 1, month = month_index < 10 ? month_index + 3 : month_index - 9;
-    int year = year_of_era + era * 400 + (month <= 2);
+    time_t at = (time_t) seconds;
+    struct tm date;
+    gmtime_r(&at, &date);
     out[0] = layout->seconds_register;
-    out[1] = binary_coded(within % 60);
-    out[2] = binary_coded(within / 60 % 60);
-    out[3] = binary_coded(within / 3600);
-    out[4] = binary_coded(day);
-    out[5] = (uint8_t) ((days + 4) % 7);   /* 1970-01-01 was a Thursday; Sunday is 0 */
-    out[6] = (uint8_t) (binary_coded(month) | (year >= 2100 ? MONTHS_CENTURY : 0));
-    out[7] = binary_coded(year % 100);
+    out[1] = binary_coded(date.tm_sec);
+    out[2] = binary_coded(date.tm_min);
+    out[3] = binary_coded(date.tm_hour);
+    out[4] = binary_coded(date.tm_mday);
+    out[5] = (uint8_t) date.tm_wday;
+    out[6] = (uint8_t) (binary_coded(date.tm_mon + 1) | (date.tm_year >= 200 ? MONTHS_CENTURY : 0));
+    out[7] = binary_coded(date.tm_year % 100);
     return true;
 }
 
