@@ -2,6 +2,7 @@
  * parseLine, which the vectors hold both to. Portable C. */
 #include "board_io_line.h"
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -299,12 +300,12 @@ static void read_word(board_io_line_t *line, char *word)
     }
 }
 
-/* The refusal the chip gives the GPIOs of `value` (a list, or pwr's GPIO:level pairs): absent beats reserved; a
+/* The refusal the chip gives the first `most` GPIOs of `value` (a list, or pwr's GPIO:level pairs): absent beats reserved; a
  * coprocessor's own lines are exempt from reserved. */
-static board_io_reject_t pin_refusal(const char *value, board_io_pin_classify_t classify, void *context, bool reserved_refused)
+static board_io_reject_t pin_refusal(const char *value, int most, board_io_pin_classify_t classify, void *context, bool reserved_refused)
 {
     board_io_reject_t refusal = BOARD_IO_REJECT_NONE;
-    for (const char *at = value; *at; at += strcspn(at, ",") + (at[strcspn(at, ",")] ? 1 : 0)) {
+    for (const char *at = value; *at && most-- > 0; at += strcspn(at, ",") + (at[strcspn(at, ",")] ? 1 : 0)) {
         long long gpio = integer_of(at);
         board_io_pin_class_t found = gpio < 0 ? BOARD_IO_PIN_FREE : gpio > 0xFFFF ? BOARD_IO_PIN_ABSENT : classify(context, (int) gpio);
         if (found == BOARD_IO_PIN_ABSENT) {
@@ -390,6 +391,12 @@ static bool coprocessor_field(const char *key)
     return !strcmp(key, "sdio") || !strcmp(key, "colink");
 }
 
+/* @req HW-42: knob= ends in the changes a click, which are no GPIO. */
+static int gpios_named(const char *key)
+{
+    return strcmp(key, "knob") ? INT_MAX : 2;
+}
+
 static void check_pins(board_io_line_t *line, board_io_pin_classify_t classify, void *context)
 {
     for (int index = 0; index < BOARD_IO_LINE_FIELD_COUNT; index++) {
@@ -399,7 +406,7 @@ static void check_pins(board_io_line_t *line, board_io_pin_classify_t classify, 
         int pins[ENTRY_PINS_MAX], count = entry_pins(FIELDS[index].kind, line->value[index], pins);
         board_io_reject_t refusal = count >= 0
             ? entry_refusal(pins, count, classify, context)
-            : pin_refusal(line->value[index], classify, context, !coprocessor_field(FIELDS[index].key));
+            : pin_refusal(line->value[index], gpios_named(FIELDS[index].key), classify, context, !coprocessor_field(FIELDS[index].key));
         if (refusal != BOARD_IO_REJECT_NONE) {
             add_problem(line, refusal, FIELDS[index].key, strlen(FIELDS[index].key));
         }
