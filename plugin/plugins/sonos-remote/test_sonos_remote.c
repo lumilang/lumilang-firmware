@@ -463,8 +463,8 @@ int main(void)
     a_tap_is_submitted_rather_than_signalled();
     one_job_at_a_time_and_the_second_tap_is_not_lost();
     a_stopped_plugins_job_delivers_nothing();
-    a_composed_set_creates_one_task();
     a_recorded_speaker_is_found_named_and_playing();
     a_recorded_refusal_reaches_the_glass();
+    a_composed_set_creates_one_task();
     return hp_done("sonos-remote");
 }

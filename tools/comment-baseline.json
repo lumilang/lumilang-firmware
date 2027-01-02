@@ -1850,21 +1850,15 @@
   },
   "plugin/host/scenarios/first-run.yml::45a55a99b7": {
    "file": "plugin/host/scenarios/first-run.yml",
-   "line": 180,
+   "line": 176,
    "lines": 16,
    "words": 199
   },
-  "plugin/host/scenarios/first-run.yml::96815a8d6c": {
+  "plugin/host/scenarios/first-run.yml::a49817e1b9": {
    "file": "plugin/host/scenarios/first-run.yml",
-   "line": 106,
-   "lines": 8,
-   "words": 116
-  },
-  "plugin/host/scenarios/first-run.yml::ef73167590": {
-   "file": "plugin/host/scenarios/first-run.yml",
-   "line": 62,
-   "lines": 10,
-   "words": 121
+   "line": 103,
+   "lines": 9,
+   "words": 131
   },
   "plugin/host/scenarios/first-run.yml::efba8cb973": {
    "file": "plugin/host/scenarios/first-run.yml",
