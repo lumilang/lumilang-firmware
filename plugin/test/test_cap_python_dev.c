@@ -984,6 +984,41 @@ static void case_stream_paths(void)
                "json: 1 to 32 paths\njson: 1 to 32 paths\njson: path 0 does not parse: 'a'\njson: 4 streams are open; close one\nfilter [7]\n"), "its refusals are the ones it had, and a filter stands beside it");
 }
 
+static bool never(void) { return false; }
+
+/* SCRIPT_TAPS, by spaces: verbs as a screen sends them, `name=value` as it writes one, and waits in ms; then the values on the screen, and Stop. test_python_guide.py's. */
+static void tapped_script(const char *source, const char *taps)
+{
+    consumer_reset("sf1", 1);
+    ok(upload("sf1", source, strlen(source), NULL), "the source was taken whole");
+    line("PYGO sf1");
+    run_until(finished, 300);
+    char word[40];
+    for (int used; !finished() && sscanf(taps, "%39s%n", word, &used) == 1; taps += used) {
+        int wait = atoi(word);
+        char *value = strchr(word, '=');
+        if (value) *value++ = '\0', ok(fake_set(word, value), "the screen writes %s", word);
+        else if (!wait) ok(cap_python_verb(word), "the script listens for %s", word);
+        run_until(wait ? finished : never, wait ? (uint32_t) wait : 60);
+    }
+    for (int slot = 0; slot < s_state_count; slot++) printf("screen: %s = %s\n", s_state[slot].key, s_state[slot].literal);
+    if (!finished()) {
+        line("PYSTOP sf1");
+        run_until(finished, 2000);
+    }
+    printf("--- console of sf1 ---\n%.*s\n---\n", (int) c.out_length, (const char *) c.out);
+}
+
+/* SCRIPT_FRAMES: a script without the network over so many frames, 16 ms apart; then the values on the screen. */
+static void framed_script(const char *source, int frames)
+{
+    bool runs = cap_python_start(source, strlen(source));
+    for (int at = 1; at <= frames; at++) cap_python_frame(host_now() + (uint32_t) at * 16);
+    ok(runs && cap_python_running(), "the script runs on (%s)", cap_python_over());
+    for (int slot = 0; slot < s_state_count; slot++) printf("screen: %s = %s\n", s_state[slot].key, s_state[slot].literal);
+    cap_python_stop();
+}
+
 /* A script of a file, its console on stdout under DEV_DUMP: test_cap_python_filter.py's. Named only, never part of a whole run. */
 static void case_script(void)
 {
@@ -993,11 +1028,17 @@ static void case_script(void)
     static char source[16384];
     source[fread(source, 1, sizeof source - 1, file)] = '\0';
     fclose(file);
+    if (getenv("SCRIPT_FRAMES")) {
+        framed_script(source, atoi(getenv("SCRIPT_FRAMES")));
+        return;
+    }
     uint32_t bound = python_dev_cpu_limit;
     python_dev_cpu_limit = 300000;
-    run_script("sf1", source, NULL, 1, 300000);
+    const char *taps = getenv("SCRIPT_TAPS");
+    if (taps) tapped_script(source, taps);
+    else run_script("sf1", source, NULL, 1, 300000);
     python_dev_cpu_limit = bound;
-    ok(!strcmp(c.done, "ok"), "the script ran (%s: %s)", c.done, c.done_detail);
+    ok(!strcmp(c.done, "ok") || (taps && !strcmp(c.done, "stopped")), "the script ran (%s: %s)", c.done, c.done_detail);
 }
 
 /* @req PLG-119 */

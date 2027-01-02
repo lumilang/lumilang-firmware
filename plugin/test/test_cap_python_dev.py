@@ -542,7 +542,8 @@ def jobs_all(out: Path, binary: Path, mutants: bool) -> list:
             # the version an app may rely on, and the parts written over the session. @req PLG-209 @req PLG-202
             ("the names are those names.json promises", another_test, ("test_python_names.py", binary)),
             ("what an app's script needs", another_test, ("test_python_needs.py", binary)),
-            ("the Python parts", another_test, ("test_python_parts.py", binary))]
+            ("the Python parts", another_test, ("test_python_parts.py", binary)),
+            ("the examples of docs/python", another_test, ("test_python_guide.py", binary))]   # @req PLG-171
     if shutil.which("jq") or os.environ.get("CI"):   # the CI image has jq
         return [*jobs, ("the filters are jq's", another_test, ("test_cap_python_filter.py", binary))]
     print("SKIPPED: the filters against jq (PLG-193), this machine has no jq: apt-get install -y jq")
