@@ -6,8 +6,8 @@ else - no server, no worker on the other end, no npm. It contains:
 
     render.wasm    tools/wasmsim's module, stripped. The panel's renderer:
                    lumilang/engine/lumilang.c, the theme, and every LVGL source,
-                   compiled for wasm32-wasip1; with the python capability, so a
-                   document's `script` runs (PLG-103). That needs wasm's
+                   compiled for wasm32-wasip1; with the python capability, so an
+                   app's script runs (PLG-103). That needs wasm's
                    exception handling, which browsers have and wasmsim's WAMR
                    runner does not, so the module the checks run is its twin
                    without it, tools/wasmsim/build/render.wasm.

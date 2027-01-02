@@ -1,19 +1,20 @@
 /*
- * The Python app host: a stored Python app (PLG-103) is a LumiLang document whose top-level `script` the python
- * capability runs. Lent one by the runtime's store (plug.h), this shows that document as its own view; the
- * renderer starts the script when it goes up and stops it when it goes. No app is named here, and no binding
- * is added: the script reaches only what cap_python's `lumilang` module gives every script, and the network only under
- * the grant the app's stored bytes lead with (plugc's python_app_bytes), after a yes (PLG-150). Experimental.
+ * The Python app host (PLG-103): lent a stored app by the runtime's store (plug.h), it takes the document and the script out of the
+ * bundle by its manifest's names, shows the document as its view and names the script to the core (plug_app_script()), which starts it
+ * beside the document. The one-file form, the script a member of the document, opens as well (PLG-126). The script reaches the network
+ * only under the document's grant and after a yes (PLG-150). Experimental.
  */
-/* @req PLG-103 @req PLG-124 @req PLG-134 @req PLG-150 */
+/* @req PLG-103 @req PLG-124 @req PLG-130 @req PLG-134 @req PLG-150 */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cap_python.h"
+#include "lumibundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "json_stream.h"
 #include "plug.h"
 
 static const char *TAG = "python.host";
@@ -43,6 +44,7 @@ static void lend_network(const uint8_t digest[32])
 #define CAN_ASK (PANEL_NETWORK_CONSENT != 0)   /* 0 in the APK too: only an app it carries has the network (APP-16) */
 
 static char *s_doc;   /* the lent app's document, NUL-terminated; NULL while none is lent */
+static char *s_script;   /* and its script */
 static uint8_t s_digest[32];   /* the grant a yes lends */
 static bool s_drawn;   /* the question as it stands has been handed to the renderer: a press before that answers nothing */
 
@@ -195,51 +197,197 @@ static void settle_grant(bool granted, const uint8_t digest[32])
     lend_network(allowed ? digest : NULL);
 }
 
-/* plug.h's reload(): NULL gives the lent document back; bytes are copied, so the caller keeps its own. */
+/* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. Zero-ended. */
+static char *app_block(size_t bytes)
+{
+    uint32_t caps = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
+    return heap_caps_calloc(1, bytes + 1, caps);
+}
+
+/* Some of an app's JSON text. */
+typedef struct { const uint8_t *at, *end; } span_t;
+
+static const uint8_t *past_space(const uint8_t *at, const uint8_t *end)
+{
+    while (at < end && memchr(" \t\r\n", *at, 4)) at++;
+    return at;
+}
+
+/* Past the JSON value at `at`, whatever it nests; `end` when it is not finished. */
+static const uint8_t *past_value(const uint8_t *at, const uint8_t *end)
+{
+    unsigned depth = 0;
+    bool quoted = false;
+    for (; at < end; at++) {
+        if (quoted) {
+            if (*at == '\\' && at + 1 < end) at++;
+            else if (*at == '"') quoted = false;
+        } else if (*at == '"') quoted = true;
+        else if (*at == '{' || *at == '[') depth++;
+        else if (!depth && (*at == ',' || *at == '}' || *at == ']')) return at;
+        else if (*at == '}' || *at == ']') depth--;
+    }
+    return end;
+}
+
+/* The member after the brace or comma at `before`; false when there is none to read. */
+static bool member_read(const uint8_t *before, const uint8_t *end, span_t *name, span_t *value)
+{
+    name->at = past_space(before + 1, end);
+    const uint8_t *quote = name->at < end && *name->at == '"' ? memchr(name->at + 1, '"', (size_t) (end - name->at - 1)) : NULL;
+    if (!quote) return false;
+    name->end = quote + 1;
+    const uint8_t *colon = past_space(name->end, end);
+    if (colon == end || *colon != ':') return false;
+    value->at = past_space(colon + 1, end);
+    value->end = past_value(value->at, end);
+    return true;
+}
+
+/* The value of the top-level member `script`, and in `cut` the member with the one comma that goes with it; `at` NULL for none.
+ * @cost O(length) once an app opens; length <= PYTHON_HOST_DOC_MAX */
+static span_t former_script(const uint8_t *bytes, size_t length, span_t *cut)
+{
+    static const char NAME[] = "\"script\"";
+    const uint8_t *end = bytes + length, *before = past_space(bytes, end);   /* at the brace or comma before a member */
+    span_t name, value;
+    while (before < end && *before != '}' && member_read(before, end, &name, &value)) {
+        if (name.end - name.at == sizeof NAME - 1 && !memcmp(name.at, NAME, sizeof NAME - 1)) {
+            bool last = value.end == end || *value.end != ',';
+            *cut = last && *before == ',' ? (span_t) { before, value.end } : (span_t) { name.at, last ? value.end : value.end + 1 };
+            return value;
+        }
+        before = value.end;
+    }
+    return (span_t) { NULL, NULL };
+}
+
+static void text_taken(void *taken, size_t path, const char *text, size_t length, bool truncated)
+{
+    (void) text;   /* it stands in the scratch already, zero-ended */
+    (void) length;
+    *(unsigned *) taken |= truncated ? 0 : 1u << path;
+}
+
+/* The string `value`, its escapes read; NULL when it is none or there is no memory. */
+static char *text_of(span_t value)
+{
+    static const char *const PATHS[] = { "/s" };
+    size_t room = (size_t) (value.end - value.at);
+    unsigned taken = 0;
+    char *text = room && *value.at == '"' ? app_block(room) : NULL;
+    json_stream_t *stream = text ? json_stream_open(PATHS, 1, text, room, text_taken, &taken) : NULL;
+    if (stream && json_stream_feed(stream, "{\"s\":", 5) && json_stream_feed(stream, value.at, room)) json_stream_feed(stream, "}", 1);
+    json_stream_close(stream);
+    if (taken) return text;
+    heap_caps_free(text);
+    return NULL;
+}
+
+/* The one-file form, an app stored before bundles or written in a browser (PLG-186): a document with the script as a top-level
+ * member, which is cut out of it. */
+static esp_err_t former_parts(const uint8_t *bytes, size_t length, char **document, char **script)
+{
+    if (length > PYTHON_HOST_DOC_MAX) return ESP_ERR_INVALID_SIZE;
+    span_t cut = { bytes + length, bytes + length }, value = former_script(bytes, length, &cut);
+    size_t head = (size_t) (cut.at - bytes), rest = (size_t) (bytes + length - cut.end);
+    *document = app_block(head + rest);
+    if (!*document) return ESP_ERR_NO_MEM;
+    memcpy(*document, bytes, head);
+    memcpy(*document + head, cut.end, rest);
+    if (value.at && !(*script = text_of(value))) return ESP_ERR_INVALID_ARG;
+    return ESP_OK;
+}
+
+/* The bundle's entry at `index`, inflated; NULL for one over the bound, a damaged one or no memory. */
+static char *entry_text(const lumibundle_t *bundle, int index)
+{
+    lumibundle_entry_t entry;
+    if (index < 0 || !lumibundle_entry(bundle, index, &entry) || entry.raw_len > PYTHON_HOST_DOC_MAX) return NULL;
+    char *text = app_block(entry.raw_len);
+    if (text && lumibundle_read(bundle, index, text, entry.raw_len, NULL) == LUMIBUNDLE_OK) return text;
+    heap_caps_free(text);
+    return NULL;
+}
+
+typedef struct { const lumibundle_t *bundle; char *text[2]; } named_entries_t;
+
+/* A file name the manifest gives: its entry read, or the log's word on which one is missing. */
+static void entry_named(void *context, size_t path, const char *name, size_t length, bool truncated)
+{
+    named_entries_t *named = context;
+    int index = truncated ? -1 : lumibundle_find(named->bundle, name, length);
+    if (index < 0) ESP_LOGW(TAG, "entry-missing:%.*s", (int) length, name);
+    else if (!named->text[path]) named->text[path] = entry_text(named->bundle, index);
+}
+
+/* The manifest's `document` and `script` are the two entries read; no other entry is, whatever its name. @req PLG-130 */
+static esp_err_t bundle_parts(const uint8_t *bytes, size_t length, char **document, char **script)
+{
+    static const char *const PATHS[] = { "/document", "/script" };
+    char name[LUMIBUNDLE_MAX_NAME + 1];
+    const lumibundle_limits_t limits = { 0 };   /* the format's own: what is not read costs nothing */
+    lumibundle_t bundle;
+    if (lumibundle_open(&bundle, bytes, length, lumibundle_port_ops(), &limits) != LUMIBUNDLE_OK) return ESP_ERR_INVALID_ARG;
+    named_entries_t named = { &bundle, { NULL, NULL } };
+    char *manifest = entry_text(&bundle, lumibundle_find(&bundle, "plugin.json", 11));
+    json_stream_t *stream = manifest ? json_stream_open(PATHS, 2, name, sizeof name, entry_named, &named) : NULL;
+    if (stream) json_stream_feed(stream, manifest, strlen(manifest));
+    json_stream_close(stream);
+    heap_caps_free(manifest);
+    *document = named.text[0];
+    *script = named.text[1];
+    return *document && *script ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+/* The app's two parts out of the stored bytes; NOT_SUPPORTED for bytes that are another host's. @req PLG-130 */
+static esp_err_t app_parts(const uint8_t *bytes, size_t length, char **document, char **script)
+{
+    if (is_python_app(bytes, length)) return former_parts(bytes, length, document, script);
+    if (length < 4 || memcmp(bytes, LUMIBUNDLE_MAGIC, 4)) return ESP_ERR_NOT_SUPPORTED;
+    return bundle_parts(bytes, length, document, script);
+}
+
+static void drop_app(void)
+{
+    heap_caps_free(s_doc);
+    heap_caps_free(s_script);
+    s_doc = s_script = NULL;
+}
+
+static esp_err_t refused(char *document, char *script, esp_err_t why, const char *said)
+{
+    ESP_LOGW(TAG, "a Python app is not opened: %s", said);
+    heap_caps_free(document);
+    heap_caps_free(script);
+    return why;
+}
+
+/* plug.h's reload(): NULL gives the lent app back; its parts are copied, so the caller keeps its own. */
 static esp_err_t reload(const uint8_t *bytes, size_t len)
 {
     if (bytes == NULL) {
         lend_network(NULL);
         show_panel(PANEL_NONE);
-        heap_caps_free(s_doc);
-        s_doc = NULL;
+        drop_app();
         return ESP_OK;
     }
-    if (!is_python_app(bytes, len)) return ESP_ERR_NOT_SUPPORTED;
-    if (!cap_python_ready()) {
-        ESP_LOGW(TAG, "a Python app was offered, and this panel has no python heap: not opened");
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    if (len > PYTHON_HOST_DOC_MAX) {
-        ESP_LOGW(TAG, "a Python app of %u bytes is refused: %u is the bound", (unsigned) len,
-                 (unsigned) PYTHON_HOST_DOC_MAX);
-        return ESP_ERR_INVALID_SIZE;
-    }
+    char *document = NULL, *script = NULL;
+    esp_err_t taken = app_parts(bytes, len, &document, &script);
+    if (taken == ESP_ERR_NOT_SUPPORTED) return taken;
+    if (taken != ESP_OK) return refused(document, script, taken, "its document and script were not read");
+    if (!cap_python_ready()) return refused(document, script, ESP_ERR_NOT_SUPPORTED, "this panel has no python heap");
     uint8_t digest[32];
-    size_t rest = 0;
-    grant_shape_t shape = lead_grant(bytes, len, digest, &rest);
-    if (shape == GRANT_MALFORMED) {
-        ESP_LOGW(TAG, "a Python app's hardware grant is not the shape plugc writes: not opened");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (shape == GRANT_LENT && !cap_python_lend_network) {
-        ESP_LOGW(TAG, "a Python app granted the network, and this image runs no such app: not opened");
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    /* PSRAM where the part is (the python heap needs it on a board); a host's one heap where none is. */
-    uint32_t caps = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) ? MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT : MALLOC_CAP_8BIT;
-    size_t head = shape == GRANT_LENT ? 1 : 0, kept = head + len - rest;   /* a grant is cut: "{" and the members after it */
-    char *copy = heap_caps_malloc(kept + 1, caps);
-    if (copy == NULL) {
-        ESP_LOGW(TAG, "no %u bytes for a Python app's document: not opened", (unsigned) kept + 1);
-        return ESP_ERR_NO_MEM;
-    }
+    size_t rest = 0, length = strlen(document);
+    grant_shape_t shape = lead_grant((const uint8_t *) document, length, digest, &rest);
+    if (shape == GRANT_MALFORMED) return refused(document, script, ESP_ERR_INVALID_ARG, "its hardware grant is not the shape plugc writes");
+    if (shape == GRANT_LENT && !cap_python_lend_network)
+        return refused(document, script, ESP_ERR_NOT_SUPPORTED, "it was granted the network, and this image runs no such app");
+    if (shape == GRANT_LENT) memmove(document + 1, document + rest, length - rest + 1);   /* a grant is cut: "{" and the members after it */
     settle_grant(shape == GRANT_LENT, digest);   /* a question that stood is closed and asked anew for this app */
-    copy[0] = '{';
-    memcpy(copy + head, bytes + rest, len - rest);
-    copy[kept] = '\0';
-    heap_caps_free(s_doc);
-    s_doc = copy;
+    drop_app();
+    s_doc = document;
+    s_script = script;
     return ESP_OK;
 }
 
@@ -283,6 +431,14 @@ static void event(const char *verb)
     }
     show_panel(PANEL_NONE);
     plug_refresh(NULL);
+}
+
+extern const plug_api_t python_host_api;
+
+/* @req PLG-130 */
+const char *plug_app_script(const plug_entry_t *app)
+{
+    return app && app->api == &python_host_api && !s_panel ? s_script : NULL;
 }
 
 static void tick(void)

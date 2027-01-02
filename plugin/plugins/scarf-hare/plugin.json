@@ -19,7 +19,7 @@
       "plugin/test/test_cap_python.py",
       "panel/test/qemu_python.py"
     ],
-    "note": "Own name, character, obstacles and drawing. The document is generate.py's output; the script is scarf_hare.py, joined to the document as `script` when the app is pushed."
+    "note": "Own name, character, obstacles and drawing. The document is generate.py's output; the script is scarf_hare.py, started beside it by the app host."
   },
   "runtime_bounds": "the python capability's: a 64 KB heap, 20 ms per handler, the lumilang and math modules only, no file, network or machine access. It writes 13 local state keys and emits one verb, hare_score."
 }

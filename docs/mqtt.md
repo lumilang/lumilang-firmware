@@ -21,7 +21,7 @@ Whoever else can log in to the server can read and send on these topics too, unl
 panel, and read what is tapped and typed there. If others use your server, give the panel a login of its own and limit each login
 to its topics; for the panel's that is `disp/<id>/#`.
 
-A design's `script` is not run when it comes from your own server.
+A design is a screen only: a `script` in it is not run, and the panel's log says so.
 
 ## Address
 

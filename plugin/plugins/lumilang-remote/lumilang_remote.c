@@ -1884,13 +1884,6 @@ static void stop(void)
 
 static const char *const hand_verbs[] = {VERB_SERVER, NULL};
 
-/* A design from a person's own server draws and reports; its script is not run, as the server may show and no more. @req SEC-72 */
-bool plug_script_barred(void)
-{
-    const plug_entry_t *active = plug_active();
-    return cap_mqtt_own() && active && active->api == &lumilang_remote_api;
-}
-
 const plug_api_t lumilang_remote_api = {
     .hand_verbs  = hand_verbs,
     .own_view    = &s_own_view,

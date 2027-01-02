@@ -4006,7 +4006,7 @@ requirements:
     text: requirements/PLG-129.md
 
   - id: PLG-130
-    title: A runtime takes the entries its manifest names from the bundle, nothing is joined, and the renderer starts no interpreter for an app
+    title: A runtime takes the entries its manifest names from the bundle, nothing is joined, and a design runs no script
     status: next
     kind: constraint
     projects: [plugins, panel, lumilang]
@@ -4062,7 +4062,7 @@ requirements:
     text: requirements/PLG-139.md
 
   - id: PLG-140
-    title: A document script's call that no budget can interrupt stops that script within a second, and the panel keeps its screen
+    title: An app script's call that no budget can interrupt stops that script within a second, and the panel keeps its screen
     status: next
     kind: capability
     projects: [plugins, panel]

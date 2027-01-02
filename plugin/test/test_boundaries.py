@@ -196,6 +196,10 @@ REPLACED = {
 }
 
 
+# A core header one plugin may include, and why; `uses` in its manifest names it as well. Each further one is a decision of its own.
+CORE_LENT = {("python-host", "lumibundle.h"): "a stored app is an FMT-14 bundle, whose document and script the app host takes out (PLG-130)"}
+
+
 # A second owner of a replaced header: `ident` keeps its own NVS namespace, which `keep` cannot reach (SEC-10).
 ALSO_OWNS = {"nvs.h": {"ident"}}
 
@@ -217,7 +221,7 @@ def python_manifests():
 
 
 def check_python_app(fail, folder, app):
-    """One python app: no source, only the python capability, a document with a top-level `script`."""
+    """One python app: no source, only the python capability, a document and its script in two files."""
     code = sorted(path.name for path in folder.iterdir()
                   if path.suffix in (".c", ".h", ".cpp") or path.name == "CMakeLists.txt")
     if code:
@@ -231,7 +235,7 @@ def check_python_app(fail, folder, app):
         fail(f"{app['id']}'s document {document.name} does not read as JSON: {error}")
         return
     if carried is not None:
-        fail(f"{app['id']}'s document carries a `script`; the script is {script.name}, joined when the app is pushed.")
+        fail(f"{app['id']}'s document carries a `script`; the script is {script.name}, which the host starts beside it.")
     if not script.is_file() or not script.read_text().strip():
         fail(f"{app['id']} names the script {script.name}, which is missing or empty.")
 
@@ -316,6 +320,11 @@ def owned_headers():
         for h in d.rglob("*.h"):
             owner.setdefault(h.name, ("core", h.name))
     return owner
+
+
+def without_lent(owner, pid):
+    """`owner` less the core headers CORE_LENT gives this one plugin."""
+    return {name: whose for name, whose in owner.items() if (pid, name) not in CORE_LENT}
 
 
 def declared_caps(p):
@@ -415,7 +424,7 @@ def check_plugin_includes(fail):
                 name = Path(inc).name
                 if name in here:
                     continue
-                if name in owner:
+                if name in without_lent(owner, p["id"]):
                     kind, who = owner[name]
                     fail(f"{src.relative_to(ROOT)} includes {inc}, which "
                          f"belongs to {kind} '{who}'. {p['id']} did not "

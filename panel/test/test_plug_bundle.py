@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build and run test_plug_bundle.c: a stored app's bundle joins on the panel to the bytes plugc lends today.
+"""Build and run test_plug_bundle.c: a stored app's bundle joins to the one-file form plugc writes, for a store that lends only that
+(the Android app's; no panel image joins, PLG-130).
 
     python3 panel/test/test_plug_bundle.py          build under ASan and UBSan, and run
     python3 panel/test/test_plug_bundle.py --keep   keep the corpus and the binary, and say where

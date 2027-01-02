@@ -1,4 +1,4 @@
-/* The `python` capability: a LumiLang document's `script`, run in MicroPython's embed port. Experimental.
+/* The `python` capability: the script of a Python app, run beside its document in MicroPython's embed port. Experimental.
  * Every function here runs on the caller's task, the renderer's; the interpreter runs on its own
  * stack while the caller waits. @req PLG-102 */
 #pragma once
@@ -89,7 +89,7 @@ const char *cap_python_report(void);
  * by itself or with its document. The capability's, until the next start. @req PLG-190 */
 const char *cap_python_over(void);
 
-/* The last CAP_PYTHON_LOG_BYTES a document's script printed, oldest first, into `out` with its NUL; its length. @req PLG-186 */
+/* The last CAP_PYTHON_LOG_BYTES a script printed, oldest first, into `out` with its NUL; its length. @req PLG-186 */
 #define CAP_PYTHON_LOG_BYTES 1024u
 size_t cap_python_log(char *out, size_t room);
 

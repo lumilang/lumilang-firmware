@@ -73,7 +73,7 @@ function(built_for_size component)
 endfunction()
 if(CONFIG_COMPILER_OPTIMIZATION_PERF)
     foreach(component board_fp calculator cap_control cap_ident cap_keep cap_network cap_plugins cap_ssdp cap_tcp cap_time cap_wol cap_ws
-                      chainload clock_faces example_browser hex_text launcher local_edit lumilang_remote mqtt_link plug plugin_manager pluginfs pluginfs_esp)
+                      chainload clock_faces example_browser hex_text launcher local_edit lumilang_remote mqtt_link plug plugin_manager pluginfs pluginfs_esp python_host)
         built_for_size(${component})
     endforeach()
     built_for_size(main HOT dma_chunk.c fps_overlay.c gesture.c panel_brightness.c panel_display.c panel_gesture.c panel_input.c panel_rotation.c panel_xpt2046.c pass_gauge.c)

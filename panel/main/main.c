@@ -392,11 +392,36 @@ static uint64_t fnv1a64(const char *text)
     return lumilang_fnv64(LUMILANG_FNV64_BASIS, text, strlen(text));
 }
 
+#if PANEL_PYTHON
+__attribute__((weak)) const char *plug_app_script(const plug_entry_t *app);   /* plug.h */
+
+static const char *script_of(const plug_entry_t *app) { return plug_app_script ? plug_app_script(app) : NULL; }
+
+/* An app whose script alone was mended is another app to the guard. */
+static uint64_t with_script(uint64_t id, const plug_entry_t *app)
+{
+    const char *script = script_of(app);
+    return id && script ? lumilang_fnv64(id, script, strlen(script)) : id;
+}
+
+/* Before the first frame, so none shows what the script has not set yet. A document loaded again keeps the script it has. @req PLG-130 */
+static void start_script(const plug_entry_t *app)
+{
+    const char *script = script_of(app);
+    if (script) lumilang_python_script(script, strlen(script));
+}
+#endif
+
 /* A document that restarted the panel twice is not put up again (doc_guard.h); any other is armed. @req SEC-22 */
-static bool admitted(const char *doc)
+static bool admitted(const plug_entry_t *app, const char *doc)
 {
     uint64_t id = doc == plug_view_doc ? plug_doc_fingerprint(plug_view_waiting())
                 : doc && doc != plug_view_keep && doc != EMPTY_VIEW ? fnv1a64(doc) : 0;
+#if PANEL_PYTHON
+    id = with_script(id, app);
+#else
+    (void) app;
+#endif
     if (doc_guard_admit(id)) return true;
     if (doc == plug_view_doc) plug_doc_free(plug_view_take());   /* the tree it handed over */
     notice("{\"why\":\"This screen restarted the panel and is not shown again until a new one arrives.\"}");
@@ -463,12 +488,15 @@ static void render(const plug_entry_t *app, const char *state_json)
         }
         doc = app->api->view();   /* the boot screen gave way in this very call: the app shows its own view */
     }
-    esp_err_t err = admitted(doc) ? lumilang_render_view(doc, state_json, &rep) : ESP_ERR_NOT_ALLOWED;
+    esp_err_t err = admitted(app, doc) ? lumilang_render_view(doc, state_json, &rep) : ESP_ERR_NOT_ALLOWED;
     if (err == ESP_OK) {
         s_glass_app = app;
         s_glass_id = lumilang_doc_id();
         s_no_room_said = false;
         doc_guard_rendered();
+#if PANEL_PYTHON
+        start_script(app);
+#endif
     }
     render_result(app, err, &rep);
     /* Opening an app: without this the screen left stays up and a second tap does nothing. A document an app on the

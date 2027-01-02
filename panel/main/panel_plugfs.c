@@ -46,9 +46,6 @@ static struct {
     /* The stored app on screen and the flash mapping it runs from; pinned while set. @req PLG-49 */
     char     open_id[PLUGINFS_PLUGIN_ID_LEN];
     uint32_t open_map;
-#if PLUG_BUNDLE_OPENS
-    char    *open_text;      /* a bundle's joined app, lent instead of the mapping (PLG-126) */
-#endif
 } pf;
 
 const char *panel_plugfs_error_name(pluginfs_err_t code)
@@ -143,32 +140,6 @@ void panel_plugfs_loaded_set(const char *id, uint8_t *bytes, uint32_t length)
     pf.loaded_count++;
 }
 
-#if PLUG_BUNDLE_OPENS
-/* PSRAM where the board has it, else the internal heap. */
-static void *allocate_unpacked(size_t size)
-{
-    return heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
-}
-
-/* A mapped bundle joined into the app it packs, the mapping dropped; NULL with the reason. @req PLG-126 */
-static const uint8_t *unpack(const uint8_t *mapped, uint32_t stored, size_t *length, char *why, size_t why_size)
-{
-    size_t internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), external = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    bool watched = heap_caps_monitor_local_minimum_free_size_start() == ESP_OK;
-    int64_t start = esp_timer_get_time();
-    pf.open_text = plug_bundle_join(mapped, stored, lumibundle_port_ops(), allocate_unpacked, length, why, why_size);
-    int64_t took = esp_timer_get_time() - start;
-    size_t internal_low = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-    size_t external_low = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
-    if (watched) heap_caps_monitor_local_minimum_free_size_stop();
-    pluginfs_esp_unmap(pf.open_map);
-    printf("@@UNPACK {\"stored\":%u,\"joined\":%u,\"us\":%lld,\"internal_peak\":%d,\"external_peak\":%d}\n",
-           (unsigned) stored, pf.open_text ? (unsigned) *length : 0u, (long long) took,
-           watched ? (int) (internal - internal_low) : -1, watched ? (int) (external - external_low) : -1);
-    return (const uint8_t *) pf.open_text;
-}
-#endif
-
 static const uint8_t *take_stored(const char *id, size_t *length, char *why, size_t why_size)
 {
     panel_plugfs_lock();
@@ -187,11 +158,6 @@ static const uint8_t *take_stored(const char *id, size_t *length, char *why, siz
         if (bytes == NULL) {
             snprintf(why, why_size, "its blocks could not be mapped");
         }
-#if PLUG_BUNDLE_OPENS   /* off, the installer refused every bundle, and a pushed one is refused by every host */
-        else if (plug_bundle_is(bytes, entry->length)) {
-            bytes = unpack(bytes, entry->length, length, why, why_size);
-        }
-#endif
         if (bytes != NULL) {
             snprintf(pf.open_id, sizeof(pf.open_id), "%s", id);
         }
@@ -211,12 +177,6 @@ static void give_stored(const plug_entry_t *host)
         int index = find_loaded(host->id);
         host->api->reload(index < 0 ? NULL : pf.loaded[index].bytes, index < 0 ? 0 : pf.loaded[index].length);
     }
-#if PLUG_BUNDLE_OPENS
-    if (pf.open_text != NULL) {
-        free(pf.open_text);
-        pf.open_text = NULL;
-    } else
-#endif
     if (pf.open_id[0] != '\0') {
         pluginfs_esp_unmap(pf.open_map);
     }

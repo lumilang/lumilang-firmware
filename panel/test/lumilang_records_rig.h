@@ -124,11 +124,29 @@ static inline void world(void)
     lumilang_set_bar_inset(0);
 }
 
-/* `doc` loaded with `state` and drawn once; a refusal breaks the fixture, as lumilang_test_util.h's render() does. */
-static inline void rig_load(const char *doc, const char *state, lumilang_report_t *report)
+/* `doc` loaded with `state`, not drawn yet; a refusal breaks the fixture, as lumilang_test_util.h's render() does. */
+static inline void rig_put(const char *doc, const char *state, lumilang_report_t *report)
 {
     if (lumilang_load(doc, state, report) != ESP_OK)
         broke("lumilang_load() refused a document this check depends on - doc \"%.60s%s\", state \"%s\". Nothing below this "
               "line means anything.", doc, strlen(doc) > 60 ? "..." : "", state ? state : "(none)");
+}
+
+/* ...and drawn once. */
+static inline void rig_load(const char *doc, const char *state, lumilang_report_t *report)
+{
+    rig_put(doc, state, report);
     rig_run(rig_now() + 5);
 }
+
+#if PANEL_PYTHON
+/* A Python app opened as main.c opens one: `script` started beside its document, before the first frame. Answers as
+ * lumilang_python_script(). @req PLG-130 */
+static inline bool rig_open_app(const char *doc, const char *state, const char *script, lumilang_report_t *report)
+{
+    rig_put(doc, state, report);
+    bool started = lumilang_python_script(script, strlen(script));
+    rig_run(rig_now() + 5);
+    return started;
+}
+#endif
