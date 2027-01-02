@@ -132,7 +132,7 @@ def case_python(panel, seeds):
     compared = 0
     for first in range(1, seeds + 1, 8):
         chosen = range(first, min(first + 8, seeds + 1))
-        scripts = [PROGRAM.replace("SEED", str(7919 * seed), 1).replace("GROUPS", "6") for seed in chosen]
+        scripts = [PROGRAM.replace("SEED = 7919", f"SEED = {7919 * seed}", 1) for seed in chosen]
         runs = panel.play(*[("scarf-hare", script) for script in scripts], ms=60000)
         for seed, script, theirs in zip(chosen, scripts, runs, strict=True):
             ours = in_cpython(script)
