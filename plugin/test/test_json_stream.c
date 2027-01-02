@@ -421,6 +421,26 @@ static void test_lwjson_leniency_refused(void)
     }
 }
 
+/* A document cut anywhere is refused, so a cut reply decides nothing; a number literal is read to 64 characters and
+ * refused past them, never misread. */
+static void test_cut_document_and_long_number_refused(void)
+{
+    static const char doc[] = "{\"a\":{\"b\":[1,{\"c\":\"\\u00e4\"}],\"d\":-0.5E+2},\"e\":true}";
+    char cut[sizeof doc];
+    CHECK(whole_document(doc, 1));
+    for (size_t length = 0; length < sizeof doc - 1; length++) {
+        memcpy(cut, doc, length);
+        cut[length] = 0;
+        CHECK(!whole_document(cut, 7));
+    }
+    char digits[66], number[80];
+    memset(digits, '7', sizeof digits - 1);
+    for (int count = 64; count <= 65; count++) {
+        snprintf(number, sizeof number, "{\"b\":%.*s}", count, digits);
+        CHECK(whole_document(number, 1) == (count == 64));
+    }
+}
+
 static bool nested_whole(const char *open, const char *close, int depth)
 {
     char doc[256] = "", scratch[8];
@@ -548,6 +568,7 @@ int main(void)
     test_escapes_decoded_at_every_split();
     test_escaped_names_matched_at_every_split();
     test_lwjson_leniency_refused();
+    test_cut_document_and_long_number_refused();
     test_options();
 
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);

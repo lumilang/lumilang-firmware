@@ -10,8 +10,8 @@
  * last at. Asking the owner again on every boot is not an option, so that
  * fact has to outlive a reboot.
  *
- * Until this capability there was no sanctioned way to do it, and the Samsung
- * plugin did the only thing left: it included `nvs.h` and called ESP-IDF's
+ * Until this capability there was no sanctioned way to do it, and the first
+ * plugin that paired did the only thing left: it included `nvs.h` and called ESP-IDF's
  * key/value API directly. That is not a misbehaving plugin, it is a missing
  * capability - which is why the answer here is a new boundary rather than a
  * rule telling plugins not to do the thing they have to do.

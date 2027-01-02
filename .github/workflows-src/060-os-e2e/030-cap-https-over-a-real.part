@@ -130,10 +130,6 @@
               python3 tools/ci_shard.py --step 'os-e2e/The HA library acknowledges a press and is still at rest' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/The HA library acknowledges a press and is still at rest' --traced --check || exit 0
               python3 lumilang/test_ha_look.py
-          # The sweep above composes each plugin alone, which makes samsung-tv its
-          # own home app - so plug.c never calls stop(), and the test asking
-          # whether a queued control command survives an app close skips itself.
-          # @req PLG-52
           # lumilang-remote's claim on the front needs a home app and another.
           # @req PLG-94
           - name: Tests that need a second app in the set (tier 1)
@@ -142,7 +138,6 @@
             run: |
               python3 tools/ci_shard.py --step 'os-e2e/Tests that need a second app in the set (tier 1)' --check || exit 0
               python3 tools/ci_when.py --base "$CI_PR_BASE" --step 'os-e2e/Tests that need a second app in the set (tier 1)' --traced --check || exit 0
-              python3 plugin/host/harness.py test samsung-tv --with sonos-remote
               python3 plugin/host/harness.py test lumilang-remote --with launcher --with calculator
               python3 plugin/host/harness.py test lumilang-remote --with launcher --with example-browser
               python3 plugin/host/harness.py test example-browser --with launcher

@@ -379,7 +379,7 @@ bool gest_handle_visible(const gest_t *g);
  *
  * ------------------------------------------------------- and waking is not a press
  *
- * These panels drive a Samsung television, Sonos zones and Wake-on-LAN. A
+ * These panels drive televisions, Sonos zones and Wake-on-LAN. A
  * brush past a sleeping one must not turn the television on, so the touch
  * that wakes the panel is consumed **entirely** - and "entirely" is the
  * load-bearing word, because swallowing only the press is the classic wrong

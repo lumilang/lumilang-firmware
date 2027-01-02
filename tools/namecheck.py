@@ -416,7 +416,7 @@ def judge(word_list, path, text, only_lines=None):
 # --- git -----------------------------------------------------------------------
 
 def git(*arguments):
-    result = subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, text=True, errors="replace")
     if result.returncode:
         detail = result.stderr.strip() or f"exit {result.returncode}"
         raise CannotRun(f"git {' '.join(arguments)}: {detail}")

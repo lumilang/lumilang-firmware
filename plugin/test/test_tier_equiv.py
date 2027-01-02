@@ -51,14 +51,14 @@ def _check(name, ok, detail_fn=lambda: ""):
 # not fetched yet - PLAB-20's gap 3); one retry is allowed.
 def check_harness_counts_skips():
     for _attempt in range(2):
-        r = _sh("python3 plugin/host/harness.py test samsung-tv", timeout=120)
+        r = _sh("python3 plugin/host/harness.py test sonos-remote", timeout=120)
         if r.returncode == 0 or "cJSON.c did not compile" not in (r.stdout + r.stderr):
             break
     suite_out = r.stdout.split("\ntier 1:")[0]
     reasons = re.findall(r"^  SKIP  \S", suite_out, re.M)
     tally = re.search(r"\b0 failures, 2 skipped\b", r.stdout)
     closing = re.search(r"^tier 1: 1 suite\(s\), 2 test\(s\) SKIPPED", r.stdout, re.M)
-    _check("harness.py test samsung-tv: both guarded tests counted as skipped (#490)",
+    _check("harness.py test sonos-remote: both guarded tests counted as skipped (#490)",
            r.returncode == 0 and len(reasons) == 2 and tally and closing,
            lambda: f"returncode={r.returncode} reasons={len(reasons)}\n"
                    f"{r.stdout[-2000:]}\n{r.stderr[-1000:]}")

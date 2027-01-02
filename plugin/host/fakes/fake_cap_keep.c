@@ -5,7 +5,7 @@
  * memory, starting empty.
  *
  * This replaces plugin/host/shim/nvs.h, which existed only because the
- * Samsung plugin reached around the capabilities and called ESP-IDF's NVS
+ * first plugin that paired reached around the capabilities and called ESP-IDF's NVS
  * directly - the harness had to stand in for a boundary that was not there.
  * Now there is one, so the stand-in belongs here with the other fakes, where
  * test_boundaries.py checks it is exactly the capability's width.

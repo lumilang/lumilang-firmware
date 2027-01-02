@@ -27,7 +27,7 @@
         run: |
           set -euo pipefail
           lvgl=$(sed -n 's/.*lvgl\/lvgl: *"[~^]*\([0-9.]*\)".*/\1/p' panel/main/idf_component.yml)
-          cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/plugins/samsung-proto/deps/cjson.json)   # cJSON is host-only (PLG-133)
+          cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/test/deps/cjson.json)   # cJSON is host-only (PLG-133)
           for v in "$lvgl" "$cjson"; do
             [ -n "$v" ] || { echo "a pinned version could not be read - see this step"; exit 1; }
           done

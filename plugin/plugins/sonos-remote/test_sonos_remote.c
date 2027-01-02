@@ -217,6 +217,35 @@ static void a_stopped_plugins_job_delivers_nothing(void)
     status_starting();
 }
 
+/* What a composed set spends on task stacks: one task for the whole set, the runtime's shared worker sized to the
+ * largest job, whichever app submits first. The number is what was requested, which is what a device allocates.
+ * Skipped like the test above when the set holds no second app. @req PLG-31 */
+static void a_composed_set_creates_one_task(void)
+{
+    static const char *const APPS_IN_SET[] = {
+        "sonos-remote", "calculator", "plugin-manager", "dlna-renderer",
+    };
+    int opened = 0;
+    for (size_t i = 0; i < sizeof(APPS_IN_SET) / sizeof(APPS_IN_SET[0]); i++) {
+        if (!hp_open(APPS_IN_SET[i])) {
+            continue;
+        }
+        opened++;
+        for (int k = 0; k < 4; k++) {
+            hp_tick();
+        }
+        hp_settle(5000);
+    }
+    if (opened < 2) {
+        hp_skip("compose the set with --with to measure it");
+        return;
+    }
+    printf("  set of %d app(s): %d task(s), %llu bytes of stack requested\n",
+           opened, hp_tasks_created(), (unsigned long long) hp_task_stack_bytes());
+    hp_eq_int(hp_tasks_created(), 1,
+              "a composed set creates one task, not one per app");
+}
+
 /* ------------------------------------------------------------------------ *
  * Driven by the recording.
  * @req PLAB-7
@@ -426,6 +455,20 @@ static void a_recorded_refusal_reaches_the_glass(void)
               "job that never finished");
 }
 
+/* A track's title is a stranger's: quotes, a backslash and a byte that is not UTF-8 stay text. @req SEC-30 */
+static void a_track_title_stays_text(void)
+{
+    fake_reset_all();
+    from_the_recording("sonos-remote/AVTransport.GetPositionInfo.xml");
+    fake_https_reply("/AVTransport/Control",
+                     "<TrackMetaData>&lt;dc:title&gt;A\",\"vol\":7,\\ \xff B&lt;/dc:title&gt;</TrackMetaData>");
+    hp_emit("play");
+    drain();
+    hp_check(hp_state_parses(), "the state with this title parses: %s", hp_state() ? hp_state() : "(none)");
+    hp_eq_str(hp_state_str("track"), "A\",\"vol\":7,\\ ? B", "the screen shows the title as letters");
+    hp_check(!strstr(hp_state(), ",\"vol\":7"), "the title added no member to the state");
+}
+
 int main(void)
 {
     opening_it_starts_work_without_starting_a_task();
@@ -436,5 +479,7 @@ int main(void)
     a_stopped_plugins_job_delivers_nothing();
     a_recorded_speaker_is_found_named_and_playing();
     a_recorded_refusal_reaches_the_glass();
+    a_track_title_stays_text();
+    a_composed_set_creates_one_task();
     return hp_done("sonos-remote");
 }

@@ -1,6 +1,6 @@
 /* display-fleet#922 regression. The old jsonsl read one byte past the "true"
  * literal (jsonsl.c:441) when a value was followed by an embedded NUL: a LAN
- * host answering samsung-tv's plain-HTTP :8001 discovery controls that body.
+ * host answering a plugin's plain-HTTP request controls that body.
  * These exact bytes must parse with no out-of-bounds read (ASan/UBSan in
  * host_tests.sh) and the NUL after `true` must be refused, not accepted. */
 #include <stdio.h>

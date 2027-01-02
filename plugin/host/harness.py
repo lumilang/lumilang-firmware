@@ -212,7 +212,7 @@ class Dep:
         return self.found
 
 
-CJSON_PIN = ROOT / "plugin" / "plugins" / "samsung-proto" / "deps" / "cjson.json"   # the host tests' cJSON (PLG-133)
+CJSON_PIN = ROOT / "plugin" / "test" / "deps" / "cjson.json"   # the host tests' cJSON (PLG-133)
 
 
 def cjson_pin():
@@ -265,7 +265,7 @@ CJSON_DEP = Dep(
       f"export CJSON_DIR=$(python3 tools/fetchdep.py {CJSON_PIN.relative_to(ROOT)})"),
      ("point $CJSON_DIR at a checkout, as .github/workflows/build.yml does",
       f"git clone --depth 1 -b "
-      f"{cjson_pin() or '<the tag plugin/plugins/samsung-proto/deps/cjson.json pins>'} "
+      f"{cjson_pin() or '<the tag plugin/test/deps/cjson.json pins>'} "
       f"https://github.com/DaveGamble/cJSON.git /tmp/cjson && "
       f"export CJSON_DIR=/tmp/cjson")))
 CJSON = CJSON_DEP.path
@@ -1282,8 +1282,8 @@ def cmd_test(a):
         res, setdir, srcs, incs, fakes, per_src, extra = compose(
             set_ids, name, https=a.https, net=a.net, keep=a.keep)
         # Two plugins in one set may both REQUIRE json, and the same file twice
-        # is a link error. cmd_render has said this since the day samsung-tv
-        # and plugin-manager could first be drawn together; a tier-1 set can
+        # is a link error. cmd_render has said this since two such
+        # plugins could first be drawn together; a tier-1 set can
         # hold two plugins now, so it says it here too.
         srcs = list(dict.fromkeys(srcs))
         for t in tests:
@@ -1735,7 +1735,7 @@ def cmd_render(a):
 
     A view is not always a plugin on its own. The launcher draws a tile per
     app in the image, so asking what it looks like means composing it *with*
-    the apps; `--with samsung-tv` is that, and without it the launcher renders
+    the apps; `--with sonos-remote` is that, and without it the launcher renders
     an empty screen that is correct and useless. The set is resolved by plugc,
     so a combination it would refuse for the device is refused here too.
     """

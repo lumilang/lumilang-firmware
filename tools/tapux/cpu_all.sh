@@ -6,8 +6,6 @@ ROOT=$(realpath "${TAPUX_ROOT:-../..}"); X=$ROOT/lumilang/examples; PL=$ROOT/plu
 run() { node cpu.mjs "$W" "$1" "$2" "$3" "$O/$4.json"; }
 run $X/living_room/living_room.lumi.json $X/living_room/living_room.state.json 480x320 living_room_480
 run $X/living_room/living_room.lumi.json $X/living_room/living_room.state.json 320x240 living_room_320
-run $PL/samsung-tv/samsung_tv_keys.lumi.json - 480x320 samsung_tv_keys_480
-run $PL/samsung-tv/samsung_tv_keys.lumi.json - 320x240 samsung_tv_keys_320
 run $PL/calculator/calculator.lumi.json - 480x320 calculator_480
 run $PL/grid-demo/grid.lumi.json - 480x320 grid_480
 run $X/watch-launcher/watch-launcher.lumi.json $X/watch-launcher/watch-launcher.state.json 480x320 watch_launcher_480

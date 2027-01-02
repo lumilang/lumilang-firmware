@@ -43,7 +43,7 @@ runs:
         wasi=$(jq -er .version tools/wasmsim/deps/wasi-sdk.json)
         binaryen=$(jq -er .version tools/wasmsim/deps/binaryen.json)
         # cJSON is host-only test code now (PLG-133): its version is the host tests' own fetchdep pin.
-        cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/plugins/samsung-proto/deps/cjson.json)
+        cjson=$(sed -n 's/.*releases\/tag\/v\([0-9.]*\)".*/\1/p' plugin/test/deps/cjson.json)
         for v in "$lvgl" "$wamr" "$wasi" "$cjson" "$binaryen"; do
           [ -n "$v" ] || { echo "a pinned version could not be read - see this step"; exit 1; }
         done

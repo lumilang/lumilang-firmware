@@ -362,12 +362,9 @@ $CC -std=gnu17 -D_GNU_SOURCE -o "$OUT/test_cap_https_request_wire" test_cap_http
 run test_cap_https_request_wire
 fi
 
-$CC -o "$OUT/test_samsung_proto" test_samsung_proto.c ../plugins/samsung-proto/samsung_proto.c \
-    ../../panel/components/json_stream/json_stream.c "$LWJSON_SRC" -I../plugins/samsung-proto/include \
-    -I../../panel/components/json_stream/include -I"$LWJSON_INC"
-run test_samsung_proto
-
-CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py ../plugins/samsung-proto/deps/cjson.json)}"
+# The labs and lumilang-homeassistant still read the pin at its old path; that copy goes when they read this one.
+cmp deps/cjson.json ../plugins/samsung-proto/deps/cjson.json
+CJSON="${CJSON_DIR:-$(python3 ../../tools/fetchdep.py deps/cjson.json)}"
 
 # @req OTA-17: which image of the dev manifest a chip takes, and which bodies are no manifest (PLG-133).
 $CC -o "$OUT/test_ota_manifest" ../../panel/test/test_ota_manifest.c ../../panel/main/ota_manifest.c \

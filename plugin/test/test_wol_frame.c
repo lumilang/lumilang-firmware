@@ -4,9 +4,9 @@
  *
  * Wake-on-LAN has no acknowledgement and, on this bench, no broadcast
  * domain: SLIRP is NAT with nothing behind it, so the broadcast copy goes
- * nowhere and test_samsung_loop.sh can only see the unicast copy arrive
- * at a listener. Whether the *bytes* are the ones a NIC wakes on is a
- * different question, and one that fits a host:
+ * nowhere and only the unicast copy can arrive at a listener. Whether the
+ * *bytes* are the ones a NIC wakes on is a different question, and one
+ * that fits a host:
  *
  *     cc -Wall -Wextra -Werror -o test_wol_frame test_wol_frame.c \
  *        ../caps/cap_wol/wol_frame.c -I../caps/cap_wol
@@ -20,10 +20,8 @@
  * leaves the panel's interface as a broadcast rather than being dropped
  * by an access point that filters them; that the TV's NIC is listening in
  * standby (a setting on the set, off on some); that the MAC the plugin
- * learned from /api/v2/ is the interface the TV sleeps on (wifiMac is,
- * for a TV on WiFi; a set on Ethernet reports the wired one elsewhere);
- * or that the switch between them forwards it. Those are on the
- * first-contact list in samsung_tv.c.
+ * learned is the interface the TV sleeps on; or that the switch between
+ * them forwards it. Those need a real device.
  */
 #include <stdio.h>
 #include <string.h>
@@ -71,9 +69,8 @@ static void frame_for(const uint8_t mac[6], const char *label)
 
 int main(void)
 {
-    /* The mock TV's MAC, the one the bench sees in @@WOL. */
-    static const uint8_t samsung[6] = { 0x04, 0xB9, 0xE3, 0x00, 0x00, 0x01 };
-    frame_for(samsung, "the mock TV");
+    static const uint8_t device_mac[6] = { 0x04, 0xB9, 0xE3, 0x00, 0x00, 0x01 };
+    frame_for(device_mac, "a device");
 
     /* A MAC that is itself 0xFF in places must not be mistaken for the
      * sync stream, and one of zeros must not be dropped as empty. */
@@ -88,7 +85,7 @@ int main(void)
      * repetition is not silently the first one's. */
     uint8_t a[WOL_FRAME_LEN], b[WOL_FRAME_LEN];
     static const uint8_t other[6] = { 0x04, 0xB9, 0xE3, 0x00, 0x00, 0x02 };
-    wol_frame(samsung, a);
+    wol_frame(device_mac, a);
     wol_frame(other, b);
     ok(memcmp(a, b, WOL_FRAME_LEN) != 0 && memcmp(a, b, 6) == 0,
        "two MACs differ only after the sync stream");

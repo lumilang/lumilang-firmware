@@ -62,7 +62,7 @@ store:
 images:                       # every image this panel can be running
   - name: remote
     store_id: remote          # the channel it is published on
-    set: [launcher, plugin-manager, samsung-tv]
+    set: [launcher, plugin-manager, sonos-remote]
     version: 0.1.0
     build: dev                # optional: the build after the set (OTA-5).
                               #   `dev` is a hand build, and holds; absent,

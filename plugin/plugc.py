@@ -1811,8 +1811,8 @@ REACH = {
     "https":   ("any",
                 "A request to a caller-supplied URL. This is the judgement "
                 "call in the table and it was made deliberately: the plugin "
-                "manager uses it to fetch the store and the Samsung remote "
-                "uses it against a television in the room, and one capability "
+                "manager uses it to fetch the store and a remote may "
+                "use it against a television in the room, and one capability "
                 "cannot tell those apart. So the tag follows what the "
                 "capability *permits*, not what today's callers happen to do - "
                 "and the app that installs other apps carrying the tag is the "

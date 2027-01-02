@@ -110,7 +110,7 @@ FASTPATH = os.environ.get("LUMILANG_FASTPATH_DIR")
 # lumilang costs, and lumilang does not call cJSON any more: leaving 30 KB of
 # unreachable library in the account would make every `.text` comparison here
 # a comparison of the wrong thing. The FIRMWARE still links cJSON, for
-# panel_ota.c, panel_ota_mqtt.c, plugin_manager.c and samsung_proto.c, so
+# panel_ota.c, panel_ota_mqtt.c, and plugin_manager.c, so
 # there is no flash saving on the board - that is a separate figure, taken
 # from a real esp32s3 link, and it is in the PR that made this change.
 #
@@ -278,7 +278,7 @@ def ensure_cjson():
         if (c / "cJSON.c").exists():
             return c, "already here"
     match = re.search(r"releases/tag/v([0-9.]+)\"",   # the host tests' pin: the firmware has no cJSON (PLG-133)
-                  (ROOT / "plugin" / "plugins" / "samsung-proto" / "deps" / "cjson.json").read_text())
+                  (ROOT / "plugin" / "test" / "deps" / "cjson.json").read_text())
     tag = "v" + match.group(1) if match else "v1.7.19"
     cache = Path(os.environ.get("LVGLCMP_CACHE", "/tmp/lvglcmp-cjson"))
     d = cache / f"cJSON-{tag.lstrip('v')}"

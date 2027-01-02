@@ -47,9 +47,6 @@
       #                   been given Wi-Fi yet - which is every panel one
       #                   minute after it is flashed - it opens on an empty
       #                   list. The first set should not need a network.
-      #   samsung-tv      not fit to ship (owner decision 2026-12-25); it
-      #                   returns only after a rework. Shipped 2026-09-08 to
-      #                   2026-12-25; its source and tests stay in the tree.
       #
       # Adding to this list is a product decision and it costs flash: the
       # step below prints what is left in the app slot.

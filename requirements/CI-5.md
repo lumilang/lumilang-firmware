@@ -18,7 +18,7 @@ to one branch of the `if` only.
 
 ## accepts
 
-- the end-to-end scenario runs on every push, with no ESP-IDF container and no emulator, and a change that breaks the launcher, the plugin manager's install path, the calculator or the Samsung remote's first screen fails it
+- the end-to-end scenario runs on every push, with no ESP-IDF container and no emulator, and a change that breaks the launcher, the plugin manager's install path, the calculator or the Sonos remote's first screen fails it
 - the host suite - tier 1, the capability contract, the module conformance run and the plugin boundary - runs on every push
 - every step's screenshot and tree dump is downloadable from a green run on main, and from a failing pull request run (CI-9), under a name that says which step it is
 - the panel is compiled in both board configurations, and a failure names which one
@@ -27,16 +27,14 @@ to one branch of the `if` only.
 ## note
 
 Knowingly unmet: this job runs the tinylab's contents on a runner, not the
-tinylab image, so the lab-based CI rule stays `next`. The Samsung remote is not shown because
-there is no television on the bench, so it correctly draws its `offline`
-document; an `ssdp:` block in the runner would close that. It was once refused
-at every geometry; re-measured 2026-09-06 on `main`, it opens at a pool
-high-water of 35,448 B of about 91,200 usable (39%), 58 widgets, with a 96 KB
-pool (display-fleet#77, CAP-1) and a per-kind charge. The calculator readout
+tinylab image, so the lab-based CI rule stays `next`. The densest
+screen, a TV remote of 58 widgets (out of the tree since 2027-01-02), opened
+2026-09-06 at a pool high-water of 35,448 B of about 91,200 usable (39%), with
+a 96 KB pool (display-fleet#77, CAP-1) and a per-kind charge. The calculator readout
 once failed to change because a redraw held two screens; display-fleet#144
 deletes the screen first, and the `sum` step asserts `calc_readout: "15"`. The
-evidence is now a ratchet: `panel/test/lvglcmp` carries `shipped-remote`, its
-redraw and multiclass cases, and `shipped-keypad` with its redraw (added
+evidence is now a ratchet: `panel/test/lvglcmp` carries `dense-remote`
+(the remote's key page) and `shipped-keypad` with its redraw (added
 2026-09-06: redraw `pool_max` 26,496 B, equal to the build's), so the
 two-screen peak returning fails.
 

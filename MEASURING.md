@@ -110,8 +110,8 @@ tells a plugin author, in its provenance note, that because the calculator asks
 for no capabilities "its image carries no lwIP and no mbedTLS — which is the
 sharing claim in PLG-1 as a number you can weigh". The composed panel today
 links `liblwip.a` (96,047 B), `libmbedtls.a` (98,164), `libmbedcrypto.a`
-(87,998) and the rest **with no plugins at all**; adding samsung-tv, the
-network-heavy plugin, grows lwIP by 770 bytes and *shrinks* mbedcrypto by 32.
+(87,998) and the rest **with no plugins at all**; adding a
+network-heavy plugin (a TV remote, since removed) grows lwIP by 770 bytes and *shrinks* mbedcrypto by 32.
 The manifest was true when written, is false now, and reads identically in both
 states.
 

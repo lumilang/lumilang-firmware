@@ -160,14 +160,6 @@
    21,
    54
   ],
-  "plugin/plugins/samsung-tv/samsung_tv.c::event": [
-   17,
-   45
-  ],
-  "plugin/plugins/samsung-tv/samsung_tv.c::handle": [
-   20,
-   74
-  ],
   "plugin/plugins/sonos-remote/sonos_parse.c::sonos_now_playing": [
    17,
    38
@@ -219,14 +211,6 @@
   "plugin/test/test_qemu.py::pixel_at": [
    18,
    50
-  ],
-  "plugin/test/test_samsung_proto.c::device": [
-   17,
-   35
-  ],
-  "plugin/test/test_samsung_proto.c::lifecycle": [
-   20,
-   81
   ],
   "plugin/test/test_ws_wire.c::frames": [
    27,

@@ -369,7 +369,7 @@ def check_plugin_includes(fail):
         # plug_every and plug_publish, and there is no longer a reason for a
         # plugin to name a scheduler. Five plugins used to, each dragging a
         # different corner of FreeRTOS into the host tiers to be modelled -
-        # which is how samsung-tv came to be renderable on a host and
+        # which is how one TV remote came to be renderable on a host and
         # sonos-remote did not, the whole difference being that one author
         # reached for a mutex and the other for a binary semaphore.
         #

@@ -52,7 +52,7 @@ images:
   # is the pool, and every app in the set costs launcher tiles and a `plug`
   # entry whether or not it is open.
   - name: everything
-    set: [launcher, plugin-manager, calculator, samsung-tv, clock-faces]
+    set: [launcher, plugin-manager, calculator, sonos-remote, clock-faces]
     version: 0.1.0
     boots: true
 
@@ -62,7 +62,7 @@ steps:
     expect:
       open: launcher
       at_home: true
-      present: [open_calculator, open_samsung-tv]
+      present: [open_calculator, open_sonos-remote]
 
   - name: calculator
     do: tap
@@ -123,34 +123,33 @@ steps:
     expect:
       open: launcher
       at_home: true
-      present: [open_calculator, open_samsung-tv]
+      present: [open_calculator, open_sonos-remote]
 
   - name: remote
-    # The other dense document; with no television on the bench the offline
-    # page opens.
+    # A second app; there is no speaker on the bench.
     do: tap
-    target: open_samsung-tv
+    target: open_sonos-remote
     expect:
-      open: samsung-tv
-      present: [status, offline, search]
+      open: sonos-remote
+      present: [sonos_title, sonos_note, btn_play]
 
   - name: remote-key
     do: tap
-    target: search
+    target: btn_play
     after_ms: 4000
     expect:
-      open: samsung-tv
-      present: [status, offline, search]
+      open: sonos-remote
+      present: [sonos_title, sonos_note, btn_play]
 
   - name: sheet-again
-    # Over the second dense app, and there is still room to build it.
+    # Over the second app, and there is still room to build it.
     do: drag
     x: 240
     y: 2
     dy: 150
     expect:
       present: [set_wifi, set_nav, set_close]
-      resident: [status, search]
+      resident: [sonos_note, btn_play]
       document_room: dlc35010r
 
   - name: sheet-end
