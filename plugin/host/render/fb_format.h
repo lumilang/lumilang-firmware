@@ -10,13 +10,14 @@
 
 /* "rgb565" (or NULL): every LCD board. "i1": LVGL's own luminance threshold, no
  * dithering. "l8": LVGL's 8-bit grey; "epd" is the e-paper board's L8 frame
- * (epd_frame.h). A 24-bit or 32-bit picture is the separate `--depth` debug build. */
+ * (epd_frame.h); "argb8888" straight alpha, for a page that shows through a screen. A 24-bit or 32-bit picture is the separate `--depth` debug build. */
 static inline int fb_format_from(const char *s, lv_color_format_t *out)
 {
     if (!s || !strcmp(s, "rgb565")) *out = LV_COLOR_FORMAT_NATIVE;
     else if (!strcmp(s, "rgb565-swapped")) *out = LV_COLOR_FORMAT_RGB565_SWAPPED;   /* a swap_bytes panel (HW-193) */
     else if (!strcmp(s, "i1")) *out = LV_COLOR_FORMAT_I1;
     else if (!strcmp(s, "l8") || !strcmp(s, "epd")) *out = LV_COLOR_FORMAT_L8;
+    else if (!strcmp(s, "argb8888")) *out = LV_COLOR_FORMAT_ARGB8888;
     else return 0;
     return 1;
 }
@@ -62,7 +63,7 @@ static inline void fb_row(lv_color_format_t cf, const uint8_t *src, int n, uint8
             o[0] = src[2];
             o[1] = src[1];
             o[2] = src[0];
-            if (bpp == 4) o[3] = 0xff;
+            if (bpp == 4) o[3] = cf == LV_COLOR_FORMAT_ARGB8888 ? src[3] : 0xff;
         }
         return;
     default:
