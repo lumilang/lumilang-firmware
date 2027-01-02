@@ -80,6 +80,20 @@ def make_leaf(authority, first, last, serial):
     return key, cert
 
 
+def make_served(authority, address):
+    """The authority's PEM, and a server's (certificate then key) for an IP address the panel dials by number: good from two
+    days ago for a month."""
+    import ipaddress
+    key = ec.generate_private_key(ec.SECP256R1())
+    names = x509.SubjectAlternativeName([x509.DNSName(address), x509.IPAddress(ipaddress.ip_address(address))])
+    cert = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, address)]))
+            .issuer_name(authority[1].subject).public_key(key.public_key()).serial_number(7)
+            .not_valid_before(NOW - dt.timedelta(days=2)).not_valid_after(NOW + dt.timedelta(days=30))
+            .add_extension(names, critical=False).sign(authority[0], hashes.SHA256()))
+    pem = serialization.Encoding.PEM
+    return authority[1].public_bytes(pem), cert.public_bytes(pem) + key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+
+
 def bundle_hex(authority):
     """esp_crt_bundle's layout for one authority: u32 offset, then u16 name length, u16 key length, name, key."""
     name = authority[1].subject.public_bytes()

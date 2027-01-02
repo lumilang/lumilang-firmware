@@ -35,12 +35,11 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "panel" / "test"), str(ROOT / "plugin")]
-import qemu_ota_https as bench  # noqa: E402  - its flash file and check()
-from qemu_ota_https import Board  # noqa: E402
-from mqtt_router import Router  # noqa: E402
+import qemu_ota_https as bench   # beside this file: its flash file and check()
+from mqtt_router import Router
+from qemu_ota_https import Board
 
+ROOT = Path(__file__).resolve().parents[2]
 PORT = int(os.environ.get("DEAD_BROKER_PORT", "18881"))
 DOOR, PLAIN = PORT, PORT + 1
 HOST = "10.0.2.2"
@@ -181,23 +180,12 @@ class Door:
 
 
 def certificates(work):
-    """One throwaway authority and a certificate of its for HOST; the servers' context. As qemu_slow_lines.py's."""
-    import datetime
-    import ipaddress
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from qemu_cert_dates import bundle_hex, make_authority
-    authority, key = make_authority(), ec.generate_private_key(ec.SECP256R1())
-    now = datetime.datetime.now(datetime.timezone.utc)
-    certificate = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, HOST)]))
-                   .issuer_name(authority[1].subject).public_key(key.public_key()).serial_number(7)
-                   .not_valid_before(now - datetime.timedelta(days=2)).not_valid_after(now + datetime.timedelta(days=30))
-                   .add_extension(x509.SubjectAlternativeName([x509.DNSName(HOST), x509.IPAddress(ipaddress.ip_address(HOST))]), critical=False)
-                   .sign(authority[0], hashes.SHA256()))
-    (work / "ca.pem").write_bytes(authority[1].public_bytes(serialization.Encoding.PEM))
-    (work / "server.pem").write_bytes(certificate.public_bytes(serialization.Encoding.PEM) + key.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    """One throwaway authority and a certificate of its for HOST, for the door; the authority as the panel's TESTCA takes it."""
+    from qemu_cert_dates import bundle_hex, make_authority, make_served
+    authority = make_authority()
+    ours, served = make_served(authority, HOST)
+    (work / "ca.pem").write_bytes(ours)
+    (work / "server.pem").write_bytes(served)
     (work / "testca").write_text(bundle_hex(authority))
 
 
