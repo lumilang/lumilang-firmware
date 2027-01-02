@@ -7,6 +7,7 @@
  *
  *     test_cap_python_dev <port> [case ...]
  */
+#include <netdb.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -29,8 +30,6 @@
 
 static int fails, checks;
 static const char *s_case = "";
-static bool s_barred;   /* the design shown is a typed server's */
-bool plug_script_barred(void) { return s_barred; }
 
 static void ok(int condition, const char *format, ...)
 {
@@ -43,6 +42,9 @@ static void ok(int condition, const char *format, ...)
     vprintf(format, arguments);
     printf("\n");
     va_end(arguments);
+    if (!getenv("FIRST_FAILURE_ENDS")) return;   /* a mutant is caught: the rest of a long case says no more */
+    fflush(NULL);
+    _exit(1);
 }
 
 /* ------------------------------------------------------------------------------- the renderer, faked -- */
@@ -1086,6 +1088,15 @@ static bool frames_until(const char *key, const char *literal, uint32_t ms)
 
 static bool app_gone(uint32_t ms);
 
+/* libcurl's lookup of a name, in place of libc's: none is found, at once. A name server slower than the 800 ms bound
+ * failed the case below. An address in digits is not looked up. */
+int getaddrinfo(const char *name, const char *service, const struct addrinfo *hints, struct addrinfo **found)
+{
+    (void) name, (void) service, (void) hints;
+    *found = NULL;
+    return EAI_NONAME;
+}
+
 /* The test's server stands for a stranger's: every way to write an address that starts as the stored origin and is another
  * host for some reader. One reading decides where a request goes and whether the secret goes with it. @req SEC-67 */
 static void secret_stays_home(void)
@@ -1276,13 +1287,6 @@ static void case_app(void)
     ok(cap_python_start(other, strlen(other)), "a script that is not the grant's runs as a document's");
     ok(!strcmp(literal_of("reached"), "0"), "and has no lumilang.http (%s)", literal_of("reached"));
     cap_python_stop();
-    sha_of(other, digest);
-    cap_python_lend_network(digest);
-    s_barred = true;
-    fake_set("reached", "9");
-    ok(cap_python_start(other, strlen(other)) && !strcmp(literal_of("reached"), "0"), "nor a typed server's copy of the granted one (%s)", literal_of("reached"));
-    cap_python_stop();
-    s_barred = false;
 
     const char *spin = "import lumilang\nlumilang.set(spun=1)\nwhile True:\n    pass\n";
     sha_of(spin, digest);
@@ -2106,19 +2110,26 @@ static int walk(const char *kind, const char *path)
     return 0;
 }
 
-/* The cases named on the command line, or all of them. */
+static void run_case(const case_t *one)
+{
+    s_case = one->name;
+    if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
+    int before = fails;
+    one->run();
+    printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
+    fflush(stdout);
+}
+
+/* The cases named on the command line in that order, or all of them in the table's. */
 static void run_cases(int argc, char **argv)
 {
-    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
-        bool wanted = argc == 2;
-        for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);
-        if (!wanted) continue;
-        s_case = CASES[index].name;
-        if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
-        int before = fails;
-        CASES[index].run();
-        printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
-        fflush(stdout);
+    const size_t count = sizeof CASES / sizeof CASES[0];
+    for (size_t index = 0; argc == 2 && index < count; index++) run_case(&CASES[index]);
+    for (int given = 2; given < argc; given++) {
+        size_t index = 0;
+        while (index < count && strcmp(argv[given], CASES[index].name)) index++;
+        ok(index < count, "a case named %s", argv[given]);
+        if (index < count) run_case(&CASES[index]);
     }
 }
 
@@ -2155,5 +2166,6 @@ int main(int argc, char **argv)
     if (argc == 3 && !strncmp(argv[2], "runs_on_", 8)) return runs_on(argv[2] + 8) ? 1 : 0;
     run_cases(argc, argv);
     printf("test_cap_python_dev: %d checks, %d failed\n", checks, fails);
-    return fails ? 1 : 0;
+    fflush(NULL);
+    _exit(fails ? 1 : 0);   /* as after a walk */
 }

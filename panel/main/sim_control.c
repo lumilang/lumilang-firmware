@@ -1,6 +1,6 @@
 /*
  * The console UART reader, and the bench's verbs that push a document, a
- * state or a theme in or stand for a condition: LUMILANG, FSTATE, FTHEME, DTEST,
+ * state or a theme in or stand for a condition: LUMILANG, APPSCRIPT, FSTATE, FTHEME, DTEST,
  * OTASIM and HOLDRAM. Every other verb is ctrl_channel.c's, on every backend. These stay behind PANEL_SIM because the
  * product already has their path, the server, and their buffers are most of
  * this file's .bss. QEMU has no touch controller, so the host drives the
@@ -54,6 +54,9 @@ static char *s_doc;
 static size_t s_line_max = SIM_LINE_MAX;
 static char s_state_json[1024];
 static volatile bool s_doc_ready;
+#if PANEL_PYTHON
+static char *s_script;   /* APPSCRIPT: what runs beside the next LUMILANG, as a Python app's. @req PLG-130 */
+#endif
 static char s_theme[1024];           /* a theme message, as dn/lumilang/theme carries it */
 static volatile bool s_theme_ready;
 
@@ -78,8 +81,16 @@ static void run_lumilang(void)
     lumilang_report_t r;
     /* The bench's push stands for a server's, so it meets the same guard (SEC-22). */
     uint64_t id = lumilang_fnv64(LUMILANG_FNV64_BASIS, s_doc, strlen(s_doc));
+#if PANEL_PYTHON
+    char *script = s_script;
+    s_script = NULL;
+    if (script) id = lumilang_fnv64(id, script, strlen(script));   /* the same screen with another script is another app */
+#endif
     if (!doc_guard_admit(id)) {
         printf("@@LUMILANG {\"ok\":false,\"err\":\"barred\"}\n");
+#if PANEL_PYTHON
+        free(script);
+#endif
         fflush(stdout);
         return;
     }
@@ -87,6 +98,10 @@ static void run_lumilang(void)
     esp_err_t err = lumilang_load(s_doc, s_state_json[0] ? s_state_json : NULL, &r);
     int64_t us = esp_timer_get_time() - t0;
     if (err == ESP_OK) doc_guard_rendered();
+#if PANEL_PYTHON
+    if (err == ESP_OK && script) lumilang_python_script(script, strlen(script));
+    free(script);
+#endif
 
     if (err != ESP_OK) {
         printf("@@LUMILANG {\"ok\":false,\"err\":\"%s\"}\n", esp_err_to_name(err));
@@ -246,6 +261,16 @@ static bool bench_verb(const char *line)
         printf(good ? "@@OK TESTCA %u\n" : "@@ERR TESTCA\n", (unsigned) bytes);
         return true;
     }
+#if PANEL_PYTHON
+    if (strncmp(line, "APPSCRIPT ", 10) == 0) {
+        size_t hex = strlen(line + 10), bytes = hex / 2;
+        free(s_script);
+        s_script = calloc(1, bytes + 1);
+        bool good = s_script && hex_decode(line + 10, hex, (uint8_t *) s_script, bytes);
+        printf(good ? "@@OK APPSCRIPT %u\n" : "@@ERR APPSCRIPT\n", (unsigned) bytes);
+        return true;
+    }
+#endif
     if (strncmp(line, "CLOCKSET ", 9) == 0) {
         panel_time_bench_set(atoll(line + 9));
         printf("@@OK CLOCKSET\n");

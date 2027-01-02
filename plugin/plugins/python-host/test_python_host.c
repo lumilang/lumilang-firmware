@@ -1,7 +1,8 @@
-/* @req PLG-103 @req PLG-124 @req PLG-150
+/* @req PLG-103 @req PLG-124 @req PLG-130 @req PLG-150
  *
  * The Python app host lent a stored app's bytes: a Python app shows as its document, anything else is left to
- * another host, and giving the loan back shows the host's own screen again. A network grant leading the bytes is
+ * another host, and giving the loan back shows the host's own screen again. The core is told the app's script only while
+ * the app's own document is the view. A network grant leading the bytes is
  * cut from the document and lent only once the person allows it for that stored copy; any other shape refuses the app.
  *
  *     python3 plugin/host/harness.py test python-host
@@ -67,6 +68,13 @@ static bool said_refused(void)
     return state && strstr(state, "\"refused\":1");
 }
 
+/* What the core would start beside the host's view now; "" for none. */
+static const char *script(void)
+{
+    const char *named = plug_app_script(plug_find("python-host"));
+    return named ? named : "";
+}
+
 static bool asks(void) { return has("\"python_host_ask\"") && !has("tiny_n") && !said_refused(); }
 
 static bool app_shown(void) { return has("{\"lumilang\":1,\"id\":\"tiny\"") && !has("hardware"); }
@@ -108,7 +116,9 @@ static void taken_and_left(void)
     hp_check(python_host_api.reload((const uint8_t *) APP, strlen(APP)) == ESP_OK,
              "and into PSRAM where there is some");
     hp_open("python-host");
-    hp_check(has("\"id\":\"tiny_n\""), "the lent app's document is the host's view");
+    hp_check(has("\"id\":\"tiny_n\"") && !has("script"), "the lent app's document is the host's view, its script cut out");
+    hp_check(!strcmp(script(), "lumilang.set(n=1)\n"), "and the script that runs beside it is told, its escapes read");
+    hp_check(!plug_app_script(NULL) && !plug_app_script(plug_find("launcher")), "for no other app");
     hp_check(nothing_lent(), "an app without a grant is lent no network and asks nothing");
 }
 
@@ -126,6 +136,7 @@ static void asked_before_the_network(void)
 
     hp_open("tiny");
     hp_check(asks(), "a network app nobody allowed shows the question, not the app");
+    hp_check(!script()[0], "and no script runs beside the question");
     hp_check(*python_host_api.own_view, "the question is the host's own view, so a press by hand may answer it (SEC-63)");
     hp_check(has("your whole home network and the internet"), "which says what it may reach");
     hp_check(nothing_lent() && secrets_of(""), "and is lent no network and no secret");
@@ -133,7 +144,7 @@ static void asked_before_the_network(void)
     hp_emit(NULL);
     hp_check(asks() && nothing_lent(), "another verb answers nothing");
     hp_emit("network.deny");
-    hp_check(refused(), "Deny shows the panel's note, not the app");
+    hp_check(refused() && !script()[0], "Deny shows the panel's note, not the app, and runs no script");
     hp_check(has("This app has no network access") && has("The panel asks again when you next open it."), "which says why and what next");
     hp_check(nothing_lent() && !s_allowed, "lends no network and keeps nothing");
     hp_emit("network.allow");
@@ -143,15 +154,20 @@ static void asked_before_the_network(void)
 
     hp_open("tiny");
     hp_check(asks(), "a refused app asks again at its next open");
+}
+
+static void allowed_once_asked(void)
+{
     hp_emit("network.allow");
     hp_check(secrets_of("tiny"), "Allow lends the app's secrets with the network");
     hp_check(app_shown() && lent(), "Allow lends the script's sha256 as plugc wrote it and shows the app");
+    hp_check(!strcmp(script(), "x=1\n"), "with its script");
     hp_check(!*python_host_api.own_view, "the app's document is not the host's own view: nothing it carries answers the question (SEC-63)");
     hp_check(s_allowed, "and the store keeps it");
     hp_emit("network.deny");
     hp_check(app_shown() && lent(), "the app's own emit of the answer changes nothing");
     hp_open("python-host");
-    hp_check(nothing_lent() && has("python_host_none"), "giving the app back takes the grant back");
+    hp_check(nothing_lent() && has("python_host_none") && !script()[0], "giving the app back takes the grant and the script back");
 
     hp_open("tiny");
     hp_check(app_shown() && lent(), "and so does its next open");
@@ -339,6 +355,7 @@ int main(void)
     hp_boot();
     taken_and_left();
     asked_before_the_network();
+    allowed_once_asked();
     other_shapes_are_refused();
     the_question_is_for_the_app_drawn();
     the_question_names_the_secrets();

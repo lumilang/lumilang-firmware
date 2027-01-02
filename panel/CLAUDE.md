@@ -89,6 +89,8 @@ boards, inert unless `PANEL_MQTT_URI` was set at build; only the full lab
 proves it. `panel/main` is the core, `panel/components/plug` the plugin
 runtime; `plugin/test/test_boundaries.py` keeps the boundary.
 `panel/components/image_decode` (`@req HW-185`) turns JPEG bytes into RGB565 in PSRAM through the P4's codec (`esp_driver_jpeg`, baseline only) or, on the ESP32-S3, in software (`@req HW-282`: patched JPEGDEC and `jpeg_s3_row16.S`; after a change of the pin, a patch or the row run `test/test_image_decode_soft.py` and `test/s3_decoder/run_qemu.py`), and names every refusal; other chips answer `no_decoder`. Camera pictures use it on both (`image_decode_jpeg_into`, `@req PLG-194`). `panel/test/test_image_decode.c` (host, CI's "JPEG decode refusals"), `PANEL_JPEG_SELFTEST=1` (test build: decodes a fixture at boot, logs `jpeg_selftest` lines and the byte-order verdict, repeated every 5 s for 30 s).
+Prefer streaming to large buffers: data passes through small fixed buffers, nothing is held whole without a measured reason, and the streaming form comes first in interfaces and examples.
+
 `panel/components/json_stream` is the one JSON reader the panel and plugins use (PLG-59); `json_pick.h` reads a short message member by member, the first of a member named twice. Paths are jq's (`.items[].id`, PLG-193), never a spelling of our own. Never cJSON (PLG-133); it shares the engine's one LwJSON (lumilang/ports/esp-idf/lwjson), so a change to the engine's LwJSON patch changes it too: `python3 tools/json_parser_check.py check` (CI logic, `--help`, `selftest`) fails on a cJSON include or dependency outside the host-only test files it names.
 `panel/components/xml_stream` gives XML the same shape on yxml (PLG-121): paths by local name, `^`, `@attribute`, one scratch.
 
@@ -273,12 +275,13 @@ this; never ship one. `python3 tools/shipcheck.py` (`--help`, UI-118) fails a sh
 - `python3 panel/test/qemu_chainload.py` (full lab, `--help`; the panel's ident bound to the lab's account, #3044) — chain-loading end to end on esp32c3, signed with a throwaway key; the loader refuses a build below the floor (OTA-2).
 - `python3 panel/test/qemu_depth.py` (full lab) — a document nested past the
   LVGL task's bounds refused (F66, F108) with the task alive (DEV-21).
-- `python3 panel/test/qemu_python.py` (full lab) — a document's `script` on QEMU esp32s3 with quad PSRAM:
+- `python3 panel/test/qemu_python.py` (full lab) — an app's script on QEMU esp32s3 with quad PSRAM:
   every() moves a label, a handler past its budget is stopped and a script nested past the bound is refused
   (PLG-102); with a broker, Scarf Hare pushed as a python app opens from the home screen and scores, and the same image
   without PSRAM refuses it naming `python` (PLG-103).
+  `--apps` (a tinylab will do): every app the store lists installed, opened, tapped and closed in both stored forms, with the free memory (PLG-130).
   `--faults` (a tinylab will do; CI's scheduled run): a failed MicroPython check stops only its script, a second one reboots, and the assert wrapper is in IRAM (PLG-136).
-  `--stall` (a PANEL_CRASH_TEST=1 image, a tinylab will do): a built-in call no budget reaches, from a document's top level, timer or tap, leaves the display loop passing and the script off, and nothing restarts the panel (PLG-140).
+  `--stall` (a PANEL_CRASH_TEST=1 image, a tinylab will do): a built-in call no budget reaches, from a script's top level, timer or tap, leaves the display loop passing and the script off, and nothing restarts the panel (PLG-140).
 - `python3 panel/test/test_panel_fp.py` — the boot fingerprint (`panel_fp.c`, HW-37) never
   touches a pin any board file's configuration claims.
 - `python3 panel/test/test_epd_frame.py` — the e-paper wire bytes, and home, plugins,

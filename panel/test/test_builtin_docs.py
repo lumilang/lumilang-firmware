@@ -155,7 +155,7 @@ def strings(value):
 
 # Where a packed document's whole decoded text may still stand, and in how many calls; the reasons are in FMT-31's note.
 WHOLE_TEXTS = {"panel/main/plug_bundle.c": 2,   # a stored app's script and document, joined
-               "plugin/plugins/python-host/python_host.c": 1}   # the question before an app runs, completed in its text
+               "plugin/plugins/python-host/python_host.c": 2}   # a stored app's entries, and the question before it runs, completed in its text
 WHOLE_READERS = re.compile(r"\blumibundle_read\s*\(|\bplug_builtin\s*\((?!const char|[^;]*plug_doc_sink)|\bbuiltin_read\s*\((?!const char)")
 
 

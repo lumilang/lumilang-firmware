@@ -55,6 +55,7 @@ Console (`NET-3`): a line from the broker writes one line on the panel's console
 | verb | does |
 |---|---|
 | `LUMILANG <json>` | load a LumiLang document straight onto the screen, bypassing every plugin |
+| `APPSCRIPT <hex>` | the script, as the hex of its text, that runs beside the next `LUMILANG` document, as a Python app's (`PLG-130`) |
 | `FSTATE <json>` | set the state bound into whatever document is showing |
 | `HANDGATE [0\|1]` | whether the strokes of this channel count as a hand for the steps `control_hand.c` lists: off in the emulator build, which its tests rely on, on in every board image (which has no such verb); bare, the state (`SEC-63`) |
 | `DTEST align\|motion\|colour\|burst\|ghost\|light\|off` | start a mode of the display test (UI-118), or stop it; no board image has this verb |
