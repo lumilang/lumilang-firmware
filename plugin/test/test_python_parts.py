@@ -295,14 +295,35 @@ def nested():
 put('plan', 'old')
 say(name=says(lambda: put('x' * 16, 1)), empty=says(lambda: put('', 1)), nul=says(lambda: put('a' + chr(0) + 'b', 1)), number=says(lambda: put(5, 1))[:9], get=says(lambda: storage.get(5))[:9])
 say(big=says(lambda: put('plan', 'x' * 4000)), quota=says(lambda: put('b', 'x' * 3993)), keys=says(lambda: put('plan', {1: 2}))[:9], object=says(lambda: put('plan', say))[:9], nan=says(lambda: put('plan', float('nan')))[:10])
+say(long=says(lambda: put('plan', [1, {'a': 10 ** 18}])), longest=says(lambda: put('plan', -(10 ** 18))), wide=says(lambda: put('b', 10 ** 18 - 1)))
 say(deep=says(lambda: put('plan', nested()))[:10], plan=storage['plan'], fits=says(lambda: put('b', 'x' * 3900)))
 """)
     check("what cannot be stored is refused by name, and the value before it stays", got == {"name": "ValueError storage: a name is 1 to 15 bytes", "empty": "ValueError storage: a name is 1 to 15 bytes",
           "nul": "ValueError storage: a name is 1 to 15 bytes", "number": "TypeError", "get": "TypeError", "big": "ValueError json: over 4000 bytes",
           "quota": "OSError storage: full, 4000 bytes and 32 names an app", "keys": "TypeError", "object": "TypeError", "nan": "ValueError", "deep": "ValueError", "plan": "old", "fits": "none",
+          "long": "ValueError storage: a whole number over 18 digits", "longest": "ValueError storage: a whole number over 18 digits", "wide": "none",
           "done": 1, "end": "done"}, got)
     got = panel.play(("scarf-hare", panel.script("storage['plan'] = 'old'")), "LEFT=40", ("scarf-hare", panel.script(refusals + "say(full=says(lambda: put('plan', 'new')), plan=storage['plan'])")))[1]
     check("a panel whose flash is full refuses, and the old value stays", got == {"full": "OSError storage: the panel is full", "plan": "old", "done": 1, "end": "done"}, got)
+    pieces = panel.script("""
+keep = []
+try:
+    while True:
+        keep.append(bytes(2000))
+except MemoryError:
+    pass
+for at in range(0, len(keep), 2):
+    keep[at] = None
+try:
+    bytes(4001)
+    say(row=1)
+except MemoryError:
+    say(row=0)
+storage['n'] = 6
+say(n=storage['n'], held=len(keep) > 20)
+""")
+    got = panel.play(("scarf-hare", pieces))[0]
+    check("a small value is stored by an app whose heap has no 4,001 bytes in a row", got == {"row": 0, "n": 6, "held": True, "done": 1, "end": "done"}, got)
     got = panel.play(("-", panel.script(refusals + "say(put=says(lambda: put('plan', 1)), get=says(lambda: storage.get('plan')))")))[0]
     check("a script that is no installed app has no store", got == {"put": "OSError storage: for installed apps", "get": "OSError storage: for installed apps", "done": 1, "end": "done"}, got)
     got = panel.run("""
