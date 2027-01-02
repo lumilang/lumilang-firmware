@@ -982,6 +982,29 @@ static void case_stream_paths(void)
                "json: 1 to 32 paths\njson: 1 to 32 paths\njson: path 0 does not parse: 'a'\njson: 4 streams are open; close one\nfilter [7]\n"), "its refusals are the ones it had, and a filter stands beside it");
 }
 
+static bool never(void) { return false; }
+
+/* SCRIPT_TAPS: verbs as a screen sends them and waits in ms, by spaces; then the values on the screen, and Stop. test_python_guide.py's. */
+static void tapped_script(const char *source, const char *taps)
+{
+    consumer_reset("sf1", 1);
+    ok(upload("sf1", source, strlen(source), NULL), "the source was taken whole");
+    line("PYGO sf1");
+    run_until(finished, 300);
+    char word[40];
+    for (int used; !finished() && sscanf(taps, "%39s%n", word, &used) == 1; taps += used) {
+        int wait = atoi(word);
+        if (!wait) ok(cap_python_verb(word), "the script listens for %s", word);
+        run_until(wait ? finished : never, wait ? (uint32_t) wait : 60);
+    }
+    for (int slot = 0; slot < s_state_count; slot++) printf("screen: %s = %s\n", s_state[slot].key, s_state[slot].literal);
+    if (!finished()) {
+        line("PYSTOP sf1");
+        run_until(finished, 2000);
+    }
+    printf("--- console of sf1 ---\n%.*s\n---\n", (int) c.out_length, (const char *) c.out);
+}
+
 /* A script of a file, its console on stdout under DEV_DUMP: test_cap_python_filter.py's. Named only, never part of a whole run. */
 static void case_script(void)
 {
@@ -993,9 +1016,11 @@ static void case_script(void)
     fclose(file);
     uint32_t bound = python_dev_cpu_limit;
     python_dev_cpu_limit = 300000;
-    run_script("sf1", source, NULL, 1, 300000);
+    const char *taps = getenv("SCRIPT_TAPS");
+    if (taps) tapped_script(source, taps);
+    else run_script("sf1", source, NULL, 1, 300000);
     python_dev_cpu_limit = bound;
-    ok(!strcmp(c.done, "ok"), "the script ran (%s: %s)", c.done, c.done_detail);
+    ok(!strcmp(c.done, "ok") || (taps && !strcmp(c.done, "stopped")), "the script ran (%s: %s)", c.done, c.done_detail);
 }
 
 /* @req PLG-119 */
