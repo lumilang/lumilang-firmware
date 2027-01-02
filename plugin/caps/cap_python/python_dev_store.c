@@ -11,7 +11,7 @@
 static MP_NORETURN void refused(esp_err_t result)
 {
     if (result == ESP_ERR_INVALID_ARG) mp_raise_ValueError(MP_ERROR_TEXT("storage: a name is 1 to 15 bytes"));
-    mp_raise_msg(&mp_type_OSError, result == ESP_ERR_INVALID_SIZE ? MP_ERROR_TEXT("storage: full, 4000 bytes an app")
+    mp_raise_msg(&mp_type_OSError, result == ESP_ERR_INVALID_SIZE ? MP_ERROR_TEXT("storage: full, 4000 bytes and 32 names an app")
                  : result == ESP_ERR_NO_MEM ? MP_ERROR_TEXT("storage: the panel is full")
                  : result == ESP_ERR_NOT_FINISHED ? MP_ERROR_TEXT("storage: written too often")
                  : result == ESP_ERR_NOT_SUPPORTED ? MP_ERROR_TEXT("storage: for installed apps")
