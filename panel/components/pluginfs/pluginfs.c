@@ -1097,6 +1097,15 @@ pluginfs_err_t pluginfs_read(const pluginfs_t *fs, const char *plugin_id, void *
     return PLUGINFS_OK;
 }
 
+long pluginfs_read_at(const pluginfs_t *fs, const char *plugin_id, uint32_t at, void *out, uint32_t room) {
+    const struct plugstore_entry *entry = fs != NULL ? pluginfs_find(fs, plugin_id) : NULL;
+    if (entry == NULL || entry->dirty || at > entry->length) {
+        return -1;
+    }
+    uint32_t piece = entry->length - at < room ? entry->length - at : room;
+    return piece == 0 || fs->dev->read(fs->dev->ctx, entry->start_block, at, out, piece) == 0 ? (long) piece : -1;
+}
+
 /* Callers differ on the result: pluginfs_set_trusted() returns it, pluginfs_verify() ignores it. */
 static pluginfs_err_t trust_commit(pluginfs_t *fs, int entry_index, bool trusted) {
     struct plugstore_entry proposed[PLUGINFS_MAX_ENTRIES];

@@ -107,6 +107,16 @@ void esp_log_level_set(const char *tag, esp_log_level_t level)
     host_log_level = level;
 }
 
+static int to_stderr(const char *format, va_list arguments) { return vfprintf(stderr, format, arguments); }
+vprintf_like_t host_log_function = to_stderr;
+
+vprintf_like_t esp_log_set_vprintf(vprintf_like_t function)
+{
+    vprintf_like_t before = host_log_function;
+    host_log_function = function;
+    return before;
+}
+
 /* ------------------------------------------------------------------- clock */
 
 static int64_t s_now_us;

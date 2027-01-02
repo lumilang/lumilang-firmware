@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "lumilang.h"
 
@@ -18,3 +19,6 @@ lumilang_err_t builtin_layer(const char *name, const char *state);
 /* Entry `name` into `sink` a piece at a time, for a plugin that parses it itself; false when it was cut short, by
  * `sink` or, logged, by the bundle. Any task. */
 bool builtin_read(const char *name, bool (*sink)(void *user, const char *text, size_t length), void *user);
+
+/* plug_stored(): stored bytes into `sink`, a gzip member unpacked through a 4 KB window. @req PLG-198 */
+bool stored_read(const uint8_t *bytes, size_t length, bool (*sink)(void *user, const char *text, size_t size), void *user);

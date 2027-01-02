@@ -22,6 +22,7 @@ static const char *const NEEDS_HAND[] = {
     "network.allow",          /* an app's network access */
     "local.toggle",           /* the panel's own web page */
     "local.again",            /* the same page, after it did not start */
+    "sys.agent.keep",         /* a design or app stored, replaced or removed for a program on the network */
     NULL
 };
 

@@ -92,6 +92,14 @@ bool cap_python_lend_network(const uint8_t digest[32])
     return true;
 }
 
+const char *fake_python_granted;
+
+bool cap_python_grant_fits(const uint8_t digest[32], const char *script, size_t length)
+{
+    (void) digest;
+    return !fake_python_granted || (strlen(fake_python_granted) == length && !memcmp(script, fake_python_granted, length));
+}
+
 static char s_secrets_of[16];
 
 void cap_python_lend_secrets(const char *app) { snprintf(s_secrets_of, sizeof s_secrets_of, "%s", app ? app : ""); }

@@ -615,12 +615,12 @@ def test_the_world_globe_is_offered_where_python_runs():
 
 
 def test_python_host_reads_the_lead_plugc_writes():
-    """PLG-124: python-host's parser (HEAD, NETWORK, a 64-hex digest, TAIL) matches the lead plugc writes byte for byte;
+    """PLG-124: python-host's parser (the member `hardware`, NETWORK, a 64-hex digest, TAIL) matches the lead plugc writes byte for byte;
     a test string written by hand once agreed with a parser plugc never fed."""
     stored, lead = sonos_stored_and_lead()
     host = (mkstore.ROOT / "plugin" / "plugins" / "python-host" / "python_host.c").read_text()
-    shape = re.search(r'HEAD\[\] = "(.*?)", NETWORK\[\] = "(.*?)", TAIL\[\] = "(.*?)";', host)
-    expected = shape and (shape[1] + shape[2]).replace('\\"', '"').encode() + b"0" * 64 + shape[3].replace('\\"', '"').encode()
+    shape = re.search(r'NETWORK\[\] = "(.*?[^\\])", TAIL\[\] = "(.*?[^\\])";', host)
+    expected = shape and b'{"hardware":' + shape[1].replace('\\"', '"').encode() + b"0" * 64 + shape[2].replace('\\"', '"').encode() + b',"'
     written = stored[:len(lead)] if stored.startswith(lead) else b""
     check("python-host reads the lead exactly as plugc writes it",
           bool(expected) and len(written) == len(expected) and written[:23] == expected[:23] and written[-4:] == expected[-4:],

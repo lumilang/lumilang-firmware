@@ -11,6 +11,7 @@ After each, every app in the flash image is compared with its digest.
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import struct
@@ -123,8 +124,8 @@ def no_long_run():
     return store(rows, blocks)
 
 
-def request(path, code, data=None):
-    asked = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, headers={"X-Pairing": code})
+def request(path, data=None, **headers):
+    asked = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=data, headers={name.replace("_", "-"): value for name, value in headers.items()})
     try:
         with urllib.request.urlopen(asked, timeout=90) as answer:
             return answer.status, answer.read().decode()
@@ -172,11 +173,14 @@ def main():
     code = turn_on_page()
     check(code is not None, "local editing shows its code")
     if code:
-        status, body = request("/api/put?id=added&kind=document", code, app("added", 12))
+        status, body = request("/api/connect", b"", X_Pairing=code)
+        check(status == 200, f"the code opens a connection ({status})")
+        token = "Bearer " + json.loads(body).get("token", "") if status == 200 else ""
+        status, body = request("/api/try", app("added", 12), Authorization=token)   # a trial is stored like any other, under a name of its own
         check(status == 200, f"a 12-block upload is stored ({status} {body[:120]})")
         check(qemu_depth.alive() and boots() <= 1, "...and the panel answers")
     stop()
-    check(stored() == {**{f"app{index}": True for index in range(6)}, "added": True}, f"...and every app is whole ({stored()})")
+    check(stored() == {**{f"app{index}": True for index in range(6)}, ".trial": True}, f"...and every app is whole ({stored()})")
     print(f"qemu_storage: {len(qemu_depth.fails)} failed")
     return 1 if qemu_depth.fails else 0
 

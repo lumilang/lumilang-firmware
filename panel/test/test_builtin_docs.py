@@ -56,9 +56,17 @@ def same_but_blanks(doc, data):
     return data.decode().replace(" ", "") == whole.replace(" ", "") and words(doc) == words(json.loads(data))
 
 
-def entry_failures(sources):
-    """Each entry and plain text against its file, and its verbs against panel/main's defines."""
+def verbs_taken(sources):
+    """The verbs a built-in document may send: panel/main's defines, and what local-edit compares with for its sheet."""
     defined = set(re.findall(r'#define \w+\s+"(sys\.[^"]*)"', "".join(sources.values())))
+    over = re.search(r'PLUG_VERB_OVER "([^"]+)"', (ROOT / "panel/components/plug/include/plug.h").read_text(encoding="utf-8")).group(1)
+    agent = (ROOT / "plugin/plugins/local-edit/local_edit_session.c").read_text(encoding="utf-8")
+    return defined | {over + word for word in re.findall(r'strcmp\(verb, "(\w+)"\)', agent)}   # the sheet's presses go to that plugin
+
+
+def entry_failures(sources):
+    """Each entry and plain text against its file, and its verbs against verbs_taken()."""
+    defined = verbs_taken(sources)
     _, entries = read(screenpack.bundle())
     plain = plain_texts()
     found = [(entry.name, data, entry.codec == "deflate") for entry, data in entries]

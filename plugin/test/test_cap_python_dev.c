@@ -1239,6 +1239,8 @@ static void case_app(void)
     sha_of(source, digest);
     fake_set("wish", "4");
     ok(cap_python_lend_network(digest), "a grant is lent");
+    ok(cap_python_grant_fits(digest, source, strlen(source)), "it fits its script");
+    ok(!cap_python_grant_fits(digest, source, strlen(source) - 1), "and no other");
     ok(cap_python_start(source, strlen(source)) && cap_python_running(), "the granted script starts on the worker");
     ok(frames_until("state", "\"PLAYING\"", 5000), "its blocking request and stream ran there, its set applied by a frame");
     ok(frames_until("stdin", "0", 3000), "an app's stdin is empty (%s)", literal_of("stdin"));   /* each key of a set is queued alone: it may land a frame after `state` */

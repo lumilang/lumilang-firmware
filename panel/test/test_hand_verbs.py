@@ -23,6 +23,9 @@ VERB = re.compile(r'"((?:sys|network|local|remote)\.[a-z_.]*[a-z_.]|app\.[a-z_]{
 # Open: the verb opens, closes or moves a screen, sets a look or a preference, only asks, or declines; or what it does is the
 # person's to confirm by other means. Each reason is the decision.
 OPEN = {
+    "sys.agent.more": "opens the sheet of a connected program, and closes it",
+    "sys.agent.no": "declines, or ends a trial", "sys.agent.end": "ends every connection",
+    "sys.agent.": "what the sheet's verbs start with; each is decided above",
     "sys.server.forget_cancel": "declines",
     "sys.server.again": "asks the join for a new code to show",
     "sys.server.back": "closes the address field",

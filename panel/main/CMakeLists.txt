@@ -79,7 +79,7 @@ set(PANEL_SRCS
     "ctrl_channel.c" "ctrl_stroke.c" "control_hand.c" "crash_report.c" "doc_guard.c" "panel_wdog.c" "control_lapse.c" "pass_gauge.c" "device_info.c" "nvs_usage.c" "panel_rotation.c" "row_stretch.c" "pixel_fix.c" "pixel_strips.c"
     "gesture.c" "keyscheme.c" "panel_gesture.c" "panel_keys.c"
     "boot_screen.c" "ui_boot.c" "ui_wifi.c" "ui_server.c" "ui_settings.c" "panel_theme.c"
-    "navbar.c" "display_test.c" "display_options.c" "fps_overlay.c" "panel_fp.c" "screen_confirm.c" "confirm_pattern.c" "panel_confirm.c" "builtin_doc.c"
+    "navbar.c" "display_test.c" "display_options.c" "fps_overlay.c" "panel_fp.c" "screen_confirm.c" "confirm_pattern.c" "panel_confirm.c" "builtin_doc.c" "screen_over.c"
     "images/icons_compiled.c"
     "pluginfs_esp_selftest.c" "panel_chain.c"
     "wake_line.c" "power_state.c" "power_config.c" "power_store.c" "power_link.c" "power_report.c" "power_battery.c" "power_battery_esp.c" "power_monitor.c" "power_ina226.c" "power_gauge.c" "power_pmic.c" "power_charger.c" "power_monitor_esp.c" "power_charge.c" "power_charge_esp.c" "i2c_part.c" "part_attach.c" "light_sensor.c" "aht20.c" "sht4x.c" "climate.c" "sensor_attach.c" "panel_adc.c" "adc_light.c" "adc_light_esp.c" "clock_chip.c" "motion_sensor_esp.c" "touch_bar_esp.c" "presence.c" "presence_sensor_esp.c" "power_sleep.c" "panel_outputs.c" "panel_outputs_esp.c" "panel_brightness.c" "panel_backlight.c" "wake_source.c" "board_wake.c" "panel_wake.c")

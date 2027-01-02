@@ -1,7 +1,7 @@
 {
   "capability": 1,
   "name": "plugins",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "component": "cap_plugins",
   "header": "cap_plugins.h",
   "summary": "What plugin modules this board's persistent storage actually holds, asking on the broker for one to be pushed to it, installing a store app from its file over HTTPS, storing a local upload (PLG-186), and taking one off again. Not the store: `store` is about which composed set this panel follows.",
@@ -18,6 +18,7 @@
     "cap_plugins_provide_install",
     "cap_plugins_put",
     "cap_plugins_read",
+    "cap_plugins_stamp",
     "cap_plugins_provide_local"
   ],
   "note": "cap_plugins_install blocks while it fetches (call it from a job) and leaves nothing on storage when it refuses. cap_plugins_provide and cap_plugins_provide_install are the application's, not a plugin's - how the panel hands this capability its plugin storage at boot. They are listed because they are in the header and the surface has to be declared; a plugin calling it would be re-pointing its own board's storage, which is a composition mistake rather than a use. `cap_plugins_request` publishes and returns: nothing in this project answers it automatically, and the state a caller then reads says `waiting` for as long as that is true."

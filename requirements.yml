@@ -4237,6 +4237,14 @@ requirements:
     depends_on: [PLG-102, PLG-135, PLG-140]
     text: requirements/PLG-197.md
 
+  - id: PLG-198
+    title: A coding agent that is given the panel's address makes designs for that panel, tries them and has them kept
+    status: next
+    kind: capability
+    projects: [plugins, panel]
+    depends_on: [PLG-186, FMT-31, SEC-63]
+    text: requirements/PLG-198.md
+
   - id: PRO-4
     title: Frame processing must not starve input
     status: next

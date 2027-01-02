@@ -12,7 +12,6 @@ task stack's size, the heap a board has left.
 @req PLG-186
 """
 import argparse
-import gzip
 import os
 import queue
 import subprocess
@@ -26,21 +25,24 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "plugin" / "host"))
 import harness  # noqa: E402  - the host tier's one build
+sys.path.insert(0, str(ROOT / "plugin" / "plugins" / "local-edit"))
+import pages  # noqa: E402
 
 IDF = Path(os.environ.get("IDF_PATH", "/opt/esp/idf"))
 SET = ["launcher", "local-edit", "python-host"]
 MAIN = ROOT / "panel" / "main"
-PAGE = ROOT / "plugin" / "plugins" / "local-edit" / "local_edit_page.html"
 
 
-def embedded_page(directory):
-    """The page gzipped, behind the symbols the plugin's CMake gives it."""
-    packed = directory / "local_edit_page.html.gz"
-    packed.write_bytes(gzip.compress(PAGE.read_bytes(), 9, mtime=0))
-    stub = directory / "local_edit_page.c"
-    symbol = "_binary_local_edit_page_html_gz"
-    stub.write_text(f'__asm__(".section .rodata\\n.global {symbol}_start\\n{symbol}_start:\\n.incbin \\"{packed}\\"\\n'
-                    f'.global {symbol}_end\\n{symbol}_end:\\n.byte 0\\n.text\\n");\n')
+def embedded_pages(directory):
+    """The two pages as pages.py packs them, behind the symbols the plugin's CMake gives them."""
+    stub = directory / "local_edit_pages.c"
+    lines = []
+    for page in ("local_edit_page.html", "agents.md"):
+        packed, symbol = directory / f"{page}.gz", f"_binary_{page.replace('.', '_')}_gz"
+        packed.write_bytes(pages.packed(page))
+        lines.append(f'__asm__(".section .rodata\\n.global {symbol}_start\\n{symbol}_start:\\n.incbin \\"{packed}\\"\\n'
+                     f'.global {symbol}_end\\n{symbol}_end:\\n.byte 0\\n.text\\n");\n')
+    stub.write_text("".join(lines))
     return stub
 
 
@@ -48,7 +50,9 @@ def source_flags(source, flags, server, server_sources, device):
     """`flags` with what this one source needs on top of the flags every source gets."""
     kind = Path(source).name
     if kind == "local_edit_http.c":
-        flags += device + ["-DLAN_PAGE_PORT=1"]
+        flags += device + ["-DLAN_PAGE_PORT=1", "-DLOCAL_EDIT_TREE=1"]
+    elif kind == "local_edit_session.c":   # the server has its own thread here too
+        flags += ["-DESP_PLATFORM=1", "-DLOCAL_EDIT_TREE=1"]
     elif kind in ("panel_plugfs.c", "panel_plug_install.c") or source in server_sources or source == HERE / "lan_platform.c":
         flags += device + ([f"-I{server / 'src'}", f"-I{server / 'src/util'}", "-w"] if source in server_sources else [])
     if kind == "lan_platform.c":
@@ -72,7 +76,7 @@ def build(python=True):
     server_sources = [server / "src" / f"httpd_{part}.c" for part in ("main", "parse", "sess", "txrx", "uri")]
     server_sources += [server / "src" / "util" / "ctrl_sock.c", IDF / "components" / "http_parser" / "http_parser.c"]
     sources += server_sources + [HERE / "lan_platform.c", ROOT / "panel" / "test" / "pluginfs_mock.c",
-                                 embedded_page(setdir)]
+                                 embedded_pages(setdir)]
     device = ["-DESP_PLATFORM=1", f"-I{ROOT / 'panel/components/pluginfs_esp/include'}",
               "-include", str(HERE / "device_shims.h")]
     # IDF's own esp_http_server.h comes before the shim's, for the setup page's source too: one struct in one build.
@@ -118,8 +122,11 @@ class Panel:
         return harness.json.loads(said)
 
     def ask(self, command):
-        self.process.stdin.write(command + "\n")
-        self.process.stdin.flush()
+        try:
+            self.process.stdin.write(command + "\n")
+            self.process.stdin.flush()
+        except BrokenPipeError:
+            raise RuntimeError("the panel ended:\n" + "\n".join(self.log[-60:])) from None
         return self.answer()
 
     def rows(self):
@@ -128,13 +135,23 @@ class Panel:
         self.ask("texts")
         return [harness.json.loads(line[4:]) for line in self.log[start:] if line.startswith("@@W ")]
 
+    def shown(self):
+        """Those no hidden row above hides: a dump marks the hidden one alone, and a press on one under it goes nowhere."""
+        shut = None
+        for row in self.rows():
+            if shut is not None and row["depth"] > shut:
+                continue
+            shut = row["depth"] if row.get("hidden") else None
+            if shut is None:
+                yield row
+
     def widgets(self):
         """{name: text} of what is on the glass."""
-        return {row.get("name") or str(index): row.get("text", "") for index, row in enumerate(self.rows())}
+        return {row.get("name") or str(index): row.get("text", "") for index, row in enumerate(self.shown())}
 
     def tap(self, name):
         """A press on the middle of the widget `name`."""
-        row = next((row for row in self.rows() if row.get("name") == name and not row.get("hidden")), None)
+        row = next((row for row in self.shown() if row.get("name") == name), None)
         if row:
             self.ask(f"press {row['cx']} {row['cy']}")
         return {"tap": name, "found": row is not None}
@@ -158,11 +175,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=8191)
     parser.add_argument("--size", default="320x240")
+    parser.add_argument("--shape", default="rect", choices=("rect", "round"))
     parser.add_argument("--state", help="where storage and settings are kept (default: a new directory)")
     parser.add_argument("--no-python", action="store_true", help="a board without PSRAM: no Python apps")
     arguments = parser.parse_args()
     executable, _ = build(python=not arguments.no_python)
-    panel = Panel(executable, arguments.state or tempfile.mkdtemp(prefix="lan-panel-"), arguments.port, arguments.size)
+    panel = Panel(executable, arguments.state or tempfile.mkdtemp(prefix="lan-panel-"), arguments.port, arguments.size,
+                  {"LAN_SHAPE": arguments.shape})
     print(f"http://127.0.0.1:{arguments.port}/ - commands on stdin", flush=True)
     for line in sys.stdin:
         if line.strip() == "quit":

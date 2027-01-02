@@ -780,13 +780,18 @@ bool cap_python_lend_network(const uint8_t digest[32])
 
 void cap_python_lend_secrets(const char *app) { python_app_secrets(app); }
 
+bool cap_python_grant_fits(const uint8_t digest[32], const char *script, size_t length)
+{
+    uint8_t own[32];
+    python_dev_sha256(script, length, own);
+    return !memcmp(own, digest, sizeof own);
+}
+
 /* The lent grant's script, byte for byte: a server document's script, or any other, is not it. */
 static bool network_granted(const char *source, size_t length)
 {
     if (!s_network_lent || (plug_script_barred && plug_script_barred())) return false;   /* a typed server's copy of it is not it @req SEC-72 */
-    uint8_t digest[32];
-    python_dev_sha256(source, length, digest);
-    return !memcmp(digest, s_network_digest, sizeof digest);
+    return cap_python_grant_fits(s_network_digest, source, length);
 }
 
 /* A document's script copied while a stopped app still has the interpreter; the first frame after it lets go starts it. */

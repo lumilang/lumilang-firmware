@@ -32,6 +32,7 @@ static struct {
     char     version[CAP_PLUGINS_VERSION_LEN];
     uint32_t length;
 } s_held[HELD_MAX];
+static uint32_t s_stamp;   /* as the storage's: every change raises it */
 static size_t s_n_held;
 
 static char     s_asked_id[CAP_PLUGINS_ID_LEN];
@@ -91,6 +92,7 @@ static const char *p_drop(const char *id)
     }
     for (size_t i = 0; i < s_n_held; i++) {
         if (!strcmp(s_held[i].id, id ? id : "")) {
+            s_stamp++;
             s_held[i] = s_held[s_n_held - 1];
             s_n_held--;
             return NULL;
@@ -172,29 +174,33 @@ static bool p_asked(char *id, size_t idn, char *state, size_t staten,
 static char s_put_text[4096];
 static char s_put_id[CAP_PLUGINS_ID_LEN];
 static char s_put_kind[12];
+static uint32_t provided_stamp(void) { return s_stamp; }
 
 static bool provided_put(const char *id, const char *kind, uint32_t bytes, cap_plugins_pull_t pull, void *context,
                          char *why, size_t why_size)
 {
+    char text[sizeof s_put_text];   /* a body that ends early leaves what was stored */
     size_t got = 0;
-    for (int piece; got < sizeof s_put_text - 1 && (piece = pull(context, s_put_text + got, 7)) > 0;) got += (size_t) piece;
-    s_put_text[got] = '\0';
+    for (int piece; got < sizeof text - 1 && (piece = pull(context, text + got, 7)) > 0;) got += (size_t) piece;
+    text[got] = '\0';
     if (got != bytes) {
         snprintf(why, why_size, "the body is %u bytes, not %u", (unsigned) got, (unsigned) bytes);
         return false;
     }
+    memcpy(s_put_text, text, got + 1);
     snprintf(s_put_id, sizeof s_put_id, "%s", id);
     snprintf(s_put_kind, sizeof s_put_kind, "%s", kind);
     fake_plugins_hold(id, "1", bytes);
     return true;
 }
 
-static long provided_read(const char *id, void *out, size_t room)
+static long provided_read(const char *id, uint32_t at, void *out, size_t room)
 {
     size_t length = strlen(s_put_text);
-    if (strcmp(id, s_put_id) || length > room) return -1;
-    memcpy(out, s_put_text, length);
-    return (long) length;
+    if (strcmp(id, s_put_id) || at > length) return -1;
+    size_t piece = length - at < room ? length - at : room;
+    memcpy(out, s_put_text + at, piece);
+    return (long) piece;
 }
 
 const char *fake_plugins_put_text(void) { return s_put_text; }
@@ -202,7 +208,7 @@ const char *fake_plugins_put_kind(void) { return s_put_kind; }
 
 void fake_plugins_reset(void)
 {
-    cap_plugins_provide_local(NULL, NULL);
+    cap_plugins_provide_local(NULL, NULL, NULL);
     s_put_text[0] = s_put_id[0] = s_put_kind[0] = '\0';
     /* Back to an image whose application never registered. */
     cap_plugins_provide(NULL, NULL, NULL, NULL);
@@ -230,11 +236,19 @@ void fake_plugins_provide_defaults(void)
 {
     cap_plugins_provide(p_list, p_ask, p_drop, p_asked);
     cap_plugins_provide_install(provided_install, can_install);
-    cap_plugins_provide_local(provided_put, provided_read);
+    cap_plugins_provide_local(provided_put, provided_read, provided_stamp);
 }
 
 void fake_plugins_hold(const char *id, const char *version, uint32_t length)
 {
+    s_stamp++;
+    for (size_t i = 0; i < s_n_held; i++) {   /* an entry is replaced, as in storage */
+        if (!strcmp(s_held[i].id, id ? id : "")) {
+            snprintf(s_held[i].version, sizeof(s_held[i].version), "%s", version ? version : "");
+            s_held[i].length = length;
+            return;
+        }
+    }
     if (s_n_held >= HELD_MAX) {
         return;
     }

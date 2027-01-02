@@ -40,6 +40,7 @@
     "cap_python_report",
     "cap_python_over",
     "cap_python_lend_network",
+    "cap_python_grant_fits",
     "cap_python_lend_secrets",
     "cap_python_secret_kept",
     "cap_python_no_memory",

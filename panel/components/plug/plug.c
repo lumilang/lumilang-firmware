@@ -323,6 +323,7 @@ static const plug_store_t *s_store;
 #define PLUG_STORED_ID_BYTES 16   /* PluginFS's id bound (PLUGINFS_PLUGIN_ID_LEN), its NUL included */
 static const plug_entry_t *s_lent;
 static bool s_loan_open;   /* false while give() runs: a store may call reload() there under its own lock */
+static bool s_passing;     /* a loan for a while comes up: for the front hook nothing moved. @req PLG-198 */
 
 void plug_set_store(const plug_store_t *store)
 {
@@ -370,7 +371,7 @@ static const plug_entry_t *enter(const plug_entry_t *next)
     /* After stop(), so the host has let go of the loaned bytes. */
     end_loan();
     s_active = next;
-    if (s_front) {
+    if (s_front && !s_passing) {
         s_front(plug_at_home() ? NULL : next->id);
     }
     printf("@@OPEN {\"id\":\"%s\"}\n", next->id);
@@ -444,11 +445,13 @@ static const plug_entry_t *open_stored(const char *id)
         if (s_active && s_active != host) {
             nav_push(s_active);
         }
+        s_passing = opened[0] == '.';
         enter(host);
         s_lent = host;
-        if (s_front) {
+        if (s_front && !s_passing) {
             s_front(NULL);
         }
+        s_passing = false;
         printf("@@OPEN {\"id\":\"%s\",\"stored\":true,\"host\":\"%s\"}\n", opened, host->id);
         fflush(stdout);
         return host;
@@ -471,6 +474,15 @@ static int tile_named(const plug_entry_t *p, const char *id)
     if (!*id) return 0;
     return p->tiles && id[0] == '_' && id[1] >= '0' && id[1] <= '9' && !id[2] ? id[1] - '0' : -1;
 }
+
+bool plug_is_built_in(const char *id)
+{
+    for (size_t index = 0; index < g_plug_count; index++)
+        if (tile_named(&g_plug_set[index], id) >= 0) return true;
+    return false;
+}
+
+bool plug_script_barred(void) { return s_active && s_active->api->script_barred && s_active->api->script_barred(); }
 
 const plug_entry_t *plug_open(const char *id)
 {
@@ -787,6 +799,38 @@ void plug_set_builtin(bool (*read)(const char *name, plug_sink_fn sink, void *co
 
 bool plug_builtin(const char *name, plug_sink_fn sink, void *context) { return s_builtin && s_builtin(name, sink, context); }
 
+static plug_over_function s_over;
+static const plug_entry_t *s_over_owner;
+
+void plug_set_over(plug_over_function function) { s_over = function; }
+
+bool plug_over(const char *name, const char *state_json)
+{
+    s_over_owner = state_json ? current_entry() : NULL;
+    return s_over && s_over(name, state_json);
+}
+
+bool plug_over_verb(const char *verb)
+{
+    const plug_entry_t *owner = s_over_owner, *was = s_starting;
+    if (!owner || !running(owner) || !owner->api->event) return false;
+    s_starting = owner;
+    owner->api->event(verb);
+    s_starting = was;
+    return true;
+}
+
+static bool (*s_screen_rows)(plug_sink_fn sink, void *context);
+void plug_set_screen_rows(bool (*rows)(plug_sink_fn sink, void *context)) { s_screen_rows = rows; }
+bool plug_screen_rows(plug_sink_fn sink, void *context) { return s_screen_rows && s_screen_rows(sink, context); }
+
+static bool (*s_stored)(const uint8_t *bytes, size_t length, plug_sink_fn sink, void *context);
+void plug_set_stored(bool (*read)(const uint8_t *bytes, size_t length, plug_sink_fn sink, void *context)) { s_stored = read; }
+bool plug_stored(const uint8_t *bytes, size_t length, plug_sink_fn sink, void *context)
+{
+    return s_stored ? s_stored(bytes, length, sink, context) : sink(context, (const char *) bytes, length);
+}
+
 bool plug_view_on_glass(void)
 {
     return s_active && s_glass && s_glass(s_active);
@@ -838,6 +882,8 @@ void plug_image_unchanged(uint32_t slot)
 }
 
 static const plug_doc_ops_t *s_doc_ops;
+
+size_t plug_escape(char *out, size_t room, const char *text) { return s_doc_ops->escape(out, room, text); }
 static plug_doc_t *s_handed;
 const char plug_view_doc[] = "";
 
