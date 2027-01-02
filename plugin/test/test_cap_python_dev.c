@@ -43,6 +43,9 @@ static void ok(int condition, const char *format, ...)
     vprintf(format, arguments);
     printf("\n");
     va_end(arguments);
+    if (!getenv("FIRST_FAILURE_ENDS")) return;   /* a mutant is caught: the rest of a long case says no more */
+    fflush(NULL);
+    _exit(1);
 }
 
 /* ------------------------------------------------------------------------------- the renderer, faked -- */
@@ -2081,19 +2084,26 @@ static int walk(const char *kind, const char *path)
     return 0;
 }
 
-/* The cases named on the command line, or all of them. */
+static void run_case(const case_t *one)
+{
+    s_case = one->name;
+    if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
+    int before = fails;
+    one->run();
+    printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
+    fflush(stdout);
+}
+
+/* The cases named on the command line in that order, or all of them in the table's. */
 static void run_cases(int argc, char **argv)
 {
-    for (size_t index = 0; index < sizeof CASES / sizeof CASES[0]; index++) {
-        bool wanted = argc == 2;
-        for (int arg = 2; arg < argc; arg++) wanted |= !strcmp(argv[arg], CASES[index].name);
-        if (!wanted) continue;
-        s_case = CASES[index].name;
-        if (strcmp(s_case, "unarmed") && strcmp(s_case, "remote_arm")) cap_python_dev_arm(5);
-        int before = fails;
-        CASES[index].run();
-        printf("  %s  %s\n", fails == before ? "ok  " : "FAIL", s_case);
-        fflush(stdout);
+    const size_t count = sizeof CASES / sizeof CASES[0];
+    for (size_t index = 0; argc == 2 && index < count; index++) run_case(&CASES[index]);
+    for (int arg = 2; arg < argc; arg++) {
+        size_t index = 0;
+        while (index < count && strcmp(argv[arg], CASES[index].name)) index++;
+        ok(index < count, "a case named %s", argv[arg]);
+        if (index < count) run_case(&CASES[index]);
     }
 }
 
@@ -2130,5 +2140,6 @@ int main(int argc, char **argv)
     if (argc == 3 && !strncmp(argv[2], "runs_on_", 8)) return runs_on(argv[2] + 8) ? 1 : 0;
     run_cases(argc, argv);
     printf("test_cap_python_dev: %d checks, %d failed\n", checks, fails);
-    return fails ? 1 : 0;
+    fflush(NULL);
+    _exit(fails ? 1 : 0);   /* as after a walk */
 }
