@@ -1,4 +1,4 @@
-// @req HW-282. The library's plain C with only the value-bit fix, the reference. In a namespace, so both copies link into
+// @req HW-282. The library's plain C with only its two fixes, the reference. In a namespace, so both copies link into
 // one program.
 #include <stdio.h>
 #include <stdlib.h>

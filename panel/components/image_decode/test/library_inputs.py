@@ -21,7 +21,7 @@ FIXTURES = ROOT / "panel" / "test" / "fixtures" / "jpeg"
 sys.path.insert(0, str(ROOT / "tools"))
 import fetchdep  # noqa: E402
 
-VALUE_BITS_PATCH = COMPONENT / "deps" / "jpegdec-value-bits.patch"
+FIXES = [COMPONENT / "deps" / f"jpegdec-{name}.patch" for name in ("value-bits", "refill")]
 
 
 def switches(name):
@@ -37,10 +37,10 @@ def patched_tree():
 
 
 def reference_tree(work):
-    """The library at the same pin with only the value-bit fix: the pixels the switched build and its S3 row must give."""
+    """The library at the same pin with only its two fixes: the pixels the switched build and its S3 row must give."""
     pin = json.loads((COMPONENT / "deps" / "jpegdec.json").read_text())
     reference = Path(work) / "jpegdec_reference.json"
-    reference.write_text(json.dumps({"url": pin["url"], "commit": pin["commit"], "patches": [str(VALUE_BITS_PATCH)]}))
+    reference.write_text(json.dumps({"url": pin["url"], "commit": pin["commit"], "patches": [str(fix) for fix in FIXES]}))
     return Path(fetchdep.source_dir(reference))
 
 
@@ -221,3 +221,74 @@ def long_code_picture(blocks=16):
     jpeg = (b"\xff\xd8" + _segment(0xDB, bytes((0, *steps))) + _segment(0xC0, frame) + kept[0xC4]
             + _segment(0xDA, bytes((1, 1, 0, 0, 63, 0))) + writer.finish() + b"\xff\xd9")
     return jpeg, bytes(luminance)
+
+
+def window_pictures():
+    """Pictures with the longest blocks, many stuffed zeros or many restart markers. name -> (bytes, whether it is drawn)"""
+    kept, codes = _fixture_tables()
+
+    def file(width, height, components, tables, data, interval=0):
+        frame = bytes((8,)) + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes((len(components),))
+        scan = bytes((len(components),))
+        for index, factor in enumerate(components):
+            frame += bytes((index + 1, factor, 0))
+            scan += bytes((index + 1, 0))
+        return (b"\xff\xd8" + kept[0xDB] + _segment(0xC0, frame) + tables + _segment(0xDD, interval.to_bytes(2, "big"))
+                + _segment(0xDA, scan + bytes((0, 63, 0))) + data + b"\xff\xd9")
+
+    # Every code is used; all ones are the longest code with the longest value.
+    longest = (_segment(0xC4, bytes((0x00, *[1] * 11, 2, 0, 0, 0, 0)) + bytes(range(12)) + b"\x0b")
+               + _segment(0xC4, bytes((0x10, *[1] * 15, 2)) + bytes(range(1, 17)) + b"\x0f"))
+    subsampled, blocks = (0x22, 0x11, 0x11), 160 * 128 // 256 * 6
+    bits = blocks * (12 + 11 + 63 * 31)
+    ones = b"\xff\0" * (bits // 8) + (bytes((0xFF << (8 - bits % 8) & 0xFF,)) if bits % 8 else b"")
+    flat = _BitWriter()
+    flat.put(*codes[0x00][0]), flat.put(*codes[0x10][0])
+    block = flat.finish()
+    restarts = b"".join(block + bytes((0xFF, 0xD0 + at % 8)) for at in range(160 * 128 // 64))
+    return {
+        "longest-blocks": (file(160, 128, subsampled, longest, ones), True),
+        "longest-blocks-and-too-few": (file(160, 128, subsampled, longest, ones[:-4000]), False),
+        "stuffed-zeros-alone": (file(800, 480, subsampled, longest, ones), False),
+        "markers-alone": (file(800, 480, subsampled, longest, b"\xff\xd0" * 9000), False),
+        "a-restart-after-every-block": (file(160, 128, (0x11,), kept[0xC4], restarts[:-2], 1), True),
+        "an-end-before-the-picture": (file(800, 480, (0x11,), kept[0xC4], b"\0"), False),
+    }
+
+
+def unsupported_pictures():
+    """A drawable picture, and ones whose header names something that is not supported. name -> (bytes, whether it is drawn)"""
+    kept, _ = _fixture_tables()
+    fixture = (FIXTURES / "viewer_420_64x48.jpg").read_bytes()
+    data = fixture[fixture.index(b"\xff\xda") + 14:]
+
+    def file(*samplings, tables=kept[0xDB] + kept[0xC4], frame=0xC0, table=None, components=None, precision=8, scan=(0, 63, 0)):
+        entries = b"".join(bytes((index + 1, factor, min(index, 1))) for index, factor in enumerate(samplings))
+        chosen = b"".join(bytes((index + 1, (0x11 if index else 0) if table is None else table)) for index in range(len(samplings)))
+        count = bytes((len(samplings) if components is None else components,))
+        return (b"\xff\xd8" + tables + _segment(frame, bytes((precision, 0, 48, 0, 64)) + count + entries)
+                + _segment(0xDA, bytes((len(samplings),)) + chosen + bytes(scan)) + data)
+
+    plain = (0x22, 0x11, 0x11)
+    found = {"plain": (file(*plain), True)}
+    for name, factors in {"411": (0x41, 0x11, 0x11), "440": (0x12, 0x11, 0x11), "410": (0x42, 0x11, 0x11), "none": (0, 0x11, 0x11),
+                          "chroma-as-luma": (0x22, 0x22, 0x22), "chroma-wider": (0x11, 0x21, 0x21), "two-parts": (0x11, 0x11),
+                          "four-parts": (0x22, 0x11, 0x11, 0x22)}.items():
+        found[f"sampling-{name}"] = (file(*factors), False)
+    for count in (0, 2, 4, 5, 255):
+        found[f"frame-of-{count}"] = (file(*plain, components=count), False)
+    for number in (0x02, 0x20, 0x22, 0x0F, 0xF0, 0xFF):
+        found[f"scan-of-table-{number}"] = (file(*plain, table=number), False)
+        found[f"progressive-of-table-{number}"] = (file(*plain, table=number, frame=0xC2), False)
+    for number in (0x02, 0x04, 0x08, 0x14, 0x20, 0x80, 0xFF):
+        found[f"huffman-table-{number}"] = (file(*plain, tables=kept[0xDB] + kept[0xC4] + _segment(0xC4, bytes((number, 1, *[0] * 15, 0)))), False)
+    for number in (0x04, 0x0F, 0x20, 0xF0):
+        found[f"quantisation-table-{number}"] = (file(*plain, tables=kept[0xDB] + _segment(0xDB, bytes((number, *[1] * 128))) + kept[0xC4]), False)
+    found["quantisation-table-cut"] = (file(*plain, tables=_segment(0xDB, bytes((0, *[1] * 40))) + kept[0xC4]), False)
+    found["quantisation-table-longer-than-the-file"] = (file(*plain, tables=b"\xff\xdb\xff\xff\x00" + bytes(64)), False)
+    found["progressive-grey"] = (file(0x11, frame=0xC2, scan=(0, 5, 0)), False)
+    found["progressive"] = (file(*plain, frame=0xC2, scan=(0, 5, 0)), False)
+    found["part-of-the-values"] = (file(*plain, scan=(0, 5, 0)), False)
+    found["precision-12"] = (file(*plain, precision=12), False)
+    found["no-huffman-tables"] = (file(*plain, tables=kept[0xDB]), False)
+    return found
