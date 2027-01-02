@@ -65,10 +65,7 @@ store:
   # where the store is - and the one that is wrong when they disagree.
   #
   # This is what the store served, which is an input to the scenario and not a
-  # claim about what is published. `remote` is a set plugin/store/store.json
-  # offers today, with these three plugins; `desk` is not - offering it for
-  # real is one entry in that file, and BIZ-10 makes that somebody's decision
-  # rather than a side effect of writing a test.
+  # claim about what is published: neither set is in plugin/store/store.json.
   catalogue:
     - id: remote
       title: Remote
