@@ -326,7 +326,7 @@ static void async_each(void)
 static void case_async_guards(void)
 {
     ok(async_app("async def f():\n    await asyncio.sleep(1)\ndef g():\n    yield from asyncio.sleep(1)\n"
-                 "e = asyncio.Event()\nk = asyncio.create_task(f())\nq = asyncio.core._task_queue\nasyncio.Task(f(), 5).cancel()\n"
+                 "e = asyncio.Event()\nk = asyncio.create_task(f())\nq = asyncio.core._task_queue\nt = asyncio.Task(f(), 5)\nt.ph_key = asyncio.core.ticks()\nt.cancel()\n"   /* its own key, 0, is in the future for half of every 12.4 days */
                  "for wrong in (lambda: list(asyncio.sleep(1)), lambda: f().send(None), lambda: e.wait().send(None), lambda: list(g()), lambda: next(k),\n"
                  "              lambda: asyncio.gather(*k), lambda: q.push(5), lambda: q.push(k), lambda: q.remove(5), lambda: q.remove(asyncio.Task(f())),\n"
                  "              lambda: asyncio.task_failed(k, 5), lambda: k.coro.send(None)):\n"
@@ -339,7 +339,7 @@ static void case_async_guards(void)
     ok(async_app("def go():\n    asyncio.core._io_queue.wait_io_event(1)\nlumilang.on('go', go)\nasync def f():\n    await asyncio.sleep(60)\nasyncio.create_task(f())\nL('up')\n")
            && logged("up", 2000) && cap_python_verb("go"), "a handler that waits as the loop does");
     app_ends("a second loop", "the panel runs the loop");
-    ok(async_app("async def f():\n    await asyncio.sleep(1)\nclass Own(asyncio.Task):\n    pass\nk = asyncio.create_task(f())\nk.data = Own(f())\nk.cancel()\nL('up')\n")
+    ok(async_app("async def f():\n    await asyncio.sleep(1)\nclass Own(asyncio.Task):\n    pass\nk = asyncio.create_task(f())\nk.data = Own(f())\nk.data.ph_key = asyncio.core.ticks()\nk.cancel()\nL('up')\n")
            && logged("up", 2000), "a task that waits on a task of the app's own class is cancelled");
     app_closed("a class of its own");
     static const char CALLED[] =   /* a finished task's callback runs in the loop itself, between two steps */

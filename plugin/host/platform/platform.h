@@ -82,6 +82,7 @@ void fake_nvs_refuse_writes(int n);
  * corrupt (NULL: none), and the keys in one namespace. */
 void     fake_nvs_cut_after(int writes);
 bool     fake_nvs_was_cut(void);
+void     fake_nvs_available(size_t entries);   /* what nvs_get_stats() says is left, 500 at first */
 /* The next blob set answers ESP_OK and stores one byte flipped: a write the flash did not keep. */
 void     fake_nvs_corrupt_next_blob(void);
 uint8_t *fake_nvs_blob(const char *ns, const char *key, size_t *size);

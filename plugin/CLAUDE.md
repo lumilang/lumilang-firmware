@@ -65,6 +65,11 @@ A capability's `internal_dram` (cap_ble on esp32) makes plugc refuse a set befor
   - Why: script limits are applied the same way everywhere (PLG-197).
   - At an upgrade: the build holds the signatures; read `py/runtime.c` and `py/malloc.c` for renamed or new entries.
   - Fails: `test/test_cap_python.py` (built-in calls, the image's flags).
+- `mp_obj_str_locals_dict` (`python_dev_text.c`), only where the session is built
+  - Changes: `str` has the methods of MicroPython's table and `casefold`.
+  - Why: `lower()` knows A to Z only, and MicroPython has no option for more (PLG-207).
+  - At an upgrade: `genembed.py` takes the rows from `py/objstr.c` and stops when the table is not there; check that `py/objstrunicode.c` still holds `str` and names the table.
+  - Fails: `test/test_python_parts.py` (every method), `test/test_cap_python.py` (the image's flag).
 - The C library's assert entry (`cap_python.c`): `__assert_func` on chips, `__assert_fail` on the host and in wasm, `__assert2` on Android
   - Changes: a failed MicroPython check stops the script (PLG-136).
   - Why: the C library's assert reboots the panel.

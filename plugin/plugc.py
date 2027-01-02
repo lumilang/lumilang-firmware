@@ -1351,17 +1351,26 @@ def gives_filter(nodes):
                and "xml" not in (getattr(node.value, "attr", ""), getattr(node.value, "id", "")) for node in nodes)
 
 
+NEWER_NAMES = {"storage", "raise_for_status", "casefold"}   # of PLG-205 to PLG-207, which came with `python-async`
+
+
+def imports_newer(nodes):
+    """Whether a script's syntax tree imports or names what came with `python-async`."""
+    froms = [node for node in nodes if isinstance(node, ast.ImportFrom)]
+    imported = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names} | {node.module for node in froms}
+    named = {getattr(node, "attr", "") for node in nodes} | {alias.name for node in froms for alias in node.names}
+    return bool(imported & {"asyncio", "time", "calendar", "datetime"} or named & NEWER_NAMES)
+
+
 def needs_async(manifest):
-    """Whether `manifest` is a Python app whose script has a coroutine, imports asyncio, time or calendar, or gives
-    json.stream() a filter, none of which an older panel can run: it also needs `python-async`, so that such a panel
-    refuses the install by name. @req PLG-191"""
+    """Whether `manifest` is a Python app whose script has a coroutine, imports asyncio, time, calendar or datetime, gives
+    json.stream() a filter, or names a part an older panel lacks (NEWER_NAMES): it also needs `python-async`, so that such
+    a panel refuses the install by name. @req PLG-191 @req PLG-206"""
     if manifest.get("kind") != "python":
         return False
     nodes = list(ast.walk(ast.parse(((manifest.get("dir") or PLUGINS / manifest["id"]) / manifest["script"]).read_text())))
-    imported = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names}
-    imported |= {node.module for node in nodes if isinstance(node, ast.ImportFrom)}
     waits = any(isinstance(node, (ast.AsyncFunctionDef, ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in nodes)
-    return waits or gives_filter(nodes) or bool(imported & {"asyncio", "time", "calendar"})
+    return waits or gives_filter(nodes) or imports_newer(nodes)
 
 
 def python_app_parts(pid):

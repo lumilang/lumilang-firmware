@@ -1109,6 +1109,7 @@
    "tools/firmware_headers.py"
   ],
   "The dev Python session on the host": [
+   "docs/python/",
    "lumilang/engine/",
    "lumilang/include/",
    "lumilang/ports/",

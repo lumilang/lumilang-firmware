@@ -97,6 +97,12 @@ const char *python_dev_queue_emit(const char *verb, const double *value);
  * runs, into `out`; ESP_ERR_NOT_SUPPORTED when the run acts for no app or the build keeps no secrets. @req SEC-67 */
 dev_wait_t python_dev_secret(const char *name, const char *origin, char *out, size_t room, esp_err_t *result);
 void python_app_secrets(const char *app);
+/* `call` on the UI task, for what may not run on a stack in PSRAM (NVS); *done whether it ran before the wait ended. */
+dev_wait_t python_dev_on_ui(void (*call)(void *context), void *context, bool *done);
+/* What the app that runs stored as `name`, there as well: read into `bytes`, which have `length`, or written, NULL forgetting it, as
+ * cap_keep_app_get() and cap_keep_app_set() say it; ESP_ERR_NOT_SUPPORTED when the run acts for no app. @req PLG-206 */
+typedef struct { const char *name; void *bytes; size_t length; bool write; esp_err_t result; } python_store_t;
+dev_wait_t python_dev_store(python_store_t *asked);
 dev_wait_t python_dev_get(const char *key, cap_python_value_t *out, bool *found);
 /* lumilang.render() and lumilang.document() through the UI task (cap_python_dev_renderer_t). */
 dev_wait_t python_dev_render(const char *document, const char *state, bool *loaded, char *why, size_t room);
