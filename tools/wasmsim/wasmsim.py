@@ -315,7 +315,7 @@ def python_parts(python):
         return [], [], [], {}, [], WASM_FEATURES
     sources, includes, link, per_source = harness.python_real_parts()
     return sources, includes, PYTHON_SETJMP_FLAGS + ["-lsetjmp"] + link, per_source, \
-        ["-DPANEL_PYTHON=1"] + PYTHON_SETJMP_FLAGS, []
+        ["-DPANEL_PYTHON=1", "-DLUMILANG_TRANSPARENT_GROUND=1"] + PYTHON_SETJMP_FLAGS, []   # a page shows through a card (HA-322)
 
 
 def module_suffix(depth, tag, debug, python, frame_list=False):

@@ -305,6 +305,29 @@ check(greys?.size === 2 && greys.has(0) && greys.has(255) && half === 0,
     `a grey on an e-paper glass is ink or paper (${greys && [...greys].slice(0, 5)}, the dark half ${half})`);
 epd.close();
 
+/* A page that shows through: nothing under the document, straight alpha, and what went away leaves no pixel behind. */
+const st = fakeTransport();
+const see = await startPanel({ module, transport: st, id: "see", display: { w: 200, h: 120, dpi: 119, shape: "rect", color: "argb8888" } });
+const seen = new Uint8Array(200 * 120 * 4);
+const shows = async () => {
+    for (let k = 0; k < 4; k++) {
+        const f = await see.frame(k ? 33 : 1000), [x, y, w, h] = f?.dirty ?? [0, 0, 0, 0];
+        for (let r = y; r < y + h; r++) seen.set(f.rgba.subarray((r * 200 + x) * 4, (r * 200 + x + w) * 4), (r * 200 + x) * 4);
+    }
+    return [0, 1, 2, 3].map((k) => seen[(60 * 200 + 100) * 4 + k]).join();
+};
+st.send("lumilang/doc", JSON.stringify({ lumilang: 1, id: "see", root: { type: "box", width: "fill", height: "fill", children: [
+    { type: "box", id: "tile", at: [50, 50], width: 80, height: 60, hidden: "{page >= 1}", style: { "background-color": "#ff0000", "border-radius": 12 } }] } }));
+st.send("lumilang/state", JSON.stringify({ page: 0 }));
+const there = await shows(), corner = seen[3], soft = [];
+for (let i = 0; i < seen.length; i += 4) if (seen[i + 3] > 0 && seen[i + 3] < 255) soft.push(seen[i]);
+st.send("lumilang/state", JSON.stringify({ page: 1 }));
+await shows();
+check(there === "255,0,0,255" && corner === 0 && soft.length > 0 && soft.every((red) => red > 240),
+    `a see-through screen is clear where nothing is drawn, and its soft edges keep their colour (${there}, corner ${corner}, ${soft.length} soft, reddest least ${Math.min(...soft)})`);
+check(seen.every((v, i) => i % 4 !== 3 || v === 0), "and a tile that went away leaves nothing behind");
+see.close();
+
 let now = at;
 const ct = fakeTransport();
 const clockPanel = await startPanel({ module, transport: ct, id: "clock", display: { w: 160, h: 80, dpi: 96, shape: "rect" },

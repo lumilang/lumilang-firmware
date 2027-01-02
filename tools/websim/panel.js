@@ -21,12 +21,12 @@ export function viewport(win = globalThis) {
 }
 
 /* The renderer's --color for a board's `display.color` (DEV-18's announce, lumilang-ha's board table):
- * RGB565 unless it names an e-paper class; mono and bwr are the e-paper board's own frame (UI-96, UI-97). @req WEB-17 */
+ * RGB565 unless it names an e-paper class, or "argb8888" for a page that shows through where the document draws nothing; mono and bwr are the e-paper board's own frame (UI-96, UI-97). @req WEB-17 */
 export function colourFormat(color) {
-    return { mono: "epd", bwr: "epd", i1: "i1", grey: "l8", l8: "l8" }[color] ?? "rgb565";
+    return { mono: "epd", bwr: "epd", i1: "i1", grey: "l8", l8: "l8", argb8888: "argb8888" }[color] ?? "rgb565";
 }
 /* ctrl_channel.c's color_name(): what a board drawing that format announces. */
-const COLOR_NAME = { rgb565: "rgb565", epd: "mono", i1: "mono", l8: "other" };
+const COLOR_NAME = { rgb565: "rgb565", argb8888: "rgb565", epd: "mono", i1: "mono", l8: "other" };
 
 function tagged(stdout, tag) {
     const out = [];
