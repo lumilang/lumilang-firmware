@@ -31,21 +31,28 @@ static const cap_python_host_t HOST = { host_get, host_set, host_redraw, host_em
 static bool now_is(time_t *out) { return time(out) > 0; }
 static bool was_asked(void) { return true; }
 
+static char s_source[CAP_PYTHON_SOURCE_MAX + 1];
+
+static size_t script_read(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    size_t length = file ? fread(s_source, 1, CAP_PYTHON_SOURCE_MAX, file) : 0;
+    if (file) fclose(file);
+    return length;
+}
+
 /* One script to its end; false when the panel did not get back what it lent. */
 static bool run(const char *app, const char *path, uint32_t ms)
 {
-    static char source[CAP_PYTHON_SOURCE_MAX + 1];
-    FILE *file = fopen(path, "rb");
-    size_t length = file ? fread(source, 1, CAP_PYTHON_SOURCE_MAX, file) : 0;
-    if (file) fclose(file);
+    size_t length = script_read(path);
     unsigned tasks, tasks_after;
     char named[256];
     size_t held = python_dev_held(&tasks, named, sizeof named), left = 0;
     uint8_t digest[32];
-    python_dev_sha256(source, length, digest);
+    python_dev_sha256(s_source, length, digest);
     s_done = false;
     cap_python_lend_secrets(*app == '-' ? NULL : app);
-    if (!length || !cap_python_up(&HOST) || !cap_python_lend_network(digest) || !cap_python_start(source, length)) return false;
+    if (!length || !cap_python_up(&HOST) || !cap_python_lend_network(digest) || !cap_python_start(s_source, length)) return false;
     for (uint32_t began = python_dev_now_ms(); !s_done && !cap_python_over() && python_dev_now_ms() - began < ms; python_dev_sleep_ms(1)) cap_python_tick(python_dev_now_ms());
     printf("END %s\n", s_done ? "done" : cap_python_over() ? cap_python_over() : "still running");
     cap_python_stop();

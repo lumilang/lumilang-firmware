@@ -164,14 +164,21 @@ static mp_obj_t day_unary(mp_unary_op_t op, mp_obj_t self)
     return op == MP_UNARY_OP_BOOL ? mp_obj_new_bool(mp_obj_is_type(self, &date_type) || days_in(self)) : MP_OBJ_NULL;
 }
 
+/* `left` and `right`, or `back` from it; `from` and `to`: whether each is a date. */
+static mp_obj_t day_sum(mp_obj_t left, mp_obj_t right, bool from, bool to, bool back)
+{
+    if (to && from != back) return MP_OBJ_NULL;   /* date + date, timedelta - date */
+    long long days = days_in(right);
+    return day_new(from != to ? &date_type : &delta_type, days_in(left) + (back ? -days : days));
+}
+
 static mp_obj_t day_binary(mp_binary_op_t op, mp_obj_t left, mp_obj_t right)
 {
     bool from = mp_obj_is_type(left, &date_type), to = mp_obj_is_type(right, &date_type);
     if (!to && !mp_obj_is_type(right, &delta_type)) return MP_OBJ_NULL;
     if (from == to && op <= MP_BINARY_OP_MORE_EQUAL) return mp_binary_op(op, MP_OBJ_NEW_SMALL_INT(days_in(left)), MP_OBJ_NEW_SMALL_INT(days_in(right)));
-    if ((op == MP_BINARY_OP_ADD || op == MP_BINARY_OP_INPLACE_ADD) && !(from && to)) return day_new(from || to ? &date_type : &delta_type, (long long) days_in(left) + days_in(right));
-    if ((op == MP_BINARY_OP_SUBTRACT || op == MP_BINARY_OP_INPLACE_SUBTRACT) && (from || !to)) return day_new(from && !to ? &date_type : &delta_type, (long long) days_in(left) - days_in(right));
-    return MP_OBJ_NULL;
+    if (op == MP_BINARY_OP_ADD || op == MP_BINARY_OP_INPLACE_ADD) return day_sum(left, right, from, to, false);
+    return op == MP_BINARY_OP_SUBTRACT || op == MP_BINARY_OP_INPLACE_SUBTRACT ? day_sum(left, right, from, to, true) : MP_OBJ_NULL;
 }
 
 static mp_obj_t date_today(void)
