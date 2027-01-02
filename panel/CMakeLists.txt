@@ -54,3 +54,35 @@ if(chip STREQUAL "esp32p4")   # 16 KB of the JPEG driver's own error texts: imag
     idf_component_get_property(codec_library esp_driver_jpeg COMPONENT_LIB)
     target_compile_definitions(${codec_library} PRIVATE LOG_LOCAL_LEVEL=0)
 endif()
+# What runs once a message, a tap, a start or an update, never per frame or pixel: -Os, where the PSRAM images' -O2 spent
+# flash on it. `hot` names a component's sources that stay at the image's level: the way of a touch and of a picture to the glass.
+function(built_for_size component)
+    cmake_parse_arguments(PARSE_ARGV 1 cold "" "" "HOT")
+    idf_build_get_property(build_components BUILD_COMPONENTS)
+    if(NOT component IN_LIST build_components)
+        return()
+    endif()
+    idf_component_get_property(library ${component} COMPONENT_LIB)
+    get_target_property(sources ${library} SOURCES)
+    foreach(source IN LISTS sources)
+        get_filename_component(name "${source}" NAME)
+        if(name MATCHES "[.]c$" AND NOT name IN_LIST cold_HOT)
+            set_property(SOURCE "${source}" TARGET_DIRECTORY ${library} APPEND PROPERTY COMPILE_OPTIONS -Os)
+        endif()
+    endforeach()
+endfunction()
+if(CONFIG_COMPILER_OPTIMIZATION_PERF)
+    foreach(component board_fp calculator cap_control cap_ident cap_keep cap_network cap_plugins cap_ssdp cap_tcp cap_time cap_wol cap_ws
+                      chainload clock_faces example_browser hex_text launcher local_edit lumilang_remote mqtt_link plug plugin_manager pluginfs pluginfs_esp)
+        built_for_size(${component})
+    endforeach()
+    built_for_size(main HOT dma_chunk.c fps_overlay.c gesture.c panel_brightness.c panel_display.c panel_gesture.c panel_input.c panel_rotation.c panel_xpt2046.c pass_gauge.c)
+    built_for_size(board_io HOT board_io_dsi.c board_io_flush_cost.c board_io_frame_gate.c board_io_orient.c board_io_panel.c board_io_rgb.c board_io_rgb666.c
+                                board_io_touch.c board_io_touch_spi.c dcs_panel.c epd_colour.c epd_panel.c epd_parallel.c)
+    # ESP-IDF's: once a connection, a request, a stored setting or an update. Wi-Fi's password hash keeps its speed.
+    foreach(component app_update bootloader_support efuse esp_adc esp_driver_ledc esp_event esp_http_client esp_http_server esp_https_ota
+                      esp_netif esp-tls espressif__mqtt http_parser nvs_flash tcp_transport)
+        built_for_size(${component})
+    endforeach()
+    built_for_size(wpa_supplicant HOT fastpbkdf2.c fastpsk.c crypto_mbedtls.c crypto_mbedtls-rsa.c sha1-pbkdf2.c)
+endif()

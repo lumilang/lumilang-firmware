@@ -25,7 +25,8 @@
         "main.c:lvgl_task",
         "plug_tick",
         "mqtt_link.c:tick",
-        "mqtt_link.c:publish_input"
+        "mqtt_link.c:publish_input",
+        "mqtt_link.c:publish_line"
       ],
       "root": "cap_control_input",
       "why": "the line up/input adds: formatting into mqtt-link's static buffer. esp_mqtt_client_publish beside it is the same call publish_health already makes from the same frame on the same task; this PR does not change its depth and does not bound it"
@@ -377,6 +378,22 @@
         "esp_log_timestamp"
       ],
       "why": "a call GCC emitted itself (no source line in the .ci); the ELF's callx sites in it load only these"
+    },
+    "mqtt_link.c:publish_line": {
+      "to": [
+        "cap_control_input",
+        "cap_control_env"
+      ],
+      "why": "its `line` argument: publish_input and publish_env pass these two"
+    },
+    "panel_config.c:nvs_store": {
+      "to": [
+        "panel_config.c:put_text",
+        "panel_config.c:put_byte",
+        "?panel_config.c:put_count",
+        "panel_config.c:put_none"
+      ],
+      "why": "its `put` argument: the four put_ functions beside it"
     }
   },
   "bound": {
