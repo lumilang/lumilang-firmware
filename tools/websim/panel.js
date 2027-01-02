@@ -91,9 +91,9 @@ function lendScript(files, doc) {
     if (scriptOf.has(doc)) files.set("app.py", scriptOf.get(doc));
 }
 
-/* The renderer starts a script once a document: where the document `starts`. */
-function scriptArgs(doc, starts) {
-    return starts && scriptOf.has(doc) ? ["--app-script", "/app.py"] : [];
+/* The renderer starts a script once a document: where the instance is `fresh` or the document `isNew`. */
+function scriptArgs(doc, fresh, isNew) {
+    return (fresh || isNew) && scriptOf.has(doc) ? ["--app-script", "/app.py"] : [];
 }
 
 /* The renderer's arguments every frame of a panel has. */
@@ -243,7 +243,7 @@ export async function startPanel({ module, transport, id, fw = "", display = vie
     }
 
     function command(ms, fresh, isNew, icons) {
-        const args = [...drawing(display, format, ms), ...scriptArgs(doc, fresh || isNew), ...(icons?.args ?? [])];
+        const args = [...drawing(display, format, ms), ...scriptArgs(doc, fresh, isNew), ...(icons?.args ?? [])];
         if (state || sources.size) args.push("--state", JSON.stringify(Object.assign({}, state, ...sources.values())));
         const sent = nextTheme ?? (fresh && theme);   // a new instance boots on the env theme
         if (sent) args.push("--theme-msg", sent);
