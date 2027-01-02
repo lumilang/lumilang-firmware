@@ -540,7 +540,9 @@ def test_an_async_app_requires_python_async():
     with tempfile.TemporaryDirectory() as scratch:
         manifest = dict(base, dir=Path(scratch))
         for script, wants in (("async def go():\n    pass\n", True), ("import asyncio\n", True), ("import lumilang, time\n", True),
-                              ("from calendar import timegm\n", True), ("import lumilang\nlumilang.json.stream('.a[]')\n", True), ("import lumilang\nWANTED = '.a[]'\nlumilang.json.stream(WANTED)\n", True), ("import lumilang\nopens = lumilang.json.stream\n", True), ("import lumilang\nlumilang.json.stream(['/a'])\nlumilang.xml.stream(P)\n", False),
+                              ("from calendar import timegm\n", True), ("from datetime import date\n", True), ("from lumilang import storage\n", True), ("import lumilang\nlumilang.storage['a'] = 1\n", True),
+                              ("import lumilang\nlumilang.set(a='Ä'.casefold())\n", True), ("storage = {}\nstorage['a'] = 'casefold'\n", False),
+                              ("import lumilang\nlumilang.json.stream('.a[]')\n", True), ("import lumilang\nWANTED = '.a[]'\nlumilang.json.stream(WANTED)\n", True), ("import lumilang\nopens = lumilang.json.stream\n", True), ("import lumilang\nlumilang.json.stream(['/a'])\nlumilang.xml.stream(P)\n", False),
                               ("# async\ntext = 'await time'\nimport lumilang, json\n", False)):
             (Path(scratch) / "x.py").write_text(script)
             wanted = ["python ^0.1.0", "python-net ^0.1.0"] + ["python-async ^0.1.0"] * wants
